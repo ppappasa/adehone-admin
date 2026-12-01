@@ -92,7 +92,7 @@
 4. 새 에이전트·터미널·자동화를 차단하고, 실행 중인 작업은 정상 종료를 요청한다. 로컬 소스와 파일은 삭제하지 않는다. 단, 공유 스킬·아티팩트의 콘텐츠 키와 복호화한 평문은 삭제한다.
 5. 철회된 사용자의 공유 스킬은 유지하되, 콘솔에서 소유자 변경 또는 차단을 선택할 수 있다.
 
-상태 확인 주기는 기본 1분이며 서버가 `nextCheckSeconds`로 조정한다.
+상태 확인 주기는 기본 1분이며 서버가 `nextCheckSeconds`로 조정한다. SQLite 쓰기 경합을 줄이기 위해 `session/status`는 읽기 위주로 처리하며, `devices.last_seen_at`은 마지막 기록으로부터 일정 간격(예: 5분) 이상 경과한 경우에만 갱신한다.
 
 ### 삭제
 - 사용자가 소유한 스킬·아티팩트의 처리(이관 또는 폐기)를 먼저 선택해야 한다.
@@ -120,29 +120,31 @@
 |---|---|---|---|
 | GET `/v1/adehone/signup-form` | - | - | `{fields, departments, terms, passwordPolicy}` |
 | POST `/v1/adehone/signups` | 멱등키 | `{loginId, password, name, departmentId, purpose, extra?, termsVersion}` | 202 `{status:"PENDING"}` |
-| POST `/v1/adehone/signups/resubmit` | 아이디·비밀번호 | 위와 같음(반려 상태만 가능) | 202 |
-| POST `/v1/adehone/auth/login` | - | `{loginId, password, device:{name, os, appVersion, publicKey}}` | 200 `{session, user, lease}` |
-| POST `/v1/adehone/auth/password` | Bearer | `{currentPassword, newPassword}` | 200 `{session, user, lease}`, 다른 세션 폐기 |
+| POST `/v1/adehone/signups/resubmit` | 아이디·비밀번호 | `{loginId, currentPassword, newPassword?, name, departmentId, purpose, extra?, termsVersion}` (반려 상태만 가능) | 202 `{status:"PENDING"}` |
+| POST `/v1/adehone/auth/login` | - | `{loginId, password, device:{name, os, appVersion, publicKey}}` | 200 `{session, user, deviceId, lease}` |
+| POST `/v1/adehone/auth/password` | Bearer 또는 일회용 `changeToken` | `{currentPassword, newPassword}` | 200 `{session, user, deviceId, lease}`, 다른 세션 폐기 |
 | POST `/v1/adehone/session/status` | Bearer | `{appVersion}` | 200 `{status:"ACTIVE", user, lease, nextCheckSeconds}` |
 | GET `/v1/adehone/me` | Bearer | - | 내 정보, 승인 일시 |
 | POST `/v1/adehone/auth/refresh` | refresh 토큰 | `{refreshToken}` | 200 `{session}` |
 | POST `/v1/adehone/auth/logout` | Bearer | `{refreshToken}` | 204 |
 
-오류 본문은 `{code, message}`다.
+오류 본문은 [content-sharing.md](content-sharing.md)와 통일한 `{code, message, details?}`다.
 
 | HTTP | code | 화면 안내 |
 |---|---|---|
 | 401 | `invalid_credentials` | 아이디 또는 비밀번호가 올바르지 않습니다 |
 | 403 | `account_pending` | 관리자 승인을 기다리고 있습니다 |
-| 403 | `account_rejected` | 반려 사유 표시, 재신청 |
+| 403 | `account_rejected` | 반려 사유 표시(`details.reason`), 재신청 |
 | 403 | `account_revoked` | 사용 승인이 철회되었습니다 |
-| 403 | `password_change_required` | 일회용 변경 토큰을 함께 반환. `auth/password`만 호출 가능 |
+| 403 | `password_change_required` | `details.changeToken`(짧은 수명의 일회용 토큰, 로그인 요청의 `device` 바인딩) 반환. `auth/password`만 호출 가능 |
 | 401 | `session_revoked` | 세션이 종료되었습니다. 다시 로그인해 주세요 |
 | 409 | `login_id_unavailable` | 사용할 수 없는 아이디입니다 |
 | 429 | `too_many_attempts` | `Retry-After` 뒤 다시 시도 |
 
 - `403 account_*`는 **비밀번호가 맞을 때만** 반환한다. 틀리면 존재 여부와 관계없이 `invalid_credentials`이며, 없는 아이디도 같은 해시 연산을 수행한다.
 - 삭제된 계정도 `invalid_credentials`를 반환한다.
+- `signups/resubmit`은 `currentPassword`로 본인 확인을 거치며, 비밀번호 실패 횟수 잠금·레이트리밋을 로그인과 동일하게 적용한다.
+- **기기 등록 규칙**: 연계 버전은 PC당 하나의 X25519 기기 키 쌍을 OS 보안 저장소에 보관한다. 로그인 시 같은 `(user_id, public_key)`의 미폐기 기기가 있으면 기존 `deviceId`를 재사용하고 메타(`name`, `os`, `appVersion`)만 갱신한다. 새 PC이거나 기기가 폐기·초기화된 경우 새 `deviceId`를 발급한다.
 - `session/status`는 폐기된 토큰에도 사유를 알려 주기 위해 토큰 해시를 폐기 후 30일간 보관한다. 이 경로에서만 `403 account_revoked`를 반환한다.
 - 가입 API의 409로 아이디 존재 여부를 알 수 있다. 사용성을 위해 허용하되 IP별 횟수를 제한한다.
 
@@ -199,7 +201,7 @@ user    = { id, loginId, name, departmentId }
 | 부서 | 추가, 이름 변경, 사용 중지, 사용자 이동 |
 | 관리자 | 역할 부여·회수 |
 | 설정 | 가입 항목, 약관, 비밀번호 정책, 허가증 유효 시간, 가입 접수 중지 |
-| 감사 로그 | 행위자·대상·기간 검색, 내보내기 |
+| 감사 로그 | 행위자·대상·기간 검색 (내보내기는 이후 단계, [architecture.md](architecture.md) 8장) |
 
 ### 관리자 권한
 
@@ -222,22 +224,35 @@ user    = { id, loginId, name, departmentId }
 
 ### 관리 API
 
+모든 상태 변경 요청은 쿠키 세션 + CSRF 헤더(`X-CSRF-Token`)가 필요하다. 삭제와 역할 변경은 최근 비밀번호 재확인(`POST /auth/reauth`, 유효 5분)을 요구한다.
+
 | 메서드 · 경로 (`/admin/api`) | 기능 |
 |---|---|
-| GET `/users?status=&departmentId=&q=&cursor=` | 목록 |
-| GET `/users/{id}` | 상세, 상태 이력 |
+| POST `/auth/login` · `/auth/logout` | 콘솔 쿠키 세션 발급·종료 (관리자 역할 필수) |
+| GET `/auth/me` | 현재 관리자 정보, 역할, CSRF 토큰 |
+| POST `/auth/reauth` | 민감 작업(삭제·역할 변경) 전 비밀번호 재확인 |
+| GET `/users?status=&departmentId=&q=&cursor=` | 사용자 목록 |
+| GET `/users/{id}` | 상세, 상태 이력, 기기·세션 |
 | PATCH `/users/{id}` | 이름·부서·연락처 변경 |
 | POST `/users/{id}/approve` · `/reject` · `/revoke` · `/reinstate` | 상태 전이 |
-| DELETE `/users/{id}` | 삭제(자산 이관 대상 포함) |
+| POST `/users/bulk-approve` | 일괄 승인 (`items:[{userId, version}]`, 건별 결과 반환) |
+| DELETE `/users/{id}` | 삭제(자산 이관 대상 또는 폐기 선택 포함) |
 | POST `/users/{id}/password-reset` | 24시간 유효한 임시 비밀번호 1회 표시, 변경 강제, 세션 폐기 |
 | POST `/users/{id}/unlock` | 잠금 해제 |
 | DELETE `/users/{id}/sessions[/{sessionId}]` | 강제 로그아웃 |
+| DELETE `/users/{id}/devices/{deviceId}` | 기기 폐기 및 해당 기기 세션 종료 |
 | GET·POST·PATCH `/departments` | 부서 |
 | PUT `/users/{id}/roles` | 관리자 역할 |
+| GET `/skills?q=&status=&cursor=` · GET `/skills/{id}` | 스킬 목록·상세 |
+| GET `/skills/{id}/versions/{versionId}/files` | 스킬 파일·스크립트 평문 열람 (감사 로그 기록) |
+| POST `/skills/{id}/versions/{versionId}/block` · `/unblock` | 버전 차단·해제 |
+| PATCH `/skills/{id}/owner` · DELETE `/skills/{id}` | 소유자 변경·삭제 |
+| GET `/skill-shares?cursor=` · DELETE `/skill-shares/{shareId}` | 공유 링크 조회·폐기 |
 | GET·PUT `/settings` | 정책 |
-| GET `/audit-logs` | 감사 로그 |
+| GET `/audit-logs?actor=&target=&from=&to=&cursor=` | 감사 로그 |
+| GET `/system/status` | 용량, 서버 버전, 백업 상태, 마스터 키 상태 |
 
-상태·정보를 바꾸는 요청은 모두 `version`을, 반려·철회·삭제는 `reason`도 포함한다.
+상태·정보를 바꾸는 요청은 모두 `version`을, 반려·철회·삭제·버전 차단은 `reason`도 포함한다.
 
 ## 10. 데이터 모델
 
@@ -245,25 +260,27 @@ user    = { id, loginId, name, departmentId }
 
 | 테이블 | 주요 컬럼 |
 |---|---|
-| `users` | id, login_id(유일), password_hash, name, department_id, purpose, extra, status, version, must_change_password, failed_count, locked_until, approved_by, approved_at, last_login_at, created_at, deleted_at |
+| `users` | id, login_id(유일), password_hash, name, department_id, purpose, extra, status, version, must_change_password, temp_password_expires_at, failed_count, locked_until, approved_by, approved_at, last_login_at, created_at, deleted_at |
 | `user_status_history` | user_id, from, to, reason, actor_id, at (추가만 가능) |
 | `user_consents` | user_id, terms_version, agreed_at |
 | `departments` | id, name, active |
 | `admin_roles` | user_id, role, granted_by, granted_at |
-| `devices` | id, user_id, name, os, app_version, public_key, last_seen_at |
+| `devices` | id, user_id, name, os, app_version, public_key, last_seen_at, revoked_at |
 | `app_sessions` | id, user_id, device_id, access_hash, refresh_hash, family_id, expires_at, revoked_at, revoke_reason |
-| `admin_sessions` | id, user_id, token_hash, csrf_hash, expires_at |
+| `password_change_tokens` | id, user_id, token_hash, pending_device_json, expires_at, used_at |
+| `admin_sessions` | id, user_id, token_hash, csrf_hash, reauth_at, expires_at |
 | `lease_keys` | kid, public_key, private_key(암호화), state |
 | `reserved_login_ids` | login_id_hmac, deleted_at |
 
-부서별 스킬 공개 범위는 `department_id`로 판단한다.
+부서별 스킬 공개 범위(이후 단계, D18)는 `department_id`로 판단한다. 1차에서는 모든 승인 사용자가 조직 전체(`org`) 공개 스킬에 접근한다.
 
 ## 11. 보안
 
 | 위협 | 대응 |
 |---|---|
 | 비밀번호 유출 | Argon2id + 사용자별 salt. 매개변수를 해시와 함께 저장 |
-| 무차별 대입 | IP·아이디별 제한. 5회 실패 시 15분 잠금 |
+| 무차별 대입 | IP·아이디별 제한. 5회 실패 시 15분 잠금 (`signups/resubmit` 포함) |
+| 프록시 헤더 IP 스푸핑 | 신뢰 프록시 대역 외 요청은 `X-Forwarded-For` 무시, 피어 IP 사용 |
 | 잠금을 악용한 업무 방해 | 잠금은 로그인에만 적용하고 기존 세션은 유지 |
 | 대량 가입 신청 | IP별 제한, 대기 건수 상한, 가입 접수 중지 |
 | 신청 내용을 이용한 관리자 XSS | 콘솔은 일반 텍스트로만 출력, CSP 적용 |

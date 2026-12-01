@@ -38,7 +38,7 @@
 
 ## 3. API [제안]
 
-모두 `/v1/adehone` 아래이며 `Authorization: Bearer`가 필요하다. 오류 본문은 `{code, error, message}`다.
+모두 `/v1/adehone` 아래이며 `Authorization: Bearer`가 필요하다. 오류 본문은 [user-approval.md](user-approval.md)와 통일한 `{code, message, details?}`다(기존 adehone 호환용 `error` 필드는 두지 않는다).
 
 ### 스킬
 
@@ -61,19 +61,20 @@ API의 "스킬"은 번들 하나(스킬 1개 이상)다. `{id}`는 매니페스�
 
 | 메서드 · 경로 | 기능 |
 |---|---|
-| GET `/artifacts?cursor=` | 목록 |
-| POST `/artifacts` (멱등키) | `{content, contentType, fileName, title?}` |
-| PUT·DELETE `/artifacts/{id}` | 수정·삭제(소유자 또는 관리자) |
-| GET `/artifacts/{id}/content` | **암호화된** 콘텐츠 |
-| POST `/artifacts/{id}/key` | 요청 기기 전용으로 감싼 콘텐츠 키 |
+| GET `/artifacts?cursor=` | 목록 (`revision` 포함) |
+| POST `/artifacts` (멱등키) | `{content, contentType, fileName, title?}` → `{id, revision, ...}` |
+| PUT `/artifacts/{id}` | 수정(소유자 또는 관리자, `expectedRevision` 포함, 불일치 시 409). 새 `revision` 발급 및 새 콘텐츠 키 생성 |
+| DELETE `/artifacts/{id}` | 삭제(소유자 또는 관리자) |
+| GET `/artifacts/{id}/content?revision=` | **암호화된** 콘텐츠 (`revision` 생략 시 최신, 응답 헤더에 `X-Artifact-Revision` 포함) |
+| POST `/artifacts/{id}/key` | `{revision?}` → 요청 기기 전용으로 감싼 콘텐츠 키와 해당 `revision` |
 
 공통 규칙:
 - ID는 서버가 발급하며 `^[A-Za-z0-9_-]{1,128}$` 형식이다. 이름 규칙, 크기 제한, 검증 항목은 [architecture.md](architecture.md) 4.5.
-- 업로드 예약은 30분 뒤 만료되며 이름 예약과 임시 보관분을 삭제한다.
-- finalize는 매니페스트의 `packageId`, `versionId`, `bundleName`이 예약한 값과 같은지 확인한다.
+- 업로드 예약은 30분 뒤 만료되며 백그라운드 정리가 이름 예약과 임시 암호문 파일을 삭제한다.
+- `PUT /skills/uploads/{id}/content`는 수신 크기 상한(40 MiB)을 초과하면 즉시 중단하고, 임시 콘텐츠 키로 암호화해 임시 저장한다. `finalize`에서 임시 파일을 메모리로 복호화해 재검증(동시 검증 수 제한 적용)하고, 매니페스트의 `packageId`, `versionId`, `bundleName` 일치와 `archiveSha256`·`compressedBytes`를 확인한 뒤 확정 버전용 콘텐츠 키로 암호화해 저장하고 임시 파일은 즉시 삭제한다.
 - 기존 스킬에 버전을 추가할 때는 소유자를 확인한다.
 - 같은 멱등키의 재시도는 같은 결과, 본문이 다르면 409.
-- 아티팩트는 `text/html`, `text/markdown`, 최대 10 MiB.
+- 아티팩트는 `text/html`, `text/markdown`, 최대 10 MiB. 클라이언트는 캐시한 암호문의 `revision`과 키 발급 응답의 `revision`이 일치할 때만 복호화한다.
 - 소유권은 로그인 계정으로 판단한다.
 
 ## 4. 암호화
@@ -84,9 +85,15 @@ API의 "스킬"은 번들 하나(스킬 1개 이상)다. `{id}`는 매니페스�
 
 | 키 | 용도 | 보관 |
 |---|---|---|
-| 콘텐츠 키 | 버전(아티팩트는 수정본)마다 새로 생성, AES-256-GCM | 서버 DB에 마스터 키로 감싸 저장 |
-| 서버 마스터 키 | 콘텐츠 키 보호 | DB·파일 저장소와 분리, 백업도 분리 |
+| 콘텐츠 키 | 버전(아티팩트는 `revision`)마다 새로 생성(256-bit), AES-256-GCM | 서버 DB에 마스터 키로 감싸 저장(`kid` 포함) |
+| 서버 마스터 키 | 콘텐츠 키 보호(KEK) | DB·파일 저장소와 분리, 백업도 분리 |
 | 기기 키 쌍 (X25519) | 콘텐츠 키를 해당 기기에만 전달(HPKE) | 개인키는 PC의 OS 보안 저장소, 공개키는 로그인 시 등록 |
+
+**암호화 봉투 규격 [제안]**
+- **콘텐츠 암호화**: AES-256-GCM, 96-bit 랜덤 nonce, AAD에 `adehone:v1:skill:{skillId}:{versionId}` 또는 `adehone:v1:artifact:{artifactId}:{revision}`을 바인딩해 암호문 파일 치환 공격을 막는다.
+- **서버 키 감싸기(`wrapped_key`)**: `{kid, nonce, ciphertext}` 구조로 AES-256-GCM 암호화(AAD에 대상 ID·버전 포함). `kid`로 마스터 키 교체를 지원한다.
+- **기기 키 전달(HPKE)**: RFC 9180 Base mode — `DHKEM(X25519, HKDF-SHA256)` / `HKDF-SHA256` / `AES-256-GCM`. `info`/`aad`에 `serverId`, `deviceId`, 대상 ID, 버전(`versionId` 또는 `revision`)을 바인딩한다.
+- **메모리 소거**: 복호화·키 감싸기에 사용한 평문 키와 버퍼는 사용 직후 `zeroize`로 지운다.
 
 ### 흐름
 
