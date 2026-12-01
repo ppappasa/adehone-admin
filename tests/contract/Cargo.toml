@@ -1,0 +1,20 @@
+[package]
+name = "adehone-contract-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+adehone-api.workspace = true
+adehone-crypto.workspace = true
+adehone-skill-package.workspace = true
+adehone-storage.workspace = true
+axum.workspace = true
+http.workspace = true
+http-body-util.workspace = true
+hyper-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+tokio.workspace = true

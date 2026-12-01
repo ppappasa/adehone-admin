@@ -1,0 +1,13 @@
+[package]
+name = "adehone-domain"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+adehone-crypto.workspace = true
+adehone-skill-package.workspace = true
+adehone-storage.workspace = true
+serde.workspace = true
+thiserror.workspace = true

@@ -1,0 +1,2097 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "adehone-admin API",
+    "description": "Authoritative OpenAPI contract for adehone server-linked edition (/v1/adehone/*) and embedded admin console (/admin/api/*).",
+    "license": {
+      "name": "MIT"
+    },
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/admin/api/auth/login": {
+      "post": {
+        "tags": [
+          "admin-auth"
+        ],
+        "operationId": "admin_auth_login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminLoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Admin cookie session established",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminMeResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Scheduled for Stage 1",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/auth/logout": {
+      "post": {
+        "tags": [
+          "admin-auth"
+        ],
+        "operationId": "admin_auth_logout",
+        "responses": {
+          "204": {
+            "description": "Admin cookie session cleared"
+          },
+          "501": {
+            "description": "Scheduled for Stage 1",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/auth/me": {
+      "get": {
+        "tags": [
+          "admin-auth"
+        ],
+        "operationId": "admin_auth_me",
+        "responses": {
+          "200": {
+            "description": "Current admin profile and CSRF token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminMeResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Scheduled for Stage 1",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/auth/reauth": {
+      "post": {
+        "tags": [
+          "admin-auth"
+        ],
+        "operationId": "admin_auth_reauth",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminReauthRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Re-authentication verified for 5 minutes"
+          },
+          "401": {
+            "description": "Invalid password",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Scheduled for Stage 1",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/system/status": {
+      "get": {
+        "tags": [
+          "admin-system"
+        ],
+        "operationId": "admin_system_status",
+        "responses": {
+          "200": {
+            "description": "System runtime status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSystemStatusResponse"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Scheduled for Stage 1",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/users": {
+      "get": {
+        "tags": [
+          "admin-users"
+        ],
+        "operationId": "admin_users_list",
+        "responses": {
+          "200": {
+            "description": "Paginated users list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserListResponse"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Scheduled for Stage 1",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/users/bulk-approve": {
+      "post": {
+        "tags": [
+          "admin-users"
+        ],
+        "operationId": "admin_users_bulk_approve",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkApproveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Per-user approval outcomes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkApproveResponse"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Scheduled for Stage 1",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/users/{id}/approve": {
+      "post": {
+        "tags": [
+          "admin-users"
+        ],
+        "operationId": "admin_user_approve",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminStateTransitionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "User approved"
+          },
+          "409": {
+            "description": "Version or transition conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Scheduled for Stage 1",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/users/{id}/reinstate": {
+      "post": {
+        "tags": [
+          "admin-users"
+        ],
+        "operationId": "admin_user_reinstate",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminStateTransitionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "User reinstated"
+          },
+          "409": {
+            "description": "Version or transition conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Scheduled for Stage 1",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/users/{id}/reject": {
+      "post": {
+        "tags": [
+          "admin-users"
+        ],
+        "operationId": "admin_user_reject",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminStateTransitionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "User rejected"
+          },
+          "409": {
+            "description": "Version or transition conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Scheduled for Stage 1",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/users/{id}/revoke": {
+      "post": {
+        "tags": [
+          "admin-users"
+        ],
+        "operationId": "admin_user_revoke",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminStateTransitionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "User revoked"
+          },
+          "409": {
+            "description": "Version, transition, or guard conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Scheduled for Stage 1",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/healthz": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Process liveness probe.",
+        "operationId": "healthz",
+        "responses": {
+          "200": {
+            "description": "Server process is alive",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/readyz": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Readiness probe verifying DB, blob store, and loaded master key.",
+        "operationId": "readyz",
+        "responses": {
+          "200": {
+            "description": "All dependencies ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadyzResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependency unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/adehone/artifacts": {
+      "post": {
+        "tags": [
+          "adehone-sharing"
+        ],
+        "operationId": "v1_artifact_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArtifactCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Artifact created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactMetadataDto"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Scheduled for Stage 4",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/adehone/artifacts/{id}": {
+      "put": {
+        "tags": [
+          "adehone-sharing"
+        ],
+        "operationId": "v1_artifact_update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Artifact ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArtifactUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Artifact updated with new revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactMetadataDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Revision conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Scheduled for Stage 4",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/adehone/artifacts/{id}/key": {
+      "post": {
+        "tags": [
+          "adehone-sharing"
+        ],
+        "operationId": "v1_artifact_key",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Artifact ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Device-bound HPKE sealed artifact key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HpkeKeyDeliveryResponse"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Scheduled for Stage 4",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/adehone/auth/login": {
+      "post": {
+        "tags": [
+          "adehone-auth"
+        ],
+        "operationId": "v1_auth_login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Authenticated session and lease",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthLoginResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Account pending/rejected/revoked or password change required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Scheduled for Stage 1",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/adehone/auth/logout": {
+      "post": {
+        "tags": [
+          "adehone-auth"
+        ],
+        "operationId": "v1_auth_logout",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Session terminated"
+          },
+          "501": {
+            "description": "Scheduled for Stage 1",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/adehone/auth/password": {
+      "post": {
+        "tags": [
+          "adehone-auth"
+        ],
+        "operationId": "v1_auth_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordChangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Password changed and fresh session issued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthLoginResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Scheduled for Stage 1",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/adehone/auth/refresh": {
+      "post": {
+        "tags": [
+          "adehone-auth"
+        ],
+        "operationId": "v1_auth_refresh",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Rotated session tokens",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefreshResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or reused refresh token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Scheduled for Stage 1",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/adehone/session/status": {
+      "post": {
+        "tags": [
+          "adehone-auth"
+        ],
+        "operationId": "v1_session_status",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionStatusRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Active status with renewed lease",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionStatusResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Account revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Scheduled for Stage 1",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/adehone/signup-form": {
+      "get": {
+        "tags": [
+          "adehone-auth"
+        ],
+        "operationId": "v1_signup_form",
+        "responses": {
+          "200": {
+            "description": "Signup form schema & departments",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignupFormResponse"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Scheduled for Stage 1",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/adehone/signups": {
+      "post": {
+        "tags": [
+          "adehone-auth"
+        ],
+        "operationId": "v1_signups",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Signup pending admin approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignupAcceptedResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Login ID unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Scheduled for Stage 1",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/adehone/signups/resubmit": {
+      "post": {
+        "tags": [
+          "adehone-auth"
+        ],
+        "operationId": "v1_signups_resubmit",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignupResubmitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Signup resubmitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignupAcceptedResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Scheduled for Stage 1",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/adehone/skills/uploads": {
+      "post": {
+        "tags": [
+          "adehone-sharing"
+        ],
+        "operationId": "v1_skill_upload_reserve",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillUploadReserveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Upload reservation issued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillUploadReserveResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Skill name taken or idempotency conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Scheduled for Stage 2",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/adehone/skills/uploads/{id}/finalize": {
+      "post": {
+        "tags": [
+          "adehone-sharing"
+        ],
+        "operationId": "v1_skill_upload_finalize",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Upload reservation ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillUploadFinalizeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Skill version finalized"
+          },
+          "400": {
+            "description": "Archive verification failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Scheduled for Stage 2",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/adehone/skills/{id}/versions/{version_id}/key": {
+      "post": {
+        "tags": [
+          "adehone-sharing"
+        ],
+        "operationId": "v1_skill_version_key",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Skill package ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "Skill version ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Device-bound HPKE sealed content key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HpkeKeyDeliveryResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "User revoked or version blocked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Scheduled for Stage 2",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AdminLoginRequest": {
+        "type": "object",
+        "required": [
+          "loginId",
+          "password"
+        ],
+        "properties": {
+          "loginId": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          }
+        }
+      },
+      "AdminMeResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "loginId",
+          "name",
+          "roles",
+          "csrfToken"
+        ],
+        "properties": {
+          "csrfToken": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "loginId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApiAdminRole"
+            }
+          }
+        }
+      },
+      "AdminReauthRequest": {
+        "type": "object",
+        "required": [
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string"
+          }
+        }
+      },
+      "AdminStateTransitionRequest": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AdminSystemStatusResponse": {
+        "type": "object",
+        "required": [
+          "serverVersion",
+          "dbEngine",
+          "masterKeyKid",
+          "uptimeSeconds"
+        ],
+        "properties": {
+          "dbEngine": {
+            "type": "string"
+          },
+          "masterKeyKid": {
+            "type": "string"
+          },
+          "serverVersion": {
+            "type": "string"
+          },
+          "uptimeSeconds": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "AdminUserListItemDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "loginId",
+          "name",
+          "departmentId",
+          "status",
+          "version",
+          "createdAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string"
+          },
+          "departmentId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lastLoginAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "loginId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ApiUserStatus"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AdminUserListResponse": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminUserListItemDto"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "ApiAdminRole": {
+        "type": "string",
+        "enum": [
+          "SYSTEM_ADMIN",
+          "USER_ADMIN",
+          "SKILL_ADMIN",
+          "AUDITOR"
+        ]
+      },
+      "ApiUserStatus": {
+        "type": "string",
+        "enum": [
+          "PENDING",
+          "ACTIVE",
+          "REJECTED",
+          "REVOKED",
+          "DELETED"
+        ]
+      },
+      "ArtifactCreateRequest": {
+        "type": "object",
+        "required": [
+          "content",
+          "contentType",
+          "fileName"
+        ],
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "ArtifactMetadataDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "ownerId",
+          "fileName",
+          "contentType",
+          "revision",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "contentType": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "ownerId": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "type": "string",
+            "nullable": true
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        }
+      },
+      "ArtifactUpdateRequest": {
+        "type": "object",
+        "required": [
+          "expectedRevision",
+          "content",
+          "contentType",
+          "fileName"
+        ],
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "expectedRevision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "AuthLoginResponse": {
+        "type": "object",
+        "required": [
+          "session",
+          "user",
+          "deviceId",
+          "lease"
+        ],
+        "properties": {
+          "deviceId": {
+            "type": "string"
+          },
+          "lease": {
+            "$ref": "#/components/schemas/SignedLeaseDto"
+          },
+          "session": {
+            "$ref": "#/components/schemas/SessionDto"
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserSummaryDto"
+          }
+        }
+      },
+      "BulkApproveItemDto": {
+        "type": "object",
+        "required": [
+          "userId",
+          "version"
+        ],
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "BulkApproveRequest": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BulkApproveItemDto"
+            }
+          }
+        }
+      },
+      "BulkApproveResponse": {
+        "type": "object",
+        "required": [
+          "results"
+        ],
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BulkApproveResultItemDto"
+            }
+          }
+        }
+      },
+      "BulkApproveResultItemDto": {
+        "type": "object",
+        "required": [
+          "userId",
+          "ok"
+        ],
+        "properties": {
+          "errorCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "userId": {
+            "type": "string"
+          }
+        }
+      },
+      "DepartmentDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "active"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "DeviceRegistrationDto": {
+        "type": "object",
+        "required": [
+          "name",
+          "os",
+          "appVersion",
+          "publicKey"
+        ],
+        "properties": {
+          "appVersion": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "os": {
+            "type": "string"
+          },
+          "publicKey": {
+            "type": "string"
+          }
+        }
+      },
+      "ErrorBody": {
+        "type": "object",
+        "description": "Unified error response payload shared across `/v1/adehone/*` and `/admin/api/*`.",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "details": {
+            "nullable": true
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "HealthResponse": {
+        "type": "object",
+        "required": [
+          "status",
+          "version"
+        ],
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "HpkeKeyDeliveryResponse": {
+        "type": "object",
+        "required": [
+          "encappedKeyB64",
+          "ciphertextB64"
+        ],
+        "properties": {
+          "ciphertextB64": {
+            "type": "string"
+          },
+          "encappedKeyB64": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          }
+        }
+      },
+      "LoginRequest": {
+        "type": "object",
+        "required": [
+          "loginId",
+          "password",
+          "device"
+        ],
+        "properties": {
+          "device": {
+            "$ref": "#/components/schemas/DeviceRegistrationDto"
+          },
+          "loginId": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          }
+        }
+      },
+      "PasswordChangeRequest": {
+        "type": "object",
+        "required": [
+          "currentPassword",
+          "newPassword"
+        ],
+        "properties": {
+          "currentPassword": {
+            "type": "string"
+          },
+          "newPassword": {
+            "type": "string"
+          }
+        }
+      },
+      "PasswordPolicyDto": {
+        "type": "object",
+        "required": [
+          "minLength",
+          "maxLength",
+          "forbidLoginId"
+        ],
+        "properties": {
+          "forbidLoginId": {
+            "type": "boolean"
+          },
+          "maxLength": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "minLength": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "ReadyzResponse": {
+        "type": "object",
+        "required": [
+          "status",
+          "db",
+          "blobStore",
+          "masterKeyKid"
+        ],
+        "properties": {
+          "blobStore": {
+            "type": "string"
+          },
+          "db": {
+            "type": "string"
+          },
+          "masterKeyKid": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "RefreshRequest": {
+        "type": "object",
+        "required": [
+          "refreshToken"
+        ],
+        "properties": {
+          "refreshToken": {
+            "type": "string"
+          }
+        }
+      },
+      "RefreshResponse": {
+        "type": "object",
+        "required": [
+          "session"
+        ],
+        "properties": {
+          "session": {
+            "$ref": "#/components/schemas/SessionDto"
+          }
+        }
+      },
+      "SessionDto": {
+        "type": "object",
+        "required": [
+          "accessToken",
+          "refreshToken",
+          "expiresAt"
+        ],
+        "properties": {
+          "accessToken": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "refreshToken": {
+            "type": "string"
+          }
+        }
+      },
+      "SessionStatusRequest": {
+        "type": "object",
+        "required": [
+          "appVersion"
+        ],
+        "properties": {
+          "appVersion": {
+            "type": "string"
+          }
+        }
+      },
+      "SessionStatusResponse": {
+        "type": "object",
+        "required": [
+          "status",
+          "user",
+          "lease",
+          "nextCheckSeconds"
+        ],
+        "properties": {
+          "lease": {
+            "$ref": "#/components/schemas/SignedLeaseDto"
+          },
+          "nextCheckSeconds": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "status": {
+            "$ref": "#/components/schemas/ApiUserStatus"
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserSummaryDto"
+          }
+        }
+      },
+      "SignedLeaseDto": {
+        "type": "object",
+        "required": [
+          "payloadB64",
+          "signatureB64"
+        ],
+        "properties": {
+          "payloadB64": {
+            "type": "string"
+          },
+          "signatureB64": {
+            "type": "string"
+          }
+        }
+      },
+      "SignupAcceptedResponse": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/ApiUserStatus"
+          }
+        }
+      },
+      "SignupFormFieldDto": {
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "fieldType",
+          "required"
+        ],
+        "properties": {
+          "fieldType": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SignupFormResponse": {
+        "type": "object",
+        "required": [
+          "fields",
+          "departments",
+          "termsVersion",
+          "termsText",
+          "passwordPolicy"
+        ],
+        "properties": {
+          "departments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DepartmentDto"
+            }
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SignupFormFieldDto"
+            }
+          },
+          "passwordPolicy": {
+            "$ref": "#/components/schemas/PasswordPolicyDto"
+          },
+          "termsText": {
+            "type": "string"
+          },
+          "termsVersion": {
+            "type": "string"
+          }
+        }
+      },
+      "SignupRequest": {
+        "type": "object",
+        "required": [
+          "loginId",
+          "password",
+          "name",
+          "departmentId",
+          "purpose",
+          "termsVersion"
+        ],
+        "properties": {
+          "departmentId": {
+            "type": "string"
+          },
+          "extra": {
+            "nullable": true
+          },
+          "loginId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "termsVersion": {
+            "type": "string"
+          }
+        }
+      },
+      "SignupResubmitRequest": {
+        "type": "object",
+        "required": [
+          "loginId",
+          "currentPassword",
+          "name",
+          "departmentId",
+          "purpose",
+          "termsVersion"
+        ],
+        "properties": {
+          "currentPassword": {
+            "type": "string"
+          },
+          "departmentId": {
+            "type": "string"
+          },
+          "extra": {
+            "nullable": true
+          },
+          "loginId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "newPassword": {
+            "type": "string",
+            "nullable": true
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "termsVersion": {
+            "type": "string"
+          }
+        }
+      },
+      "SkillUploadFinalizeRequest": {
+        "type": "object",
+        "required": [
+          "archiveSha256",
+          "compressedBytes"
+        ],
+        "properties": {
+          "archiveSha256": {
+            "type": "string"
+          },
+          "compressedBytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "releaseNotes": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "SkillUploadReserveRequest": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "skillId": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "SkillUploadReserveResponse": {
+        "type": "object",
+        "required": [
+          "uploadId",
+          "skillId",
+          "versionId",
+          "expiresAt"
+        ],
+        "properties": {
+          "expiresAt": {
+            "type": "string"
+          },
+          "skillId": {
+            "type": "string"
+          },
+          "uploadId": {
+            "type": "string"
+          },
+          "versionId": {
+            "type": "string"
+          }
+        }
+      },
+      "UserSummaryDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "loginId",
+          "name",
+          "departmentId"
+        ],
+        "properties": {
+          "departmentId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "loginId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "ops",
+      "description": "Operational health & readiness endpoints"
+    },
+    {
+      "name": "adehone-auth",
+      "description": "Linked-edition signup, login, session, and lease API"
+    },
+    {
+      "name": "adehone-sharing",
+      "description": "Linked-edition encrypted skill & artifact sharing API"
+    },
+    {
+      "name": "admin-auth",
+      "description": "Admin console cookie+CSRF authentication API"
+    },
+    {
+      "name": "admin-users",
+      "description": "Admin console user approval & governance API"
+    },
+    {
+      "name": "admin-system",
+      "description": "Admin console system status API"
+    }
+  ]
+}

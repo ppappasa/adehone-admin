@@ -2,18 +2,18 @@
 
 > This registry answers: What tests exist? Which rules require protection? Where is the evidence?
 > Aggregate assets by module or workflow rather than mirroring every test function. Test code is executable truth; this document stores only indexes, assessments, and evidence.
-> Status: **Pre-Stage 0 initial skeleton** (repository currently contains design documentation only; no production or test code exists yet).
+> Status: **Stage 0 complete** (Cargo workspace, Orca bundle v1 verifier + 13 fixtures, `crypto` primitives, `storage` SQLite WAL + blob store, `domain` state machine/RBAC guards, `utoipa` OpenAPI contract, HTTP contract test harness, and React/Vite console skeleton with generated TS types & CSP verification).
 
 ## 1. Test Entry Points
 
 | Execution group | Command | When to run | External dependencies |
 |---|---|---|---|
-| Default server tests | `TODO: cargo test --workspace` | Before each commit / CI | None (in-memory/tempdir SQLite) |
-| Static & security checks | `TODO: cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo audit` | Before each commit / CI | RustSec advisory DB |
-| Contract validation | `TODO: cargo run -p api --bin export-openapi -- --check contract/openapi.json` | Contract changes / CI | None |
-| Consumer contract tests (console) | `TODO: npm --prefix console run typecheck && npm --prefix console test` | Console or contract changes / CI | None (contract-valid fixtures) |
-| Provider contract tests | `TODO: cargo test --test contract` | Server or contract changes / CI | None (local test server + SQLite tempdir) |
-| Specialized E2E / CSP check | `TODO: npm --prefix console run build && <csp-and-e2e-command>` | Critical path or pre-release | Built Rust binary + embedded console |
+| Default server tests | `cargo test --workspace` | Before each commit / CI | None (in-memory/tempdir SQLite) |
+| Static & lint checks | `cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings` | Before each commit / CI | None |
+| Contract validation | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` | Contract changes / CI | None |
+| Consumer contract tests (console) | `npm --prefix console run generate:api-types && npm --prefix console run typecheck && npm --prefix console test` | Console or contract changes / CI | None |
+| Provider contract tests | `cargo test -p adehone-contract-tests` | Server or contract changes / CI | None (local `127.0.0.1:0` server + SQLite tempdir) |
+| Console production build & CSP check | `npm --prefix console run build && npm --prefix console run check:csp` | Critical path or pre-release | None |
 
 ## 2. Test Asset Map
 
@@ -22,23 +22,24 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 
 | Module or workflow | Level | Purpose | Execution group | External dependencies | Test location | Assessment |
 |---|---|---|---|---|---|---|
-| Stage 0: `skill-package` Orca bundle verifier | unit, contract | rule protection, specialized protection | Default server tests | `contract/` Orca fixtures | `TODO: server/crates/skill-package/` | missing |
-| Stage 0: OpenAPI spec & test client harness | contract | critical path | Contract validation, Provider contract tests | None | `TODO: tests/contract/` | missing |
-| Stage 1: `account` state machine & RBAC guards | unit, integration | rule protection | Default server tests | SQLite tempdir | `TODO: server/crates/domain/` | missing |
-| Stage 1: Auth, session rotation, lease, admin cookie/CSRF | integration, contract | rule protection, critical path | Provider contract tests | SQLite tempdir | `TODO: tests/contract/` | missing |
-| Stage 1: Admin console (users, approvals, audit) | integration, E2E | critical path | Consumer contract tests, Specialized E2E | Built binary (E2E) | `TODO: console/` | missing |
-| Stage 2: `crypto` AES-GCM, KEK wrap, HPKE, Ed25519 | unit | rule protection, specialized protection | Default server tests | None | `TODO: server/crates/crypto/` | missing |
+| Stage 0: `skill-package` Orca bundle verifier | unit, contract | rule protection, specialized protection | Default server tests | `contract/fixtures/skill-package/` | `server/crates/skill-package/tests/verifier_tests.rs` | required |
+| Stage 0: OpenAPI spec & test client harness | contract | critical path | Contract validation, Provider contract tests | None | `tests/contract/tests/contract_suite.rs` | required |
+| Stage 0: `storage` SQLite WAL & `LocalFsBlobStore` | integration | rule protection | Default server tests | SQLite + tempdir | `server/crates/storage/src/lib.rs` | required |
+| Stage 0–1: `domain` state machine & RBAC guards | unit | rule protection | Default server tests | None | `server/crates/domain/src/lib.rs` | required |
+| Stage 1: Auth, session rotation, lease, admin cookie/CSRF HTTP API | integration, contract | rule protection, critical path | Provider contract tests | SQLite tempdir | `TODO: tests/contract/` | missing |
+| Stage 0–1: Admin console (XSS/CSRF/CSP + Stage 1 screens) | unit, smoke | critical path, specialized protection | Consumer contract tests, Console production build & CSP check | None | `console/src/App.test.tsx`, `console/scripts/check-csp.mjs` | required |
+| Stage 2: `crypto` AES-GCM, KEK wrap, HPKE, Ed25519, Argon2id | unit | rule protection, specialized protection | Default server tests | None | `server/crates/crypto/src/lib.rs` | required |
 | Stage 2–3: Skill upload, encrypted storage, key delivery, blocking | integration, contract | critical path, rule protection | Provider contract tests | SQLite + blob tempdir | `TODO: tests/contract/` | missing |
 | Stage 4: Artifact CRUD, revision binding, encrypted delivery | integration, contract | critical path, rule protection | Provider contract tests | SQLite + blob tempdir | `TODO: tests/contract/` | missing |
-| Stage 5: Single-binary smoke, CSP, backup/restore | smoke, E2E | critical path, specialized protection | Specialized E2E | Linux / container env | `TODO: tests/e2e/` | missing |
+| Stage 5: Single-binary smoke, embedded console, backup/restore | smoke, E2E | critical path, specialized protection | Console production build & CSP check | Linux / container env | `TODO: tests/e2e/` | missing |
 
 ## 3. Cross-Boundary Contract Evidence
 
 | Interface or message boundary | Single contract source | Contract validation | Consumer evidence | Provider evidence | Integration evidence | Assessment |
 |---|---|---|---|---|---|---|
-| Linked-edition HTTP API (`/v1/adehone/*`) | `TODO: contract/openapi.json` | `TODO` | `TODO: tests/contract/` test client | `TODO: serialized JSON validation` | `TODO: Stage 1–4 flows` | missing |
-| Admin console HTTP API (`/admin/api/*`) | `TODO: contract/openapi.json` | `TODO` | `TODO: console/` generated TS types + tests | `TODO: serialized JSON validation` | `TODO: console E2E against Rust binary` | missing |
-| Orca skill bundle v1 archive contract | `TODO: contract/fixtures/skill-package/` (from `adehone` `2f7e86d8e2`) | `TODO` | `TODO: Orca fixture generator manifest` | `TODO: cargo test -p skill-package` | `TODO: upload-finalize test` | missing |
+| Linked-edition HTTP API (`/v1/adehone/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `tests/contract/` test client (`cargo test -p adehone-contract-tests`, exit 0) | `tests/contract/tests/contract_suite.rs` (exit 0, Stage 0 ops/error paths) | Stage 1–4 endpoints pending | in progress |
+| Admin console HTTP API (`/admin/api/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `npm --prefix console run generate:api-types && typecheck && test` (exit 0) | `tests/contract/tests/contract_suite.rs` (exit 0) | Stage 1 admin flows pending | in progress |
+| Orca skill bundle v1 archive contract | `contract/fixtures/skill-package/expected.json` (`contract/generate-fixtures.mjs`) | `node contract/generate-fixtures.mjs` (exit 0, 13 fixtures) | Node.js fixture generator (UTF-16 sort + JSON digest) | `cargo test -p adehone-skill-package` (exit 0, 33 passed) | Stage 2 upload-finalize pending | covered (unit/contract) |
 
 ## 4. Required Test Points
 
@@ -46,44 +47,44 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 
 ### TEST-PKG-001 — Orca Bundle Reference Fixture Parity
 
-- State: missing
+- State: covered
 - Purpose: rule protection, critical path
 - Source: `docs/architecture.md` §4.5, §9 Stage 0
-- Representative input: Valid and invalid bundle `.tar.gz` fixtures generated by Orca (`2f7e86d8e2`), including UTF-16 path ordering, CRLF/BOM `identitySha256`, executable flags, binary classification, and strict manifest fields
-- Observable expectation: Rust verifier accepts every valid fixture with identical computed `digest`/`bundleDigest` and rejects every invalid fixture (order, checksum, trailing data, extra manifest field, OS metadata, traversal, Windows reserved names)
+- Representative input: 13 valid and invalid `.tar.gz` fixtures in `contract/fixtures/skill-package/` (UTF-16 vs UTF-8 path ordering, CRLF+BOM `identitySha256`, executable raw hash, binary NUL classification, strict manifest schema, symlink, checksum, trailing data, OS metadata, traversal, Windows reserved names, case collision)
+- Observable expectation: Rust verifier accepts valid bundle with identical `digest`/`bundleDigest`/`archiveSha256` and rejects every invalid fixture with the exact structured error variant; reservation mismatch is rejected
 - Level: unit, contract
 - Execution group: Default server tests
 - Boundary: Pure in-memory Rust verifier against committed reference fixtures; no disk extraction
-- Test file: TODO
-- Test node: TODO
-- Command: TODO
-- Evidence: TODO
+- Test file: `server/crates/skill-package/tests/verifier_tests.rs`
+- Test node: `verifies_all_orca_reference_fixtures`, `verifies_reservation_match_and_rejects_mismatch`, `utf16_ordering_matches_javascript`
+- Command: `cargo test -p adehone-skill-package`
+- Evidence: Exit 0 — 33 passed, 0 failed (2026-12-01)
 
 ### TEST-PKG-002 — Archive Resource & Zip-Bomb Limits
 
-- State: missing
+- State: in progress
 - Purpose: specialized protection
 - Source: `docs/architecture.md` §4.5, `docs/content-sharing.md` §3
-- Representative input: Highly compressible gzip exceeding 40 MiB expanded tar limit, >40 MiB compressed payload, >512 files, >16 path depth, >4 MiB single file, and concurrent uploads exceeding semaphore limit
-- Observable expectation: Decompression aborts immediately at 40 MiB boundary without allocating unbounded memory; oversized requests fail with documented 4xx error codes
+- Representative input: `invalid-zip-bomb.tar.gz` (41 KiB gzip expanding >40 MiB), paths deeper than 16 segments (`proptest`), overlong IDs (`proptest`); HTTP upload concurrency semaphore tested in Stage 2
+- Observable expectation: Decompression aborts immediately at 40 MiB boundary with `ExpandedTooLarge`; path depth >16 rejected
 - Level: unit, integration
 - Execution group: Default server tests
-- Boundary: Real gzip/tar parser and upload handler with bounded memory/semaphore
-- Test file: TODO
-- Test node: TODO
-- Command: TODO
-- Evidence: TODO
+- Boundary: Real gzip/tar parser (`invalid-zip-bomb.tar.gz`) + property tests; HTTP upload handler semaphore pending Stage 2
+- Test file: `server/crates/skill-package/tests/verifier_tests.rs`
+- Test node: `verifies_all_orca_reference_fixtures` (`invalid-zip-bomb.tar.gz`), `rejects_paths_deeper_than_16`
+- Command: `cargo test -p adehone-skill-package`
+- Evidence: Exit 0 — bounded decompression and path depth verified; HTTP concurrency semaphore pending Stage 2
 
 ### TEST-API-001 — Unified OpenAPI Contract & Error Shape
 
-- State: missing
+- State: covered
 - Purpose: rule protection, critical path
 - Source: `docs/architecture.md` §4.4, `docs/user-approval.md` §6, `docs/content-sharing.md` §3
-- Single contract source: `TODO: contract/openapi.json`
-- Observable expectation: Committed OpenAPI spec matches `utoipa` output with zero diff; console TS types compile cleanly; all `/v1/adehone/*` and `/admin/api/*` error responses serialize `{code, message, details?}` without leaking secrets or internal errors
-- Consumer command and evidence: TODO
-- Provider command and evidence: TODO
-- Integration command and evidence: TODO
+- Single contract source: `contract/openapi.json`
+- Observable expectation: Committed OpenAPI spec matches `utoipa` output with zero diff; console TS types compile cleanly; `/healthz`, `/readyz`, 404, and 501 responses serialize `{code, message}` with CSP & `nosniff` headers and no legacy `/v1/skill-packages/*` routes
+- Consumer command and evidence: `npm --prefix console run generate:api-types && npm --prefix console run typecheck && npm --prefix console test` — exit 0 (2 passed)
+- Provider command and evidence: `cargo test -p adehone-contract-tests && cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` — exit 0 (3 passed)
+- Integration command and evidence: Live `127.0.0.1:0` HTTP server verified via `adehone-contract-tests` (`TestServer`/`TestClient`)
 - Unverified boundaries: Future linked desktop edition client (not yet implemented)
 
 ### TEST-AUTH-001 — Unapproved Accounts Never Receive Tokens
@@ -208,18 +209,18 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 
 ### TEST-CRYPTO-001 — Envelope Encryption, AAD Binding & HPKE Roundtrip
 
-- State: missing
+- State: covered
 - Purpose: rule protection, specialized protection
 - Source: `docs/content-sharing.md` §4
-- Representative input: Encrypt content with AES-256-GCM + target AAD, wrap content key under master key (`kid`), deliver via HPKE X25519 to device public key; attempt decryption with tampered ciphertext, swapped target ID/version AAD, or wrong device key
+- Representative input: Encrypt content with AES-256-GCM + target AAD, wrap content key under master key (`kid`), rotate master key ring, deliver via HPKE X25519 to device public key, sign/verify Ed25519 lease, hash/verify Argon2id password; attempt decryption with tampered ciphertext, swapped target ID/version AAD, or wrong device key
 - Observable expectation: Valid roundtrip recovers exact plaintext; any tamper, AAD swap, or wrong key fails authentication; `kid` rotation unwraps keys under previous master key
 - Level: unit
 - Execution group: Default server tests
-- Boundary: Real `crates/crypto` implementation
-- Test file: TODO
-- Test node: TODO
-- Command: TODO
-- Evidence: TODO
+- Boundary: Real `server/crates/crypto` implementation
+- Test file: `server/crates/crypto/src/lib.rs`
+- Test node: `tests::envelope_encryption_aad_binding_and_hpke_roundtrip`, `tests::ed25519_lease_sign_and_verify`, `tests::argon2id_and_hmac_work`
+- Command: `cargo test -p adehone-crypto`
+- Evidence: Exit 0 — 3 passed, 0 failed (2026-12-01)
 
 ### TEST-SKILL-001 — Encrypted Skill Publish, No Plaintext on Disk & Idempotency
 
@@ -268,18 +269,18 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 
 ### TEST-UI-001 — Console CSP Compliance & XSS Plaintext Rendering
 
-- State: missing
+- State: in progress
 - Purpose: specialized protection
 - Source: `docs/architecture.md` §4.3, §4.6, `docs/user-approval.md` §11
-- Representative input: Production `console/dist/index.html` served by Rust binary; signup/skill payloads containing `<script>alert(1)</script>` and HTML tags rendered in pending approval list, user detail, and skill file viewer
-- Observable expectation: Built HTML contains zero inline `<script>` tags and zero external CDN/font URLs; response headers enforce `script-src 'self'`; untrusted payloads render strictly as inert text
-- Level: E2E, smoke
-- Execution group: Specialized E2E
-- Boundary: Real Rust binary serving embedded Vite production bundle
-- Test file: TODO
-- Test node: TODO
-- Command: TODO
-- Evidence: TODO
+- Representative input: Production `console/dist/index.html` + CSS bundle; untrusted `<script>alert("xss")</script><img ...>` rendered in `App`; CSRF header check in `AdminApiClient`
+- Observable expectation: Built HTML contains zero inline `<script>` tags and zero external CDN/font URLs; untrusted payloads render strictly as inert text; Rust server sends `script-src 'self'` CSP header
+- Level: unit, smoke
+- Execution group: Console production build & CSP check
+- Boundary: Vitest jsdom + Vite production bundle + `console/scripts/check-csp.mjs` (full embedded-binary E2E with Radix/sonner `style-src` check scheduled for Stage 1)
+- Test file: `console/src/App.test.tsx`, `console/scripts/check-csp.mjs`
+- Test node: `Console security invariants`
+- Command: `npm --prefix console test && npm --prefix console run build && npm --prefix console run check:csp`
+- Evidence: Exit 0 — 2 passed, CSP verification OK (2026-12-01)
 
 ## 5. Manual Verification Exits
 
@@ -295,11 +296,9 @@ Use only when automation is genuinely unavailable.
 
 | Priority | TEST-ID or asset | Gap | Next action | State |
 |---|---|---|---|---|
-| P0 | `TEST-PKG-001`, `TEST-PKG-002` | Stage 0 prerequisite: no workspace or Orca reference fixtures yet | Generate fixtures from `adehone` `2f7e86d8e2` into `contract/fixtures/` and scaffold `crates/skill-package` | missing |
-| P0 | `TEST-API-001` | No `contract/openapi.json` or test client harness yet | Initialize Cargo workspace (`server/`) and `utoipa` OpenAPI export + diff check | missing |
-| P1 | `TEST-AUTH-001`..`TEST-AUTH-008` | Stage 1 auth/approval/RBAC acceptance criteria not yet implemented | Implement Stage 1 crates (`domain`, `storage`, `api`) with TDD against `tests/contract/` | missing |
-| P1 | `TEST-UI-001` | Console Vite build and CSP (`style-src` with Radix/sonner) unverified | Scaffold `console/`, port adehone tokens/primitives, verify production bundle CSP | missing |
-| P2 | `TEST-CRYPTO-001`, `TEST-SKILL-001`, `TEST-SKILL-002`, `TEST-ART-001` | Stage 2–4 sharing/crypto features scheduled after Stage 1 | Implement after Stage 1 sign-off | missing |
+| P0 | `TEST-AUTH-001`..`TEST-AUTH-008` | Stage 1 HTTP handlers for signup, approval, login, refresh rotation, lease, admin cookie/CSRF not yet implemented | Implement Stage 1 handlers in `domain`, `storage`, `api` against `tests/contract/` | missing |
+| P1 | `TEST-UI-001` | Embedded console E2E and Radix/sonner runtime `<style>` CSP audit pending Stage 1 UI screens | Port adehone UI primitives + Korean IME into `console/` and verify `style-src` on production build | in progress |
+| P2 | `TEST-PKG-002`, `TEST-SKILL-001`, `TEST-SKILL-002`, `TEST-ART-001` | Stage 2–4 sharing HTTP handlers (upload semaphore, encrypted publish, key delivery, blocking, artifacts) scheduled after Stage 1 | Implement after Stage 1 sign-off | missing |
 
 ## 7. Maintenance Triggers
 

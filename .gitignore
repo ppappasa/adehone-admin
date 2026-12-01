@@ -1,0 +1,24 @@
+# Rust
+/server/target/
+**/target/
+**/*.rs.bk
+
+# Node / Console
+/console/node_modules/
+/console/dist/
+npm-debug.log*
+
+# Local databases & runtime files
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+._*
+.env
+.env.local

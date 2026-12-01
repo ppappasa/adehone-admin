@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "fixtures": [
+    {
+      "filename": "valid-multi-skill.tar.gz",
+      "expectValid": true,
+      "packageId": "pkg_01JADEHONE001",
+      "versionId": "ver_01JADEHONE001",
+      "bundleName": "corp.dev-tools",
+      "bundleDigest": "3395dcd26630e922111e561b048d5cec7751dbbdbb834f578883562bc17ce367",
+      "archiveSha256": "2fe9865ed15033e912fbc395ad8f8464c99866a565ca2dd26fd1640c5271fb60",
+      "skillDigests": {
+        "alpha-helper": "c8ea2ae805fda0ad1849a0040f83e70f53ca54f05fed4d706d038f8d5fd44425",
+        "beta-lint": "31be91ce601cc6a2d22968f6a8ca04703a1c6105bff0e2c91987f3df658573ae"
+      }
+    },
+    {
+      "filename": "invalid-entry-order.tar.gz",
+      "expectValid": false,
+      "expectedError": "EntryOrderMismatch"
+    },
+    {
+      "filename": "invalid-extra-manifest-field.tar.gz",
+      "expectValid": false,
+      "expectedError": "InvalidManifestJson"
+    },
+    {
+      "filename": "invalid-tar-checksum.tar.gz",
+      "expectValid": false,
+      "expectedError": "TarChecksumMismatch"
+    },
+    {
+      "filename": "invalid-symlink.tar.gz",
+      "expectValid": false,
+      "expectedError": "NonRegularEntry"
+    },
+    {
+      "filename": "invalid-trailing-data.tar.gz",
+      "expectValid": false,
+      "expectedError": "TrailingTarData"
+    },
+    {
+      "filename": "invalid-os-metadata.tar.gz",
+      "expectValid": false,
+      "expectedError": "ForbiddenOsMetadata"
+    },
+    {
+      "filename": "invalid-path-traversal.tar.gz",
+      "expectValid": false,
+      "expectedError": "InvalidPath"
+    },
+    {
+      "filename": "invalid-skill-md-mismatch.tar.gz",
+      "expectValid": false,
+      "expectedError": "InvalidSkillMdFrontmatter"
+    },
+    {
+      "filename": "invalid-utf8-sort-order.tar.gz",
+      "expectValid": false,
+      "expectedError": "FilesNotSorted"
+    },
+    {
+      "filename": "invalid-windows-reserved.tar.gz",
+      "expectValid": false,
+      "expectedError": "InvalidPath"
+    },
+    {
+      "filename": "invalid-case-collision.tar.gz",
+      "expectValid": false,
+      "expectedError": "CaseInsensitiveDuplicatePath"
+    },
+    {
+      "filename": "invalid-zip-bomb.tar.gz",
+      "expectValid": false,
+      "expectedError": "ExpandedTooLarge"
+    }
+  ]
+}

@@ -1,0 +1,68 @@
+[workspace]
+resolver = "2"
+members = [
+    "server/crates/skill-package",
+    "server/crates/crypto",
+    "server/crates/storage",
+    "server/crates/domain",
+    "server/crates/api",
+    "tests/contract",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+license = "MIT"
+
+[workspace.dependencies]
+# Serialization & errors
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "1.0"
+anyhow = "1.0"
+
+# Async & web
+tokio = { version = "1.39", features = ["macros", "rt-multi-thread", "sync", "time", "signal", "net"] }
+axum = "0.7"
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["trace", "limit", "set-header"] }
+http = "1.1"
+http-body-util = "0.1"
+hyper-util = { version = "0.1", features = ["client", "client-legacy", "http1", "tokio"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+
+# OpenAPI
+utoipa = { version = "4.2", features = ["axum_extras"] }
+
+# Storage
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
+
+# Archive & hashing
+flate2 = "1.0"
+sha2 = "0.10"
+hex = "0.4"
+unicode-normalization = "0.1"
+
+# Crypto
+aes-gcm = "0.10"
+ed25519-dalek = { version = "2.1", features = ["rand_core"] }
+hpke = { version = "0.12", features = ["x25519", "std"] }
+argon2 = "0.5"
+hmac = "0.12"
+zeroize = { version = "1.8", features = ["derive"] }
+rand = "0.8"
+base64 = "0.22"
+
+# Testing
+proptest = "1.5"
+rstest = "0.22"
+tempfile = "3.12"
+
+# Internal crates
+adehone-skill-package = { path = "server/crates/skill-package" }
+adehone-crypto = { path = "server/crates/crypto" }
+adehone-storage = { path = "server/crates/storage" }
+adehone-domain = { path = "server/crates/domain" }
+adehone-api = { path = "server/crates/api" }
