@@ -1,42 +1,40 @@
 # 스킬·아티팩트 공유 설계
 
-전체 구조는 [architecture.md](architecture.md), 사용자 승인은 [user-approval.md](user-approval.md), 참고한 기존 Orca 계약은 [skill-sharing-api.md](skill-sharing-api.md)를 본다.
+전체 구조는 [architecture.md](architecture.md), 사용자 승인은 [user-approval.md](user-approval.md)를 본다.
 
-표기: **[코드]** adehone `develop` `2f7e86d8e2` 코드로 확인 · **[제안]** 새로 정하는 것 · **[미검증]** 구현 전에 확인이 필요한 것
+대상은 **추후 개발할 adehone 서버 연계 버전**(이하 "연계 버전")이다. 현재의 로컬 버전에는 스킬·아티팩트 공유를 제공하지 않는다.
+
+표기: **[제안]** 새로 정하는 것 · **[미검증]** 구현 전에 확인이 필요한 것
 
 ## 1. 원칙
 
-1. adehone 전용 메뉴, 전용 클라이언트 모듈, 전용 API를 새로 만든다. 기존 Orca 공유 코드는 수정하지 않고 숨긴다.
-2. 기존 코드 중 부작용이 없는 라이브러리(패키지 포맷, 아카이브 생성·검증)는 가져다 쓴다.
-3. 공유된 스킬·아티팩트는 서버와 PC에 암호화해 보관하고, adehone이 사용할 때만 복호화한다.
+1. 공유 기능은 연계 버전에만 둔다. 서버의 API 계약이 기준이며 연계 버전이 이를 구현한다.
+2. 스킬 패키지는 Orca의 번들 형식을 그대로 쓴다([architecture.md](architecture.md) 4.5).
+3. 공유된 스킬·아티팩트는 서버와 PC에 암호화해 보관하고, 연계 버전이 사용할 때만 복호화한다.
 4. 모든 공유 API는 로그인과 `ACTIVE` 상태가 필요하다.
 
-## 2. 클라이언트 메뉴
+## 2. 연계 버전의 메뉴
 
-### 새 메뉴 [제안]
-
-| 메뉴 | 기능 |
+| 메뉴 [제안] | 기능 |
 |---|---|
-| adehone 스킬 | 사내 스킬 검색, 상세·스크립트 검토, 설치·제거, 게시, 내 게시물·링크 관리 |
-| adehone 아티팩트 | 목록, 게시·수정·삭제, 앱 안에서 열람 |
+| 스킬 | 사내 스킬 검색, 상세·스크립트 검토, 설치·제거, 게시, 내 게시물·링크 관리 |
+| 아티팩트 | 목록, 게시·수정·삭제, 앱 안에서 열람 |
 
-새 코드는 별도 디렉터리에 두고, 기존 파일 수정은 메뉴 등록과 숨김에 필요한 곳으로 한정한다.
+### 파생할 때 제거할 Orca 공유 기능 (참고)
 
-### 기존 메뉴 숨김 [코드: 위치]
+연계 버전을 현재 코드에서 파생한다면(D15), 아래 Orca 공유 진입점은 숨기는 것이 아니라 **포함하지 않는다.** 남기면 사내 콘텐츠를 외부 호스트로 보낼 경로가 생긴다.
 
-| 진입점 | 위치 | 처리 [제안] |
-|---|---|---|
-| 설정 > Share Skills, Artifacts | `settings/navigation/settings-navigation-workflow-sections.ts` (`share-skills`, `artifacts`) | 항목 제외 |
-| 사이드바 Artifacts | `sidebar/chrome/SidebarNav.tsx` (`showArtifactsButton`) | 숨김 |
-| App Rail Artifacts | `app-rail/app-rail-layout.ts` | 제외 |
-| Skills 화면의 공유·링크 설치·공유 링크 보기 | `skills/SkillsPage.tsx` | 공유 기능만 숨김. 로컬 스킬 목록은 유지(D12) |
-| CLI `artifacts share` 등, `skills share` | `src/cli/specs/artifacts.ts`, `skills.ts` | **실행 차단** |
-| 스킬 공유 딥링크 | `src/main/startup/open-routing/orca-deep-link-url.ts` | 처리하지 않음 |
-| 봇 공유 링크 | `src/main/bots/sharing/bot-share-client.ts` | 숨김·차단 (같은 Orca 클라우드 설정을 사용) |
+| 진입점 | 현재 코드의 위치 (`2f7e86d8e2`) |
+|---|---|
+| 설정 > Share Skills, Artifacts | `settings/navigation/settings-navigation-workflow-sections.ts` (`share-skills`, `artifacts`) |
+| 사이드바 Artifacts | `sidebar/chrome/SidebarNav.tsx` (`showArtifactsButton`) |
+| App Rail Artifacts | `app-rail/app-rail-layout.ts` |
+| Skills 화면의 공유·링크 설치·공유 링크 보기 | `skills/SkillsPage.tsx` |
+| CLI `artifacts share` 등, `skills share` | `src/cli/specs/artifacts.ts`, `skills.ts` |
+| 스킬 공유 딥링크 | `src/main/startup/open-routing/orca-deep-link-url.ts` |
+| 봇 공유 링크 | `src/main/bots/sharing/bot-share-client.ts` |
 
-- 화면 경로는 `src/renderer/src/components/` 기준이다.
-- **메뉴만 숨기면 CLI와 딥링크로 기존 기능이 실행될 수 있으므로 실행 경로도 차단한다.** adehone 로그인은 기존 세션 저장소를 재사용하므로, 기존 기능이 관리자 서버 토큰을 `--api-url`로 지정한 Orca 호스트에 보낼 가능성이 있다. [미검증]
-- 전체 진입점 목록은 구현 시 다시 점검한다.
+- 화면 경로는 `src/renderer/src/components/` 기준이다. 전체 목록은 구현 시 다시 점검한다.
 
 ## 3. API [제안]
 
@@ -44,13 +42,15 @@
 
 ### 스킬
 
+API의 "스킬"은 번들 하나(스킬 1개 이상)다. `{id}`는 매니페스트의 `packageId`다.
+
 | 메서드 · 경로 | 기능 |
 |---|---|
 | GET `/skills?q=&cursor=` | 카탈로그·검색 |
 | GET `/skills/{id}` | 상세, 버전, 매니페스트 |
-| POST `/skills/uploads` (멱등키) | `{name, expectedArchiveSha256, expectedCompressedBytes}` → 업로드 ID |
-| PUT `/skills/uploads/{id}/content` | 아카이브 전송 |
-| POST `/skills/uploads/{id}/finalize` (멱등키) | 재검증, 암호화, 버전 확정 |
+| POST `/skills/uploads` (멱등키) | `{skillId?, name}` → `{uploadId, skillId, versionId, expiresAt}`. 이름과 ID를 예약. `skillId`를 보내면 새 버전 |
+| PUT `/skills/uploads/{id}/content` | 발급받은 ID로 만든 아카이브 전송. 받는 즉시 암호화해 임시 보관 |
+| POST `/skills/uploads/{id}/finalize` (멱등키) | `{archiveSha256, compressedBytes, releaseNotes}` → 재검증, 버전 확정 |
 | GET `/skills/{id}/versions/{versionId}/content` | **암호화된** 아카이브 |
 | POST `/skills/{id}/versions/{versionId}/key` | 요청 기기 전용으로 감싼 콘텐츠 키 |
 | POST `/skills/{id}/shares` (멱등키) | 링크 발급 |
@@ -67,12 +67,14 @@
 | GET `/artifacts/{id}/content` | **암호화된** 콘텐츠 |
 | POST `/artifacts/{id}/key` | 요청 기기 전용으로 감싼 콘텐츠 키 |
 
-기존 계약에서 가져오는 규칙:
-- ID는 `^[A-Za-z0-9_-]{1,128}$`, 이름 규칙과 크기 제한은 [skill-sharing-api.md](skill-sharing-api.md) 5장과 같다.
-- 이미 있는 packageId에 버전을 추가할 때는 소유자를 확인한다.
+공통 규칙:
+- ID는 서버가 발급하며 `^[A-Za-z0-9_-]{1,128}$` 형식이다. 이름 규칙, 크기 제한, 검증 항목은 [architecture.md](architecture.md) 4.5.
+- 업로드 예약은 30분 뒤 만료되며 이름 예약과 임시 보관분을 삭제한다.
+- finalize는 매니페스트의 `packageId`, `versionId`, `bundleName`이 예약한 값과 같은지 확인한다.
+- 기존 스킬에 버전을 추가할 때는 소유자를 확인한다.
 - 같은 멱등키의 재시도는 같은 결과, 본문이 다르면 409.
 - 아티팩트는 `text/html`, `text/markdown`, 최대 10 MiB.
-- 소유권은 로그인 계정으로 판단하므로 edit token은 두지 않는다.
+- 소유권은 로그인 계정으로 판단한다.
 
 ## 4. 암호화
 
@@ -92,7 +94,7 @@
 게시   PC ──TLS──▶ 서버: 메모리에서 검증 → 콘텐츠 키로 암호화 → 암호문만 저장
 받기   PC ◀──────  암호문 + (ACTIVE 사용자·차단되지 않은 버전일 때) 기기용 콘텐츠 키
 보관   PC: 암호문과 감싼 키만 저장
-사용   adehone 메인 프로세스가 복호화 → 해시·매니페스트 검증 → 사용 → 평문 삭제
+사용   연계 버전의 메인 프로세스가 복호화 → 해시·매니페스트 검증 → 사용 → 평문 삭제
 ```
 
 - 종단 간 암호화는 하지 않는다. 서버가 아카이브를 재검증하고 관리자가 스크립트를 검토해야 하기 때문이다.
@@ -114,11 +116,11 @@
 
 ### 보호 범위
 
-| 막을 수 있는 것 | 막을 수 없는 것 |
-|---|---|
+| 막을 수 있는 것                          | 막을 수 없는 것                       |
+| ---------------------------------- | ------------------------------- |
 | 서버 디스크·파일 저장소·백업 유출(마스터 키가 분리된 경우) | 승인된 사용자가 사용 중인 평문을 복사하거나 화면을 캡처 |
-| PC에 보관된 파일 복사 | 에이전트가 읽은 내용을 다른 파일에 남김 |
-| 미승인·철회 사용자의 새 접근 | 에이전트가 스킬·아티팩트 내용을 LLM 제공사로 전송 |
-| 차단된 버전의 다음 사용(온라인 확인 이후) | 수정된 adehone 빌드의 키·평문 추출 |
+| PC에 보관된 파일 복사                      | 에이전트가 읽은 내용을 다른 파일에 남김          |
+| 미승인·철회 사용자의 새 접근                   | 에이전트가 스킬·아티팩트 내용을 LLM 제공사로 전송   |
+| 차단된 버전의 다음 사용(온라인 확인 이후)           | 수정된 연계 버전 빌드의 키·평문 추출           |
 
 게시자 PC에 있는 원본 파일은 암호화 대상이 아니다. 오프라인 PC에서는 차단·철회가 허가증 만료 때까지 늦어질 수 있다.
