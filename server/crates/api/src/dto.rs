@@ -657,3 +657,151 @@ pub struct AdminSystemStatusResponse {
     pub master_key_kid: String,
     pub uptime_seconds: u64,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ApiSkillStatus {
+    Active,
+    Deleted,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ApiSkillVersionStatus {
+    Active,
+    Blocked,
+}
+
+/// Effective share link state evaluated with the server clock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ApiSkillShareState {
+    Active,
+    Expired,
+    Revoked,
+    SkillDeleted,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSkillSummaryDto {
+    pub id: String,
+    pub name: String,
+    pub owner_id: String,
+    pub owner_login_id: String,
+    pub owner_name: String,
+    pub owner_status: ApiUserStatus,
+    pub status: ApiSkillStatus,
+    /// Optimistic lock counter for owner change and deletion.
+    pub version: i64,
+    pub version_count: i64,
+    pub blocked_version_count: i64,
+    pub created_at: String,
+    #[serde(default)]
+    pub deleted_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSkillListResponse {
+    pub items: Vec<AdminSkillSummaryDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSkillFileDto {
+    pub path: String,
+    pub size: u64,
+    pub executable: bool,
+    /// `text` or `binary`.
+    pub classification: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminBundledSkillDto {
+    pub name: String,
+    pub description: String,
+    pub files: Vec<AdminSkillFileDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSkillVersionDto {
+    pub id: String,
+    pub status: ApiSkillVersionStatus,
+    /// Optimistic lock counter for block and unblock.
+    pub version: i64,
+    #[serde(default)]
+    pub block_reason: Option<String>,
+    pub bundle_digest: String,
+    pub archive_sha256: String,
+    pub compressed_bytes: u64,
+    pub description: String,
+    pub skills: Vec<AdminBundledSkillDto>,
+    #[serde(default)]
+    pub release_notes: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSkillShareDto {
+    pub id: String,
+    pub skill_id: String,
+    pub skill_name: String,
+    #[serde(default)]
+    pub pinned_version_id: Option<String>,
+    pub created_by: String,
+    pub created_by_login_id: String,
+    pub state: ApiSkillShareState,
+    /// Optimistic lock counter for revocation.
+    pub version: i64,
+    #[serde(default)]
+    pub expires_at: Option<String>,
+    #[serde(default)]
+    pub revoked_at: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSkillShareListResponse {
+    pub items: Vec<AdminSkillShareDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSkillDetailResponse {
+    pub skill: AdminSkillSummaryDto,
+    pub versions: Vec<AdminSkillVersionDto>,
+    pub shares: Vec<AdminSkillShareDto>,
+}
+
+/// Plaintext of one bundled file. Every successful response is audit logged.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSkillFileContentResponse {
+    pub skill_name: String,
+    pub path: String,
+    pub size: u64,
+    pub executable: bool,
+    /// `text` or `binary`.
+    pub classification: String,
+    pub sha256: String,
+    /// Absent for binary files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSkillOwnerUpdateRequest {
+    pub version: i64,
+    /// Login ID of the new owner, who must be an `ACTIVE` user.
+    pub owner_login_id: String,
+}

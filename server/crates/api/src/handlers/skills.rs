@@ -782,6 +782,12 @@ pub async fn v1_skill_upload_finalize(
                     "Only the skill owner can publish a new version",
                 ));
             }
+            // A new version invalidates admin owner/delete decisions made on the older state.
+            sqlx::query("UPDATE skills SET version = version + 1 WHERE id = ?")
+                .bind(&skill_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(|_| ApiError::internal("bump skill version"))?;
         }
         None => {
             let insert_skill = sqlx::query(
@@ -1418,7 +1424,7 @@ pub async fn v1_skill_share_revoke(
         ));
     }
 
-    sqlx::query("UPDATE skill_shares SET revoked_at = ? WHERE id = ?")
+    sqlx::query("UPDATE skill_shares SET revoked_at = ?, version = version + 1 WHERE id = ?")
         .bind(&now_iso)
         .bind(&share_id)
         .execute(&mut *tx)
@@ -1487,14 +1493,16 @@ pub async fn v1_skill_delete(
         ));
     }
 
-    sqlx::query("UPDATE skills SET status = 'DELETED', deleted_at = ? WHERE id = ?")
-        .bind(&now_iso)
-        .bind(&skill_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(|_| ApiError::internal("soft delete skill"))?;
+    sqlx::query(
+        "UPDATE skills SET status = 'DELETED', deleted_at = ?, version = version + 1 WHERE id = ?",
+    )
+    .bind(&now_iso)
+    .bind(&skill_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("soft delete skill"))?;
 
-    sqlx::query("UPDATE skill_shares SET revoked_at = ? WHERE skill_id = ? AND revoked_at IS NULL")
+    sqlx::query("UPDATE skill_shares SET revoked_at = ?, version = version + 1 WHERE skill_id = ? AND revoked_at IS NULL")
         .bind(&now_iso)
         .bind(&skill_id)
         .execute(&mut *tx)

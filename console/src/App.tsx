@@ -5,8 +5,10 @@ import {
   ClipboardCopy,
   FileClock,
   KeyRound,
+  Link2,
   LogOut,
   Moon,
+  Package,
   RefreshCw,
   Search,
   Settings,
@@ -29,8 +31,24 @@ import {
 } from "./lib/api-client";
 import { isImeComposing } from "./lib/ime";
 import { ActionConfirmModal } from "./components/ActionConfirmModal";
+import { ShareLinksPanel } from "./components/ShareLinksPanel";
+import { SkillsPanel } from "./components/SkillsPanel";
 
-type NavTab = "pending" | "users" | "departments" | "settings" | "audit";
+type NavTab = "pending" | "users" | "departments" | "skills" | "shares" | "settings" | "audit";
+
+const USER_ROLES: ApiAdminRole[] = ["SYSTEM_ADMIN", "USER_ADMIN"];
+const SKILL_ROLES: ApiAdminRole[] = ["SYSTEM_ADMIN", "SKILL_ADMIN"];
+
+// Menu visibility only (docs/user-approval.md §9); the server enforces every permission.
+const NAV_ITEMS = [
+  { id: "pending", label: "승인 대기", Icon: UserCheck, roles: USER_ROLES },
+  { id: "users", label: "사용자", Icon: Users, roles: USER_ROLES },
+  { id: "departments", label: "부서", Icon: Building2, roles: USER_ROLES },
+  { id: "skills", label: "스킬", Icon: Package, roles: SKILL_ROLES },
+  { id: "shares", label: "공유 링크", Icon: Link2, roles: SKILL_ROLES },
+  { id: "settings", label: "설정", Icon: Settings, roles: ["SYSTEM_ADMIN"] },
+  { id: "audit", label: "감사 로그", Icon: FileClock, roles: ["SYSTEM_ADMIN", "AUDITOR"] },
+] as const satisfies readonly { id: NavTab; roles: readonly ApiAdminRole[]; [key: string]: unknown }[];
 
 export interface AppProps {
   client?: AdminApiClient;
@@ -51,7 +69,7 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loggingIn, setLoggingIn] = useState(false);
 
-  const [tab, setTab] = useState<NavTab>("pending");
+  const [selectedTab, setTab] = useState<NavTab>("pending");
   const [notice, setNotice] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
@@ -70,6 +88,13 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
     null
   );
   const [busyAction, setBusyAction] = useState(false);
+
+  const navItems = NAV_ITEMS.filter((item) =>
+    item.roles.some((role) => admin?.roles.includes(role))
+  );
+  const tab: NavTab = navItems.some((item) => item.id === selectedTab)
+    ? selectedTab
+    : (navItems[0]?.id ?? selectedTab);
 
   // Modal state
   const [modalAction, setModalAction] = useState<
@@ -383,15 +408,7 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
               <span>adehone-admin</span>
             </div>
             <nav aria-label="관리 메뉴" className="flex items-center gap-1 text-sm">
-              {(
-                [
-                  ["pending", "승인 대기", UserCheck],
-                  ["users", "사용자", Users],
-                  ["departments", "부서", Building2],
-                  ["settings", "설정", Settings],
-                  ["audit", "감사 로그", FileClock],
-                ] as const
-              ).map(([id, label, Icon]) => (
+              {navItems.map(({ id, label, Icon }) => (
                 <button
                   key={id}
                   type="button"
@@ -814,6 +831,14 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
               ))}
             </div>
           </section>
+        )}
+
+        {tab === "skills" && (
+          <SkillsPanel api={api} onNotice={setNotice} onError={setErrorBanner} />
+        )}
+
+        {tab === "shares" && (
+          <ShareLinksPanel api={api} onNotice={setNotice} onError={setErrorBanner} />
         )}
 
         {tab === "settings" && settings && (

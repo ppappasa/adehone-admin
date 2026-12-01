@@ -1136,7 +1136,7 @@ pub async fn admin_user_delete(
                     "Asset transfer target must be an ACTIVE user",
                 ));
             }
-            sqlx::query("UPDATE skills SET owner_id = ? WHERE owner_id = ? AND deleted_at IS NULL")
+            sqlx::query("UPDATE skills SET owner_id = ?, version = version + 1 WHERE owner_id = ? AND deleted_at IS NULL")
                 .bind(transfer_to)
                 .bind(&user_id)
                 .execute(&mut *tx)
@@ -1153,7 +1153,17 @@ pub async fn admin_user_delete(
         }
         AssetDisposition::Dispose => {
             sqlx::query(
-                "UPDATE skills SET status = 'DELETED', deleted_at = ? WHERE owner_id = ? AND deleted_at IS NULL",
+                r#"UPDATE skill_shares SET revoked_at = ?, version = version + 1
+                   WHERE revoked_at IS NULL
+                     AND skill_id IN (SELECT id FROM skills WHERE owner_id = ? AND deleted_at IS NULL)"#,
+            )
+            .bind(&now_iso)
+            .bind(&user_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal("revoke shares of disposed skills"))?;
+            sqlx::query(
+                "UPDATE skills SET status = 'DELETED', deleted_at = ?, version = version + 1 WHERE owner_id = ? AND deleted_at IS NULL",
             )
             .bind(&now_iso)
             .bind(&user_id)

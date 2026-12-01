@@ -19,7 +19,7 @@ use tower_http::set_header::SetResponseHeaderLayer;
 
 use crate::dto::{HealthResponse, ReadyzResponse};
 use crate::error::ApiError;
-use crate::handlers::{admin, sharing_stubs, skills, user_auth};
+use crate::handlers::{admin, admin_skills, sharing_stubs, skills, user_auth};
 pub use crate::state::{bootstrap_system_admin, AppState};
 
 pub const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -168,6 +168,36 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route(
             "/admin/api/settings",
             get(admin::admin_settings_get).put(admin::admin_settings_update),
+        )
+        // Admin Console Skill Governance API (Stage 3)
+        .route("/admin/api/skills", get(admin_skills::admin_skills_list))
+        .route(
+            "/admin/api/skills/:id",
+            get(admin_skills::admin_skill_detail).delete(admin_skills::admin_skill_delete),
+        )
+        .route(
+            "/admin/api/skills/:id/owner",
+            patch(admin_skills::admin_skill_owner_update),
+        )
+        .route(
+            "/admin/api/skills/:id/versions/:version_id/files",
+            get(admin_skills::admin_skill_version_file),
+        )
+        .route(
+            "/admin/api/skills/:id/versions/:version_id/block",
+            post(admin_skills::admin_skill_version_block),
+        )
+        .route(
+            "/admin/api/skills/:id/versions/:version_id/unblock",
+            post(admin_skills::admin_skill_version_unblock),
+        )
+        .route(
+            "/admin/api/skill-shares",
+            get(admin_skills::admin_skill_shares_list),
+        )
+        .route(
+            "/admin/api/skill-shares/:share_id",
+            delete(admin_skills::admin_skill_share_revoke),
         )
         .route("/admin/api/audit-logs", get(admin::admin_audit_logs_list))
         .route("/admin/api/system/status", get(admin::admin_system_status))

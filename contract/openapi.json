@@ -346,6 +346,766 @@
         }
       }
     },
+    "/admin/api/skill-shares": {
+      "get": {
+        "tags": [
+          "admin-skills"
+        ],
+        "summary": "Lists share links across all skills, newest first.",
+        "operationId": "admin_skill_shares_list",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from `nextCursor`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated share links",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSkillShareListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin login required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin or SkillAdmin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/skill-shares/{share_id}": {
+      "delete": {
+        "tags": [
+          "admin-skills"
+        ],
+        "summary": "Revokes a share link.",
+        "operationId": "admin_skill_share_revoke",
+        "parameters": [
+          {
+            "name": "share_id",
+            "in": "path",
+            "description": "Share link ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminStateTransitionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Share link revoked"
+          },
+          "400": {
+            "description": "Missing reason",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin login required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden or CSRF failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Share link not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict or already revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/skills": {
+      "get": {
+        "tags": [
+          "admin-skills"
+        ],
+        "summary": "Lists skills, newest first.",
+        "operationId": "admin_skills_list",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Case-insensitive bundle name search",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "`ACTIVE` or `DELETED`; all when omitted",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from `nextCursor`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated skill list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSkillListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filter or cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin login required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin or SkillAdmin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/skills/{id}": {
+      "get": {
+        "tags": [
+          "admin-skills"
+        ],
+        "summary": "Returns a skill with its versions, bundled file inventory, and share links (no file contents).",
+        "operationId": "admin_skill_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Skill package ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Skill detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSkillDetailResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin login required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin or SkillAdmin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Skill not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "admin-skills"
+        ],
+        "summary": "Soft-deletes a skill and revokes its share links. Requires recent password re-authentication.",
+        "operationId": "admin_skill_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Skill package ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminStateTransitionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Skill deleted"
+          },
+          "400": {
+            "description": "Missing reason",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin login required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden, CSRF failure, or reauth required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Skill not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/skills/{id}/owner": {
+      "patch": {
+        "tags": [
+          "admin-skills"
+        ],
+        "summary": "Transfers a skill to another `ACTIVE` user.",
+        "operationId": "admin_skill_owner_update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Skill package ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminSkillOwnerUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Owner changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSkillDetailResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Target is not an ACTIVE user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin login required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden or CSRF failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Skill not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/skills/{id}/versions/{version_id}/block": {
+      "post": {
+        "tags": [
+          "admin-skills"
+        ],
+        "summary": "Blocks a version: new downloads, key issuance, and pinned share resolution are denied.",
+        "operationId": "admin_skill_version_block",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Skill package ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "Skill version ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminStateTransitionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Version blocked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSkillDetailResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing reason",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin login required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden or CSRF failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Skill or version not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict or already blocked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/skills/{id}/versions/{version_id}/files": {
+      "get": {
+        "tags": [
+          "admin-skills"
+        ],
+        "summary": "Decrypts one bundled file in memory and returns its plaintext. The view is audit logged",
+        "description": "before any plaintext leaves the server.",
+        "operationId": "admin_skill_version_file",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Skill package ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "Skill version ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "skill",
+            "in": "query",
+            "description": "Bundled skill name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "description": "File path relative to the bundled skill",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "File content (`Cache-Control: no-store`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSkillFileContentResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing `skill` or `path`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin login required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin or SkillAdmin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Skill, version, or file not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/skills/{id}/versions/{version_id}/unblock": {
+      "post": {
+        "tags": [
+          "admin-skills"
+        ],
+        "summary": "Restores a blocked version.",
+        "operationId": "admin_skill_version_unblock",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Skill package ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "Skill version ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminStateTransitionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Version unblocked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSkillDetailResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin login required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden or CSRF failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Skill or version not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict or not blocked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/api/system/status": {
       "get": {
         "tags": [
@@ -2310,6 +3070,28 @@
   },
   "components": {
     "schemas": {
+      "AdminBundledSkillDto": {
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "files"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminSkillFileDto"
+            }
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "AdminLoginRequest": {
         "type": "object",
         "required": [
@@ -2469,6 +3251,320 @@
           "version": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "AdminSkillDetailResponse": {
+        "type": "object",
+        "required": [
+          "skill",
+          "versions",
+          "shares"
+        ],
+        "properties": {
+          "shares": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminSkillShareDto"
+            }
+          },
+          "skill": {
+            "$ref": "#/components/schemas/AdminSkillSummaryDto"
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminSkillVersionDto"
+            }
+          }
+        }
+      },
+      "AdminSkillFileContentResponse": {
+        "type": "object",
+        "description": "Plaintext of one bundled file. Every successful response is audit logged.",
+        "required": [
+          "skillName",
+          "path",
+          "size",
+          "executable",
+          "classification",
+          "sha256"
+        ],
+        "properties": {
+          "classification": {
+            "type": "string",
+            "description": "`text` or `binary`."
+          },
+          "content": {
+            "type": "string",
+            "description": "Absent for binary files.",
+            "nullable": true
+          },
+          "executable": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "skillName": {
+            "type": "string"
+          }
+        }
+      },
+      "AdminSkillFileDto": {
+        "type": "object",
+        "required": [
+          "path",
+          "size",
+          "executable",
+          "classification"
+        ],
+        "properties": {
+          "classification": {
+            "type": "string",
+            "description": "`text` or `binary`."
+          },
+          "executable": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "AdminSkillListResponse": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminSkillSummaryDto"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "AdminSkillOwnerUpdateRequest": {
+        "type": "object",
+        "required": [
+          "version",
+          "ownerLoginId"
+        ],
+        "properties": {
+          "ownerLoginId": {
+            "type": "string",
+            "description": "Login ID of the new owner, who must be an `ACTIVE` user."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AdminSkillShareDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "skillId",
+          "skillName",
+          "createdBy",
+          "createdByLoginId",
+          "state",
+          "version",
+          "createdAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string"
+          },
+          "createdBy": {
+            "type": "string"
+          },
+          "createdByLoginId": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "id": {
+            "type": "string"
+          },
+          "pinnedVersionId": {
+            "type": "string",
+            "nullable": true
+          },
+          "revokedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "skillId": {
+            "type": "string"
+          },
+          "skillName": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ApiSkillShareState"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Optimistic lock counter for revocation."
+          }
+        }
+      },
+      "AdminSkillShareListResponse": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminSkillShareDto"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "AdminSkillSummaryDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "ownerId",
+          "ownerLoginId",
+          "ownerName",
+          "ownerStatus",
+          "status",
+          "version",
+          "versionCount",
+          "blockedVersionCount",
+          "createdAt"
+        ],
+        "properties": {
+          "blockedVersionCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "deletedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ownerId": {
+            "type": "string"
+          },
+          "ownerLoginId": {
+            "type": "string"
+          },
+          "ownerName": {
+            "type": "string"
+          },
+          "ownerStatus": {
+            "$ref": "#/components/schemas/ApiUserStatus"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ApiSkillStatus"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Optimistic lock counter for owner change and deletion."
+          },
+          "versionCount": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AdminSkillVersionDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "version",
+          "bundleDigest",
+          "archiveSha256",
+          "compressedBytes",
+          "description",
+          "skills",
+          "createdAt"
+        ],
+        "properties": {
+          "archiveSha256": {
+            "type": "string"
+          },
+          "blockReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "bundleDigest": {
+            "type": "string"
+          },
+          "compressedBytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "releaseNotes": {
+            "type": "string",
+            "nullable": true
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminBundledSkillDto"
+            }
+          },
+          "status": {
+            "$ref": "#/components/schemas/ApiSkillVersionStatus"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Optimistic lock counter for block and unblock."
           }
         }
       },
@@ -2732,6 +3828,30 @@
           "USER_ADMIN",
           "SKILL_ADMIN",
           "AUDITOR"
+        ]
+      },
+      "ApiSkillShareState": {
+        "type": "string",
+        "description": "Effective share link state evaluated with the server clock.",
+        "enum": [
+          "ACTIVE",
+          "EXPIRED",
+          "REVOKED",
+          "SKILL_DELETED"
+        ]
+      },
+      "ApiSkillStatus": {
+        "type": "string",
+        "enum": [
+          "ACTIVE",
+          "DELETED"
+        ]
+      },
+      "ApiSkillVersionStatus": {
+        "type": "string",
+        "enum": [
+          "ACTIVE",
+          "BLOCKED"
         ]
       },
       "ApiUserStatus": {
@@ -3868,6 +4988,10 @@
     {
       "name": "admin-users",
       "description": "Admin console user approval & governance API"
+    },
+    {
+      "name": "admin-skills",
+      "description": "Admin console skill inspection, version blocking & share link API"
     },
     {
       "name": "admin-system",

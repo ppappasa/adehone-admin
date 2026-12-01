@@ -19,6 +19,14 @@ export type AdminSettingsDto = components["schemas"]["AdminSettingsDto"];
 export type AdminSettingsUpdateRequest = components["schemas"]["AdminSettingsUpdateRequest"];
 export type AuditLogListResponse = components["schemas"]["AuditLogListResponse"];
 export type AdminSystemStatusResponse = components["schemas"]["AdminSystemStatusResponse"];
+export type AdminSkillSummaryDto = components["schemas"]["AdminSkillSummaryDto"];
+export type AdminSkillListResponse = components["schemas"]["AdminSkillListResponse"];
+export type AdminSkillDetailResponse = components["schemas"]["AdminSkillDetailResponse"];
+export type AdminSkillVersionDto = components["schemas"]["AdminSkillVersionDto"];
+export type AdminSkillShareDto = components["schemas"]["AdminSkillShareDto"];
+export type AdminSkillShareListResponse = components["schemas"]["AdminSkillShareListResponse"];
+export type AdminSkillFileContentResponse = components["schemas"]["AdminSkillFileContentResponse"];
+export type ApiSkillShareState = components["schemas"]["ApiSkillShareState"];
 
 export class ApiClientError extends Error {
   readonly status: number;
@@ -230,5 +238,76 @@ export class AdminApiClient {
 
   async getSystemStatus(): Promise<AdminSystemStatusResponse> {
     return this.request<AdminSystemStatusResponse>("GET", "/admin/api/system/status");
+  }
+
+  async listSkills(params: { q?: string; status?: string; cursor?: string } = {}): Promise<AdminSkillListResponse> {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set("q", params.q);
+    if (params.status) qs.set("status", params.status);
+    if (params.cursor) qs.set("cursor", params.cursor);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return this.request<AdminSkillListResponse>("GET", `/admin/api/skills${suffix}`);
+  }
+
+  async getSkillDetail(skillId: string): Promise<AdminSkillDetailResponse> {
+    return this.request<AdminSkillDetailResponse>("GET", `/admin/api/skills/${encodeURIComponent(skillId)}`);
+  }
+
+  async viewSkillFile(
+    skillId: string,
+    versionId: string,
+    skill: string,
+    path: string
+  ): Promise<AdminSkillFileContentResponse> {
+    const qs = new URLSearchParams({ skill, path });
+    return this.request<AdminSkillFileContentResponse>(
+      "GET",
+      `/admin/api/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/files?${qs.toString()}`
+    );
+  }
+
+  async setSkillVersionBlocked(
+    skillId: string,
+    versionId: string,
+    blocked: boolean,
+    version: number,
+    reason?: string
+  ): Promise<AdminSkillDetailResponse> {
+    return this.request<AdminSkillDetailResponse>(
+      "POST",
+      `/admin/api/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/${blocked ? "block" : "unblock"}`,
+      { version, reason: reason || undefined }
+    );
+  }
+
+  async changeSkillOwner(
+    skillId: string,
+    version: number,
+    ownerLoginId: string
+  ): Promise<AdminSkillDetailResponse> {
+    return this.request<AdminSkillDetailResponse>(
+      "PATCH",
+      `/admin/api/skills/${encodeURIComponent(skillId)}/owner`,
+      { version, ownerLoginId }
+    );
+  }
+
+  async deleteSkill(skillId: string, version: number, reason: string): Promise<void> {
+    await this.request<void>("DELETE", `/admin/api/skills/${encodeURIComponent(skillId)}`, {
+      version,
+      reason,
+    });
+  }
+
+  async listSkillShares(params: { cursor?: string } = {}): Promise<AdminSkillShareListResponse> {
+    const suffix = params.cursor ? `?cursor=${encodeURIComponent(params.cursor)}` : "";
+    return this.request<AdminSkillShareListResponse>("GET", `/admin/api/skill-shares${suffix}`);
+  }
+
+  async revokeSkillShare(shareId: string, version: number, reason: string): Promise<void> {
+    await this.request<void>("DELETE", `/admin/api/skill-shares/${encodeURIComponent(shareId)}`, {
+      version,
+      reason,
+    });
   }
 }

@@ -61,7 +61,16 @@ use crate::error::ErrorBody;
         crate::handlers::admin::admin_settings_get,
         crate::handlers::admin::admin_settings_update,
         crate::handlers::admin::admin_audit_logs_list,
-        crate::handlers::admin::admin_system_status
+        crate::handlers::admin::admin_system_status,
+        crate::handlers::admin_skills::admin_skills_list,
+        crate::handlers::admin_skills::admin_skill_detail,
+        crate::handlers::admin_skills::admin_skill_version_file,
+        crate::handlers::admin_skills::admin_skill_version_block,
+        crate::handlers::admin_skills::admin_skill_version_unblock,
+        crate::handlers::admin_skills::admin_skill_owner_update,
+        crate::handlers::admin_skills::admin_skill_delete,
+        crate::handlers::admin_skills::admin_skill_shares_list,
+        crate::handlers::admin_skills::admin_skill_share_revoke
     ),
     components(schemas(
         ErrorBody,
@@ -128,7 +137,20 @@ use crate::error::ErrorBody;
         AdminSettingsUpdateRequest,
         AuditLogItemDto,
         AuditLogListResponse,
-        AdminSystemStatusResponse
+        AdminSystemStatusResponse,
+        ApiSkillStatus,
+        ApiSkillVersionStatus,
+        ApiSkillShareState,
+        AdminSkillSummaryDto,
+        AdminSkillListResponse,
+        AdminSkillFileDto,
+        AdminBundledSkillDto,
+        AdminSkillVersionDto,
+        AdminSkillShareDto,
+        AdminSkillShareListResponse,
+        AdminSkillDetailResponse,
+        AdminSkillFileContentResponse,
+        AdminSkillOwnerUpdateRequest
     )),
     tags(
         (name = "ops", description = "Operational health & readiness endpoints"),
@@ -136,6 +158,7 @@ use crate::error::ErrorBody;
         (name = "adehone-sharing", description = "Linked-edition encrypted skill & artifact sharing API"),
         (name = "admin-auth", description = "Admin console cookie+CSRF authentication API"),
         (name = "admin-users", description = "Admin console user approval & governance API"),
+        (name = "admin-skills", description = "Admin console skill inspection, version blocking & share link API"),
         (name = "admin-system", description = "Admin console settings, audit logs & system status API")
     )
 )]

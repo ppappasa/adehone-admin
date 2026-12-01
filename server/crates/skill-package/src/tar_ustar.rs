@@ -1,6 +1,7 @@
 use std::io::Read;
 
 use flate2::read::GzDecoder;
+use zeroize::Zeroizing;
 
 use crate::error::SkillPackageError;
 use crate::limits::{MAX_COMPRESSED_BYTES, MAX_EXPANDED_TAR_BYTES};
@@ -12,7 +13,8 @@ const BLOCK_SIZE: usize = 512;
 pub struct TarFileEntry {
     pub path: String,
     pub executable: bool,
-    pub data: Vec<u8>,
+    /// Plaintext file bytes, wiped on drop.
+    pub data: Zeroizing<Vec<u8>>,
 }
 
 /// Decompresses a gzip stream in memory with strict compressed and expanded limits,
@@ -25,7 +27,7 @@ pub fn parse_gzip_ustar(compressed: &[u8]) -> Result<Vec<TarFileEntry>, SkillPac
         });
     }
 
-    let tar_bytes = decompress_gzip_bounded(compressed, MAX_EXPANDED_TAR_BYTES)?;
+    let tar_bytes = Zeroizing::new(decompress_gzip_bounded(compressed, MAX_EXPANDED_TAR_BYTES)?);
     parse_ustar_bytes(&tar_bytes)
 }
 
@@ -109,7 +111,7 @@ fn parse_ustar_bytes(tar: &[u8]) -> Result<Vec<TarFileEntry>, SkillPackageError>
         entries.push(TarFileEntry {
             path,
             executable: (mode & 0o111) != 0,
-            data: tar[data_start..data_end].to_vec(),
+            data: Zeroizing::new(tar[data_start..data_end].to_vec()),
         });
 
         offset = next_offset;

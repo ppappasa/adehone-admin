@@ -136,6 +136,146 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/api/skill-shares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lists share links across all skills, newest first. */
+        get: operations["admin_skill_shares_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/skill-shares/{share_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revokes a share link. */
+        delete: operations["admin_skill_share_revoke"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/skills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lists skills, newest first. */
+        get: operations["admin_skills_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/skills/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Returns a skill with its versions, bundled file inventory, and share links (no file contents). */
+        get: operations["admin_skill_detail"];
+        put?: never;
+        post?: never;
+        /** Soft-deletes a skill and revokes its share links. Requires recent password re-authentication. */
+        delete: operations["admin_skill_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/skills/{id}/owner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Transfers a skill to another `ACTIVE` user. */
+        patch: operations["admin_skill_owner_update"];
+        trace?: never;
+    };
+    "/admin/api/skills/{id}/versions/{version_id}/block": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Blocks a version: new downloads, key issuance, and pinned share resolution are denied. */
+        post: operations["admin_skill_version_block"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/skills/{id}/versions/{version_id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Decrypts one bundled file in memory and returns its plaintext. The view is audit logged
+         * @description before any plaintext leaves the server.
+         */
+        get: operations["admin_skill_version_file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/skills/{id}/versions/{version_id}/unblock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restores a blocked version. */
+        post: operations["admin_skill_version_unblock"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/api/system/status": {
         parameters: {
             query?: never;
@@ -790,6 +930,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AdminBundledSkillDto: {
+            description: string;
+            files: components["schemas"]["AdminSkillFileDto"][];
+            name: string;
+        };
         AdminLoginRequest: {
             loginId: string;
             password: string;
@@ -833,6 +978,101 @@ export interface components {
             termsText: string;
             termsVersion: string;
             /** Format: int64 */
+            version: number;
+        };
+        AdminSkillDetailResponse: {
+            shares: components["schemas"]["AdminSkillShareDto"][];
+            skill: components["schemas"]["AdminSkillSummaryDto"];
+            versions: components["schemas"]["AdminSkillVersionDto"][];
+        };
+        /** @description Plaintext of one bundled file. Every successful response is audit logged. */
+        AdminSkillFileContentResponse: {
+            /** @description `text` or `binary`. */
+            classification: string;
+            /** @description Absent for binary files. */
+            content?: string | null;
+            executable: boolean;
+            path: string;
+            sha256: string;
+            /** Format: int64 */
+            size: number;
+            skillName: string;
+        };
+        AdminSkillFileDto: {
+            /** @description `text` or `binary`. */
+            classification: string;
+            executable: boolean;
+            path: string;
+            /** Format: int64 */
+            size: number;
+        };
+        AdminSkillListResponse: {
+            items: components["schemas"]["AdminSkillSummaryDto"][];
+            nextCursor?: string | null;
+        };
+        AdminSkillOwnerUpdateRequest: {
+            /** @description Login ID of the new owner, who must be an `ACTIVE` user. */
+            ownerLoginId: string;
+            /** Format: int64 */
+            version: number;
+        };
+        AdminSkillShareDto: {
+            createdAt: string;
+            createdBy: string;
+            createdByLoginId: string;
+            expiresAt?: string | null;
+            id: string;
+            pinnedVersionId?: string | null;
+            revokedAt?: string | null;
+            skillId: string;
+            skillName: string;
+            state: components["schemas"]["ApiSkillShareState"];
+            /**
+             * Format: int64
+             * @description Optimistic lock counter for revocation.
+             */
+            version: number;
+        };
+        AdminSkillShareListResponse: {
+            items: components["schemas"]["AdminSkillShareDto"][];
+            nextCursor?: string | null;
+        };
+        AdminSkillSummaryDto: {
+            /** Format: int64 */
+            blockedVersionCount: number;
+            createdAt: string;
+            deletedAt?: string | null;
+            id: string;
+            name: string;
+            ownerId: string;
+            ownerLoginId: string;
+            ownerName: string;
+            ownerStatus: components["schemas"]["ApiUserStatus"];
+            status: components["schemas"]["ApiSkillStatus"];
+            /**
+             * Format: int64
+             * @description Optimistic lock counter for owner change and deletion.
+             */
+            version: number;
+            /** Format: int64 */
+            versionCount: number;
+        };
+        AdminSkillVersionDto: {
+            archiveSha256: string;
+            blockReason?: string | null;
+            bundleDigest: string;
+            /** Format: int64 */
+            compressedBytes: number;
+            createdAt: string;
+            description: string;
+            id: string;
+            releaseNotes?: string | null;
+            skills: components["schemas"]["AdminBundledSkillDto"][];
+            status: components["schemas"]["ApiSkillVersionStatus"];
+            /**
+             * Format: int64
+             * @description Optimistic lock counter for block and unblock.
+             */
             version: number;
         };
         AdminStateTransitionRequest: {
@@ -903,6 +1143,15 @@ export interface components {
         };
         /** @enum {string} */
         ApiAdminRole: "SYSTEM_ADMIN" | "USER_ADMIN" | "SKILL_ADMIN" | "AUDITOR";
+        /**
+         * @description Effective share link state evaluated with the server clock.
+         * @enum {string}
+         */
+        ApiSkillShareState: "ACTIVE" | "EXPIRED" | "REVOKED" | "SKILL_DELETED";
+        /** @enum {string} */
+        ApiSkillStatus: "ACTIVE" | "DELETED";
+        /** @enum {string} */
+        ApiSkillVersionStatus: "ACTIVE" | "BLOCKED";
         /** @enum {string} */
         ApiUserStatus: "PENDING" | "ACTIVE" | "REJECTED" | "REVOKED" | "DELETED";
         ArtifactCreateRequest: {
@@ -1495,6 +1744,577 @@ export interface operations {
                 };
             };
             /** @description Version conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_skill_shares_list: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from `nextCursor` */
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paginated share links */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSkillShareListResponse"];
+                };
+            };
+            /** @description Invalid cursor */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admin login required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin or SkillAdmin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_skill_share_revoke: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Share link ID */
+                share_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminStateTransitionRequest"];
+            };
+        };
+        responses: {
+            /** @description Share link revoked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing reason */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admin login required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden or CSRF failure */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Share link not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Version conflict or already revoked */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_skills_list: {
+        parameters: {
+            query?: {
+                /** @description Case-insensitive bundle name search */
+                q?: string | null;
+                /** @description `ACTIVE` or `DELETED`; all when omitted */
+                status?: string | null;
+                /** @description Opaque cursor from `nextCursor` */
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paginated skill list */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSkillListResponse"];
+                };
+            };
+            /** @description Invalid filter or cursor */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admin login required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin or SkillAdmin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_skill_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Skill package ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Skill detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSkillDetailResponse"];
+                };
+            };
+            /** @description Admin login required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin or SkillAdmin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Skill not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_skill_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Skill package ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminStateTransitionRequest"];
+            };
+        };
+        responses: {
+            /** @description Skill deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing reason */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admin login required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden, CSRF failure, or reauth required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Skill not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Version conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_skill_owner_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Skill package ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminSkillOwnerUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Owner changed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSkillDetailResponse"];
+                };
+            };
+            /** @description Target is not an ACTIVE user */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admin login required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden or CSRF failure */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Skill not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Version conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_skill_version_block: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Skill package ID */
+                id: string;
+                /** @description Skill version ID */
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminStateTransitionRequest"];
+            };
+        };
+        responses: {
+            /** @description Version blocked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSkillDetailResponse"];
+                };
+            };
+            /** @description Missing reason */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admin login required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden or CSRF failure */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Skill or version not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Version conflict or already blocked */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_skill_version_file: {
+        parameters: {
+            query: {
+                /** @description Bundled skill name */
+                skill: string;
+                /** @description File path relative to the bundled skill */
+                path: string;
+            };
+            header?: never;
+            path: {
+                /** @description Skill package ID */
+                id: string;
+                /** @description Skill version ID */
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description File content (`Cache-Control: no-store`) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSkillFileContentResponse"];
+                };
+            };
+            /** @description Missing `skill` or `path` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admin login required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin or SkillAdmin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Skill, version, or file not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_skill_version_unblock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Skill package ID */
+                id: string;
+                /** @description Skill version ID */
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminStateTransitionRequest"];
+            };
+        };
+        responses: {
+            /** @description Version unblocked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSkillDetailResponse"];
+                };
+            };
+            /** @description Admin login required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden or CSRF failure */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Skill or version not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Version conflict or not blocked */
             409: {
                 headers: {
                     [name: string]: unknown;

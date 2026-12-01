@@ -1,0 +1,964 @@
+//! Admin console skill governance (`/admin/api/skills*`, `/admin/api/skill-shares*`).
+//!
+//! Every handler requires `SystemAdmin` or `SkillAdmin`. Mutations claim the row's optimistic lock
+//! with their first statement, then validate and audit inside the same transaction.
+
+use std::sync::Arc;
+
+use adehone_crypto::{decrypt_content, skill_aad, WrappedKey};
+use adehone_domain::{format_unix_utc, validate_mandatory_reason, AdminRole, UserStatus};
+use adehone_skill_package::limits::SKILLS_PREFIX;
+use adehone_skill_package::tar_ustar::parse_gzip_ustar;
+use adehone_skill_package::{classify_bytes, sha256_hex, BundleManifest, FileClassification};
+use axum::extract::{Path, Query, State};
+use axum::http::header::CACHE_CONTROL;
+use axum::http::StatusCode;
+use axum::response::IntoResponse;
+use axum::Json;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64URL;
+use base64::Engine;
+use serde::Deserialize;
+use serde_json::json;
+use sqlx::{Sqlite, Transaction};
+
+use crate::auth_extractors::{record_audit_tx, AdminAuth};
+use crate::dto::*;
+use crate::error::ApiError;
+use crate::state::AppState;
+
+const PAGE_SIZE: usize = 50;
+
+fn require_skill_admin(admin: &AdminAuth) -> Result<(), ApiError> {
+    admin.require_role(&[AdminRole::SystemAdmin, AdminRole::SkillAdmin])
+}
+
+/// Keyset cursor over `(created_at, id)`, matching the `ORDER BY` of both list queries.
+fn encode_cursor(created_at: &str, id: &str) -> String {
+    B64URL.encode(format!("{created_at}\n{id}"))
+}
+
+fn decode_cursor(cursor: Option<&str>) -> Result<(Option<String>, Option<String>), ApiError> {
+    let Some(raw) = cursor.filter(|c| !c.is_empty()) else {
+        return Ok((None, None));
+    };
+    B64URL
+        .decode(raw)
+        .ok()
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .and_then(|text| {
+            let (created_at, id) = text.split_once('\n')?;
+            Some((Some(created_at.to_owned()), Some(id.to_owned())))
+        })
+        .ok_or_else(|| ApiError::bad_request("validation_error", "Invalid cursor"))
+}
+
+fn version_conflict() -> ApiError {
+    ApiError::conflict(
+        "version_conflict",
+        "Resource was modified concurrently; reload and retry",
+    )
+}
+
+#[derive(sqlx::FromRow)]
+struct SkillRow {
+    id: String,
+    name: String,
+    owner_id: String,
+    owner_login_id: String,
+    owner_name: String,
+    owner_status: String,
+    version: i64,
+    created_at: String,
+    deleted_at: Option<String>,
+    version_count: i64,
+    blocked_version_count: i64,
+}
+
+impl From<SkillRow> for AdminSkillSummaryDto {
+    fn from(row: SkillRow) -> Self {
+        Self {
+            id: row.id,
+            name: row.name,
+            owner_id: row.owner_id,
+            owner_login_id: row.owner_login_id,
+            owner_name: row.owner_name,
+            owner_status: UserStatus::from_db_str(&row.owner_status)
+                .unwrap_or(UserStatus::Deleted)
+                .into(),
+            status: if row.deleted_at.is_some() {
+                ApiSkillStatus::Deleted
+            } else {
+                ApiSkillStatus::Active
+            },
+            version: row.version,
+            version_count: row.version_count,
+            blocked_version_count: row.blocked_version_count,
+            created_at: row.created_at,
+            deleted_at: row.deleted_at,
+        }
+    }
+}
+
+const SKILL_SELECT: &str = r#"
+SELECT s.id, s.name, s.owner_id, u.login_id AS owner_login_id,
+       COALESCE(u.name, '') AS owner_name, u.status AS owner_status,
+       s.version, s.created_at, s.deleted_at,
+       (SELECT COUNT(*) FROM skill_versions v WHERE v.skill_id = s.id) AS version_count,
+       (SELECT COUNT(*) FROM skill_versions v
+         WHERE v.skill_id = s.id AND v.status = 'BLOCKED') AS blocked_version_count
+FROM skills s
+JOIN users u ON u.id = s.owner_id
+"#;
+
+#[derive(sqlx::FromRow)]
+struct ShareRow {
+    id: String,
+    skill_id: String,
+    skill_name: String,
+    skill_deleted_at: Option<String>,
+    pinned_version_id: Option<String>,
+    created_by: String,
+    created_by_login_id: String,
+    version: i64,
+    expires_at: Option<String>,
+    revoked_at: Option<String>,
+    created_at: String,
+}
+
+impl ShareRow {
+    fn into_dto(self, now_unix: i64) -> AdminSkillShareDto {
+        // `expires_at` is stored as Unix seconds; `revoked_at` is already formatted.
+        let expires_unix = self.expires_at.and_then(|s| s.parse::<i64>().ok());
+        let state = if self.revoked_at.is_some() {
+            ApiSkillShareState::Revoked
+        } else if self.skill_deleted_at.is_some() {
+            ApiSkillShareState::SkillDeleted
+        } else if expires_unix.is_some_and(|ts| ts <= now_unix) {
+            ApiSkillShareState::Expired
+        } else {
+            ApiSkillShareState::Active
+        };
+        AdminSkillShareDto {
+            id: self.id,
+            skill_id: self.skill_id,
+            skill_name: self.skill_name,
+            pinned_version_id: self.pinned_version_id,
+            created_by: self.created_by,
+            created_by_login_id: self.created_by_login_id,
+            state,
+            version: self.version,
+            expires_at: expires_unix.map(format_unix_utc),
+            revoked_at: self.revoked_at,
+            created_at: self.created_at,
+        }
+    }
+}
+
+const SHARE_SELECT: &str = r#"
+SELECT sh.id, sh.skill_id, s.name AS skill_name, s.deleted_at AS skill_deleted_at,
+       sh.pinned_version_id, sh.created_by, u.login_id AS created_by_login_id,
+       sh.version, sh.expires_at, sh.revoked_at, sh.created_at
+FROM skill_shares sh
+JOIN skills s ON s.id = sh.skill_id
+JOIN users u ON u.id = sh.created_by
+"#;
+
+#[derive(sqlx::FromRow)]
+struct VersionRow {
+    id: String,
+    status: String,
+    version: i64,
+    block_reason: Option<String>,
+    bundle_digest: String,
+    archive_sha256: String,
+    compressed_bytes: i64,
+    manifest_json: String,
+    release_notes: Option<String>,
+    created_at: String,
+}
+
+impl VersionRow {
+    fn into_dto(self) -> Result<AdminSkillVersionDto, ApiError> {
+        let manifest: BundleManifest = serde_json::from_str(&self.manifest_json)
+            .map_err(|_| ApiError::internal("parse stored manifest"))?;
+        let skills = manifest
+            .skills
+            .into_iter()
+            .map(|skill| AdminBundledSkillDto {
+                name: skill.name,
+                description: skill.description,
+                files: skill
+                    .files
+                    .into_iter()
+                    .map(|file| AdminSkillFileDto {
+                        path: file.path,
+                        size: file.size,
+                        executable: file.executable,
+                        classification: file.classification.as_str().to_owned(),
+                    })
+                    .collect(),
+            })
+            .collect();
+        Ok(AdminSkillVersionDto {
+            id: self.id,
+            // Anything other than ACTIVE is denied to apps, so report it as blocked.
+            status: if self.status == "ACTIVE" {
+                ApiSkillVersionStatus::Active
+            } else {
+                ApiSkillVersionStatus::Blocked
+            },
+            version: self.version,
+            block_reason: self.block_reason,
+            bundle_digest: self.bundle_digest,
+            archive_sha256: self.archive_sha256,
+            compressed_bytes: self.compressed_bytes.max(0) as u64,
+            description: manifest.description,
+            skills,
+            release_notes: self.release_notes,
+            created_at: self.created_at,
+        })
+    }
+}
+
+async fn load_skill_detail(
+    state: &AppState,
+    skill_id: &str,
+) -> Result<AdminSkillDetailResponse, ApiError> {
+    let skill = sqlx::query_as::<_, SkillRow>(&format!("{SKILL_SELECT} WHERE s.id = ?"))
+        .bind(skill_id)
+        .fetch_optional(&state.db)
+        .await
+        .map_err(|_| ApiError::internal("admin skill lookup"))?
+        .ok_or_else(ApiError::not_found)?;
+
+    let versions = sqlx::query_as::<_, VersionRow>(
+        r#"SELECT id, status, version, block_reason, bundle_digest, archive_sha256,
+                  compressed_bytes, manifest_json, release_notes, created_at
+           FROM skill_versions
+           WHERE skill_id = ?
+           ORDER BY created_at DESC, id DESC"#,
+    )
+    .bind(skill_id)
+    .fetch_all(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("admin skill versions"))?
+    .into_iter()
+    .map(VersionRow::into_dto)
+    .collect::<Result<Vec<_>, _>>()?;
+
+    let now_unix = state.clock.now_unix();
+    let shares = sqlx::query_as::<_, ShareRow>(&format!(
+        "{SHARE_SELECT} WHERE sh.skill_id = ? ORDER BY sh.created_at DESC, sh.id DESC"
+    ))
+    .bind(skill_id)
+    .fetch_all(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("admin skill shares"))?
+    .into_iter()
+    .map(|row| row.into_dto(now_unix))
+    .collect();
+
+    Ok(AdminSkillDetailResponse {
+        skill: skill.into(),
+        versions,
+        shares,
+    })
+}
+
+/// Takes the write lock on a non-deleted skill, failing on a stale `version`.
+/// Returns an error without side effects because the caller drops the transaction.
+async fn claim_skill_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    skill_id: &str,
+    version: i64,
+) -> Result<(), ApiError> {
+    let claimed = sqlx::query(
+        "UPDATE skills SET version = version + 1 WHERE id = ? AND version = ? AND deleted_at IS NULL",
+    )
+    .bind(skill_id)
+    .bind(version)
+    .execute(&mut **tx)
+    .await
+    .map_err(|_| ApiError::internal("claim skill"))?;
+    if claimed.rows_affected() == 1 {
+        return Ok(());
+    }
+    let exists =
+        sqlx::query_as::<_, (i64,)>("SELECT 1 FROM skills WHERE id = ? AND deleted_at IS NULL")
+            .bind(skill_id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(|_| ApiError::internal("diagnose skill claim"))?;
+    Err(if exists.is_some() {
+        version_conflict()
+    } else {
+        ApiError::not_found()
+    })
+}
+
+async fn set_version_blocked(
+    state: &AppState,
+    admin: &AdminAuth,
+    skill_id: &str,
+    version_id: &str,
+    req: AdminStateTransitionRequest,
+    block: bool,
+) -> Result<Json<AdminSkillDetailResponse>, ApiError> {
+    require_skill_admin(admin)?;
+    // Blocking needs a reason; unblocking records one only when supplied.
+    let reason = match req.reason.as_deref() {
+        None if !block => None,
+        other => Some(validate_mandatory_reason(other)?),
+    };
+    let (from, to, action) = if block {
+        ("ACTIVE", "BLOCKED", "skill.version_block")
+    } else {
+        ("BLOCKED", "ACTIVE", "skill.version_unblock")
+    };
+    let now_unix = state.clock.now_unix();
+
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("begin version status tx"))?;
+
+    let claimed = sqlx::query(
+        r#"UPDATE skill_versions SET version = version + 1
+           WHERE id = ? AND skill_id = ? AND version = ?
+             AND EXISTS (SELECT 1 FROM skills s WHERE s.id = ? AND s.deleted_at IS NULL)"#,
+    )
+    .bind(version_id)
+    .bind(skill_id)
+    .bind(req.version)
+    .bind(skill_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("claim skill version"))?;
+
+    let current = sqlx::query_as::<_, (String,)>(
+        r#"SELECT v.status FROM skill_versions v
+           JOIN skills s ON s.id = v.skill_id
+           WHERE v.id = ? AND v.skill_id = ? AND s.deleted_at IS NULL"#,
+    )
+    .bind(version_id)
+    .bind(skill_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("lookup skill version status"))?;
+
+    let Some((status,)) = current else {
+        return Err(ApiError::not_found());
+    };
+    if claimed.rows_affected() == 0 {
+        return Err(version_conflict());
+    }
+    if status != from {
+        return Err(ApiError::conflict(
+            "invalid_status_transition",
+            format!("Skill version is not {from}"),
+        ));
+    }
+
+    sqlx::query("UPDATE skill_versions SET status = ?, block_reason = ? WHERE id = ?")
+        .bind(to)
+        .bind(if block { reason.as_deref() } else { None })
+        .bind(version_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("update skill version status"))?;
+
+    record_audit_tx(
+        &mut tx,
+        now_unix,
+        Some(&admin.user_id),
+        action,
+        "skill_version",
+        Some(version_id),
+        None,
+        "SUCCESS",
+        Some(&json!({ "skillId": skill_id, "reason": reason })),
+    )
+    .await?;
+
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("commit version status"))?;
+
+    load_skill_detail(state, skill_id).await.map(Json)
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AdminSkillsQuery {
+    pub q: Option<String>,
+    pub status: Option<String>,
+    pub cursor: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AdminSkillFileQuery {
+    pub skill: Option<String>,
+    pub path: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AdminSharesQuery {
+    pub cursor: Option<String>,
+}
+
+/// Lists skills, newest first.
+#[utoipa::path(
+    get,
+    path = "/admin/api/skills",
+    tag = "admin-skills",
+    params(
+        ("q" = Option<String>, Query, description = "Case-insensitive bundle name search"),
+        ("status" = Option<String>, Query, description = "`ACTIVE` or `DELETED`; all when omitted"),
+        ("cursor" = Option<String>, Query, description = "Opaque cursor from `nextCursor`")
+    ),
+    responses(
+        (status = 200, description = "Paginated skill list", body = AdminSkillListResponse),
+        (status = 400, description = "Invalid filter or cursor", body = ErrorBody),
+        (status = 401, description = "Admin login required", body = ErrorBody),
+        (status = 403, description = "Requires SystemAdmin or SkillAdmin", body = ErrorBody)
+    )
+)]
+pub async fn admin_skills_list(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+    Query(query): Query<AdminSkillsQuery>,
+) -> Result<Json<AdminSkillListResponse>, ApiError> {
+    require_skill_admin(&admin)?;
+    let status = query.status.as_deref().filter(|s| !s.is_empty());
+    if !matches!(status, None | Some("ACTIVE" | "DELETED")) {
+        return Err(ApiError::bad_request(
+            "validation_error",
+            "status must be ACTIVE or DELETED",
+        ));
+    }
+    let q_like = query
+        .q
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| format!("%{}%", s.to_ascii_lowercase()));
+    let (after_created, after_id) = decode_cursor(query.cursor.as_deref())?;
+
+    let mut rows = sqlx::query_as::<_, SkillRow>(&format!(
+        r#"{SKILL_SELECT}
+           WHERE (?1 IS NULL OR LOWER(s.name) LIKE ?1)
+             AND (?2 IS NULL
+                  OR (?2 = 'ACTIVE' AND s.deleted_at IS NULL)
+                  OR (?2 = 'DELETED' AND s.deleted_at IS NOT NULL))
+             AND (?3 IS NULL OR s.created_at < ?3 OR (s.created_at = ?3 AND s.id < ?4))
+           ORDER BY s.created_at DESC, s.id DESC
+           LIMIT 51"#
+    ))
+    .bind(&q_like)
+    .bind(status)
+    .bind(&after_created)
+    .bind(&after_id)
+    .fetch_all(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("admin list skills"))?;
+
+    let has_more = rows.len() > PAGE_SIZE;
+    rows.truncate(PAGE_SIZE);
+    let next_cursor = rows
+        .last()
+        .filter(|_| has_more)
+        .map(|row| encode_cursor(&row.created_at, &row.id));
+
+    Ok(Json(AdminSkillListResponse {
+        items: rows.into_iter().map(Into::into).collect(),
+        next_cursor,
+    }))
+}
+
+/// Returns a skill with its versions, bundled file inventory, and share links (no file contents).
+#[utoipa::path(
+    get,
+    path = "/admin/api/skills/{id}",
+    tag = "admin-skills",
+    params(("id" = String, Path, description = "Skill package ID")),
+    responses(
+        (status = 200, description = "Skill detail", body = AdminSkillDetailResponse),
+        (status = 401, description = "Admin login required", body = ErrorBody),
+        (status = 403, description = "Requires SystemAdmin or SkillAdmin", body = ErrorBody),
+        (status = 404, description = "Skill not found", body = ErrorBody)
+    )
+)]
+pub async fn admin_skill_detail(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+    Path(skill_id): Path<String>,
+) -> Result<Json<AdminSkillDetailResponse>, ApiError> {
+    require_skill_admin(&admin)?;
+    load_skill_detail(&state, &skill_id).await.map(Json)
+}
+
+/// Decrypts one bundled file in memory and returns its plaintext. The view is audit logged
+/// before any plaintext leaves the server.
+#[utoipa::path(
+    get,
+    path = "/admin/api/skills/{id}/versions/{version_id}/files",
+    tag = "admin-skills",
+    params(
+        ("id" = String, Path, description = "Skill package ID"),
+        ("version_id" = String, Path, description = "Skill version ID"),
+        ("skill" = String, Query, description = "Bundled skill name"),
+        ("path" = String, Query, description = "File path relative to the bundled skill")
+    ),
+    responses(
+        (status = 200, description = "File content (`Cache-Control: no-store`)", body = AdminSkillFileContentResponse),
+        (status = 400, description = "Missing `skill` or `path`", body = ErrorBody),
+        (status = 401, description = "Admin login required", body = ErrorBody),
+        (status = 403, description = "Requires SystemAdmin or SkillAdmin", body = ErrorBody),
+        (status = 404, description = "Skill, version, or file not found", body = ErrorBody)
+    )
+)]
+pub async fn admin_skill_version_file(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+    Path((skill_id, version_id)): Path<(String, String)>,
+    Query(query): Query<AdminSkillFileQuery>,
+) -> Result<impl IntoResponse, ApiError> {
+    require_skill_admin(&admin)?;
+    let (Some(skill_name), Some(path)) = (query.skill, query.path) else {
+        return Err(ApiError::bad_request(
+            "validation_error",
+            "Query parameters 'skill' and 'path' are required",
+        ));
+    };
+
+    let row = sqlx::query_as::<_, (String, String)>(
+        r#"SELECT v.blob_sha256, v.wrapped_key_json
+           FROM skill_versions v
+           JOIN skills s ON s.id = v.skill_id
+           WHERE v.skill_id = ? AND v.id = ? AND s.deleted_at IS NULL"#,
+    )
+    .bind(&skill_id)
+    .bind(&version_id)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("admin skill file lookup"))?;
+    let Some((blob_sha256, wrapped_key_json)) = row else {
+        return Err(ApiError::not_found());
+    };
+
+    // Same bound as upload validation: each permit holds one decrypted archive in memory.
+    let permit = state
+        .archive_validation_permits
+        .clone()
+        .acquire_owned()
+        .await
+        .map_err(|_| ApiError::service_unavailable("archive validation semaphore closed"))?;
+
+    let ciphertext = state
+        .blobs
+        .get_ciphertext(&blob_sha256)
+        .await
+        .map_err(|_| ApiError::internal("read skill ciphertext"))?;
+    let wrapped: WrappedKey = serde_json::from_str(&wrapped_key_json)
+        .map_err(|_| ApiError::internal("parse skill wrapped key"))?;
+    let aad = skill_aad(&skill_id, &version_id);
+    let content_key = state
+        .master_keys
+        .unwrap_content_key(&wrapped, &aad)
+        .map_err(|_| ApiError::internal("unwrap skill content key"))?;
+    let archive = decrypt_content(&content_key, &aad, &ciphertext)
+        .map_err(|_| ApiError::internal("decrypt skill archive"))?;
+
+    // The requested path is only compared with in-memory entry names; nothing touches the disk.
+    let wanted = format!("{SKILLS_PREFIX}{skill_name}/{path}");
+    let entry = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        parse_gzip_ustar(&archive).map(|entries| entries.into_iter().find(|e| e.path == wanted))
+    })
+    .await
+    .map_err(|_| ApiError::internal("join archive reader"))?
+    .map_err(|_| ApiError::internal("parse stored skill archive"))?
+    .ok_or_else(ApiError::not_found)?;
+
+    let classification = classify_bytes(&entry.data);
+    let content = match classification {
+        FileClassification::Text => Some(
+            String::from_utf8(entry.data.to_vec())
+                .map_err(|_| ApiError::internal("decode text file"))?,
+        ),
+        FileClassification::Binary => None,
+    };
+    let body = AdminSkillFileContentResponse {
+        skill_name,
+        path,
+        size: entry.data.len() as u64,
+        executable: entry.executable,
+        classification: classification.as_str().to_owned(),
+        sha256: sha256_hex(&entry.data),
+        content,
+    };
+
+    // Commit the audit record first: if it cannot be written, no plaintext is returned.
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("begin plaintext view audit"))?;
+    record_audit_tx(
+        &mut tx,
+        state.clock.now_unix(),
+        Some(&admin.user_id),
+        "skill.plaintext_view",
+        "skill_version",
+        Some(&version_id),
+        None,
+        "SUCCESS",
+        Some(&json!({
+            "skillId": skill_id,
+            "skillName": body.skill_name,
+            "path": body.path,
+            "sha256": body.sha256,
+        })),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("commit plaintext view audit"))?;
+
+    Ok(([(CACHE_CONTROL, "no-store")], Json(body)))
+}
+
+/// Blocks a version: new downloads, key issuance, and pinned share resolution are denied.
+#[utoipa::path(
+    post,
+    path = "/admin/api/skills/{id}/versions/{version_id}/block",
+    tag = "admin-skills",
+    params(
+        ("id" = String, Path, description = "Skill package ID"),
+        ("version_id" = String, Path, description = "Skill version ID")
+    ),
+    request_body = AdminStateTransitionRequest,
+    responses(
+        (status = 200, description = "Version blocked", body = AdminSkillDetailResponse),
+        (status = 400, description = "Missing reason", body = ErrorBody),
+        (status = 401, description = "Admin login required", body = ErrorBody),
+        (status = 403, description = "Forbidden or CSRF failure", body = ErrorBody),
+        (status = 404, description = "Skill or version not found", body = ErrorBody),
+        (status = 409, description = "Version conflict or already blocked", body = ErrorBody)
+    )
+)]
+pub async fn admin_skill_version_block(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+    Path((skill_id, version_id)): Path<(String, String)>,
+    Json(req): Json<AdminStateTransitionRequest>,
+) -> Result<Json<AdminSkillDetailResponse>, ApiError> {
+    set_version_blocked(&state, &admin, &skill_id, &version_id, req, true).await
+}
+
+/// Restores a blocked version.
+#[utoipa::path(
+    post,
+    path = "/admin/api/skills/{id}/versions/{version_id}/unblock",
+    tag = "admin-skills",
+    params(
+        ("id" = String, Path, description = "Skill package ID"),
+        ("version_id" = String, Path, description = "Skill version ID")
+    ),
+    request_body = AdminStateTransitionRequest,
+    responses(
+        (status = 200, description = "Version unblocked", body = AdminSkillDetailResponse),
+        (status = 401, description = "Admin login required", body = ErrorBody),
+        (status = 403, description = "Forbidden or CSRF failure", body = ErrorBody),
+        (status = 404, description = "Skill or version not found", body = ErrorBody),
+        (status = 409, description = "Version conflict or not blocked", body = ErrorBody)
+    )
+)]
+pub async fn admin_skill_version_unblock(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+    Path((skill_id, version_id)): Path<(String, String)>,
+    Json(req): Json<AdminStateTransitionRequest>,
+) -> Result<Json<AdminSkillDetailResponse>, ApiError> {
+    set_version_blocked(&state, &admin, &skill_id, &version_id, req, false).await
+}
+
+/// Transfers a skill to another `ACTIVE` user.
+#[utoipa::path(
+    patch,
+    path = "/admin/api/skills/{id}/owner",
+    tag = "admin-skills",
+    params(("id" = String, Path, description = "Skill package ID")),
+    request_body = AdminSkillOwnerUpdateRequest,
+    responses(
+        (status = 200, description = "Owner changed", body = AdminSkillDetailResponse),
+        (status = 400, description = "Target is not an ACTIVE user", body = ErrorBody),
+        (status = 401, description = "Admin login required", body = ErrorBody),
+        (status = 403, description = "Forbidden or CSRF failure", body = ErrorBody),
+        (status = 404, description = "Skill not found", body = ErrorBody),
+        (status = 409, description = "Version conflict", body = ErrorBody)
+    )
+)]
+pub async fn admin_skill_owner_update(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+    Path(skill_id): Path<String>,
+    Json(req): Json<AdminSkillOwnerUpdateRequest>,
+) -> Result<Json<AdminSkillDetailResponse>, ApiError> {
+    require_skill_admin(&admin)?;
+    let login_id = req.owner_login_id.trim().to_ascii_lowercase();
+    let now_unix = state.clock.now_unix();
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("begin owner change tx"))?;
+    claim_skill_tx(&mut tx, &skill_id, req.version).await?;
+
+    let (previous_owner,): (String,) = sqlx::query_as("SELECT owner_id FROM skills WHERE id = ?")
+        .bind(&skill_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("lookup current owner"))?;
+    let target = sqlx::query_as::<_, (String,)>(
+        "SELECT id FROM users WHERE login_id = ? AND status = 'ACTIVE'",
+    )
+    .bind(&login_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("lookup new owner"))?;
+    let Some((new_owner,)) = target else {
+        return Err(ApiError::bad_request(
+            "invalid_transfer_target",
+            "New owner must be an ACTIVE user",
+        ));
+    };
+    if new_owner == previous_owner {
+        return Err(ApiError::bad_request(
+            "invalid_transfer_target",
+            "User already owns this skill",
+        ));
+    }
+
+    sqlx::query("UPDATE skills SET owner_id = ? WHERE id = ?")
+        .bind(&new_owner)
+        .bind(&skill_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("change skill owner"))?;
+
+    record_audit_tx(
+        &mut tx,
+        now_unix,
+        Some(&admin.user_id),
+        "skill.owner_change",
+        "skill",
+        Some(&skill_id),
+        None,
+        "SUCCESS",
+        Some(&json!({ "fromUserId": previous_owner, "toUserId": new_owner })),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("commit owner change"))?;
+
+    load_skill_detail(&state, &skill_id).await.map(Json)
+}
+
+/// Soft-deletes a skill and revokes its share links. Requires recent password re-authentication.
+#[utoipa::path(
+    delete,
+    path = "/admin/api/skills/{id}",
+    tag = "admin-skills",
+    params(("id" = String, Path, description = "Skill package ID")),
+    request_body = AdminStateTransitionRequest,
+    responses(
+        (status = 204, description = "Skill deleted"),
+        (status = 400, description = "Missing reason", body = ErrorBody),
+        (status = 401, description = "Admin login required", body = ErrorBody),
+        (status = 403, description = "Forbidden, CSRF failure, or reauth required", body = ErrorBody),
+        (status = 404, description = "Skill not found", body = ErrorBody),
+        (status = 409, description = "Version conflict", body = ErrorBody)
+    )
+)]
+pub async fn admin_skill_delete(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+    Path(skill_id): Path<String>,
+    Json(req): Json<AdminStateTransitionRequest>,
+) -> Result<StatusCode, ApiError> {
+    require_skill_admin(&admin)?;
+    let now_unix = state.clock.now_unix();
+    admin.require_recent_reauth(now_unix)?;
+    let reason = validate_mandatory_reason(req.reason.as_deref())?;
+    let now_iso = format_unix_utc(now_unix);
+
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("begin admin skill delete tx"))?;
+    claim_skill_tx(&mut tx, &skill_id, req.version).await?;
+
+    sqlx::query("UPDATE skills SET status = 'DELETED', deleted_at = ? WHERE id = ?")
+        .bind(&now_iso)
+        .bind(&skill_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("admin soft delete skill"))?;
+    sqlx::query(
+        "UPDATE skill_shares SET revoked_at = ?, version = version + 1 WHERE skill_id = ? AND revoked_at IS NULL",
+    )
+    .bind(&now_iso)
+    .bind(&skill_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("revoke shares on admin delete"))?;
+
+    record_audit_tx(
+        &mut tx,
+        now_unix,
+        Some(&admin.user_id),
+        "skill.admin_delete",
+        "skill",
+        Some(&skill_id),
+        None,
+        "SUCCESS",
+        Some(&json!({ "reason": reason })),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("commit admin skill delete"))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Lists share links across all skills, newest first.
+#[utoipa::path(
+    get,
+    path = "/admin/api/skill-shares",
+    tag = "admin-skills",
+    params(("cursor" = Option<String>, Query, description = "Opaque cursor from `nextCursor`")),
+    responses(
+        (status = 200, description = "Paginated share links", body = AdminSkillShareListResponse),
+        (status = 400, description = "Invalid cursor", body = ErrorBody),
+        (status = 401, description = "Admin login required", body = ErrorBody),
+        (status = 403, description = "Requires SystemAdmin or SkillAdmin", body = ErrorBody)
+    )
+)]
+pub async fn admin_skill_shares_list(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+    Query(query): Query<AdminSharesQuery>,
+) -> Result<Json<AdminSkillShareListResponse>, ApiError> {
+    require_skill_admin(&admin)?;
+    let (after_created, after_id) = decode_cursor(query.cursor.as_deref())?;
+    let mut rows = sqlx::query_as::<_, ShareRow>(&format!(
+        r#"{SHARE_SELECT}
+           WHERE (?1 IS NULL OR sh.created_at < ?1 OR (sh.created_at = ?1 AND sh.id < ?2))
+           ORDER BY sh.created_at DESC, sh.id DESC
+           LIMIT 51"#
+    ))
+    .bind(&after_created)
+    .bind(&after_id)
+    .fetch_all(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("admin list shares"))?;
+
+    let has_more = rows.len() > PAGE_SIZE;
+    rows.truncate(PAGE_SIZE);
+    let next_cursor = rows
+        .last()
+        .filter(|_| has_more)
+        .map(|row| encode_cursor(&row.created_at, &row.id));
+    let now_unix = state.clock.now_unix();
+
+    Ok(Json(AdminSkillShareListResponse {
+        items: rows.into_iter().map(|row| row.into_dto(now_unix)).collect(),
+        next_cursor,
+    }))
+}
+
+/// Revokes a share link.
+#[utoipa::path(
+    delete,
+    path = "/admin/api/skill-shares/{share_id}",
+    tag = "admin-skills",
+    params(("share_id" = String, Path, description = "Share link ID")),
+    request_body = AdminStateTransitionRequest,
+    responses(
+        (status = 204, description = "Share link revoked"),
+        (status = 400, description = "Missing reason", body = ErrorBody),
+        (status = 401, description = "Admin login required", body = ErrorBody),
+        (status = 403, description = "Forbidden or CSRF failure", body = ErrorBody),
+        (status = 404, description = "Share link not found", body = ErrorBody),
+        (status = 409, description = "Version conflict or already revoked", body = ErrorBody)
+    )
+)]
+pub async fn admin_skill_share_revoke(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+    Path(share_id): Path<String>,
+    Json(req): Json<AdminStateTransitionRequest>,
+) -> Result<StatusCode, ApiError> {
+    require_skill_admin(&admin)?;
+    let reason = validate_mandatory_reason(req.reason.as_deref())?;
+    let now_unix = state.clock.now_unix();
+    let now_iso = format_unix_utc(now_unix);
+
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("begin admin share revoke tx"))?;
+    let claimed =
+        sqlx::query("UPDATE skill_shares SET version = version + 1 WHERE id = ? AND version = ?")
+            .bind(&share_id)
+            .bind(req.version)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal("claim share"))?;
+    let current = sqlx::query_as::<_, (String, Option<String>)>(
+        "SELECT skill_id, revoked_at FROM skill_shares WHERE id = ?",
+    )
+    .bind(&share_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("lookup share"))?;
+    let Some((skill_id, revoked_at)) = current else {
+        return Err(ApiError::not_found());
+    };
+    if claimed.rows_affected() == 0 {
+        return Err(version_conflict());
+    }
+    if revoked_at.is_some() {
+        return Err(ApiError::conflict(
+            "invalid_status_transition",
+            "Share link is already revoked",
+        ));
+    }
+
+    sqlx::query("UPDATE skill_shares SET revoked_at = ? WHERE id = ?")
+        .bind(&now_iso)
+        .bind(&share_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("admin revoke share"))?;
+    record_audit_tx(
+        &mut tx,
+        now_unix,
+        Some(&admin.user_id),
+        "skill_share.admin_revoke",
+        "skill_share",
+        Some(&share_id),
+        None,
+        "SUCCESS",
+        Some(&json!({ "skillId": skill_id, "reason": reason })),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("commit admin share revoke"))?;
+    Ok(StatusCode::NO_CONTENT)
+}

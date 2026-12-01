@@ -2,7 +2,7 @@
 
 > This registry answers: What tests exist? Which rules require protection? Where is the evidence?
 > Aggregate assets by module or workflow rather than mirroring every test function. Test code is executable truth; this document stores only indexes, assessments, and evidence.
-> Status: **Stage 2 complete** (Stage 0–1 + Stage 2 encrypted skill catalog, 30-min upload reservation, in-memory bounded validation, AES-256-GCM ciphertext-only storage, RFC 9180 HPKE device key delivery, and authenticated share links).
+> Status: **Stage 3 complete** (Stage 0–2 + admin console skill inventory, audited plaintext file inspection, version block/unblock, owner change, deletion, and share link revocation).
 
 ## 1. Test Entry Points
 
@@ -30,7 +30,8 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Stage 0–1: Admin console (login, approvals, users, depts, settings, audit, XSS/CSRF/CSP) | unit, smoke | critical path, specialized protection | Consumer contract tests, Console production build & CSP check | None | `console/src/App.test.tsx`, `console/scripts/check-csp.mjs` | required |
 | Stage 2: `crypto` AES-GCM, KEK wrap, HPKE, Ed25519, Argon2id | unit | rule protection, specialized protection | Default server tests | None | `server/crates/crypto/src/lib.rs` | required |
 | Stage 2: Skill upload, encrypted storage, HPKE key delivery, share links | integration, contract | critical path, rule protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage2_skill_sharing.rs` | required |
-| Stage 3: Admin console skill inspection, version blocking, share link management | integration, contract | rule protection, critical path | Provider contract tests, Consumer contract tests | SQLite + blob tempdir | `TODO: tests/contract/` | missing |
+| Stage 3: Admin console skill inspection, version blocking, share link management API | integration, contract | rule protection, critical path, specialized protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage3_skill_governance.rs` | required |
+| Stage 3: Console skill & share link screens | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillGovernance.test.tsx` | required |
 | Stage 4: Artifact CRUD, revision binding, encrypted delivery | integration, contract | critical path, rule protection | Provider contract tests | SQLite + blob tempdir | `TODO: tests/contract/` | missing |
 | Stage 5: Single-binary smoke, embedded console, backup/restore | smoke, E2E | critical path, specialized protection | Console production build & CSP check | Linux / container env | `TODO: tests/e2e/` | missing |
 
@@ -38,8 +39,8 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 
 | Interface or message boundary | Single contract source | Contract validation | Consumer evidence | Provider evidence | Integration evidence | Assessment |
 |---|---|---|---|---|---|---|
-| Linked-edition HTTP API (`/v1/adehone/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `tests/contract/` test client (`cargo test -p adehone-contract-tests`, exit 0, 10 passed) | `tests/contract/tests/stage1_user_approval.rs` + `stage2_skill_sharing.rs` + `contract_suite.rs` (exit 0) | Stage 1–2 full flows covered; Stage 4 artifacts pending | in progress |
-| Admin console HTTP API (`/admin/api/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `npm --prefix console run generate:api-types && typecheck && test` (exit 0, 4 passed) | `tests/contract/tests/stage1_user_approval.rs` (exit 0) | Stage 1 covered; Stage 3 skill/link admin endpoints pending | in progress |
+| Linked-edition HTTP API (`/v1/adehone/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `tests/contract/` test client (`cargo test -p adehone-contract-tests`, exit 0, 14 passed) | `tests/contract/tests/stage1_user_approval.rs` + `stage2_skill_sharing.rs` + `stage3_skill_governance.rs` + `contract_suite.rs` (exit 0) | Stage 1–3 full flows covered; Stage 4 artifacts pending | in progress |
+| Admin console HTTP API (`/admin/api/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `npm --prefix console run generate:api-types && typecheck && test` (exit 0, 10 passed) | `stage1_user_approval.rs` + `stage3_skill_governance.rs` (exit 0) | Stage 1 and Stage 3 skill/link endpoints covered | covered |
 | Orca skill bundle v1 archive contract | `contract/fixtures/skill-package/expected.json` (`contract/generate-fixtures.mjs`) | `node contract/generate-fixtures.mjs` (exit 0, 13 fixtures) | Node.js fixture generator + Rust test client builder | `cargo test -p adehone-skill-package` (exit 0, 33 passed) | `stage2_skill_sharing.rs` live upload-finalize E2E (exit 0) | covered |
 
 ## 4. Required Test Points
@@ -240,18 +241,79 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 
 ### TEST-SKILL-002 — Key Delivery Gating & Version Blocking / Link Revocation
 
-- State: in progress
+- State: covered
 - Purpose: rule protection, critical path
 - Source: `docs/architecture.md` §9 Stage 2–3, `docs/content-sharing.md` §3–§4
-- Representative input: Request ciphertext + HPKE key as `ACTIVE` User B, decrypt and assert byte-for-byte parity; verify User A cannot open User B's sealed key; verify `audit_logs` records `skill.publish` & `skill.key_issue`; block version (`403`), revoke User B (`401`), test authenticated share link creation/resolve/revoke and unauthenticated `401` denial, delete skill
-- Observable expectation: Key delivery succeeds only for `ACTIVE` user + non-revoked device + non-blocked version and writes `audit_logs`; blocked version and revoked user/link are denied immediately (Stage 3 admin console endpoints `/admin/api/skills/*` & plaintext file inspection pending Stage 3)
+- Representative input: Request ciphertext + HPKE key as `ACTIVE` User B, decrypt and assert byte-for-byte parity; verify User A cannot open User B's sealed key; verify `audit_logs` records `skill.publish` & `skill.key_issue`; block version through the admin API (`403`), unblock, stale `version`, repeated block, revoke User B (`401`), test authenticated share link creation/resolve/revoke and unauthenticated `401` denial, delete skill
+- Observable expectation: Key delivery succeeds only for `ACTIVE` user + non-revoked device + non-blocked version and writes `audit_logs`; blocked version and revoked user/link are denied immediately; block/unblock require the current `version` (block also a reason) and are audited
 - Level: integration, contract
 - Execution group: Provider contract tests
 - Boundary: Real skill/key/share handlers on SQLite + blob tempdir
-- Test file: `tests/contract/tests/stage2_skill_sharing.rs`
-- Test node: `test_skill_002_hpke_delivery_revocation_blocking_and_shares`
-- Command: `cargo test -p adehone-contract-tests --test stage2_skill_sharing`
-- Evidence: Exit 0 — Stage 2 user/HPKE/blocking/share checks passed (2026-12-01); Stage 3 admin console plaintext view & block endpoints pending Stage 3
+- Test file: `tests/contract/tests/stage2_skill_sharing.rs`, `tests/contract/tests/stage3_skill_governance.rs`
+- Test node: `test_skill_002_hpke_delivery_revocation_blocking_and_shares`, `test_skill_002_admin_version_block_is_enforced_on_app_api`
+- Command: `cargo test -p adehone-contract-tests`
+- Evidence: Exit 0 — passed (2026-12-01)
+- Unverified boundaries: Deletion of cached content keys on already-installed PCs is linked-edition behaviour; `session/status` carries no blocked-version list yet
+
+### TEST-SKILL-003 — Audited Plaintext Inspection
+
+- State: covered
+- Purpose: specialized protection, rule protection
+- Source: `docs/content-sharing.md` §4, `docs/user-approval.md` §9
+- Representative input: View a bundled script; request missing and traversal-like paths; omit `path`; force the audit insert to fail with a SQLite trigger
+- Observable expectation: Exact bytes with `Cache-Control: no-store`; one `skill.plaintext_view` audit per view naming the file but never its content; file inventory alone exposes no content; audit failure returns `500` and no plaintext
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real admin handlers, cookie/CSRF extractor, SQLite, and blob tempdir
+- Test file: `tests/contract/tests/stage3_skill_governance.rs`
+- Test node: `test_skill_003_audited_plaintext_inspection`
+- Command: `cargo test -p adehone-contract-tests --test stage3_skill_governance`
+- Evidence: Exit 0 — passed (2026-12-01)
+
+### TEST-SKILL-004 — Admin Skill Governance RBAC, Owner, Share Revocation & Deletion
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: `docs/user-approval.md` §9
+- Representative input: App Bearer token and anonymous calls; UserAdmin/Auditor/SkillAdmin sessions; missing CSRF; invalid owner; stale `version` (including after a new publish); revoke and expiry states; delete without recent reauth; finalize a reservation made before deletion
+- Observable expectation: Only SystemAdmin/SkillAdmin succeed; rejected attempts change nothing; owner change moves app-side management; revoked link is `404`; delete revokes links, hides plaintext, and cannot be resurrected; actions are audited
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real admin handlers, cookie/CSRF extractor, SQLite, and blob tempdir
+- Test file: `tests/contract/tests/stage3_skill_governance.rs`
+- Test node: `test_skill_004_rbac_owner_share_and_delete_governance`
+- Command: `cargo test -p adehone-contract-tests --test stage3_skill_governance`
+- Evidence: Exit 0 — passed (2026-12-01)
+
+### TEST-SKILL-005 — Skill Listing Pagination & Disposal Link Revocation
+
+- State: covered
+- Purpose: rule protection, regression protection
+- Source: `docs/user-approval.md` §4, §9
+- Representative input: 56 skills with shared timestamps and unordered IDs; invalid cursor/status; delete the owner with `assetDisposition: dispose`
+- Observable expectation: Keyset pages visit every row exactly once; invalid input is `400`; disposed skills list as deleted with their share links revoked
+- Level: integration
+- Execution group: Provider contract tests
+- Boundary: Real admin handlers, cookie/CSRF extractor, SQLite, and blob tempdir
+- Test file: `tests/contract/tests/stage3_skill_governance.rs`
+- Test node: `test_skill_005_listing_pagination_and_user_disposal`
+- Command: `cargo test -p adehone-contract-tests --test stage3_skill_governance`
+- Evidence: Exit 0 — passed (2026-12-01)
+
+### TEST-UI-002 — Console Skill Governance Safety
+
+- State: covered
+- Purpose: rule protection, specialized protection, regression protection
+- Source: `docs/architecture.md` §4.6, §7
+- Representative input: SkillAdmin session; script file containing HTML; block flow with delayed and `409` responses; Enter during IME composition; default `fetch` that rejects a foreign receiver
+- Observable expectation: Only skill menus shown; plaintext requested on demand and rendered inert; reason required and no completion copy before confirmation; conflict reloads; composing Enter ignored; global `fetch` is invoked correctly in browsers
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: React components in jsdom with a mocked `fetch`
+- Test file: `console/src/SkillGovernance.test.tsx`, `console/src/App.test.tsx`
+- Test node: `Stage 3 console skill governance`, `calls the default global fetch without rebinding it to the client`
+- Command: `npm --prefix console test`
+- Evidence: Exit 0 — passed (2026-12-01)
 
 ### TEST-ART-001 — Artifact Revision Binding & Authorization
 
@@ -297,7 +359,8 @@ Use only when automation is genuinely unavailable.
 
 | Priority | TEST-ID or asset | Gap | Next action | State |
 |---|---|---|---|---|
-| P0 | `TEST-SKILL-002` (Stage 3) | Admin console skill list, audited plaintext file/script viewer, version block/unblock, owner transfer, and share link management not yet implemented | Implement Stage 3 `/admin/api/skills*` & `/admin/api/skill-shares*` + console screens | in progress |
+| P1 | List pagination (users, app skill catalog, audit logs) | Cursor compares `id` while results are ordered by `created_at`, so pages can skip or repeat rows | Move to `(created_at, id)` keyset cursors as in `/admin/api/skills` | missing |
+| P1 | Request body rejections | Malformed JSON returns the `axum` plain-text rejection instead of `{code, message}` | Add a shared JSON extractor mapped to `ApiError` | missing |
 | P1 | `TEST-ART-001` | Stage 4 encrypted artifact CRUD & revision binding pending | Implement in Stage 4 | missing |
 | P2 | `TEST-UI-001` | Embedded static serving inside single Rust binary + Radix/sonner `style-src` check pending Stage 5 packaging | Embed `console/dist` in Rust binary and run live CSP/E2E smoke test | in progress |
 

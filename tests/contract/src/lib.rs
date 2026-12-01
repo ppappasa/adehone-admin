@@ -1,6 +1,8 @@
 //! Reusable Stage 0–5 HTTP test client standing in for the future adehone linked edition
 //! and admin console during standalone server verification.
 
+pub mod skill_fixtures;
+
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
