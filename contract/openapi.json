@@ -9,11 +9,32 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/admin/api/audit-logs": {
+      "get": {
+        "tags": [
+          "admin-system"
+        ],
+        "operationId": "admin_audit_logs_list",
+        "responses": {
+          "200": {
+            "description": "Immutable audit logs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditLogListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/api/auth/login": {
       "post": {
         "tags": [
           "admin-auth"
         ],
+        "summary": "Logs an administrator into the console, setting an `HttpOnly; Secure; SameSite=Strict` cookie.",
         "operationId": "admin_auth_login",
         "requestBody": {
           "content": {
@@ -46,8 +67,8 @@
               }
             }
           },
-          "501": {
-            "description": "Scheduled for Stage 1",
+          "403": {
+            "description": "Account lacks admin role or is not ACTIVE",
             "content": {
               "application/json": {
                 "schema": {
@@ -64,13 +85,14 @@
         "tags": [
           "admin-auth"
         ],
+        "summary": "Logs out the current admin session and clears the session cookie.",
         "operationId": "admin_auth_logout",
         "responses": {
           "204": {
             "description": "Admin cookie session cleared"
           },
-          "501": {
-            "description": "Scheduled for Stage 1",
+          "401": {
+            "description": "Unauthorized",
             "content": {
               "application/json": {
                 "schema": {
@@ -87,6 +109,7 @@
         "tags": [
           "admin-auth"
         ],
+        "summary": "Returns current admin profile, roles, and a fresh CSRF token bound to the session.",
         "operationId": "admin_auth_me",
         "responses": {
           "200": {
@@ -108,16 +131,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Scheduled for Stage 1",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
           }
         }
       }
@@ -127,6 +140,7 @@
         "tags": [
           "admin-auth"
         ],
+        "summary": "Re-authenticates the admin's password for 5 minutes before destructive actions.",
         "operationId": "admin_auth_reauth",
         "requestBody": {
           "content": {
@@ -151,9 +165,176 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/admin/api/departments": {
+      "get": {
+        "tags": [
+          "admin-users"
+        ],
+        "operationId": "admin_departments_list",
+        "responses": {
+          "200": {
+            "description": "All departments",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DepartmentListResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "admin-users"
+        ],
+        "operationId": "admin_departments_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DepartmentCreateRequest"
+              }
+            }
           },
-          "501": {
-            "description": "Scheduled for Stage 1",
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Department created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DepartmentDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Duplicate department name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/departments/{id}": {
+      "patch": {
+        "tags": [
+          "admin-users"
+        ],
+        "operationId": "admin_departments_update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Department ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DepartmentUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Department updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DepartmentDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Department not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/settings": {
+      "get": {
+        "tags": [
+          "admin-system"
+        ],
+        "operationId": "admin_settings_get",
+        "responses": {
+          "200": {
+            "description": "Server policy settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSettingsDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "admin-system"
+        ],
+        "operationId": "admin_settings_update",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminSettingsUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Server policy settings updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSettingsDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid lease TTL or fields",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict",
             "content": {
               "application/json": {
                 "schema": {
@@ -181,16 +362,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Scheduled for Stage 1",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
           }
         }
       }
@@ -200,6 +371,7 @@
         "tags": [
           "admin-users"
         ],
+        "summary": "Lists users with optional status, department, and search query filters.",
         "operationId": "admin_users_list",
         "responses": {
           "200": {
@@ -212,8 +384,8 @@
               }
             }
           },
-          "501": {
-            "description": "Scheduled for Stage 1",
+          "403": {
+            "description": "Forbidden",
             "content": {
               "application/json": {
                 "schema": {
@@ -230,6 +402,7 @@
         "tags": [
           "admin-users"
         ],
+        "summary": "Approves multiple pending users with per-item optimistic lock outcomes.",
         "operationId": "admin_users_bulk_approve",
         "requestBody": {
           "content": {
@@ -251,9 +424,155 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/admin/api/users/{id}": {
+      "get": {
+        "tags": [
+          "admin-users"
+        ],
+        "summary": "Returns detailed user info, status history, devices, and active sessions.",
+        "operationId": "admin_user_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "User detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserDetailResponse"
+                }
+              }
+            }
           },
-          "501": {
-            "description": "Scheduled for Stage 1",
+          "404": {
+            "description": "User not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "admin-users"
+        ],
+        "summary": "Permanently deletes a user (SystemAdmin + recent reauth required), handling skill/artifact",
+        "description": "transfer or disposal, wiping PII, and reserving the login ID via HMAC.",
+        "operationId": "admin_user_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminUserDeleteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "User deleted"
+          },
+          "403": {
+            "description": "Requires SystemAdmin and recent reauth",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict or last SystemAdmin protected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "admin-users"
+        ],
+        "summary": "Updates a user's name, department, or extra profile fields while preserving sessions and ownership.",
+        "operationId": "admin_user_update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminUserUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "User updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserDetailResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden or privilege escalation blocked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict",
             "content": {
               "application/json": {
                 "schema": {
@@ -305,9 +624,76 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/admin/api/users/{id}/devices/{device_id}": {
+      "delete": {
+        "tags": [
+          "admin-users"
+        ],
+        "summary": "Revokes a device and terminates all app sessions bound to that device.",
+        "operationId": "admin_user_revoke_device",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           },
-          "501": {
-            "description": "Scheduled for Stage 1",
+          {
+            "name": "device_id",
+            "in": "path",
+            "description": "Device ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Device revoked"
+          }
+        }
+      }
+    },
+    "/admin/api/users/{id}/password-reset": {
+      "post": {
+        "tags": [
+          "admin-users"
+        ],
+        "summary": "Resets a user's password to a 24h temporary password (displayed once), forces password change,",
+        "description": "and terminates all active sessions. Never writes the temporary password to logs/audit.",
+        "operationId": "admin_user_password_reset",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One-time temporary password issued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminPasswordResetResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
             "content": {
               "application/json": {
                 "schema": {
@@ -359,16 +745,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Scheduled for Stage 1",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
           }
         }
       }
@@ -404,8 +780,8 @@
           "200": {
             "description": "User rejected"
           },
-          "409": {
-            "description": "Version or transition conflict",
+          "400": {
+            "description": "Reason required",
             "content": {
               "application/json": {
                 "schema": {
@@ -414,8 +790,8 @@
               }
             }
           },
-          "501": {
-            "description": "Scheduled for Stage 1",
+          "409": {
+            "description": "Version or transition conflict",
             "content": {
               "application/json": {
                 "schema": {
@@ -456,7 +832,17 @@
         },
         "responses": {
           "200": {
-            "description": "User revoked"
+            "description": "User revoked and sessions terminated"
+          },
+          "400": {
+            "description": "Reason required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           },
           "409": {
             "description": "Version, transition, or guard conflict",
@@ -467,9 +853,148 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/admin/api/users/{id}/roles": {
+      "put": {
+        "tags": [
+          "admin-users"
+        ],
+        "summary": "Replaces a user's admin roles (SystemAdmin + recent reauth required; self & last-SystemAdmin protected).",
+        "operationId": "admin_user_update_roles",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminRoleUpdateRequest"
+              }
+            }
           },
-          "501": {
-            "description": "Scheduled for Stage 1",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Admin roles updated"
+          },
+          "403": {
+            "description": "Forbidden or reauth required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict or last SystemAdmin protected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/users/{id}/sessions": {
+      "delete": {
+        "tags": [
+          "admin-users"
+        ],
+        "summary": "Force-terminates all active app sessions for a user.",
+        "operationId": "admin_user_revoke_all_sessions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "All user sessions terminated"
+          }
+        }
+      }
+    },
+    "/admin/api/users/{id}/sessions/{session_id}": {
+      "delete": {
+        "tags": [
+          "admin-users"
+        ],
+        "summary": "Force-terminates a specific app session for a user.",
+        "operationId": "admin_user_revoke_session",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "session_id",
+            "in": "path",
+            "description": "Session ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Session terminated"
+          }
+        }
+      }
+    },
+    "/admin/api/users/{id}/unlock": {
+      "post": {
+        "tags": [
+          "admin-users"
+        ],
+        "summary": "Clears login failure lockout on a user account.",
+        "operationId": "admin_user_unlock",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "User unlocked"
+          },
+          "403": {
+            "description": "Forbidden",
             "content": {
               "application/json": {
                 "schema": {
@@ -560,6 +1085,16 @@
               }
             }
           },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "501": {
             "description": "Scheduled for Stage 4",
             "content": {
@@ -607,6 +1142,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ArtifactMetadataDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -662,6 +1207,16 @@
               }
             }
           },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "501": {
             "description": "Scheduled for Stage 4",
             "content": {
@@ -680,6 +1235,7 @@
         "tags": [
           "adehone-auth"
         ],
+        "summary": "Authenticates an approved user and issues an opaque session + Ed25519 offline lease.",
         "operationId": "v1_auth_login",
         "requestBody": {
           "content": {
@@ -722,8 +1278,8 @@
               }
             }
           },
-          "501": {
-            "description": "Scheduled for Stage 1",
+          "429": {
+            "description": "Temporarily locked due to repeated failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -740,6 +1296,7 @@
         "tags": [
           "adehone-auth"
         ],
+        "summary": "Logs out the current session (revokes session and clears grace cache).",
         "operationId": "v1_auth_logout",
         "requestBody": {
           "content": {
@@ -755,8 +1312,8 @@
           "204": {
             "description": "Session terminated"
           },
-          "501": {
-            "description": "Scheduled for Stage 1",
+          "401": {
+            "description": "Unauthorized",
             "content": {
               "application/json": {
                 "schema": {
@@ -773,6 +1330,8 @@
         "tags": [
           "adehone-auth"
         ],
+        "summary": "Changes password via either an active Bearer session or a one-time `changeToken`,",
+        "description": "revoking all other sessions and returning a fresh session + lease.",
         "operationId": "v1_auth_password",
         "requestBody": {
           "content": {
@@ -795,8 +1354,8 @@
               }
             }
           },
-          "401": {
-            "description": "Unauthorized",
+          "400": {
+            "description": "Password policy violation",
             "content": {
               "application/json": {
                 "schema": {
@@ -805,8 +1364,8 @@
               }
             }
           },
-          "501": {
-            "description": "Scheduled for Stage 1",
+          "401": {
+            "description": "Invalid token or current password",
             "content": {
               "application/json": {
                 "schema": {
@@ -823,6 +1382,8 @@
         "tags": [
           "adehone-auth"
         ],
+        "summary": "Rotates refresh token with a 60-second encrypted retry grace window;",
+        "description": "reuse after the grace window revokes the entire session family.",
         "operationId": "v1_auth_refresh",
         "requestBody": {
           "content": {
@@ -854,9 +1415,30 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/v1/adehone/me": {
+      "get": {
+        "tags": [
+          "adehone-auth"
+        ],
+        "summary": "Returns current authenticated user's profile and approval timestamp.",
+        "operationId": "v1_me",
+        "responses": {
+          "200": {
+            "description": "Current user profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserMeResponse"
+                }
+              }
+            }
           },
-          "501": {
-            "description": "Scheduled for Stage 1",
+          "401": {
+            "description": "Session revoked",
             "content": {
               "application/json": {
                 "schema": {
@@ -873,6 +1455,8 @@
         "tags": [
           "adehone-auth"
         ],
+        "summary": "Checks session & approval status (~1 min interval), returning renewed Ed25519 lease.",
+        "description": "Distinguishes `403 account_revoked` (for tokens revoked within 30 days) from `401 session_revoked`.",
         "operationId": "v1_session_status",
         "requestBody": {
           "content": {
@@ -896,7 +1480,7 @@
             }
           },
           "401": {
-            "description": "Session revoked",
+            "description": "Session revoked or expired",
             "content": {
               "application/json": {
                 "schema": {
@@ -914,16 +1498,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Scheduled for Stage 1",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
           }
         }
       }
@@ -933,6 +1507,7 @@
         "tags": [
           "adehone-auth"
         ],
+        "summary": "Returns signup form schema, active departments, terms, and password policy.",
         "operationId": "v1_signup_form",
         "responses": {
           "200": {
@@ -941,16 +1516,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SignupFormResponse"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Scheduled for Stage 1",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -963,6 +1528,7 @@
         "tags": [
           "adehone-auth"
         ],
+        "summary": "Submits a new user signup request (`PENDING` until admin approval).",
         "operationId": "v1_signups",
         "requestBody": {
           "content": {
@@ -985,8 +1551,8 @@
               }
             }
           },
-          "409": {
-            "description": "Login ID unavailable",
+          "400": {
+            "description": "Validation error",
             "content": {
               "application/json": {
                 "schema": {
@@ -995,8 +1561,18 @@
               }
             }
           },
-          "501": {
-            "description": "Scheduled for Stage 1",
+          "403": {
+            "description": "Signup closed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Login ID unavailable or idempotency conflict",
             "content": {
               "application/json": {
                 "schema": {
@@ -1013,6 +1589,7 @@
         "tags": [
           "adehone-auth"
         ],
+        "summary": "Resubmits a `REJECTED` signup after verifying the applicant's current password.",
         "operationId": "v1_signups_resubmit",
         "requestBody": {
           "content": {
@@ -1045,8 +1622,18 @@
               }
             }
           },
-          "501": {
-            "description": "Scheduled for Stage 1",
+          "409": {
+            "description": "Account is not in REJECTED state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Account temporarily locked",
             "content": {
               "application/json": {
                 "schema": {
@@ -1063,6 +1650,8 @@
         "tags": [
           "adehone-sharing"
         ],
+        "summary": "Stage 2–4 sharing stubs gated behind real `AppAuth` middleware so Stage 1",
+        "description": "revocation tests verify immediate denial on skill/artifact endpoints.",
         "operationId": "v1_skill_upload_reserve",
         "requestBody": {
           "content": {
@@ -1081,6 +1670,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SkillUploadReserveResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session revoked or unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -1149,6 +1748,16 @@
               }
             }
           },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "501": {
             "description": "Scheduled for Stage 2",
             "content": {
@@ -1195,6 +1804,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HpkeKeyDeliveryResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -1270,6 +1889,21 @@
           }
         }
       },
+      "AdminPasswordResetResponse": {
+        "type": "object",
+        "required": [
+          "temporaryPassword",
+          "expiresAt"
+        ],
+        "properties": {
+          "expiresAt": {
+            "type": "string"
+          },
+          "temporaryPassword": {
+            "type": "string"
+          }
+        }
+      },
       "AdminReauthRequest": {
         "type": "object",
         "required": [
@@ -1278,6 +1912,97 @@
         "properties": {
           "password": {
             "type": "string"
+          }
+        }
+      },
+      "AdminRoleUpdateRequest": {
+        "type": "object",
+        "required": [
+          "version",
+          "roles"
+        ],
+        "properties": {
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApiAdminRole"
+            }
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AdminSettingsDto": {
+        "type": "object",
+        "required": [
+          "version",
+          "leaseTtlHours",
+          "signupEnabled",
+          "maxPendingSignups",
+          "termsVersion",
+          "termsText"
+        ],
+        "properties": {
+          "leaseTtlHours": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "maxPendingSignups": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "signupEnabled": {
+            "type": "boolean"
+          },
+          "termsText": {
+            "type": "string"
+          },
+          "termsVersion": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AdminSettingsUpdateRequest": {
+        "type": "object",
+        "required": [
+          "version",
+          "leaseTtlHours",
+          "signupEnabled",
+          "maxPendingSignups",
+          "termsVersion",
+          "termsText"
+        ],
+        "properties": {
+          "leaseTtlHours": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "maxPendingSignups": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "signupEnabled": {
+            "type": "boolean"
+          },
+          "termsText": {
+            "type": "string"
+          },
+          "termsVersion": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -1322,6 +2047,126 @@
           }
         }
       },
+      "AdminUserDeleteRequest": {
+        "type": "object",
+        "required": [
+          "version",
+          "reason",
+          "assetDisposition"
+        ],
+        "properties": {
+          "assetDisposition": {
+            "$ref": "#/components/schemas/AssetDisposition"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "transferToUserId": {
+            "type": "string",
+            "nullable": true
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AdminUserDetailResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "loginId",
+          "name",
+          "departmentId",
+          "purpose",
+          "status",
+          "version",
+          "mustChangePassword",
+          "failedCount",
+          "createdAt",
+          "roles",
+          "statusHistory",
+          "devices",
+          "activeSessions"
+        ],
+        "properties": {
+          "activeSessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionSummaryDto"
+            }
+          },
+          "approvedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "approvedBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "departmentId": {
+            "type": "string"
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceSummaryDto"
+            }
+          },
+          "extra": {
+            "nullable": true
+          },
+          "failedCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lastLoginAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "lockedUntil": {
+            "type": "string",
+            "nullable": true
+          },
+          "loginId": {
+            "type": "string"
+          },
+          "mustChangePassword": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApiAdminRole"
+            }
+          },
+          "status": {
+            "$ref": "#/components/schemas/ApiUserStatus"
+          },
+          "statusHistory": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UserStatusHistoryItemDto"
+            }
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "AdminUserListItemDto": {
         "type": "object",
         "required": [
@@ -1331,6 +2176,8 @@
           "departmentId",
           "status",
           "version",
+          "locked",
+          "roles",
           "createdAt"
         ],
         "properties": {
@@ -1347,11 +2194,20 @@
             "type": "string",
             "nullable": true
           },
+          "locked": {
+            "type": "boolean"
+          },
           "loginId": {
             "type": "string"
           },
           "name": {
             "type": "string"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApiAdminRole"
+            }
           },
           "status": {
             "$ref": "#/components/schemas/ApiUserStatus"
@@ -1377,6 +2233,29 @@
           "nextCursor": {
             "type": "string",
             "nullable": true
+          }
+        }
+      },
+      "AdminUserUpdateRequest": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "departmentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "extra": {
+            "nullable": true
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -1490,6 +2369,73 @@
           }
         }
       },
+      "AssetDisposition": {
+        "type": "string",
+        "enum": [
+          "transfer",
+          "dispose"
+        ]
+      },
+      "AuditLogItemDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "createdAt",
+          "action",
+          "targetType",
+          "result"
+        ],
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "actorId": {
+            "type": "string",
+            "nullable": true
+          },
+          "clientIp": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "metadata": {
+            "nullable": true
+          },
+          "result": {
+            "type": "string"
+          },
+          "targetId": {
+            "type": "string",
+            "nullable": true
+          },
+          "targetType": {
+            "type": "string"
+          }
+        }
+      },
+      "AuditLogListResponse": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditLogItemDto"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
       "AuthLoginResponse": {
         "type": "object",
         "required": [
@@ -1576,6 +2522,17 @@
           }
         }
       },
+      "DepartmentCreateRequest": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "DepartmentDto": {
         "type": "object",
         "required": [
@@ -1592,6 +2549,33 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "DepartmentListResponse": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DepartmentDto"
+            }
+          }
+        }
+      },
+      "DepartmentUpdateRequest": {
+        "type": "object",
+        "properties": {
+          "active": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
           }
         }
       },
@@ -1615,6 +2599,37 @@
           },
           "publicKey": {
             "type": "string"
+          }
+        }
+      },
+      "DeviceSummaryDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "os",
+          "appVersion",
+          "lastSeenAt"
+        ],
+        "properties": {
+          "appVersion": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lastSeenAt": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "os": {
+            "type": "string"
+          },
+          "revokedAt": {
+            "type": "string",
+            "nullable": true
           }
         }
       },
@@ -1830,6 +2845,25 @@
           }
         }
       },
+      "SessionSummaryDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "deviceId",
+          "expiresAt"
+        ],
+        "properties": {
+          "deviceId": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        }
+      },
       "SignedLeaseDto": {
         "type": "object",
         "required": [
@@ -1882,6 +2916,7 @@
       "SignupFormResponse": {
         "type": "object",
         "required": [
+          "signupEnabled",
           "fields",
           "departments",
           "termsVersion",
@@ -1903,6 +2938,9 @@
           },
           "passwordPolicy": {
             "$ref": "#/components/schemas/PasswordPolicyDto"
+          },
+          "signupEnabled": {
+            "type": "boolean"
           },
           "termsText": {
             "type": "string"
@@ -2043,6 +3081,68 @@
           }
         }
       },
+      "UserMeResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "loginId",
+          "name",
+          "departmentId",
+          "status"
+        ],
+        "properties": {
+          "approvedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "departmentId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "loginId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ApiUserStatus"
+          }
+        }
+      },
+      "UserStatusHistoryItemDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "toStatus",
+          "createdAt"
+        ],
+        "properties": {
+          "actorId": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "fromStatus": {
+            "type": "string",
+            "nullable": true
+          },
+          "id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "toStatus": {
+            "type": "string"
+          }
+        }
+      },
       "UserSummaryDto": {
         "type": "object",
         "required": [
@@ -2091,7 +3191,7 @@
     },
     {
       "name": "admin-system",
-      "description": "Admin console system status API"
+      "description": "Admin console settings, audit logs & system status API"
     }
   ]
 }

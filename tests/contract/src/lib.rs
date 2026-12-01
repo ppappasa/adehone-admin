@@ -2,22 +2,30 @@
 //! and admin console during standalone server verification.
 
 use std::net::SocketAddr;
+use std::sync::Arc;
 
-use adehone_api::{build_router, AppState};
-use adehone_crypto::{generate_content_key, MasterKeyRing};
+use adehone_api::{bootstrap_system_admin, build_router, AppState};
+use adehone_crypto::{generate_content_key, generate_lease_signing_key, MasterKeyRing};
+use adehone_domain::ManualClock;
 use adehone_storage::{init_sqlite_pool, LocalFsBlobStore};
 use axum::body::Body;
+use ed25519_dalek::VerifyingKey;
 use http::{HeaderMap, Method, Request, StatusCode};
 use http_body_util::BodyExt;
 use hyper_util::client::legacy::Client;
 use hyper_util::rt::TokioExecutor;
 use serde::de::DeserializeOwned;
+use serde::Serialize;
+use sqlx::SqlitePool;
 use tempfile::TempDir;
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
 pub struct TestServer {
     pub addr: SocketAddr,
+    pub db: SqlitePool,
+    pub clock: Arc<ManualClock>,
+    pub lease_verifying_key: VerifyingKey,
     _temp_dir: TempDir,
     _handle: JoinHandle<()>,
 }
@@ -33,7 +41,19 @@ impl TestServer {
             .await
             .expect("init blobs");
         let master_keys = MasterKeyRing::new("test-mk-1", generate_content_key());
-        let state = AppState::new(db, blobs, master_keys, 2);
+        let lease_sk = generate_lease_signing_key();
+        let lease_vk = lease_sk.verifying_key();
+        let clock = Arc::new(ManualClock::new(1_796_000_000));
+        let state = AppState::with_clock(
+            db.clone(),
+            blobs,
+            master_keys,
+            lease_sk,
+            "lk-test-1",
+            "srv-test-1",
+            clock.clone(),
+            2,
+        );
         let app = build_router(state);
 
         let listener = TcpListener::bind("127.0.0.1:0")
@@ -46,15 +66,40 @@ impl TestServer {
 
         Self {
             addr,
+            db,
+            clock,
+            lease_verifying_key: lease_vk,
             _temp_dir: temp_dir,
             _handle: handle,
         }
+    }
+
+    pub async fn bootstrap_admin(
+        &self,
+        login_id: &str,
+        name: &str,
+        password: &str,
+        department: &str,
+    ) -> String {
+        bootstrap_system_admin(
+            &self.db,
+            self.clock.as_ref(),
+            login_id,
+            name,
+            password,
+            department,
+        )
+        .await
+        .expect("bootstrap system admin")
     }
 
     pub fn client(&self) -> TestClient {
         TestClient {
             base_url: format!("http://{}", self.addr),
             http: Client::builder(TokioExecutor::new()).build_http(),
+            bearer: None,
+            cookie: None,
+            csrf: None,
         }
     }
 }
@@ -74,16 +119,81 @@ impl TestResponse {
             )
         })
     }
+
+    pub fn set_cookie_header(&self) -> Option<&str> {
+        self.headers.get("set-cookie").and_then(|v| v.to_str().ok())
+    }
+
+    pub fn extract_cookie_pair(&self) -> Option<String> {
+        let raw = self.set_cookie_header()?;
+        raw.split(';').next().map(|s| s.trim().to_owned())
+    }
 }
 
+#[derive(Clone)]
 pub struct TestClient {
     base_url: String,
     http: Client<hyper_util::client::legacy::connect::HttpConnector, Body>,
+    bearer: Option<String>,
+    cookie: Option<String>,
+    csrf: Option<String>,
 }
 
 impl TestClient {
+    pub fn with_bearer(mut self, token: impl Into<String>) -> Self {
+        self.bearer = Some(token.into());
+        self
+    }
+
+    pub fn with_admin_session(mut self, cookie_pair: String, csrf: Option<String>) -> Self {
+        self.cookie = Some(cookie_pair);
+        self.csrf = csrf;
+        self
+    }
+
     pub async fn get(&self, path: &str) -> TestResponse {
-        self.request(Method::GET, path, None).await
+        self.request_with_headers(Method::GET, path, None, &[])
+            .await
+    }
+
+    pub async fn post_json<T: Serialize>(&self, path: &str, payload: &T) -> TestResponse {
+        let body = serde_json::to_string(payload).expect("serialize JSON");
+        self.request_with_headers(Method::POST, path, Some(&body), &[])
+            .await
+    }
+
+    pub async fn post_json_with_headers<T: Serialize>(
+        &self,
+        path: &str,
+        payload: &T,
+        extra: &[(&str, &str)],
+    ) -> TestResponse {
+        let body = serde_json::to_string(payload).expect("serialize JSON");
+        self.request_with_headers(Method::POST, path, Some(&body), extra)
+            .await
+    }
+
+    pub async fn patch_json<T: Serialize>(&self, path: &str, payload: &T) -> TestResponse {
+        let body = serde_json::to_string(payload).expect("serialize JSON");
+        self.request_with_headers(Method::PATCH, path, Some(&body), &[])
+            .await
+    }
+
+    pub async fn put_json<T: Serialize>(&self, path: &str, payload: &T) -> TestResponse {
+        let body = serde_json::to_string(payload).expect("serialize JSON");
+        self.request_with_headers(Method::PUT, path, Some(&body), &[])
+            .await
+    }
+
+    pub async fn delete_json<T: Serialize>(&self, path: &str, payload: &T) -> TestResponse {
+        let body = serde_json::to_string(payload).expect("serialize JSON");
+        self.request_with_headers(Method::DELETE, path, Some(&body), &[])
+            .await
+    }
+
+    pub async fn delete(&self, path: &str) -> TestResponse {
+        self.request_with_headers(Method::DELETE, path, None, &[])
+            .await
     }
 
     pub async fn request(
@@ -92,8 +202,32 @@ impl TestClient {
         path: &str,
         json_body: Option<&str>,
     ) -> TestResponse {
+        self.request_with_headers(method, path, json_body, &[])
+            .await
+    }
+
+    pub async fn request_with_headers(
+        &self,
+        method: Method,
+        path: &str,
+        json_body: Option<&str>,
+        extra: &[(&str, &str)],
+    ) -> TestResponse {
         let uri = format!("{}{}", self.base_url, path);
         let mut builder = Request::builder().method(method).uri(uri);
+        if let Some(ref b) = self.bearer {
+            builder = builder.header("authorization", format!("Bearer {b}"));
+        }
+        if let Some(ref c) = self.cookie {
+            builder = builder.header("cookie", c.as_str());
+        }
+        if let Some(ref csrf) = self.csrf {
+            builder = builder.header("x-csrf-token", csrf.as_str());
+        }
+        for &(k, v) in extra {
+            builder = builder.header(k, v);
+        }
+
         let body = if let Some(payload) = json_body {
             builder = builder.header("content-type", "application/json");
             Body::from(payload.to_owned())

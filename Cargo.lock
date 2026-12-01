@@ -21,9 +21,13 @@ dependencies = [
  "adehone-storage",
  "anyhow",
  "axum",
+ "base64",
+ "ed25519-dalek",
+ "hex",
  "http",
  "serde",
  "serde_json",
+ "sha2",
  "sqlx",
  "thiserror 1.0.69",
  "tokio",
@@ -32,6 +36,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "utoipa",
+ "zeroize",
 ]
 
 [[package]]
@@ -40,14 +45,18 @@ version = "0.1.0"
 dependencies = [
  "adehone-api",
  "adehone-crypto",
+ "adehone-domain",
  "adehone-skill-package",
  "adehone-storage",
  "axum",
+ "base64",
+ "ed25519-dalek",
  "http",
  "http-body-util",
  "hyper-util",
  "serde",
  "serde_json",
+ "sqlx",
  "tempfile",
  "tokio",
 ]

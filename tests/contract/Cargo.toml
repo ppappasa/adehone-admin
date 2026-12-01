@@ -8,13 +8,17 @@ license.workspace = true
 [dependencies]
 adehone-api.workspace = true
 adehone-crypto.workspace = true
+adehone-domain.workspace = true
 adehone-skill-package.workspace = true
 adehone-storage.workspace = true
 axum.workspace = true
+base64.workspace = true
+ed25519-dalek.workspace = true
 http.workspace = true
 http-body-util.workspace = true
 hyper-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sqlx.workspace = true
 tempfile.workspace = true
 tokio.workspace = true

@@ -1,0 +1,358 @@
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use adehone_crypto::{generate_prefixed_id, hash_token};
+use adehone_domain::{format_unix_utc, AdminRole};
+use axum::async_trait;
+use axum::extract::FromRequestParts;
+use axum::http::header::{AUTHORIZATION, COOKIE};
+use axum::http::request::Parts;
+use axum::http::{HeaderMap, Method};
+use serde_json::Value;
+use sqlx::{Sqlite, SqlitePool, Transaction};
+
+use crate::dto::AdminSettingsDto;
+use crate::error::ApiError;
+use crate::state::AppState;
+
+pub const ADMIN_COOKIE_NAME: &str = "adehone_admin_session";
+pub const CSRF_HEADER_NAME: &str = "x-csrf-token";
+pub const ADMIN_SESSION_IDLE_SECONDS: i64 = 30 * 60; // 30 minutes
+pub const ADMIN_REAUTH_WINDOW_SECONDS: i64 = 5 * 60; // 5 minutes
+
+/// Authenticated desktop app context (`/v1/adehone/*`).
+/// Verified against DB on every request (`users.status == 'ACTIVE'`, non-revoked session & device).
+#[derive(Debug, Clone)]
+pub struct AppAuth {
+    pub session_id: String,
+    pub user_id: String,
+    pub login_id: String,
+    pub name: String,
+    pub department_id: String,
+    pub device_id: String,
+    pub family_id: String,
+}
+
+/// Authenticated admin console context (`/admin/api/*`).
+/// Strictly cookie-based; never accepts app Bearer tokens.
+#[derive(Debug, Clone)]
+pub struct AdminAuth {
+    pub session_id: String,
+    pub user_id: String,
+    pub login_id: String,
+    pub name: String,
+    pub roles: HashSet<AdminRole>,
+    pub reauth_at_unix: Option<i64>,
+    pub csrf_token_hash: String,
+}
+
+impl AdminAuth {
+    pub fn has_any_role(&self, allowed: &[AdminRole]) -> bool {
+        allowed.iter().any(|r| self.roles.contains(r))
+    }
+
+    pub fn require_role(&self, allowed: &[AdminRole]) -> Result<(), ApiError> {
+        if self.has_any_role(allowed) {
+            Ok(())
+        } else {
+            Err(ApiError::forbidden("forbidden", "Insufficient admin role"))
+        }
+    }
+
+    pub fn require_recent_reauth(&self, now_unix: i64) -> Result<(), ApiError> {
+        match self.reauth_at_unix {
+            Some(ts) if now_unix - ts <= ADMIN_REAUTH_WINDOW_SECONDS => Ok(()),
+            _ => Err(ApiError::forbidden(
+                "reauth_required",
+                "Recent password re-authentication is required for this action",
+            )),
+        }
+    }
+}
+
+pub fn extract_bearer_token(headers: &HeaderMap) -> Option<&str> {
+    let raw = headers.get(AUTHORIZATION)?.to_str().ok()?;
+    raw.strip_prefix("Bearer ")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
+pub fn extract_cookie<'a>(headers: &'a HeaderMap, cookie_name: &str) -> Option<&'a str> {
+    for val in headers.get_all(COOKIE) {
+        let Ok(s) = val.to_str() else {
+            continue;
+        };
+        for pair in s.split(';') {
+            let trimmed = pair.trim();
+            if let Some((k, v)) = trimmed.split_once('=') {
+                if k.trim() == cookie_name {
+                    let token = v.trim();
+                    if !token.is_empty() {
+                        return Some(token);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+#[async_trait]
+impl FromRequestParts<Arc<AppState>> for AppAuth {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &Arc<AppState>,
+    ) -> Result<Self, Self::Rejection> {
+        let token = extract_bearer_token(&parts.headers)
+            .ok_or_else(|| ApiError::unauthorized("unauthorized", "Missing Bearer access token"))?;
+        let token_hash = hash_token(token);
+        let now_unix = state.clock.now_unix();
+
+        let row = sqlx::query_as::<
+            _,
+            (
+                String,
+                String,
+                String,
+                String,
+                String,
+                String,
+                String,
+                String,
+                String,
+                Option<String>,
+                Option<String>,
+            ),
+        >(
+            r#"SELECT s.id, s.user_id, s.device_id, s.family_id, s.expires_at,
+                      u.login_id, COALESCE(u.name, ''), COALESCE(u.department_id, ''), u.status,
+                      s.revoked_at, d.revoked_at
+               FROM app_sessions s
+               JOIN users u ON u.id = s.user_id
+               JOIN devices d ON d.id = s.device_id
+               WHERE s.access_hash = ?"#,
+        )
+        .bind(&token_hash)
+        .fetch_optional(&state.db)
+        .await
+        .map_err(|_| ApiError::internal("app auth lookup"))?;
+
+        let Some((
+            session_id,
+            user_id,
+            device_id,
+            family_id,
+            expires_at,
+            login_id,
+            name,
+            department_id,
+            status,
+            session_revoked_at,
+            device_revoked_at,
+        )) = row
+        else {
+            return Err(ApiError::unauthorized(
+                "session_revoked",
+                "Session is invalid or revoked",
+            ));
+        };
+
+        let expires_unix = expires_at.parse::<i64>().unwrap_or(0);
+        if session_revoked_at.is_some()
+            || device_revoked_at.is_some()
+            || status != "ACTIVE"
+            || expires_unix <= now_unix
+        {
+            return Err(ApiError::unauthorized(
+                "session_revoked",
+                "Session has expired or been revoked",
+            ));
+        }
+
+        Ok(Self {
+            session_id,
+            user_id,
+            login_id,
+            name,
+            department_id,
+            device_id,
+            family_id,
+        })
+    }
+}
+
+#[async_trait]
+impl FromRequestParts<Arc<AppState>> for AdminAuth {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &Arc<AppState>,
+    ) -> Result<Self, Self::Rejection> {
+        // Explicitly ignore Authorization: Bearer — admin API uses cookie sessions only.
+        let cookie_token = extract_cookie(&parts.headers, ADMIN_COOKIE_NAME).ok_or_else(|| {
+            ApiError::unauthorized("unauthorized", "Admin console login is required")
+        })?;
+        let token_hash = hash_token(cookie_token);
+        let now_unix = state.clock.now_unix();
+
+        let row = sqlx::query_as::<
+            _,
+            (
+                String,
+                String,
+                String,
+                Option<String>,
+                String,
+                String,
+                String,
+                String,
+            ),
+        >(
+            r#"SELECT s.id, s.user_id, s.csrf_hash, s.reauth_at, s.expires_at,
+                      u.login_id, COALESCE(u.name, ''), u.status
+               FROM admin_sessions s
+               JOIN users u ON u.id = s.user_id
+               WHERE s.token_hash = ?"#,
+        )
+        .bind(&token_hash)
+        .fetch_optional(&state.db)
+        .await
+        .map_err(|_| ApiError::internal("admin auth lookup"))?;
+
+        let Some((session_id, user_id, csrf_hash, reauth_at, expires_at, login_id, name, status)) =
+            row
+        else {
+            return Err(ApiError::unauthorized(
+                "unauthorized",
+                "Admin session is invalid or expired",
+            ));
+        };
+
+        let expires_unix = expires_at.parse::<i64>().unwrap_or(0);
+        if status != "ACTIVE" || expires_unix <= now_unix {
+            return Err(ApiError::unauthorized(
+                "unauthorized",
+                "Admin session has expired",
+            ));
+        }
+
+        // Enforce CSRF token header on all mutating requests.
+        if !matches!(parts.method, Method::GET | Method::HEAD | Method::OPTIONS) {
+            let provided_csrf = parts
+                .headers
+                .get(CSRF_HEADER_NAME)
+                .and_then(|v| v.to_str().ok())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| {
+                    ApiError::forbidden("csrf_invalid", "Missing X-CSRF-Token header")
+                })?;
+            if hash_token(provided_csrf) != csrf_hash {
+                return Err(ApiError::forbidden(
+                    "csrf_invalid",
+                    "Invalid X-CSRF-Token header",
+                ));
+            }
+        }
+
+        let role_rows =
+            sqlx::query_as::<_, (String,)>("SELECT role FROM admin_roles WHERE user_id = ?")
+                .bind(&user_id)
+                .fetch_all(&state.db)
+                .await
+                .map_err(|_| ApiError::internal("admin role lookup"))?;
+
+        let roles: HashSet<AdminRole> = role_rows
+            .into_iter()
+            .filter_map(|(r,)| AdminRole::from_db_str(&r))
+            .collect();
+        if roles.is_empty() {
+            return Err(ApiError::forbidden("forbidden", "No admin role assigned"));
+        }
+
+        // Slide 30-minute idle timeout forward.
+        let new_expires = (now_unix + ADMIN_SESSION_IDLE_SECONDS).to_string();
+        let _ = sqlx::query("UPDATE admin_sessions SET expires_at = ? WHERE id = ?")
+            .bind(&new_expires)
+            .bind(&session_id)
+            .execute(&state.db)
+            .await;
+
+        let reauth_at_unix = reauth_at.and_then(|s| s.parse::<i64>().ok());
+
+        Ok(Self {
+            session_id,
+            user_id,
+            login_id,
+            name,
+            roles,
+            reauth_at_unix,
+            csrf_token_hash: csrf_hash,
+        })
+    }
+}
+
+/// Inserts an immutable audit log entry inside an active database transaction.
+#[allow(clippy::too_many_arguments)]
+pub async fn record_audit_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    now_unix: i64,
+    actor_id: Option<&str>,
+    action: &str,
+    target_type: &str,
+    target_id: Option<&str>,
+    client_ip: Option<&str>,
+    result: &str,
+    metadata: Option<&Value>,
+) -> Result<(), ApiError> {
+    let id = generate_prefixed_id("aud");
+    let created_at = format_unix_utc(now_unix);
+    let metadata_json = metadata.map(|m| m.to_string());
+    sqlx::query(
+        r#"INSERT INTO audit_logs
+           (id, created_at, actor_id, action, target_type, target_id, client_ip, result, metadata_json)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
+    )
+    .bind(&id)
+    .bind(&created_at)
+    .bind(actor_id)
+    .bind(action)
+    .bind(target_type)
+    .bind(target_id)
+    .bind(client_ip)
+    .bind(result)
+    .bind(&metadata_json)
+    .execute(&mut **tx)
+    .await
+    .map_err(|_| ApiError::internal("audit log insert"))?;
+    Ok(())
+}
+
+/// Loads effective server policy settings with safe defaults.
+pub async fn load_settings(db: &SqlitePool) -> Result<AdminSettingsDto, ApiError> {
+    let row = sqlx::query_as::<_, (String, i64)>(
+        "SELECT value_json, version FROM policies WHERE key = 'server_settings'",
+    )
+    .fetch_optional(db)
+    .await
+    .map_err(|_| ApiError::internal("load settings"))?;
+
+    if let Some((raw, version)) = row {
+        if let Ok(mut parsed) = serde_json::from_str::<AdminSettingsDto>(&raw) {
+            parsed.version = version;
+            return Ok(parsed);
+        }
+    }
+
+    Ok(AdminSettingsDto {
+        version: 1,
+        lease_ttl_hours: 24,
+        signup_enabled: true,
+        max_pending_signups: 500,
+        terms_version: "2026-12-v1".into(),
+        terms_text: "사내 개발 도구 사용 및 보안 정책 준수에 동의합니다.".into(),
+    })
+}

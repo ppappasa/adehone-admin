@@ -3,6 +3,22 @@ import type { components } from "../generated/api";
 export type ErrorBody = components["schemas"]["ErrorBody"];
 export type HealthResponse = components["schemas"]["HealthResponse"];
 export type AdminMeResponse = components["schemas"]["AdminMeResponse"];
+export type ApiAdminRole = components["schemas"]["ApiAdminRole"];
+export type ApiUserStatus = components["schemas"]["ApiUserStatus"];
+export type AdminUserListItemDto = components["schemas"]["AdminUserListItemDto"];
+export type AdminUserListResponse = components["schemas"]["AdminUserListResponse"];
+export type AdminUserDetailResponse = components["schemas"]["AdminUserDetailResponse"];
+export type AdminUserUpdateRequest = components["schemas"]["AdminUserUpdateRequest"];
+export type AdminUserDeleteRequest = components["schemas"]["AdminUserDeleteRequest"];
+export type AdminPasswordResetResponse = components["schemas"]["AdminPasswordResetResponse"];
+export type BulkApproveRequest = components["schemas"]["BulkApproveRequest"];
+export type BulkApproveResponse = components["schemas"]["BulkApproveResponse"];
+export type DepartmentDto = components["schemas"]["DepartmentDto"];
+export type DepartmentListResponse = components["schemas"]["DepartmentListResponse"];
+export type AdminSettingsDto = components["schemas"]["AdminSettingsDto"];
+export type AdminSettingsUpdateRequest = components["schemas"]["AdminSettingsUpdateRequest"];
+export type AuditLogListResponse = components["schemas"]["AuditLogListResponse"];
+export type AdminSystemStatusResponse = components["schemas"]["AdminSystemStatusResponse"];
 
 export class ApiClientError extends Error {
   readonly status: number;
@@ -55,24 +71,164 @@ export class AdminApiClient {
     });
 
     if (!res.ok) {
-      const errorBody = (await res.json()) as ErrorBody;
+      let errorBody: ErrorBody;
+      try {
+        errorBody = (await res.json()) as ErrorBody;
+      } catch {
+        errorBody = { code: "http_error", message: `HTTP ${res.status}` };
+      }
       throw new ApiClientError(res.status, errorBody);
     }
 
-    if (res.status === 204) {
+    if (res.status === 204 || res.headers.get("content-length") === "0") {
       return undefined as T;
     }
 
-    return (await res.json()) as T;
+    const text = await res.text();
+    if (!text) {
+      return undefined as T;
+    }
+    return JSON.parse(text) as T;
   }
 
-  async getHealth(): Promise<HealthResponse> {
-    return this.request<HealthResponse>("GET", "/healthz");
+  async login(loginId: string, password: string): Promise<AdminMeResponse> {
+    const me = await this.request<AdminMeResponse>("POST", "/admin/api/auth/login", {
+      loginId,
+      password,
+    });
+    this.setCsrfToken(me.csrfToken);
+    return me;
+  }
+
+  async logout(): Promise<void> {
+    await this.request<void>("POST", "/admin/api/auth/logout");
+    this.setCsrfToken(null);
   }
 
   async getMe(): Promise<AdminMeResponse> {
     const me = await this.request<AdminMeResponse>("GET", "/admin/api/auth/me");
     this.setCsrfToken(me.csrfToken);
     return me;
+  }
+
+  async reauth(password: string): Promise<void> {
+    await this.request<void>("POST", "/admin/api/auth/reauth", { password });
+  }
+
+  async listUsers(params: {
+    status?: string;
+    departmentId?: string;
+    q?: string;
+    cursor?: string;
+  } = {}): Promise<AdminUserListResponse> {
+    const qs = new URLSearchParams();
+    if (params.status) qs.set("status", params.status);
+    if (params.departmentId) qs.set("departmentId", params.departmentId);
+    if (params.q) qs.set("q", params.q);
+    if (params.cursor) qs.set("cursor", params.cursor);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return this.request<AdminUserListResponse>("GET", `/admin/api/users${suffix}`);
+  }
+
+  async getUserDetail(userId: string): Promise<AdminUserDetailResponse> {
+    return this.request<AdminUserDetailResponse>("GET", `/admin/api/users/${encodeURIComponent(userId)}`);
+  }
+
+  async updateUser(userId: string, body: AdminUserUpdateRequest): Promise<AdminUserDetailResponse> {
+    return this.request<AdminUserDetailResponse>(
+      "PATCH",
+      `/admin/api/users/${encodeURIComponent(userId)}`,
+      body
+    );
+  }
+
+  async approveUser(userId: string, version: number): Promise<void> {
+    await this.request<void>("POST", `/admin/api/users/${encodeURIComponent(userId)}/approve`, {
+      version,
+    });
+  }
+
+  async rejectUser(userId: string, version: number, reason: string): Promise<void> {
+    await this.request<void>("POST", `/admin/api/users/${encodeURIComponent(userId)}/reject`, {
+      version,
+      reason,
+    });
+  }
+
+  async revokeUser(userId: string, version: number, reason: string): Promise<void> {
+    await this.request<void>("POST", `/admin/api/users/${encodeURIComponent(userId)}/revoke`, {
+      version,
+      reason,
+    });
+  }
+
+  async reinstateUser(userId: string, version: number): Promise<void> {
+    await this.request<void>("POST", `/admin/api/users/${encodeURIComponent(userId)}/reinstate`, {
+      version,
+    });
+  }
+
+  async bulkApprove(req: BulkApproveRequest): Promise<BulkApproveResponse> {
+    return this.request<BulkApproveResponse>("POST", "/admin/api/users/bulk-approve", req);
+  }
+
+  async deleteUser(userId: string, body: AdminUserDeleteRequest): Promise<void> {
+    await this.request<void>("DELETE", `/admin/api/users/${encodeURIComponent(userId)}`, body);
+  }
+
+  async resetPassword(userId: string): Promise<AdminPasswordResetResponse> {
+    return this.request<AdminPasswordResetResponse>(
+      "POST",
+      `/admin/api/users/${encodeURIComponent(userId)}/password-reset`,
+      {}
+    );
+  }
+
+  async unlockUser(userId: string): Promise<void> {
+    await this.request<void>("POST", `/admin/api/users/${encodeURIComponent(userId)}/unlock`, {});
+  }
+
+  async revokeAllSessions(userId: string): Promise<void> {
+    await this.request<void>("DELETE", `/admin/api/users/${encodeURIComponent(userId)}/sessions`);
+  }
+
+  async updateRoles(userId: string, version: number, roles: ApiAdminRole[]): Promise<void> {
+    await this.request<void>("PUT", `/admin/api/users/${encodeURIComponent(userId)}/roles`, {
+      version,
+      roles,
+    });
+  }
+
+  async listDepartments(): Promise<DepartmentListResponse> {
+    return this.request<DepartmentListResponse>("GET", "/admin/api/departments");
+  }
+
+  async createDepartment(name: string): Promise<DepartmentDto> {
+    return this.request<DepartmentDto>("POST", "/admin/api/departments", { name });
+  }
+
+  async updateDepartment(id: string, body: { name?: string; active?: boolean }): Promise<DepartmentDto> {
+    return this.request<DepartmentDto>("PATCH", `/admin/api/departments/${encodeURIComponent(id)}`, body);
+  }
+
+  async getSettings(): Promise<AdminSettingsDto> {
+    return this.request<AdminSettingsDto>("GET", "/admin/api/settings");
+  }
+
+  async updateSettings(body: AdminSettingsUpdateRequest): Promise<AdminSettingsDto> {
+    return this.request<AdminSettingsDto>("PUT", "/admin/api/settings", body);
+  }
+
+  async listAuditLogs(params: { actor?: string; target?: string; cursor?: string } = {}): Promise<AuditLogListResponse> {
+    const qs = new URLSearchParams();
+    if (params.actor) qs.set("actor", params.actor);
+    if (params.target) qs.set("target", params.target);
+    if (params.cursor) qs.set("cursor", params.cursor);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return this.request<AuditLogListResponse>("GET", `/admin/api/audit-logs${suffix}`);
+  }
+
+  async getSystemStatus(): Promise<AdminSystemStatusResponse> {
+    return this.request<AdminSystemStatusResponse>("GET", "/admin/api/system/status");
   }
 }

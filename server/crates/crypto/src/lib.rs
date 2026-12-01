@@ -14,7 +14,7 @@ use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
 use argon2::password_hash::SaltString;
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
-use base64::engine::general_purpose::STANDARD as B64;
+use base64::engine::general_purpose::{STANDARD as B64, URL_SAFE_NO_PAD as B64URL};
 use base64::Engine;
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use hmac::{Hmac, Mac};
@@ -369,6 +369,33 @@ pub fn verify_password(password: &str, phc_hash: &str) -> bool {
     Argon2::default()
         .verify_password(password.as_bytes(), &parsed)
         .is_ok()
+}
+
+/// Generates a cryptographically secure URL-safe opaque token (256 bits of entropy).
+pub fn generate_opaque_token() -> String {
+    let mut bytes = [0u8; 32];
+    OsRng.fill_bytes(&mut bytes);
+    B64URL.encode(bytes)
+}
+
+/// Generates a prefixed identifier matching `^[A-Za-z0-9_-]{1,128}$`.
+pub fn generate_prefixed_id(prefix: &str) -> String {
+    let mut bytes = [0u8; 16];
+    OsRng.fill_bytes(&mut bytes);
+    format!("{prefix}_{}", B64URL.encode(bytes))
+}
+
+/// Generates a random temporary password (16 chars, URL-safe alphanumeric + symbols) for admin reset.
+pub fn generate_temporary_password() -> String {
+    const ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*";
+    let mut rng = OsRng;
+    let mut out = String::with_capacity(16);
+    for _ in 0..16 {
+        let mut b = [0u8; 1];
+        rng.fill_bytes(&mut b);
+        out.push(ALPHABET[(b[0] as usize) % ALPHABET.len()] as char);
+    }
+    out
 }
 
 /// SHA-256 hex digest for storing opaque session/CSRF token hashes.

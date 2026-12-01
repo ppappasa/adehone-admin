@@ -1,11 +1,83 @@
-//! Core domain state machines and authorization invariants for `adehone-admin`.
+//! Core domain state machines, validation rules, and authorization invariants for `adehone-admin`.
 //!
 //! Only the `account` module mutates [`UserStatus`].
 
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+
+/// Injectable UTC epoch-seconds clock for deterministic testing of expiries and grace windows.
+pub trait Clock: Send + Sync {
+    fn now_unix(&self) -> i64;
+}
+
+/// Real wall-clock implementation.
+#[derive(Debug, Default)]
+pub struct SystemClock;
+
+impl Clock for SystemClock {
+    fn now_unix(&self) -> i64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0)
+    }
+}
+
+/// Controllable clock for unit and contract integration tests.
+#[derive(Debug)]
+pub struct ManualClock {
+    now: AtomicI64,
+}
+
+impl ManualClock {
+    pub fn new(initial_unix: i64) -> Self {
+        Self {
+            now: AtomicI64::new(initial_unix),
+        }
+    }
+
+    pub fn advance(&self, delta_seconds: i64) {
+        self.now.fetch_add(delta_seconds, Ordering::SeqCst);
+    }
+
+    pub fn set(&self, unix_seconds: i64) {
+        self.now.store(unix_seconds, Ordering::SeqCst);
+    }
+}
+
+impl Clock for ManualClock {
+    fn now_unix(&self) -> i64 {
+        self.now.load(Ordering::SeqCst)
+    }
+}
+
+/// Formats a Unix timestamp as a simple sortable RFC-3339-like UTC string (`YYYY-MM-DDTHH:MM:SSZ`)
+/// without external date crates.
+pub fn format_unix_utc(unix_secs: i64) -> String {
+    let days = unix_secs.div_euclid(86_400);
+    let secs_of_day = unix_secs.rem_euclid(86_400);
+    let hour = secs_of_day / 3_600;
+    let minute = (secs_of_day % 3_600) / 60;
+    let second = secs_of_day % 60;
+
+    // Howard Hinnant's civil_from_days algorithm (Gregorian calendar).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+
+    format!("{year:04}-{m:02}-{d:02}T{hour:02}:{minute:02}:{second:02}Z")
+}
 
 /// Account approval lifecycle (`docs/user-approval.md` §3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -19,6 +91,27 @@ pub enum UserStatus {
 }
 
 impl UserStatus {
+    pub fn as_db_str(self) -> &'static str {
+        match self {
+            Self::Pending => "PENDING",
+            Self::Active => "ACTIVE",
+            Self::Rejected => "REJECTED",
+            Self::Revoked => "REVOKED",
+            Self::Deleted => "DELETED",
+        }
+    }
+
+    pub fn from_db_str(s: &str) -> Option<Self> {
+        match s {
+            "PENDING" => Some(Self::Pending),
+            "ACTIVE" => Some(Self::Active),
+            "REJECTED" => Some(Self::Rejected),
+            "REVOKED" => Some(Self::Revoked),
+            "DELETED" => Some(Self::Deleted),
+            _ => None,
+        }
+    }
+
     /// Returns true iff transitioning from `self` to `target` is valid.
     pub fn can_transition_to(self, target: Self) -> bool {
         matches!(
@@ -45,6 +138,27 @@ pub enum AdminRole {
     Auditor,
 }
 
+impl AdminRole {
+    pub fn as_db_str(self) -> &'static str {
+        match self {
+            Self::SystemAdmin => "SYSTEM_ADMIN",
+            Self::UserAdmin => "USER_ADMIN",
+            Self::SkillAdmin => "SKILL_ADMIN",
+            Self::Auditor => "AUDITOR",
+        }
+    }
+
+    pub fn from_db_str(s: &str) -> Option<Self> {
+        match s {
+            "SYSTEM_ADMIN" => Some(Self::SystemAdmin),
+            "USER_ADMIN" => Some(Self::UserAdmin),
+            "SKILL_ADMIN" => Some(Self::SkillAdmin),
+            "AUDITOR" => Some(Self::Auditor),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum DomainError {
     #[error("invalid status transition from {from:?} to {to:?}")]
@@ -59,6 +173,11 @@ pub enum DomainError {
     LastSystemAdminProtected,
     #[error("insufficient admin role")]
     ForbiddenRole,
+    #[error("validation error ({field}): {reason}")]
+    Validation {
+        field: &'static str,
+        reason: &'static str,
+    },
 }
 
 /// Enforces `docs/user-approval.md` §3 state transitions.
@@ -105,6 +224,115 @@ pub fn check_admin_target_mutation(
     Ok(())
 }
 
+/// Normalizes and validates `loginId` (`^[a-z][a-z0-9._-]{3,31}$`).
+pub fn normalize_and_validate_login_id(raw: &str) -> Result<String, DomainError> {
+    let normalized = raw.trim().to_ascii_lowercase();
+    let bytes = normalized.as_bytes();
+    if bytes.len() < 4 || bytes.len() > 32 || !bytes[0].is_ascii_lowercase() {
+        return Err(DomainError::Validation {
+            field: "loginId",
+            reason: "must be 4-32 chars starting with a lowercase letter",
+        });
+    }
+    if !bytes
+        .iter()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'_' | b'-'))
+    {
+        return Err(DomainError::Validation {
+            field: "loginId",
+            reason: "contains forbidden characters",
+        });
+    }
+    Ok(normalized)
+}
+
+const COMMON_PASSWORDS: &[&str] = &[
+    "password123",
+    "password1234",
+    "1234567890",
+    "123456789012",
+    "qwerty12345",
+    "qwertyuiop",
+    "admin12345",
+    "administrator",
+    "welcome1234",
+    "letmein1234",
+    "changeme123",
+    "iloveyou123",
+    "adehone1234",
+];
+
+/// Validates password against `docs/user-approval.md` §5 rules:
+/// 10..=128 chars, cannot contain `loginId`, and blocked against common password list.
+pub fn validate_password(password: &str, normalized_login_id: &str) -> Result<(), DomainError> {
+    let len = password.chars().count();
+    if !(10..=128).contains(&len) {
+        return Err(DomainError::Validation {
+            field: "password",
+            reason: "must be between 10 and 128 characters",
+        });
+    }
+    let lower = password.to_ascii_lowercase();
+    if !normalized_login_id.is_empty() && lower.contains(normalized_login_id) {
+        return Err(DomainError::Validation {
+            field: "password",
+            reason: "must not contain loginId",
+        });
+    }
+    if COMMON_PASSWORDS.contains(&lower.as_str()) {
+        return Err(DomainError::Validation {
+            field: "password",
+            reason: "password is too common",
+        });
+    }
+    Ok(())
+}
+
+/// Validates signup/profile display name (1..=100 chars).
+pub fn validate_name(name: &str) -> Result<String, DomainError> {
+    let trimmed = name.trim();
+    let count = trimmed.chars().count();
+    if !(1..=100).contains(&count) {
+        return Err(DomainError::Validation {
+            field: "name",
+            reason: "must be 1 to 100 characters",
+        });
+    }
+    Ok(trimmed.to_owned())
+}
+
+/// Validates signup purpose (10..=500 chars).
+pub fn validate_purpose(purpose: &str) -> Result<String, DomainError> {
+    let trimmed = purpose.trim();
+    let count = trimmed.chars().count();
+    if !(10..=500).contains(&count) {
+        return Err(DomainError::Validation {
+            field: "purpose",
+            reason: "must be 10 to 500 characters",
+        });
+    }
+    Ok(trimmed.to_owned())
+}
+
+/// Validates mandatory reason for reject/revoke/delete/block (1..=500 chars).
+pub fn validate_mandatory_reason(reason: Option<&str>) -> Result<String, DomainError> {
+    let Some(raw) = reason else {
+        return Err(DomainError::Validation {
+            field: "reason",
+            reason: "reason is required",
+        });
+    };
+    let trimmed = raw.trim();
+    let count = trimmed.chars().count();
+    if !(1..=500).contains(&count) {
+        return Err(DomainError::Validation {
+            field: "reason",
+            reason: "must be 1 to 500 characters",
+        });
+    }
+    Ok(trimmed.to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,24 +360,41 @@ mod tests {
         let skill_admin = HashSet::from([AdminRole::SkillAdmin]);
         let empty = HashSet::new();
 
-        // Self action forbidden
         assert_eq!(
             check_admin_target_mutation("u1", &sys, "u1", &sys, true, 2),
             Err(DomainError::SelfActionForbidden)
         );
-        // UserAdmin cannot modify SkillAdmin
         assert_eq!(
             check_admin_target_mutation("u1", &user_admin, "u2", &skill_admin, false, 1),
             Err(DomainError::PrivilegeEscalationForbidden)
         );
-        // UserAdmin can modify regular user
         assert!(check_admin_target_mutation("u1", &user_admin, "u2", &empty, false, 1).is_ok());
-        // Last SystemAdmin protected
         assert_eq!(
             check_admin_target_mutation("u1", &sys, "u2", &sys, true, 0),
             Err(DomainError::LastSystemAdminProtected)
         );
-        // Removing SystemAdmin succeeds when another remains
         assert!(check_admin_target_mutation("u1", &sys, "u2", &sys, true, 1).is_ok());
+    }
+
+    #[test]
+    fn login_id_and_password_policies() {
+        assert_eq!(
+            normalize_and_validate_login_id("Alice.Kim").unwrap(),
+            "alice.kim"
+        );
+        assert!(normalize_and_validate_login_id("ab").is_err());
+        assert!(normalize_and_validate_login_id("1alice").is_err());
+        assert!(normalize_and_validate_login_id("alice@corp").is_err());
+
+        assert!(validate_password("StrongPass!2026", "alice.kim").is_ok());
+        assert!(validate_password("short", "alice.kim").is_err());
+        assert!(validate_password("my-Alice.Kim-999", "alice.kim").is_err());
+        assert!(validate_password("password1234", "alice.kim").is_err());
+    }
+
+    #[test]
+    fn formats_unix_epoch_to_iso8601_utc() {
+        assert_eq!(format_unix_utc(0), "1970-01-01T00:00:00Z");
+        assert_eq!(format_unix_utc(1_796_000_000), "2026-11-30T00:53:20Z");
     }
 }

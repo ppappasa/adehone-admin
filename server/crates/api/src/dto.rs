@@ -1,3 +1,4 @@
+use adehone_domain::{AdminRole, UserStatus};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
@@ -18,7 +19,7 @@ pub struct ReadyzResponse {
     pub master_key_kid: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ApiUserStatus {
     Pending,
@@ -28,7 +29,19 @@ pub enum ApiUserStatus {
     Deleted,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+impl From<UserStatus> for ApiUserStatus {
+    fn from(value: UserStatus) -> Self {
+        match value {
+            UserStatus::Pending => Self::Pending,
+            UserStatus::Active => Self::Active,
+            UserStatus::Rejected => Self::Rejected,
+            UserStatus::Revoked => Self::Revoked,
+            UserStatus::Deleted => Self::Deleted,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ApiAdminRole {
     SystemAdmin,
@@ -37,12 +50,55 @@ pub enum ApiAdminRole {
     Auditor,
 }
 
+impl From<AdminRole> for ApiAdminRole {
+    fn from(value: AdminRole) -> Self {
+        match value {
+            AdminRole::SystemAdmin => Self::SystemAdmin,
+            AdminRole::UserAdmin => Self::UserAdmin,
+            AdminRole::SkillAdmin => Self::SkillAdmin,
+            AdminRole::Auditor => Self::Auditor,
+        }
+    }
+}
+
+impl From<ApiAdminRole> for AdminRole {
+    fn from(value: ApiAdminRole) -> Self {
+        match value {
+            ApiAdminRole::SystemAdmin => Self::SystemAdmin,
+            ApiAdminRole::UserAdmin => Self::UserAdmin,
+            ApiAdminRole::SkillAdmin => Self::SkillAdmin,
+            ApiAdminRole::Auditor => Self::Auditor,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct DepartmentDto {
     pub id: String,
     pub name: String,
     pub active: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DepartmentListResponse {
+    pub items: Vec<DepartmentDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DepartmentCreateRequest {
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DepartmentUpdateRequest {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub active: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -65,6 +121,7 @@ pub struct PasswordPolicyDto {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SignupFormResponse {
+    pub signup_enabled: bool,
     pub fields: Vec<SignupFormFieldDto>,
     pub departments: Vec<DepartmentDto>,
     pub terms_version: String,
@@ -138,6 +195,18 @@ pub struct UserSummaryDto {
     pub login_id: String,
     pub name: String,
     pub department_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UserMeResponse {
+    pub id: String,
+    pub login_id: String,
+    pub name: String,
+    pub department_id: String,
+    pub status: ApiUserStatus,
+    #[serde(default)]
+    pub approved_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -292,6 +361,8 @@ pub struct AdminUserListItemDto {
     pub department_id: String,
     pub status: ApiUserStatus,
     pub version: i64,
+    pub locked: bool,
+    pub roles: Vec<ApiAdminRole>,
     #[serde(default)]
     pub last_login_at: Option<String>,
     pub created_at: String,
@@ -307,10 +378,116 @@ pub struct AdminUserListResponse {
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+pub struct UserStatusHistoryItemDto {
+    pub id: String,
+    #[serde(default)]
+    pub from_status: Option<String>,
+    pub to_status: String,
+    #[serde(default)]
+    pub reason: Option<String>,
+    #[serde(default)]
+    pub actor_id: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceSummaryDto {
+    pub id: String,
+    pub name: String,
+    pub os: String,
+    pub app_version: String,
+    pub last_seen_at: String,
+    #[serde(default)]
+    pub revoked_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionSummaryDto {
+    pub id: String,
+    pub device_id: String,
+    pub expires_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserDetailResponse {
+    pub id: String,
+    pub login_id: String,
+    pub name: String,
+    pub department_id: String,
+    pub purpose: String,
+    #[serde(default)]
+    pub extra: Option<Value>,
+    pub status: ApiUserStatus,
+    pub version: i64,
+    pub must_change_password: bool,
+    pub failed_count: i64,
+    #[serde(default)]
+    pub locked_until: Option<String>,
+    #[serde(default)]
+    pub approved_by: Option<String>,
+    #[serde(default)]
+    pub approved_at: Option<String>,
+    #[serde(default)]
+    pub last_login_at: Option<String>,
+    pub created_at: String,
+    pub roles: Vec<ApiAdminRole>,
+    pub status_history: Vec<UserStatusHistoryItemDto>,
+    pub devices: Vec<DeviceSummaryDto>,
+    pub active_sessions: Vec<SessionSummaryDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserUpdateRequest {
+    pub version: i64,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub department_id: Option<String>,
+    #[serde(default)]
+    pub extra: Option<Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct AdminStateTransitionRequest {
     pub version: i64,
     #[serde(default)]
     pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum AssetDisposition {
+    Transfer,
+    Dispose,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserDeleteRequest {
+    pub version: i64,
+    pub reason: String,
+    pub asset_disposition: AssetDisposition,
+    #[serde(default)]
+    pub transfer_to_user_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminPasswordResetResponse {
+    pub temporary_password: String,
+    pub expires_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminRoleUpdateRequest {
+    pub version: i64,
+    pub roles: Vec<ApiAdminRole>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -339,6 +516,54 @@ pub struct BulkApproveResultItemDto {
 #[serde(rename_all = "camelCase")]
 pub struct BulkApproveResponse {
     pub results: Vec<BulkApproveResultItemDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSettingsDto {
+    pub version: i64,
+    pub lease_ttl_hours: u32,
+    pub signup_enabled: bool,
+    pub max_pending_signups: u32,
+    pub terms_version: String,
+    pub terms_text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSettingsUpdateRequest {
+    pub version: i64,
+    pub lease_ttl_hours: u32,
+    pub signup_enabled: bool,
+    pub max_pending_signups: u32,
+    pub terms_version: String,
+    pub terms_text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditLogItemDto {
+    pub id: String,
+    pub created_at: String,
+    #[serde(default)]
+    pub actor_id: Option<String>,
+    pub action: String,
+    pub target_type: String,
+    #[serde(default)]
+    pub target_id: Option<String>,
+    #[serde(default)]
+    pub client_ip: Option<String>,
+    pub result: String,
+    #[serde(default)]
+    pub metadata: Option<Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditLogListResponse {
+    pub items: Vec<AuditLogItemDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]

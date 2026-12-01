@@ -55,17 +55,15 @@ async fn unified_error_body_is_enforced_across_not_found_and_staged_routes() {
     let parsed_missing: ErrorBody = missing.json();
     assert_eq!(parsed_missing.code, "not_found");
 
-    // Stage 1 placeholder on /v1/adehone/* -> 501 with unified {code, message}
-    let staged_user = client.get("/v1/adehone/signup-form").await;
-    assert_eq!(staged_user.status, StatusCode::NOT_IMPLEMENTED);
-    let parsed_user: ErrorBody = staged_user.json();
-    assert_eq!(parsed_user.code, "not_implemented");
+    // Unauthenticated /admin/api/auth/me -> 401 with unified {code, message}
+    let unauth_admin = client.get("/admin/api/auth/me").await;
+    assert_eq!(unauth_admin.status, StatusCode::UNAUTHORIZED);
+    let parsed_admin: ErrorBody = unauth_admin.json();
+    assert_eq!(parsed_admin.code, "unauthorized");
 
-    // Stage 1 placeholder on /admin/api/* -> 501 with unified {code, message}
-    let staged_admin = client.get("/admin/api/auth/me").await;
-    assert_eq!(staged_admin.status, StatusCode::NOT_IMPLEMENTED);
-    let parsed_admin: ErrorBody = staged_admin.json();
-    assert_eq!(parsed_admin.code, "not_implemented");
+    // Public signup-form -> 200 OK
+    let signup_form = client.get("/v1/adehone/signup-form").await;
+    assert_eq!(signup_form.status, StatusCode::OK);
 }
 
 #[test]

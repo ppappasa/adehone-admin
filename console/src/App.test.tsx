@@ -1,12 +1,25 @@
-import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
-import { AdminApiClient } from "./lib/api-client";
+import { ActionConfirmModal } from "./components/ActionConfirmModal";
+import { AdminApiClient, type AdminMeResponse } from "./lib/api-client";
 
-describe("Console security invariants", () => {
+afterEach(() => {
+  cleanup();
+});
+
+const mockAdmin: AdminMeResponse = {
+  id: "usr_admin",
+  loginId: "sysadmin",
+  name: "System Admin",
+  roles: ["SYSTEM_ADMIN"],
+  csrfToken: "csrf-token-abc",
+};
+
+describe("Console security and Stage 1 UX invariants", () => {
   it("renders untrusted payloads strictly as plain text (XSS defense)", () => {
     const payload = `<script>alert("xss")</script><img src=x onerror=alert(1)>`;
-    render(<App untrustedPreviewText={payload} />);
+    render(<App initialAdmin={null} untrustedPreviewText={payload} />);
     const preview = screen.getByTestId("plain-text-preview");
     expect(preview.textContent).toBe(payload);
     expect(preview.querySelector("script")).toBeNull();
@@ -29,5 +42,82 @@ describe("Console security invariants", () => {
     expect(init?.credentials).toBe("same-origin");
     const headers = init?.headers as Headers;
     expect(headers.get("X-CSRF-Token")).toBe("csrf-secret-123");
+  });
+
+  it("disables submit until mandatory reason and reauth password are provided", () => {
+    const onConfirm = vi.fn();
+    render(
+      <ActionConfirmModal
+        title="사용자 영구 삭제"
+        description="삭제 확인"
+        confirmLabel="영구 삭제"
+        destructive
+        requireReason
+        requireReauth
+        submitting={false}
+        onCancel={() => {}}
+        onConfirm={onConfirm}
+      />
+    );
+
+    const submitBtn = screen.getByRole("button", { name: "영구 삭제" }) as HTMLButtonElement;
+    expect(submitBtn.disabled).toBe(true);
+
+    fireEvent.change(screen.getByLabelText("사유 (필수)"), { target: { value: "퇴사 처리" } });
+    expect(submitBtn.disabled).toBe(true);
+
+    fireEvent.change(screen.getByLabelText("관리자 비밀번호 재확인 (필수)"), {
+      target: { value: "CorpRootKey!2026" },
+    });
+    expect(submitBtn.disabled).toBe(false);
+  });
+
+  it("never shows premature completion copy before server confirms approval", async () => {
+    let resolveApprove: (() => void) | null = null;
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url.includes("/approve") && init?.method === "POST") {
+        await new Promise<void>((r) => {
+          resolveApprove = r;
+        });
+        return new Response(null, { status: 200 });
+      }
+      return new Response(
+        JSON.stringify({
+          items: [
+            {
+              id: "usr_p1",
+              loginId: "alice.kim",
+              name: "<script>alert(1)</script>",
+              departmentId: "dep_1",
+              status: "PENDING",
+              version: 1,
+              locked: false,
+              roles: [],
+              createdAt: "2026-12-01T00:00:00Z",
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    });
+
+    const client = new AdminApiClient({ fetchImpl: fetchMock });
+    client.setCsrfToken(mockAdmin.csrfToken);
+
+    render(<App client={client} initialAdmin={mockAdmin} />);
+
+    // Untrusted name in table renders as inert text
+    expect(await screen.findByText("<script>alert(1)</script>")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "승인" }));
+
+    // Before server resolves, confirmed notice MUST NOT appear
+    expect(screen.queryByText(/승인했습니다/)).toBeNull();
+
+    resolveApprove!();
+    await waitFor(() => {
+      expect(screen.getByText(/alice\.kim 사용자를 승인했습니다/)).toBeTruthy();
+    });
   });
 });

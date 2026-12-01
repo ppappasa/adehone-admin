@@ -4,6 +4,22 @@
  */
 
 export interface paths {
+    "/admin/api/audit-logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["admin_audit_logs_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/api/auth/login": {
         parameters: {
             query?: never;
@@ -13,6 +29,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Logs an administrator into the console, setting an `HttpOnly; Secure; SameSite=Strict` cookie. */
         post: operations["admin_auth_login"];
         delete?: never;
         options?: never;
@@ -29,6 +46,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Logs out the current admin session and clears the session cookie. */
         post: operations["admin_auth_logout"];
         delete?: never;
         options?: never;
@@ -43,6 +61,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** Returns current admin profile, roles, and a fresh CSRF token bound to the session. */
         get: operations["admin_auth_me"];
         put?: never;
         post?: never;
@@ -61,7 +80,56 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Re-authenticates the admin's password for 5 minutes before destructive actions. */
         post: operations["admin_auth_reauth"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/departments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["admin_departments_list"];
+        put?: never;
+        post: operations["admin_departments_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/departments/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["admin_departments_update"];
+        trace?: never;
+    };
+    "/admin/api/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["admin_settings_get"];
+        put: operations["admin_settings_update"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -91,6 +159,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** Lists users with optional status, department, and search query filters. */
         get: operations["admin_users_list"];
         put?: never;
         post?: never;
@@ -109,11 +178,34 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Approves multiple pending users with per-item optimistic lock outcomes. */
         post: operations["admin_users_bulk_approve"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/admin/api/users/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Returns detailed user info, status history, devices, and active sessions. */
+        get: operations["admin_user_detail"];
+        put?: never;
+        post?: never;
+        /**
+         * Permanently deletes a user (SystemAdmin + recent reauth required), handling skill/artifact
+         * @description transfer or disposal, wiping PII, and reserving the login ID via HMAC.
+         */
+        delete: operations["admin_user_delete"];
+        options?: never;
+        head?: never;
+        /** Updates a user's name, department, or extra profile fields while preserving sessions and ownership. */
+        patch: operations["admin_user_update"];
         trace?: never;
     };
     "/admin/api/users/{id}/approve": {
@@ -126,6 +218,43 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["admin_user_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/users/{id}/devices/{device_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revokes a device and terminates all app sessions bound to that device. */
+        delete: operations["admin_user_revoke_device"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/users/{id}/password-reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resets a user's password to a 24h temporary password (displayed once), forces password change,
+         * @description and terminates all active sessions. Never writes the temporary password to logs/audit.
+         */
+        post: operations["admin_user_password_reset"];
         delete?: never;
         options?: never;
         head?: never;
@@ -174,6 +303,74 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["admin_user_revoke"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/users/{id}/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replaces a user's admin roles (SystemAdmin + recent reauth required; self & last-SystemAdmin protected). */
+        put: operations["admin_user_update_roles"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/users/{id}/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Force-terminates all active app sessions for a user. */
+        delete: operations["admin_user_revoke_all_sessions"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/users/{id}/sessions/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Force-terminates a specific app session for a user. */
+        delete: operations["admin_user_revoke_session"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/users/{id}/unlock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Clears login failure lockout on a user account. */
+        post: operations["admin_user_unlock"];
         delete?: never;
         options?: never;
         head?: never;
@@ -271,6 +468,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Authenticates an approved user and issues an opaque session + Ed25519 offline lease. */
         post: operations["v1_auth_login"];
         delete?: never;
         options?: never;
@@ -287,6 +485,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Logs out the current session (revokes session and clears grace cache). */
         post: operations["v1_auth_logout"];
         delete?: never;
         options?: never;
@@ -303,6 +502,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Changes password via either an active Bearer session or a one-time `changeToken`,
+         * @description revoking all other sessions and returning a fresh session + lease.
+         */
         post: operations["v1_auth_password"];
         delete?: never;
         options?: never;
@@ -319,7 +522,28 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Rotates refresh token with a 60-second encrypted retry grace window;
+         * @description reuse after the grace window revokes the entire session family.
+         */
         post: operations["v1_auth_refresh"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/adehone/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Returns current authenticated user's profile and approval timestamp. */
+        get: operations["v1_me"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -335,6 +559,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Checks session & approval status (~1 min interval), returning renewed Ed25519 lease.
+         * @description Distinguishes `403 account_revoked` (for tokens revoked within 30 days) from `401 session_revoked`.
+         */
         post: operations["v1_session_status"];
         delete?: never;
         options?: never;
@@ -349,6 +577,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** Returns signup form schema, active departments, terms, and password policy. */
         get: operations["v1_signup_form"];
         put?: never;
         post?: never;
@@ -367,6 +596,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Submits a new user signup request (`PENDING` until admin approval). */
         post: operations["v1_signups"];
         delete?: never;
         options?: never;
@@ -383,6 +613,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Resubmits a `REJECTED` signup after verifying the applicant's current password. */
         post: operations["v1_signups_resubmit"];
         delete?: never;
         options?: never;
@@ -399,6 +630,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Stage 2–4 sharing stubs gated behind real `AppAuth` middleware so Stage 1
+         * @description revocation tests verify immediate denial on skill/artifact endpoints.
+         */
         post: operations["v1_skill_upload_reserve"];
         delete?: never;
         options?: never;
@@ -453,8 +688,39 @@ export interface components {
             name: string;
             roles: components["schemas"]["ApiAdminRole"][];
         };
+        AdminPasswordResetResponse: {
+            expiresAt: string;
+            temporaryPassword: string;
+        };
         AdminReauthRequest: {
             password: string;
+        };
+        AdminRoleUpdateRequest: {
+            roles: components["schemas"]["ApiAdminRole"][];
+            /** Format: int64 */
+            version: number;
+        };
+        AdminSettingsDto: {
+            /** Format: int32 */
+            leaseTtlHours: number;
+            /** Format: int32 */
+            maxPendingSignups: number;
+            signupEnabled: boolean;
+            termsText: string;
+            termsVersion: string;
+            /** Format: int64 */
+            version: number;
+        };
+        AdminSettingsUpdateRequest: {
+            /** Format: int32 */
+            leaseTtlHours: number;
+            /** Format: int32 */
+            maxPendingSignups: number;
+            signupEnabled: boolean;
+            termsText: string;
+            termsVersion: string;
+            /** Format: int64 */
+            version: number;
         };
         AdminStateTransitionRequest: {
             reason?: string | null;
@@ -468,13 +734,45 @@ export interface components {
             /** Format: int64 */
             uptimeSeconds: number;
         };
+        AdminUserDeleteRequest: {
+            assetDisposition: components["schemas"]["AssetDisposition"];
+            reason: string;
+            transferToUserId?: string | null;
+            /** Format: int64 */
+            version: number;
+        };
+        AdminUserDetailResponse: {
+            activeSessions: components["schemas"]["SessionSummaryDto"][];
+            approvedAt?: string | null;
+            approvedBy?: string | null;
+            createdAt: string;
+            departmentId: string;
+            devices: components["schemas"]["DeviceSummaryDto"][];
+            extra?: unknown;
+            /** Format: int64 */
+            failedCount: number;
+            id: string;
+            lastLoginAt?: string | null;
+            lockedUntil?: string | null;
+            loginId: string;
+            mustChangePassword: boolean;
+            name: string;
+            purpose: string;
+            roles: components["schemas"]["ApiAdminRole"][];
+            status: components["schemas"]["ApiUserStatus"];
+            statusHistory: components["schemas"]["UserStatusHistoryItemDto"][];
+            /** Format: int64 */
+            version: number;
+        };
         AdminUserListItemDto: {
             createdAt: string;
             departmentId: string;
             id: string;
             lastLoginAt?: string | null;
+            locked: boolean;
             loginId: string;
             name: string;
+            roles: components["schemas"]["ApiAdminRole"][];
             status: components["schemas"]["ApiUserStatus"];
             /** Format: int64 */
             version: number;
@@ -482,6 +780,13 @@ export interface components {
         AdminUserListResponse: {
             items: components["schemas"]["AdminUserListItemDto"][];
             nextCursor?: string | null;
+        };
+        AdminUserUpdateRequest: {
+            departmentId?: string | null;
+            extra?: unknown;
+            name?: string | null;
+            /** Format: int64 */
+            version: number;
         };
         /** @enum {string} */
         ApiAdminRole: "SYSTEM_ADMIN" | "USER_ADMIN" | "SKILL_ADMIN" | "AUDITOR";
@@ -512,6 +817,23 @@ export interface components {
             fileName: string;
             title?: string | null;
         };
+        /** @enum {string} */
+        AssetDisposition: "transfer" | "dispose";
+        AuditLogItemDto: {
+            action: string;
+            actorId?: string | null;
+            clientIp?: string | null;
+            createdAt: string;
+            id: string;
+            metadata?: unknown;
+            result: string;
+            targetId?: string | null;
+            targetType: string;
+        };
+        AuditLogListResponse: {
+            items: components["schemas"]["AuditLogItemDto"][];
+            nextCursor?: string | null;
+        };
         AuthLoginResponse: {
             deviceId: string;
             lease: components["schemas"]["SignedLeaseDto"];
@@ -534,16 +856,34 @@ export interface components {
             ok: boolean;
             userId: string;
         };
+        DepartmentCreateRequest: {
+            name: string;
+        };
         DepartmentDto: {
             active: boolean;
             id: string;
             name: string;
+        };
+        DepartmentListResponse: {
+            items: components["schemas"]["DepartmentDto"][];
+        };
+        DepartmentUpdateRequest: {
+            active?: boolean | null;
+            name?: string | null;
         };
         DeviceRegistrationDto: {
             appVersion: string;
             name: string;
             os: string;
             publicKey: string;
+        };
+        DeviceSummaryDto: {
+            appVersion: string;
+            id: string;
+            lastSeenAt: string;
+            name: string;
+            os: string;
+            revokedAt?: string | null;
         };
         /** @description Unified error response payload shared across `/v1/adehone/*` and `/admin/api/*`. */
         ErrorBody: {
@@ -605,6 +945,11 @@ export interface components {
             status: components["schemas"]["ApiUserStatus"];
             user: components["schemas"]["UserSummaryDto"];
         };
+        SessionSummaryDto: {
+            deviceId: string;
+            expiresAt: string;
+            id: string;
+        };
         SignedLeaseDto: {
             payloadB64: string;
             signatureB64: string;
@@ -622,6 +967,7 @@ export interface components {
             departments: components["schemas"]["DepartmentDto"][];
             fields: components["schemas"]["SignupFormFieldDto"][];
             passwordPolicy: components["schemas"]["PasswordPolicyDto"];
+            signupEnabled: boolean;
             termsText: string;
             termsVersion: string;
         };
@@ -660,6 +1006,22 @@ export interface components {
             uploadId: string;
             versionId: string;
         };
+        UserMeResponse: {
+            approvedAt?: string | null;
+            departmentId: string;
+            id: string;
+            loginId: string;
+            name: string;
+            status: components["schemas"]["ApiUserStatus"];
+        };
+        UserStatusHistoryItemDto: {
+            actorId?: string | null;
+            createdAt: string;
+            fromStatus?: string | null;
+            id: string;
+            reason?: string | null;
+            toStatus: string;
+        };
         UserSummaryDto: {
             departmentId: string;
             id: string;
@@ -675,6 +1037,26 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    admin_audit_logs_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Immutable audit logs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditLogListResponse"];
+                };
+            };
+        };
+    };
     admin_auth_login: {
         parameters: {
             query?: never;
@@ -706,8 +1088,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Scheduled for Stage 1 */
-            501: {
+            /** @description Account lacks admin role or is not ACTIVE */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -733,8 +1115,8 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Scheduled for Stage 1 */
-            501: {
+            /** @description Unauthorized */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -764,15 +1146,6 @@ export interface operations {
             };
             /** @description Not authenticated */
             401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Scheduled for Stage 1 */
-            501: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -811,8 +1184,150 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Scheduled for Stage 1 */
-            501: {
+        };
+    };
+    admin_departments_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description All departments */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DepartmentListResponse"];
+                };
+            };
+        };
+    };
+    admin_departments_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DepartmentCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Department created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DepartmentDto"];
+                };
+            };
+            /** @description Duplicate department name */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_departments_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Department ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DepartmentUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Department updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DepartmentDto"];
+                };
+            };
+            /** @description Department not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Server policy settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSettingsDto"];
+                };
+            };
+        };
+    };
+    admin_settings_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminSettingsUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Server policy settings updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSettingsDto"];
+                };
+            };
+            /** @description Invalid lease TTL or fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Version conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -840,15 +1355,6 @@ export interface operations {
                     "application/json": components["schemas"]["AdminSystemStatusResponse"];
                 };
             };
-            /** @description Scheduled for Stage 1 */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
         };
     };
     admin_users_list: {
@@ -869,8 +1375,8 @@ export interface operations {
                     "application/json": components["schemas"]["AdminUserListResponse"];
                 };
             };
-            /** @description Scheduled for Stage 1 */
-            501: {
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -902,8 +1408,119 @@ export interface operations {
                     "application/json": components["schemas"]["BulkApproveResponse"];
                 };
             };
-            /** @description Scheduled for Stage 1 */
-            501: {
+        };
+    };
+    admin_user_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description User detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserDetailResponse"];
+                };
+            };
+            /** @description User not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_user_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminUserDeleteRequest"];
+            };
+        };
+        responses: {
+            /** @description User deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Requires SystemAdmin and recent reauth */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Version conflict or last SystemAdmin protected */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_user_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminUserUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description User updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserDetailResponse"];
+                };
+            };
+            /** @description Forbidden or privilege escalation blocked */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Version conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -945,8 +1562,54 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Scheduled for Stage 1 */
-            501: {
+        };
+    };
+    admin_user_revoke_device: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User ID */
+                id: string;
+                /** @description Device ID */
+                device_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Device revoked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_user_password_reset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One-time temporary password issued */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminPasswordResetResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -988,15 +1651,6 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Scheduled for Stage 1 */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
         };
     };
     admin_user_reject: {
@@ -1022,8 +1676,8 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Version or transition conflict */
-            409: {
+            /** @description Reason required */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1031,8 +1685,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Scheduled for Stage 1 */
-            501: {
+            /** @description Version or transition conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1058,12 +1712,21 @@ export interface operations {
             };
         };
         responses: {
-            /** @description User revoked */
+            /** @description User revoked and sessions terminated */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Reason required */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
             };
             /** @description Version, transition, or guard conflict */
             409: {
@@ -1074,8 +1737,116 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Scheduled for Stage 1 */
-            501: {
+        };
+    };
+    admin_user_update_roles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminRoleUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Admin roles updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden or reauth required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Version conflict or last SystemAdmin protected */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_user_revoke_all_sessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description All user sessions terminated */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_user_revoke_session: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User ID */
+                id: string;
+                /** @description Session ID */
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Session terminated */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_user_unlock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description User unlocked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1156,6 +1927,15 @@ export interface operations {
                     "application/json": components["schemas"]["ArtifactMetadataDto"];
                 };
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             /** @description Scheduled for Stage 4 */
             501: {
                 headers: {
@@ -1190,6 +1970,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ArtifactMetadataDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             /** @description Revision conflict */
@@ -1231,6 +2020,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HpkeKeyDeliveryResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             /** @description Scheduled for Stage 4 */
@@ -1284,8 +2082,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Scheduled for Stage 1 */
-            501: {
+            /** @description Temporarily locked due to repeated failures */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1315,8 +2113,8 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Scheduled for Stage 1 */
-            501: {
+            /** @description Unauthorized */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1348,8 +2146,8 @@ export interface operations {
                     "application/json": components["schemas"]["AuthLoginResponse"];
                 };
             };
-            /** @description Unauthorized */
-            401: {
+            /** @description Password policy violation */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1357,8 +2155,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Scheduled for Stage 1 */
-            501: {
+            /** @description Invalid token or current password */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1399,8 +2197,28 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Scheduled for Stage 1 */
-            501: {
+        };
+    };
+    v1_me: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current user profile */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserMeResponse"];
+                };
+            };
+            /** @description Session revoked */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1432,7 +2250,7 @@ export interface operations {
                     "application/json": components["schemas"]["SessionStatusResponse"];
                 };
             };
-            /** @description Session revoked */
+            /** @description Session revoked or expired */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -1443,15 +2261,6 @@ export interface operations {
             };
             /** @description Account revoked */
             403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Scheduled for Stage 1 */
-            501: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1479,15 +2288,6 @@ export interface operations {
                     "application/json": components["schemas"]["SignupFormResponse"];
                 };
             };
-            /** @description Scheduled for Stage 1 */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
         };
     };
     v1_signups: {
@@ -1512,8 +2312,8 @@ export interface operations {
                     "application/json": components["schemas"]["SignupAcceptedResponse"];
                 };
             };
-            /** @description Login ID unavailable */
-            409: {
+            /** @description Validation error */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1521,8 +2321,17 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Scheduled for Stage 1 */
-            501: {
+            /** @description Signup closed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Login ID unavailable or idempotency conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1563,8 +2372,17 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Scheduled for Stage 1 */
-            501: {
+            /** @description Account is not in REJECTED state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Account temporarily locked */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1594,6 +2412,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SkillUploadReserveResponse"];
+                };
+            };
+            /** @description Session revoked or unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             /** @description Skill name taken or idempotency conflict */
@@ -1648,6 +2475,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             /** @description Scheduled for Stage 2 */
             501: {
                 headers: {
@@ -1680,6 +2516,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HpkeKeyDeliveryResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             /** @description User revoked or version blocked */

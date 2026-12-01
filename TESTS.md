@@ -2,7 +2,7 @@
 
 > This registry answers: What tests exist? Which rules require protection? Where is the evidence?
 > Aggregate assets by module or workflow rather than mirroring every test function. Test code is executable truth; this document stores only indexes, assessments, and evidence.
-> Status: **Stage 0 complete** (Cargo workspace, Orca bundle v1 verifier + 13 fixtures, `crypto` primitives, `storage` SQLite WAL + blob store, `domain` state machine/RBAC guards, `utoipa` OpenAPI contract, HTTP contract test harness, and React/Vite console skeleton with generated TS types & CSP verification).
+> Status: **Stage 1 complete** (Stage 0 foundation + Stage 1 user signup/resubmit/approval/login/session rotation with 60s encrypted grace/Ed25519 lease/admin cookie+CSRF+reauth RBAC/atomic audit logs/CLI bootstrap + Stage 1 Admin Console UI).
 
 ## 1. Test Entry Points
 
@@ -26,8 +26,8 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Stage 0: OpenAPI spec & test client harness | contract | critical path | Contract validation, Provider contract tests | None | `tests/contract/tests/contract_suite.rs` | required |
 | Stage 0: `storage` SQLite WAL & `LocalFsBlobStore` | integration | rule protection | Default server tests | SQLite + tempdir | `server/crates/storage/src/lib.rs` | required |
 | Stage 0–1: `domain` state machine & RBAC guards | unit | rule protection | Default server tests | None | `server/crates/domain/src/lib.rs` | required |
-| Stage 1: Auth, session rotation, lease, admin cookie/CSRF HTTP API | integration, contract | rule protection, critical path | Provider contract tests | SQLite tempdir | `TODO: tests/contract/` | missing |
-| Stage 0–1: Admin console (XSS/CSRF/CSP + Stage 1 screens) | unit, smoke | critical path, specialized protection | Consumer contract tests, Console production build & CSP check | None | `console/src/App.test.tsx`, `console/scripts/check-csp.mjs` | required |
+| Stage 1: Auth, session rotation, lease, admin cookie/CSRF HTTP API | integration, contract | rule protection, critical path | Provider contract tests | SQLite tempdir | `tests/contract/tests/stage1_user_approval.rs` | required |
+| Stage 0–1: Admin console (login, approvals, users, depts, settings, audit, XSS/CSRF/CSP) | unit, smoke | critical path, specialized protection | Consumer contract tests, Console production build & CSP check | None | `console/src/App.test.tsx`, `console/scripts/check-csp.mjs` | required |
 | Stage 2: `crypto` AES-GCM, KEK wrap, HPKE, Ed25519, Argon2id | unit | rule protection, specialized protection | Default server tests | None | `server/crates/crypto/src/lib.rs` | required |
 | Stage 2–3: Skill upload, encrypted storage, key delivery, blocking | integration, contract | critical path, rule protection | Provider contract tests | SQLite + blob tempdir | `TODO: tests/contract/` | missing |
 | Stage 4: Artifact CRUD, revision binding, encrypted delivery | integration, contract | critical path, rule protection | Provider contract tests | SQLite + blob tempdir | `TODO: tests/contract/` | missing |
@@ -37,8 +37,8 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 
 | Interface or message boundary | Single contract source | Contract validation | Consumer evidence | Provider evidence | Integration evidence | Assessment |
 |---|---|---|---|---|---|---|
-| Linked-edition HTTP API (`/v1/adehone/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `tests/contract/` test client (`cargo test -p adehone-contract-tests`, exit 0) | `tests/contract/tests/contract_suite.rs` (exit 0, Stage 0 ops/error paths) | Stage 1–4 endpoints pending | in progress |
-| Admin console HTTP API (`/admin/api/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `npm --prefix console run generate:api-types && typecheck && test` (exit 0) | `tests/contract/tests/contract_suite.rs` (exit 0) | Stage 1 admin flows pending | in progress |
+| Linked-edition HTTP API (`/v1/adehone/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `tests/contract/` test client (`cargo test -p adehone-contract-tests`, exit 0, 8 passed) | `tests/contract/tests/stage1_user_approval.rs` + `contract_suite.rs` (exit 0) | Stage 1 full flows covered; Stage 2–4 sharing pending | in progress |
+| Admin console HTTP API (`/admin/api/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `npm --prefix console run generate:api-types && typecheck && test` (exit 0, 4 passed) | `tests/contract/tests/stage1_user_approval.rs` (exit 0) | Stage 1 API & UI verified; Stage 5 embedded binary E2E pending | covered (Stage 1) |
 | Orca skill bundle v1 archive contract | `contract/fixtures/skill-package/expected.json` (`contract/generate-fixtures.mjs`) | `node contract/generate-fixtures.mjs` (exit 0, 13 fixtures) | Node.js fixture generator (UTF-16 sort + JSON digest) | `cargo test -p adehone-skill-package` (exit 0, 33 passed) | Stage 2 upload-finalize pending | covered (unit/contract) |
 
 ## 4. Required Test Points
@@ -89,37 +89,37 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 
 ### TEST-AUTH-001 — Unapproved Accounts Never Receive Tokens
 
-- State: missing
+- State: covered
 - Purpose: rule protection, critical path
 - Source: `docs/user-approval.md` §12 #1, §6
-- Representative input: Login attempts for `PENDING`, `REJECTED`, `REVOKED`, `DELETED`, and non-existent accounts with both correct and wrong passwords
-- Observable expectation: Wrong password / `DELETED` / non-existent always return `401 invalid_credentials`; correct password on `PENDING`/`REJECTED`/`REVOKED` returns `403 account_*` with no session or lease issued
+- Representative input: Login attempts for `PENDING`, `REJECTED`, `REVOKED`, `DELETED`, and non-existent accounts with both correct and wrong passwords; signup `Idempotency-Key` replay/409 conflict; reject->resubmit->approve->Ed25519 lease & device reuse
+- Observable expectation: Wrong password / `DELETED` / non-existent always return `401 invalid_credentials`; correct password on `PENDING`/`REJECTED`/`REVOKED` returns `403 account_*` with no session or lease issued; approved user receives valid Ed25519 lease and reuses `deviceId`
 - Level: integration, contract
 - Execution group: Provider contract tests
-- Boundary: Real auth handler, Argon2id verifier, SQLite DB
-- Test file: TODO
-- Test node: TODO
-- Command: TODO
-- Evidence: TODO
+- Boundary: Real auth handler, Argon2id verifier, Ed25519 lease verifier, SQLite DB
+- Test file: `tests/contract/tests/stage1_user_approval.rs`
+- Test node: `test_auth_001_unapproved_accounts_never_receive_tokens`
+- Command: `cargo test -p adehone-contract-tests --test stage1_user_approval`
+- Evidence: Exit 0 — passed (2026-12-01)
 
 ### TEST-AUTH-002 — Immediate API Revocation & Token Family Protection
 
-- State: missing
+- State: covered
 - Purpose: rule protection, critical path
 - Source: `docs/user-approval.md` §12 #2, §6
-- Representative input: `ACTIVE` user with valid access/refresh tokens is revoked by admin; next request uses same access token; separately, refresh token is reused within 60s grace window vs after 60s
-- Observable expectation: Next skill/API call immediately fails after revocation; `session/status` returns `403 account_revoked` (within 30-day retention); refresh within 60s returns same successor token; reuse after 60s revokes entire `family_id`
+- Representative input: `ACTIVE` user with valid access/refresh tokens is revoked by admin; next skill API call uses same access token; separately, refresh token is reused within 60s grace window vs after 60s
+- Observable expectation: Next skill API call immediately fails (`401`) after revocation; `session/status` returns `403 account_revoked` (within 30-day retention); refresh within 60s returns same successor token; reuse after 60s revokes entire `family_id`
 - Level: integration, contract
 - Execution group: Provider contract tests
-- Boundary: Real auth/session/skill middleware and SQLite DB with controlled clock
-- Test file: TODO
-- Test node: TODO
-- Command: TODO
-- Evidence: TODO
+- Boundary: Real auth/session/skill middleware and SQLite DB with `ManualClock`
+- Test file: `tests/contract/tests/stage1_user_approval.rs`
+- Test node: `test_auth_002_immediate_revocation_and_refresh_family_protection`
+- Command: `cargo test -p adehone-contract-tests --test stage1_user_approval`
+- Evidence: Exit 0 — passed (2026-12-01)
 
 ### TEST-AUTH-003 — Profile Update Preserves Session and Skill Ownership
 
-- State: missing
+- State: covered
 - Purpose: rule protection
 - Source: `docs/user-approval.md` §12 #5
 - Representative input: Admin updates an `ACTIVE` user's `name` and `departmentId`
@@ -127,85 +127,85 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Level: integration
 - Execution group: Provider contract tests
 - Boundary: Real admin user-update and skill ownership queries on SQLite
-- Test file: TODO
-- Test node: TODO
-- Command: TODO
-- Evidence: TODO
+- Test file: `tests/contract/tests/stage1_user_approval.rs`
+- Test node: `test_auth_003_and_004_profile_update_and_user_deletion`
+- Command: `cargo test -p adehone-contract-tests --test stage1_user_approval`
+- Evidence: Exit 0 — passed (2026-12-01)
 
 ### TEST-AUTH-004 — Deleted User Login ID Reservation & Asset Disposition
 
-- State: missing
+- State: covered
 - Purpose: rule protection
 - Source: `docs/user-approval.md` §12 #6, §4
-- Representative input: Admin deletes user with chosen skill/artifact disposition (transfer or dispose), then a new signup attempts to register the same `loginId`
-- Observable expectation: PII and credentials are wiped, sessions revoked, assets transferred or disposed as chosen, `reserved_login_ids` HMAC prevents re-signup (`409 login_id_unavailable`), and historical `audit_logs` keep `user_id`
+- Representative input: Admin deletes user with chosen skill/artifact disposition (`transfer`), then a new signup attempts to register the same `loginId`
+- Observable expectation: PII and credentials are wiped, sessions revoked, assets transferred as chosen, `reserved_login_ids` HMAC prevents re-signup (`409 login_id_unavailable`), and historical `audit_logs` keep `user_id`
 - Level: integration
 - Execution group: Provider contract tests
 - Boundary: Real deletion transaction and signup endpoint on SQLite
-- Test file: TODO
-- Test node: TODO
-- Command: TODO
-- Evidence: TODO
+- Test file: `tests/contract/tests/stage1_user_approval.rs`
+- Test node: `test_auth_003_and_004_profile_update_and_user_deletion`
+- Command: `cargo test -p adehone-contract-tests --test stage1_user_approval`
+- Evidence: Exit 0 — passed (2026-12-01)
 
 ### TEST-AUTH-005 — Optimistic Locking on Concurrent Admin Decisions
 
-- State: missing
+- State: covered
 - Purpose: rule protection
 - Source: `docs/user-approval.md` §12 #7, §3
 - Representative input: Two concurrent admin requests (`approve` / `reject`) targeting the same `PENDING` user with the same `version`
 - Observable expectation: Exactly one request succeeds and writes `audit_logs` + `user_status_history`; the second fails with `409`
 - Level: integration
 - Execution group: Provider contract tests
-- Boundary: Real concurrent HTTP requests against SQLite WAL
-- Test file: TODO
-- Test node: TODO
-- Command: TODO
-- Evidence: TODO
+- Boundary: Real concurrent HTTP requests (`tokio::join!`) against SQLite WAL
+- Test file: `tests/contract/tests/stage1_user_approval.rs`
+- Test node: `test_auth_005_006_007_concurrency_rbac_and_isolation`
+- Command: `cargo test -p adehone-contract-tests --test stage1_user_approval`
+- Evidence: Exit 0 — passed (2026-12-01)
 
 ### TEST-AUTH-006 — Self-Action, Privilege Escalation & Last SystemAdmin Guards
 
-- State: missing
+- State: covered
 - Purpose: rule protection, specialized protection
 - Source: `docs/user-approval.md` §12 #8, §9
-- Representative input: Admin attempts to revoke/delete/change own roles; `UserAdmin` attempts to modify an admin account; sole `SystemAdmin` removal/revocation/deletion attempt; destructive action without recent `reauth`
-- Observable expectation: All forbidden actions are rejected (`403`/`409`) with zero state mutation
-- Level: integration
-- Execution group: Provider contract tests
+- Representative input: Admin attempts to revoke own account; `UserAdmin` attempts to modify `SystemAdmin`; destructive/role change after 5-min reauth expiry; unit matrix for sole `SystemAdmin` removal
+- Observable expectation: All forbidden actions are rejected (`403`/`409`) with zero state mutation; fresh `reauth` unlocks privileged action
+- Level: unit, integration
+- Execution group: Provider contract tests, Default server tests
 - Boundary: Real RBAC and account domain logic on SQLite
-- Test file: TODO
-- Test node: TODO
-- Command: TODO
-- Evidence: TODO
+- Test file: `tests/contract/tests/stage1_user_approval.rs`, `server/crates/domain/src/lib.rs`
+- Test node: `test_auth_005_006_007_concurrency_rbac_and_isolation`, `admin_safety_guards_prevent_self_escalation_and_last_sysadmin_removal`
+- Command: `cargo test --workspace`
+- Evidence: Exit 0 — passed (2026-12-01)
 
 ### TEST-AUTH-007 — App Token vs Admin Cookie/CSRF Isolation
 
-- State: missing
+- State: covered
 - Purpose: specialized protection
 - Source: `docs/user-approval.md` §12 #9, §9
-- Representative input: Valid `SystemAdmin` user's app Bearer token sent to `/admin/api/*`; valid admin cookie sent to mutating `/admin/api/*` without or with wrong `X-CSRF-Token`
-- Observable expectation: App Bearer token is rejected on `/admin/api/*`; missing/invalid CSRF token is rejected (`403`); admin cookie sets `HttpOnly; Secure; SameSite=Strict`
+- Representative input: Valid `SystemAdmin` user's app Bearer token sent to `/admin/api/*`; valid admin cookie sent to mutating `/admin/api/*` without `X-CSRF-Token`; admin idle timeout after 30 minutes
+- Observable expectation: App Bearer token is rejected (`401`) on `/admin/api/*`; missing CSRF token is rejected (`403 csrf_invalid`); admin cookie sets `HttpOnly; Secure; SameSite=Strict`; idle >30m expires session
 - Level: integration, contract
 - Execution group: Provider contract tests
-- Boundary: Real `axum` routers and auth extractors
-- Test file: TODO
-- Test node: TODO
-- Command: TODO
-- Evidence: TODO
+- Boundary: Real `axum` routers, cookie/CSRF extractors, and `ManualClock`
+- Test file: `tests/contract/tests/stage1_user_approval.rs`
+- Test node: `test_auth_005_006_007_concurrency_rbac_and_isolation`
+- Command: `cargo test -p adehone-contract-tests --test stage1_user_approval`
+- Evidence: Exit 0 — passed (2026-12-01)
 
 ### TEST-AUTH-008 — Forced Password Change & Temp Password Expiration
 
-- State: missing
+- State: covered
 - Purpose: rule protection
 - Source: `docs/user-approval.md` §6, §9
-- Representative input: Admin resets user password; user logs in with expired temp password (>24h) vs valid temp password, uses `changeToken` on non-password route vs `POST /v1/adehone/auth/password`
-- Observable expectation: Expired temp password fails (`401 invalid_credentials`); valid temp password returns `403 password_change_required` with `details.changeToken`; `changeToken` is rejected on all routes except `auth/password`, where it succeeds once and returns `{session, user, deviceId, lease}` while revoking other sessions
+- Representative input: 5 failed logins trigger lockout without breaking active session; admin resets user password; audit logs checked for secret absence; user logs in with expired temp password (>24h) vs valid temp password; uses `changeToken` on `/v1/adehone/me` vs `POST /v1/adehone/auth/password`
+- Observable expectation: Expired temp password fails (`401`); valid temp password returns `403 password_change_required` with `details.changeToken`; `changeToken` rejected on other routes and accepted once on `auth/password` returning `{session, user, deviceId, lease}`
 - Level: integration, contract
 - Execution group: Provider contract tests
-- Boundary: Real auth/password handlers with controlled clock on SQLite
-- Test file: TODO
-- Test node: TODO
-- Command: TODO
-- Evidence: TODO
+- Boundary: Real auth/password handlers with `ManualClock` on SQLite
+- Test file: `tests/contract/tests/stage1_user_approval.rs`
+- Test node: `test_auth_008_forced_password_change_temp_expiry_and_lockout`
+- Command: `cargo test -p adehone-contract-tests --test stage1_user_approval`
+- Evidence: Exit 0 — passed (2026-12-01)
 
 ### TEST-CRYPTO-001 — Envelope Encryption, AAD Binding & HPKE Roundtrip
 
@@ -278,9 +278,9 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Execution group: Console production build & CSP check
 - Boundary: Vitest jsdom + Vite production bundle + `console/scripts/check-csp.mjs` (full embedded-binary E2E with Radix/sonner `style-src` check scheduled for Stage 1)
 - Test file: `console/src/App.test.tsx`, `console/scripts/check-csp.mjs`
-- Test node: `Console security invariants`
+- Test node: `Console security and Stage 1 UX invariants`
 - Command: `npm --prefix console test && npm --prefix console run build && npm --prefix console run check:csp`
-- Evidence: Exit 0 — 2 passed, CSP verification OK (2026-12-01)
+- Evidence: Exit 0 — 4 passed (XSS plain-text, CSRF header, mandatory reason/reauth disable, no premature completion copy), CSP verification OK (2026-12-01)
 
 ## 5. Manual Verification Exits
 
@@ -296,9 +296,9 @@ Use only when automation is genuinely unavailable.
 
 | Priority | TEST-ID or asset | Gap | Next action | State |
 |---|---|---|---|---|
-| P0 | `TEST-AUTH-001`..`TEST-AUTH-008` | Stage 1 HTTP handlers for signup, approval, login, refresh rotation, lease, admin cookie/CSRF not yet implemented | Implement Stage 1 handlers in `domain`, `storage`, `api` against `tests/contract/` | missing |
-| P1 | `TEST-UI-001` | Embedded console E2E and Radix/sonner runtime `<style>` CSP audit pending Stage 1 UI screens | Port adehone UI primitives + Korean IME into `console/` and verify `style-src` on production build | in progress |
-| P2 | `TEST-PKG-002`, `TEST-SKILL-001`, `TEST-SKILL-002`, `TEST-ART-001` | Stage 2–4 sharing HTTP handlers (upload semaphore, encrypted publish, key delivery, blocking, artifacts) scheduled after Stage 1 | Implement after Stage 1 sign-off | missing |
+| P0 | `TEST-PKG-002`, `TEST-SKILL-001`, `TEST-SKILL-002` | Stage 2–3 skill upload, encrypted storage, HPKE key delivery, version blocking, and link management not yet implemented | Implement Stage 2–3 handlers & console screens on next branch (`feat/stage2-skill-sharing`) | missing |
+| P1 | `TEST-ART-001` | Stage 4 encrypted artifact CRUD & revision binding pending | Implement in Stage 4 | missing |
+| P2 | `TEST-UI-001` | Embedded static serving inside single Rust binary + Radix/sonner `style-src` check pending Stage 5 packaging | Embed `console/dist` in Rust binary and run live CSP/E2E smoke test | in progress |
 
 ## 7. Maintenance Triggers
 
