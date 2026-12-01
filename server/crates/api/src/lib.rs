@@ -9,8 +9,9 @@ pub mod state;
 
 use std::sync::Arc;
 
+use adehone_skill_package::limits::MAX_COMPRESSED_BYTES;
 use adehone_storage::ping_db;
-use axum::extract::State;
+use axum::extract::{DefaultBodyLimit, State};
 use axum::http::header::{HeaderName, HeaderValue};
 use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
@@ -18,7 +19,7 @@ use tower_http::set_header::SetResponseHeaderLayer;
 
 use crate::dto::{HealthResponse, ReadyzResponse};
 use crate::error::ApiError;
-use crate::handlers::{admin, sharing_stubs, user_auth};
+use crate::handlers::{admin, sharing_stubs, skills, user_auth};
 pub use crate::state::{bootstrap_system_admin, AppState};
 
 pub const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -52,19 +53,42 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/v1/adehone/me", get(user_auth::v1_me))
         .route("/v1/adehone/auth/refresh", post(user_auth::v1_auth_refresh))
         .route("/v1/adehone/auth/logout", post(user_auth::v1_auth_logout))
-        // Linked-edition Sharing API (Stage 2–4 stubs, gated by AppAuth)
+        // Linked-edition Skill Sharing API (Stage 2)
+        .route("/v1/adehone/skills", get(skills::v1_skills_list))
+        .route(
+            "/v1/adehone/skills/:id",
+            get(skills::v1_skill_detail).delete(skills::v1_skill_delete),
+        )
         .route(
             "/v1/adehone/skills/uploads",
-            post(sharing_stubs::v1_skill_upload_reserve),
+            post(skills::v1_skill_upload_reserve),
+        )
+        .route(
+            "/v1/adehone/skills/uploads/:id/content",
+            put(skills::v1_skill_upload_content)
+                .layer(DefaultBodyLimit::max(MAX_COMPRESSED_BYTES + 1024)),
         )
         .route(
             "/v1/adehone/skills/uploads/:id/finalize",
-            post(sharing_stubs::v1_skill_upload_finalize),
+            post(skills::v1_skill_upload_finalize),
+        )
+        .route(
+            "/v1/adehone/skills/:id/versions/:version_id/content",
+            get(skills::v1_skill_version_content),
         )
         .route(
             "/v1/adehone/skills/:id/versions/:version_id/key",
-            post(sharing_stubs::v1_skill_version_key),
+            post(skills::v1_skill_version_key),
         )
+        .route(
+            "/v1/adehone/skills/:id/shares",
+            post(skills::v1_skill_share_create),
+        )
+        .route(
+            "/v1/adehone/skill-shares/:share_id",
+            get(skills::v1_skill_share_resolve).delete(skills::v1_skill_share_revoke),
+        )
+        // Linked-edition Artifact Sharing API (Stage 4 stubs, gated by AppAuth)
         .route(
             "/v1/adehone/artifacts",
             post(sharing_stubs::v1_artifact_create),

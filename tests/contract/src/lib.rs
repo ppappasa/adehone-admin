@@ -2,6 +2,7 @@
 //! and admin console during standalone server verification.
 
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use adehone_api::{bootstrap_system_admin, build_router, AppState};
@@ -24,6 +25,7 @@ use tokio::task::JoinHandle;
 pub struct TestServer {
     pub addr: SocketAddr,
     pub db: SqlitePool,
+    pub blob_dir: PathBuf,
     pub clock: Arc<ManualClock>,
     pub lease_verifying_key: VerifyingKey,
     _temp_dir: TempDir,
@@ -35,9 +37,10 @@ impl TestServer {
         let temp_dir = TempDir::new().expect("create tempdir");
         let db_path = temp_dir.path().join("contract-test.sqlite");
         let db_url = format!("sqlite://{}", db_path.display());
+        let blob_dir = temp_dir.path().join("blobs");
 
         let db = init_sqlite_pool(&db_url).await.expect("init sqlite");
-        let blobs = LocalFsBlobStore::new(temp_dir.path().join("blobs"))
+        let blobs = LocalFsBlobStore::new(blob_dir.clone())
             .await
             .expect("init blobs");
         let master_keys = MasterKeyRing::new("test-mk-1", generate_content_key());
@@ -67,6 +70,7 @@ impl TestServer {
         Self {
             addr,
             db,
+            blob_dir,
             clock,
             lease_verifying_key: lease_vk,
             _temp_dir: temp_dir,
@@ -194,6 +198,33 @@ impl TestClient {
     pub async fn delete(&self, path: &str) -> TestResponse {
         self.request_with_headers(Method::DELETE, path, None, &[])
             .await
+    }
+
+    pub async fn put_bytes(&self, path: &str, payload: Vec<u8>) -> TestResponse {
+        let uri = format!("{}{}", self.base_url, path);
+        let mut builder = Request::builder()
+            .method(Method::PUT)
+            .uri(uri)
+            .header("content-type", "application/octet-stream");
+        if let Some(ref b) = self.bearer {
+            builder = builder.header("authorization", format!("Bearer {b}"));
+        }
+        let req = builder.body(Body::from(payload)).expect("build put_bytes");
+        let resp = self.http.request(req).await.expect("HTTP request failed");
+        let status = resp.status();
+        let headers = resp.headers().clone();
+        let bytes = resp
+            .into_body()
+            .collect()
+            .await
+            .expect("read body")
+            .to_bytes()
+            .to_vec();
+        TestResponse {
+            status,
+            headers,
+            body: bytes,
+        }
     }
 
     pub async fn request(

@@ -261,6 +261,89 @@ pub struct RefreshResponse {
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+pub struct SkillSummaryDto {
+    pub id: String,
+    pub name: String,
+    pub owner_id: String,
+    pub visibility: String,
+    #[serde(default)]
+    pub latest_version_id: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillListResponse {
+    pub items: Vec<SkillSummaryDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillVersionDto {
+    pub id: String,
+    pub skill_id: String,
+    pub bundle_digest: String,
+    pub archive_sha256: String,
+    pub compressed_bytes: u64,
+    pub manifest: Value,
+    #[serde(default)]
+    pub release_notes: Option<String>,
+    pub status: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillShareSummaryDto {
+    pub id: String,
+    pub skill_id: String,
+    #[serde(default)]
+    pub pinned_version_id: Option<String>,
+    pub created_by: String,
+    #[serde(default)]
+    pub expires_at: Option<String>,
+    #[serde(default)]
+    pub revoked_at: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillDetailResponse {
+    pub id: String,
+    pub name: String,
+    pub owner_id: String,
+    pub visibility: String,
+    pub can_manage: bool,
+    pub created_at: String,
+    pub versions: Vec<SkillVersionDto>,
+    pub shares: Vec<SkillShareSummaryDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillShareCreateRequest {
+    #[serde(default)]
+    pub pinned_version_id: Option<String>,
+    #[serde(default)]
+    pub expires_in_hours: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillShareResolveResponse {
+    pub share: SkillShareSummaryDto,
+    pub skill_id: String,
+    pub skill_name: String,
+    pub version: SkillVersionDto,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct SkillUploadReserveRequest {
     #[serde(default)]
     pub skill_id: Option<String>,

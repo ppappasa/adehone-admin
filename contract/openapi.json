@@ -1063,6 +1063,7 @@
         "tags": [
           "adehone-sharing"
         ],
+        "summary": "Stage 4 artifact sharing stubs gated behind real `AppAuth` middleware.",
         "operationId": "v1_artifact_create",
         "requestBody": {
           "content": {
@@ -1645,13 +1646,148 @@
         }
       }
     },
+    "/v1/adehone/skill-shares/{share_id}": {
+      "get": {
+        "tags": [
+          "adehone-sharing"
+        ],
+        "summary": "Resolves a share link target (authentication required per D1).",
+        "operationId": "v1_skill_share_resolve",
+        "parameters": [
+          {
+            "name": "share_id",
+            "in": "path",
+            "description": "Share link ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resolved share link and target skill version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillShareResolveResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Login required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Target version blocked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Share link not found, revoked, or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "adehone-sharing"
+        ],
+        "summary": "Revokes a skill share link (share creator or skill owner).",
+        "operationId": "v1_skill_share_revoke",
+        "parameters": [
+          {
+            "name": "share_id",
+            "in": "path",
+            "description": "Share link ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Share link revoked"
+          },
+          "403": {
+            "description": "Not authorized to revoke share",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Share link not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/adehone/skills": {
+      "get": {
+        "tags": [
+          "adehone-sharing"
+        ],
+        "summary": "Lists and searches organization skills visible to authenticated active users.",
+        "operationId": "v1_skills_list",
+        "responses": {
+          "200": {
+            "description": "Paginated skill catalog",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/adehone/skills/uploads": {
       "post": {
         "tags": [
           "adehone-sharing"
         ],
-        "summary": "Stage 2–4 sharing stubs gated behind real `AppAuth` middleware so Stage 1",
-        "description": "revocation tests verify immediate denial on skill/artifact endpoints.",
+        "summary": "Reserves a server-issued `packageId` (`skillId`) and `versionId` for 30 minutes (`Idempotency-Key` supported).",
         "operationId": "v1_skill_upload_reserve",
         "requestBody": {
           "content": {
@@ -1674,8 +1810,28 @@
               }
             }
           },
+          "400": {
+            "description": "Invalid bundle name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Session revoked or unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not owner of target skillId",
             "content": {
               "application/json": {
                 "schema": {
@@ -1693,9 +1849,77 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/v1/adehone/skills/uploads/{id}/content": {
+      "put": {
+        "tags": [
+          "adehone-sharing"
+        ],
+        "summary": "Uploads the skill bundle `.tar.gz` bytes and immediately encrypts them in memory",
+        "description": "before storing only ciphertext as a temporary blob.",
+        "operationId": "v1_skill_upload_content",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Upload reservation ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "",
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
           },
-          "501": {
-            "description": "Scheduled for Stage 2",
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Encrypted archive staged for finalize"
+          },
+          "400": {
+            "description": "Empty upload or invalid state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Upload reservation not found or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Archive exceeds 40 MiB limit",
             "content": {
               "application/json": {
                 "schema": {
@@ -1712,6 +1936,8 @@
         "tags": [
           "adehone-sharing"
         ],
+        "summary": "Re-verifies the uploaded Orca bundle completely in memory (bounded by concurrency semaphore),",
+        "description": "re-encrypts under a fresh version content key, commits metadata + audit log, and deletes the temp blob.",
         "operationId": "v1_skill_upload_finalize",
         "parameters": [
           {
@@ -1736,10 +1962,17 @@
         },
         "responses": {
           "200": {
-            "description": "Skill version finalized"
+            "description": "Skill version finalized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillVersionDto"
+                }
+              }
+            }
           },
           "400": {
-            "description": "Archive verification failed",
+            "description": "Archive verification or checksum failed",
             "content": {
               "application/json": {
                 "schema": {
@@ -1758,8 +1991,239 @@
               }
             }
           },
-          "501": {
-            "description": "Scheduled for Stage 2",
+          "409": {
+            "description": "Idempotency or state conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/adehone/skills/{id}": {
+      "get": {
+        "tags": [
+          "adehone-sharing"
+        ],
+        "summary": "Returns skill details, versions (with manifest), and shares.",
+        "operationId": "v1_skill_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Skill package ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Skill details",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillDetailResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Skill not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "adehone-sharing"
+        ],
+        "summary": "Soft-deletes a skill owned by the authenticated user and revokes its active share links.",
+        "operationId": "v1_skill_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Skill package ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Skill deleted"
+          },
+          "403": {
+            "description": "Not skill owner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Skill not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/adehone/skills/{id}/shares": {
+      "post": {
+        "tags": [
+          "adehone-sharing"
+        ],
+        "summary": "Creates a share link for a skill (`Idempotency-Key` supported; login still required to resolve).",
+        "operationId": "v1_skill_share_create",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Skill package ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillShareCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Share link created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillShareSummaryDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not skill owner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Skill or pinned version not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/adehone/skills/{id}/versions/{version_id}/content": {
+      "get": {
+        "tags": [
+          "adehone-sharing"
+        ],
+        "summary": "Downloads the encrypted skill archive ciphertext (`application/octet-stream`).",
+        "operationId": "v1_skill_version_content",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Skill package ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "Skill version ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Encrypted skill archive ciphertext"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Skill version is blocked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Skill or version not found",
             "content": {
               "application/json": {
                 "schema": {
@@ -1776,6 +2240,8 @@
         "tags": [
           "adehone-sharing"
         ],
+        "summary": "Issues a device-bound RFC 9180 HPKE sealed content key for an active skill version",
+        "description": "and records the key issuance in `audit_logs`.",
         "operationId": "v1_skill_version_key",
         "parameters": [
           {
@@ -1809,7 +2275,7 @@
             }
           },
           "401": {
-            "description": "Unauthorized",
+            "description": "Unauthorized or revoked user/device",
             "content": {
               "application/json": {
                 "schema": {
@@ -1819,7 +2285,7 @@
             }
           },
           "403": {
-            "description": "User revoked or version blocked",
+            "description": "Skill version is blocked",
             "content": {
               "application/json": {
                 "schema": {
@@ -1828,8 +2294,8 @@
               }
             }
           },
-          "501": {
-            "description": "Scheduled for Stage 2",
+          "404": {
+            "description": "Skill or version not found",
             "content": {
               "application/json": {
                 "schema": {
@@ -3022,6 +3488,177 @@
           }
         }
       },
+      "SkillDetailResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "ownerId",
+          "visibility",
+          "canManage",
+          "createdAt",
+          "versions",
+          "shares"
+        ],
+        "properties": {
+          "canManage": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ownerId": {
+            "type": "string"
+          },
+          "shares": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillShareSummaryDto"
+            }
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillVersionDto"
+            }
+          },
+          "visibility": {
+            "type": "string"
+          }
+        }
+      },
+      "SkillListResponse": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillSummaryDto"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "SkillShareCreateRequest": {
+        "type": "object",
+        "properties": {
+          "expiresInHours": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true,
+            "minimum": 0
+          },
+          "pinnedVersionId": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "SkillShareResolveResponse": {
+        "type": "object",
+        "required": [
+          "share",
+          "skillId",
+          "skillName",
+          "version"
+        ],
+        "properties": {
+          "share": {
+            "$ref": "#/components/schemas/SkillShareSummaryDto"
+          },
+          "skillId": {
+            "type": "string"
+          },
+          "skillName": {
+            "type": "string"
+          },
+          "version": {
+            "$ref": "#/components/schemas/SkillVersionDto"
+          }
+        }
+      },
+      "SkillShareSummaryDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "skillId",
+          "createdBy",
+          "createdAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string"
+          },
+          "createdBy": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "id": {
+            "type": "string"
+          },
+          "pinnedVersionId": {
+            "type": "string",
+            "nullable": true
+          },
+          "revokedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "skillId": {
+            "type": "string"
+          }
+        }
+      },
+      "SkillSummaryDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "ownerId",
+          "visibility",
+          "createdAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "id": {
+            "type": "string"
+          },
+          "latestVersionId": {
+            "type": "string",
+            "nullable": true
+          },
+          "name": {
+            "type": "string"
+          },
+          "ownerId": {
+            "type": "string"
+          },
+          "visibility": {
+            "type": "string"
+          }
+        }
+      },
       "SkillUploadFinalizeRequest": {
         "type": "object",
         "required": [
@@ -3077,6 +3714,49 @@
             "type": "string"
           },
           "versionId": {
+            "type": "string"
+          }
+        }
+      },
+      "SkillVersionDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "skillId",
+          "bundleDigest",
+          "archiveSha256",
+          "compressedBytes",
+          "manifest",
+          "status",
+          "createdAt"
+        ],
+        "properties": {
+          "archiveSha256": {
+            "type": "string"
+          },
+          "bundleDigest": {
+            "type": "string"
+          },
+          "compressedBytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "manifest": {},
+          "releaseNotes": {
+            "type": "string",
+            "nullable": true
+          },
+          "skillId": {
+            "type": "string"
+          },
+          "status": {
             "type": "string"
           }
         }

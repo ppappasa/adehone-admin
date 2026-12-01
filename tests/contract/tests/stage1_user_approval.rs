@@ -411,7 +411,7 @@ async fn test_auth_002_immediate_revocation_and_refresh_family_protection() {
         .await;
     assert_eq!(after_family_revoke.status, StatusCode::UNAUTHORIZED);
 
-    // Login again, verify skill endpoint passes AppAuth (returns 501 Stage 2 stub, NOT 401)
+    // Login again, verify skill upload reserve succeeds for ACTIVE user (201 CREATED)
     let auth2: AuthLoginResponse = server
         .client()
         .post_json(
@@ -435,7 +435,7 @@ async fn test_auth_002_immediate_revocation_and_refresh_family_protection() {
             },
         )
         .await;
-    assert_eq!(skill_before.status, StatusCode::NOT_IMPLEMENTED);
+    assert_eq!(skill_before.status, StatusCode::CREATED);
 
     // Admin revokes Bob -> next skill API request is IMMEDIATELY rejected!
     let bob_now = find_user_by_login(&admin, "bob.lee").await;

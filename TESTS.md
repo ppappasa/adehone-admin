@@ -2,7 +2,7 @@
 
 > This registry answers: What tests exist? Which rules require protection? Where is the evidence?
 > Aggregate assets by module or workflow rather than mirroring every test function. Test code is executable truth; this document stores only indexes, assessments, and evidence.
-> Status: **Stage 1 complete** (Stage 0 foundation + Stage 1 user signup/resubmit/approval/login/session rotation with 60s encrypted grace/Ed25519 lease/admin cookie+CSRF+reauth RBAC/atomic audit logs/CLI bootstrap + Stage 1 Admin Console UI).
+> Status: **Stage 2 complete** (Stage 0–1 + Stage 2 encrypted skill catalog, 30-min upload reservation, in-memory bounded validation, AES-256-GCM ciphertext-only storage, RFC 9180 HPKE device key delivery, and authenticated share links).
 
 ## 1. Test Entry Points
 
@@ -29,7 +29,8 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Stage 1: Auth, session rotation, lease, admin cookie/CSRF HTTP API | integration, contract | rule protection, critical path | Provider contract tests | SQLite tempdir | `tests/contract/tests/stage1_user_approval.rs` | required |
 | Stage 0–1: Admin console (login, approvals, users, depts, settings, audit, XSS/CSRF/CSP) | unit, smoke | critical path, specialized protection | Consumer contract tests, Console production build & CSP check | None | `console/src/App.test.tsx`, `console/scripts/check-csp.mjs` | required |
 | Stage 2: `crypto` AES-GCM, KEK wrap, HPKE, Ed25519, Argon2id | unit | rule protection, specialized protection | Default server tests | None | `server/crates/crypto/src/lib.rs` | required |
-| Stage 2–3: Skill upload, encrypted storage, key delivery, blocking | integration, contract | critical path, rule protection | Provider contract tests | SQLite + blob tempdir | `TODO: tests/contract/` | missing |
+| Stage 2: Skill upload, encrypted storage, HPKE key delivery, share links | integration, contract | critical path, rule protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage2_skill_sharing.rs` | required |
+| Stage 3: Admin console skill inspection, version blocking, share link management | integration, contract | rule protection, critical path | Provider contract tests, Consumer contract tests | SQLite + blob tempdir | `TODO: tests/contract/` | missing |
 | Stage 4: Artifact CRUD, revision binding, encrypted delivery | integration, contract | critical path, rule protection | Provider contract tests | SQLite + blob tempdir | `TODO: tests/contract/` | missing |
 | Stage 5: Single-binary smoke, embedded console, backup/restore | smoke, E2E | critical path, specialized protection | Console production build & CSP check | Linux / container env | `TODO: tests/e2e/` | missing |
 
@@ -37,9 +38,9 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 
 | Interface or message boundary | Single contract source | Contract validation | Consumer evidence | Provider evidence | Integration evidence | Assessment |
 |---|---|---|---|---|---|---|
-| Linked-edition HTTP API (`/v1/adehone/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `tests/contract/` test client (`cargo test -p adehone-contract-tests`, exit 0, 8 passed) | `tests/contract/tests/stage1_user_approval.rs` + `contract_suite.rs` (exit 0) | Stage 1 full flows covered; Stage 2–4 sharing pending | in progress |
-| Admin console HTTP API (`/admin/api/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `npm --prefix console run generate:api-types && typecheck && test` (exit 0, 4 passed) | `tests/contract/tests/stage1_user_approval.rs` (exit 0) | Stage 1 API & UI verified; Stage 5 embedded binary E2E pending | covered (Stage 1) |
-| Orca skill bundle v1 archive contract | `contract/fixtures/skill-package/expected.json` (`contract/generate-fixtures.mjs`) | `node contract/generate-fixtures.mjs` (exit 0, 13 fixtures) | Node.js fixture generator (UTF-16 sort + JSON digest) | `cargo test -p adehone-skill-package` (exit 0, 33 passed) | Stage 2 upload-finalize pending | covered (unit/contract) |
+| Linked-edition HTTP API (`/v1/adehone/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `tests/contract/` test client (`cargo test -p adehone-contract-tests`, exit 0, 10 passed) | `tests/contract/tests/stage1_user_approval.rs` + `stage2_skill_sharing.rs` + `contract_suite.rs` (exit 0) | Stage 1–2 full flows covered; Stage 4 artifacts pending | in progress |
+| Admin console HTTP API (`/admin/api/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `npm --prefix console run generate:api-types && typecheck && test` (exit 0, 4 passed) | `tests/contract/tests/stage1_user_approval.rs` (exit 0) | Stage 1 covered; Stage 3 skill/link admin endpoints pending | in progress |
+| Orca skill bundle v1 archive contract | `contract/fixtures/skill-package/expected.json` (`contract/generate-fixtures.mjs`) | `node contract/generate-fixtures.mjs` (exit 0, 13 fixtures) | Node.js fixture generator + Rust test client builder | `cargo test -p adehone-skill-package` (exit 0, 33 passed) | `stage2_skill_sharing.rs` live upload-finalize E2E (exit 0) | covered |
 
 ## 4. Required Test Points
 
@@ -62,18 +63,18 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 
 ### TEST-PKG-002 — Archive Resource & Zip-Bomb Limits
 
-- State: in progress
+- State: covered
 - Purpose: specialized protection
 - Source: `docs/architecture.md` §4.5, `docs/content-sharing.md` §3
-- Representative input: `invalid-zip-bomb.tar.gz` (41 KiB gzip expanding >40 MiB), paths deeper than 16 segments (`proptest`), overlong IDs (`proptest`); HTTP upload concurrency semaphore tested in Stage 2
-- Observable expectation: Decompression aborts immediately at 40 MiB boundary with `ExpandedTooLarge`; path depth >16 rejected
+- Representative input: `invalid-zip-bomb.tar.gz` (41 KiB gzip expanding >40 MiB) verified both in-crate and through live HTTP `PUT /content` + semaphore-guarded `POST /finalize`; paths deeper than 16 segments (`proptest`), overlong IDs (`proptest`); route body limit capped at 40 MiB
+- Observable expectation: Decompression aborts immediately at 40 MiB boundary with `ExpandedTooLarge` / `400 invalid_skill_package`; path depth >16 rejected
 - Level: unit, integration
-- Execution group: Default server tests
-- Boundary: Real gzip/tar parser (`invalid-zip-bomb.tar.gz`) + property tests; HTTP upload handler semaphore pending Stage 2
-- Test file: `server/crates/skill-package/tests/verifier_tests.rs`
-- Test node: `verifies_all_orca_reference_fixtures` (`invalid-zip-bomb.tar.gz`), `rejects_paths_deeper_than_16`
-- Command: `cargo test -p adehone-skill-package`
-- Evidence: Exit 0 — bounded decompression and path depth verified; HTTP concurrency semaphore pending Stage 2
+- Execution group: Default server tests, Provider contract tests
+- Boundary: Real gzip/tar parser and semaphore-guarded HTTP upload/finalize handler
+- Test file: `server/crates/skill-package/tests/verifier_tests.rs`, `tests/contract/tests/stage2_skill_sharing.rs`
+- Test node: `verifies_all_orca_reference_fixtures`, `rejects_paths_deeper_than_16`, `test_skill_001_encrypted_publish_no_plaintext_and_idempotency`
+- Command: `cargo test --workspace`
+- Evidence: Exit 0 — bounded decompression, semaphore-guarded finalize, and path depth verified (2026-12-01)
 
 ### TEST-API-001 — Unified OpenAPI Contract & Error Shape
 
@@ -224,33 +225,33 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 
 ### TEST-SKILL-001 — Encrypted Skill Publish, No Plaintext on Disk & Idempotency
 
-- State: missing
+- State: covered
 - Purpose: critical path, rule protection
 - Source: `docs/architecture.md` §9 Stage 2, `docs/content-sharing.md` §3–§4
-- Representative input: Reserve upload (`Idempotency-Key`), upload valid bundle, finalize; retry with same key + same body vs different body; inspect server blob storage directory
-- Observable expectation: Same key + same body replays identical response; same key + different body returns `409`; stored blob is non-plaintext ciphertext; temporary upload blob is removed after finalize; `packageId`/`versionId`/`bundleName` mismatch is rejected
+- Representative input: Reserve upload (`Idempotency-Key`), upload zip-bomb & mismatched reservation IDs & valid bundle, finalize (`Idempotency-Key`); retry with same key + same body vs different body; inspect server blob storage directory; test non-owner new-version attempt
+- Observable expectation: Same key + same body replays identical response; same key + different body returns `409`; stored blob is non-plaintext ciphertext; temporary upload blob is removed after finalize; `packageId`/`versionId`/`bundleName` mismatch and zip-bomb are rejected (`400`); non-owner rejected (`403`)
 - Level: integration, contract
 - Execution group: Provider contract tests
 - Boundary: Real upload/finalize handlers, `skill-package`, `crypto`, SQLite, and tempdir blob store
-- Test file: TODO
-- Test node: TODO
-- Command: TODO
-- Evidence: TODO
+- Test file: `tests/contract/tests/stage2_skill_sharing.rs`
+- Test node: `test_skill_001_encrypted_publish_no_plaintext_and_idempotency`
+- Command: `cargo test -p adehone-contract-tests --test stage2_skill_sharing`
+- Evidence: Exit 0 — passed (2026-12-01)
 
 ### TEST-SKILL-002 — Key Delivery Gating & Version Blocking / Link Revocation
 
-- State: missing
+- State: in progress
 - Purpose: rule protection, critical path
 - Source: `docs/architecture.md` §9 Stage 2–3, `docs/content-sharing.md` §3–§4
-- Representative input: Request content key as `ACTIVE` user, then block skill version or revoke user or revoke share link and retry; admin inspects plaintext files via `/admin/api/skills/{id}/versions/{versionId}/files`
-- Observable expectation: Key delivery succeeds only for `ACTIVE` user + non-revoked device + non-blocked version and writes `audit_logs`; blocked version and revoked user/link are denied immediately; admin plaintext inspection writes `audit_logs`
+- Representative input: Request ciphertext + HPKE key as `ACTIVE` User B, decrypt and assert byte-for-byte parity; verify User A cannot open User B's sealed key; verify `audit_logs` records `skill.publish` & `skill.key_issue`; block version (`403`), revoke User B (`401`), test authenticated share link creation/resolve/revoke and unauthenticated `401` denial, delete skill
+- Observable expectation: Key delivery succeeds only for `ACTIVE` user + non-revoked device + non-blocked version and writes `audit_logs`; blocked version and revoked user/link are denied immediately (Stage 3 admin console endpoints `/admin/api/skills/*` & plaintext file inspection pending Stage 3)
 - Level: integration, contract
 - Execution group: Provider contract tests
-- Boundary: Real skill/key/admin handlers on SQLite + blob tempdir
-- Test file: TODO
-- Test node: TODO
-- Command: TODO
-- Evidence: TODO
+- Boundary: Real skill/key/share handlers on SQLite + blob tempdir
+- Test file: `tests/contract/tests/stage2_skill_sharing.rs`
+- Test node: `test_skill_002_hpke_delivery_revocation_blocking_and_shares`
+- Command: `cargo test -p adehone-contract-tests --test stage2_skill_sharing`
+- Evidence: Exit 0 — Stage 2 user/HPKE/blocking/share checks passed (2026-12-01); Stage 3 admin console plaintext view & block endpoints pending Stage 3
 
 ### TEST-ART-001 — Artifact Revision Binding & Authorization
 
@@ -296,7 +297,7 @@ Use only when automation is genuinely unavailable.
 
 | Priority | TEST-ID or asset | Gap | Next action | State |
 |---|---|---|---|---|
-| P0 | `TEST-PKG-002`, `TEST-SKILL-001`, `TEST-SKILL-002` | Stage 2–3 skill upload, encrypted storage, HPKE key delivery, version blocking, and link management not yet implemented | Implement Stage 2–3 handlers & console screens on next branch (`feat/stage2-skill-sharing`) | missing |
+| P0 | `TEST-SKILL-002` (Stage 3) | Admin console skill list, audited plaintext file/script viewer, version block/unblock, owner transfer, and share link management not yet implemented | Implement Stage 3 `/admin/api/skills*` & `/admin/api/skill-shares*` + console screens | in progress |
 | P1 | `TEST-ART-001` | Stage 4 encrypted artifact CRUD & revision binding pending | Implement in Stage 4 | missing |
 | P2 | `TEST-UI-001` | Embedded static serving inside single Rust binary + Radix/sonner `style-src` check pending Stage 5 packaging | Embed `console/dist` in Rust binary and run live CSP/E2E smoke test | in progress |
 

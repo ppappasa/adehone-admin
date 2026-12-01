@@ -420,6 +420,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Stage 4 artifact sharing stubs gated behind real `AppAuth` middleware. */
         post: operations["v1_artifact_create"];
         delete?: never;
         options?: never;
@@ -621,6 +622,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/adehone/skill-shares/{share_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Resolves a share link target (authentication required per D1). */
+        get: operations["v1_skill_share_resolve"];
+        put?: never;
+        post?: never;
+        /** Revokes a skill share link (share creator or skill owner). */
+        delete: operations["v1_skill_share_revoke"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/adehone/skills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lists and searches organization skills visible to authenticated active users. */
+        get: operations["v1_skills_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/adehone/skills/uploads": {
         parameters: {
             query?: never;
@@ -630,11 +666,28 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Stage 2–4 sharing stubs gated behind real `AppAuth` middleware so Stage 1
-         * @description revocation tests verify immediate denial on skill/artifact endpoints.
-         */
+        /** Reserves a server-issued `packageId` (`skillId`) and `versionId` for 30 minutes (`Idempotency-Key` supported). */
         post: operations["v1_skill_upload_reserve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/adehone/skills/uploads/{id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Uploads the skill bundle `.tar.gz` bytes and immediately encrypts them in memory
+         * @description before storing only ciphertext as a temporary blob.
+         */
+        put: operations["v1_skill_upload_content"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -650,7 +703,63 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Re-verifies the uploaded Orca bundle completely in memory (bounded by concurrency semaphore),
+         * @description re-encrypts under a fresh version content key, commits metadata + audit log, and deletes the temp blob.
+         */
         post: operations["v1_skill_upload_finalize"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/adehone/skills/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Returns skill details, versions (with manifest), and shares. */
+        get: operations["v1_skill_detail"];
+        put?: never;
+        post?: never;
+        /** Soft-deletes a skill owned by the authenticated user and revokes its active share links. */
+        delete: operations["v1_skill_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/adehone/skills/{id}/shares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Creates a share link for a skill (`Idempotency-Key` supported; login still required to resolve). */
+        post: operations["v1_skill_share_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/adehone/skills/{id}/versions/{version_id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Downloads the encrypted skill archive ciphertext (`application/octet-stream`). */
+        get: operations["v1_skill_version_content"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -666,6 +775,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Issues a device-bound RFC 9180 HPKE sealed content key for an active skill version
+         * @description and records the key issuance in `audit_logs`.
+         */
         post: operations["v1_skill_version_key"];
         delete?: never;
         options?: never;
@@ -990,6 +1103,49 @@ export interface components {
             purpose: string;
             termsVersion: string;
         };
+        SkillDetailResponse: {
+            canManage: boolean;
+            createdAt: string;
+            id: string;
+            name: string;
+            ownerId: string;
+            shares: components["schemas"]["SkillShareSummaryDto"][];
+            versions: components["schemas"]["SkillVersionDto"][];
+            visibility: string;
+        };
+        SkillListResponse: {
+            items: components["schemas"]["SkillSummaryDto"][];
+            nextCursor?: string | null;
+        };
+        SkillShareCreateRequest: {
+            /** Format: int32 */
+            expiresInHours?: number | null;
+            pinnedVersionId?: string | null;
+        };
+        SkillShareResolveResponse: {
+            share: components["schemas"]["SkillShareSummaryDto"];
+            skillId: string;
+            skillName: string;
+            version: components["schemas"]["SkillVersionDto"];
+        };
+        SkillShareSummaryDto: {
+            createdAt: string;
+            createdBy: string;
+            expiresAt?: string | null;
+            id: string;
+            pinnedVersionId?: string | null;
+            revokedAt?: string | null;
+            skillId: string;
+        };
+        SkillSummaryDto: {
+            createdAt: string;
+            description?: string | null;
+            id: string;
+            latestVersionId?: string | null;
+            name: string;
+            ownerId: string;
+            visibility: string;
+        };
         SkillUploadFinalizeRequest: {
             archiveSha256: string;
             /** Format: int64 */
@@ -1005,6 +1161,18 @@ export interface components {
             skillId: string;
             uploadId: string;
             versionId: string;
+        };
+        SkillVersionDto: {
+            archiveSha256: string;
+            bundleDigest: string;
+            /** Format: int64 */
+            compressedBytes: number;
+            createdAt: string;
+            id: string;
+            manifest: unknown;
+            releaseNotes?: string | null;
+            skillId: string;
+            status: string;
         };
         UserMeResponse: {
             approvedAt?: string | null;
@@ -2392,6 +2560,124 @@ export interface operations {
             };
         };
     };
+    v1_skill_share_resolve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Share link ID */
+                share_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Resolved share link and target skill version */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillShareResolveResponse"];
+                };
+            };
+            /** @description Login required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Target version blocked */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Share link not found, revoked, or expired */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    v1_skill_share_revoke: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Share link ID */
+                share_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Share link revoked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not authorized to revoke share */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Share link not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    v1_skills_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paginated skill catalog */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     v1_skill_upload_reserve: {
         parameters: {
             query?: never;
@@ -2414,8 +2700,26 @@ export interface operations {
                     "application/json": components["schemas"]["SkillUploadReserveResponse"];
                 };
             };
+            /** @description Invalid bundle name */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             /** @description Session revoked or unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not owner of target skillId */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2432,8 +2736,60 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Scheduled for Stage 2 */
-            501: {
+        };
+    };
+    v1_skill_upload_content: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Upload reservation ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Encrypted archive staged for finalize */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Empty upload or invalid state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Upload reservation not found or expired */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Archive exceeds 40 MiB limit */
+            413: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2464,9 +2820,11 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["SkillVersionDto"];
+                };
             };
-            /** @description Archive verification failed */
+            /** @description Archive verification or checksum failed */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -2484,8 +2842,192 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Scheduled for Stage 2 */
-            501: {
+            /** @description Idempotency or state conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    v1_skill_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Skill package ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Skill details */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillDetailResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Skill not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    v1_skill_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Skill package ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Skill deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not skill owner */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Skill not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    v1_skill_share_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Skill package ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkillShareCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Share link created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillShareSummaryDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not skill owner */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Skill or pinned version not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    v1_skill_version_content: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Skill package ID */
+                id: string;
+                /** @description Skill version ID */
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Encrypted skill archive ciphertext */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Skill version is blocked */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Skill or version not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2518,7 +3060,7 @@ export interface operations {
                     "application/json": components["schemas"]["HpkeKeyDeliveryResponse"];
                 };
             };
-            /** @description Unauthorized */
+            /** @description Unauthorized or revoked user/device */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -2527,7 +3069,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description User revoked or version blocked */
+            /** @description Skill version is blocked */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2536,8 +3078,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Scheduled for Stage 2 */
-            501: {
+            /** @description Skill or version not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
