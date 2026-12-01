@@ -1,0 +1,8 @@
+# Architecture Decision Records
+
+| ADR | Title | Status | Date |
+|-----|-------|--------|------|
+| [0001](0001-rust-backend-and-react-console.md) | Use Rust (axum + SQLite WAL) backend and embedded React + Vite admin console | accepted | 2026-12-01 |
+| [0002](0002-server-contract-and-orca-bundle-format.md) | Define a server-authoritative OpenAPI contract while reusing Orca bundle format v1 | accepted | 2026-12-01 |
+| [0003](0003-opaque-sessions-and-ed25519-lease.md) | Use opaque DB-verified sessions, separate admin cookies, and Ed25519 offline leases | accepted | 2026-12-01 |
+| [0004](0004-envelope-encryption-and-hpke-delivery.md) | Use AES-256-GCM envelope encryption and X25519 HPKE device key delivery | accepted | 2026-12-01 |

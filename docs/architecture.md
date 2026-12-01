@@ -90,8 +90,8 @@
 | 영역 | 선택 | 비고 |
 |---|---|---|
 | 서버 | Rust, axum + tokio, serde | |
-| API 계약 | OpenAPI(utoipa로 생성해 저장소에 관리) | 연계 버전과 콘솔의 기준. TypeScript 타입을 여기서 생성 |
-| DB | SQLite(WAL), sqlx | 1차는 SQLite만. 저장 계층을 분리해 PostgreSQL은 이후 추가. 운영 부하·백업 검증 필요 |
+| API 계약 | OpenAPI(`utoipa`로 생성해 `contract/openapi.json` 관리) | 연계 버전과 콘솔의 기준. 계약 DTO 변경→스펙 생성·리뷰→TS 타입 생성→핸들러·콘솔 구현 순서를 지키고 CI에서 드리프트 검사 |
+| DB | SQLite(WAL), sqlx | 1차는 SQLite만. 저장 계층을 분리해 PostgreSQL은 이후 추가. `busy_timeout` 설정, `session/status` 읽기 위주 처리로 쓰기 경합 완화. 운영 부하·백업 검증 필요 |
 | 파일 저장소 | 로컬 파일시스템(암호문의 SHA-256 이름) | 인터페이스를 두어 S3 호환 저장소로 교체 가능 |
 | 비밀번호 | Argon2id | |
 | 암호화 | AES-256-GCM + HPKE(X25519), 허가증 Ed25519 | [content-sharing.md](content-sharing.md) 4장. 라이브러리의 감사 이력·버전은 도입 시 확인 |
@@ -161,7 +161,7 @@ manifest = { schemaVersion: 1, packageId, versionId, bundleName, description, cr
 - 스킬마다 `SKILL.md`가 있어야 하고 그 안의 `name`이 스킬 이름과 같아야 한다.
 - `.DS_Store`, `Thumbs.db`, `._*` 같은 OS 메타데이터 파일은 목록에 없어야 한다.
 - 파일의 `sha256`, `identitySha256`, `classification`, 스킬 `digest`, `bundleDigest`를 다시 계산해 비교한다.
-- 서버는 디스크에 풀지 않고 메모리에서 검증한다.
+- 서버는 디스크에 풀지 않고 메모리에서 검증한다. 압축 해제 스트림은 40 MiB 상한을 초과하는 즉시 중단해 zip bomb을 차단하고, 동시 업로드·검증 수는 세마포어로 제한해 메모리 고갈(OOM)을 막는다.
 
 **Rust 구현에서 맞춰야 할 해시 규칙**
 
@@ -217,17 +217,24 @@ upstream Orca가 형식을 바꾸면 병합할 때 `schemaVersion`과 기준 데
 | 테이블 | 주요 컬럼 |
 |---|---|
 | `users`, `departments`, `devices`, `app_sessions`, `admin_sessions` 등 | [user-approval.md](user-approval.md) 10장 |
-| `skills` | id(=packageId, 서버 발급), owner_id, name(=bundleName), visibility, status, deleted_at |
+| `skills` | id(=packageId, 서버 발급), owner_id, name(=bundleName), visibility(1차 기본 `org`), status, deleted_at |
 | `skill_versions` | id(=versionId), skill_id, bundle_digest, archive_sha256, blob_sha256, size, manifest, wrapped_key, release_notes, status, created_at |
-| `skill_uploads` | id, user_id, skill_id, version_id, name, 상태, 만료 |
+| `skill_uploads` | id, user_id, skill_id, version_id, name, temp_blob_sha256, temp_wrapped_key, 상태, 만료 |
 | `skill_shares` | id, skill_id, pinned_version_id?, created_by, expires_at?, revoked_at? |
-| `artifacts` | id, owner_id, title, content_type, blob_sha256, wrapped_key, expires_at, deleted_at |
+| `artifacts` | id, owner_id, title, content_type, revision, blob_sha256, wrapped_key, expires_at, deleted_at |
 | `master_keys` | kid, state (키 본문은 DB 밖에 보관) |
 | `idempotency_keys` | user_id, route, key, 요청 해시, 응답, 만료 |
 | `policies` | 기능 플래그, 설정 |
 | `audit_logs` | 시각, 행위자, 행위, 대상, IP, 결과 (추가만 가능) |
 
 서버 하나가 한 조직이므로 조직 테이블은 두지 않는다. 스킬 이름은 삭제되지 않은 스킬과 만료되지 않은 업로드 예약 사이에서 유일하다.
+
+### 운영 기본 규약
+
+- **상태 점검**: 무인증 `/healthz`(프로세스 생존)와 `/readyz`(DB·마스터 키·파일 저장소 점검)를 제공한다.
+- **주기 정리(GC)**: 백그라운드 작업이 만료된 `skill_uploads`(30분), `idempotency_keys`, 폐기 토큰 해시(30일), 반려·미처리 가입 신청(90일), 만료된 세션·아티팩트, 참조 없는 암호문 파일을 주기적으로 정리한다.
+- **프록시 IP 식별**: 리버스 프록시 뒤에서 실행할 때는 명시적으로 설정한 신뢰 프록시 대역에서 온 요청만 `X-Forwarded-For`를 신뢰한다. 그 외 요청은 소켓 피어 IP를 사용해 레이트리밋·감사 로그 IP 스푸핑을 막는다.
+- **부트스트랩**: 최초 시스템 관리자 생성과 마스터 키·서명 키 초기화는 서버 CLI 하위 명령으로만 수행한다.
 
 ## 6. 핵심 흐름
 
