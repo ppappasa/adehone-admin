@@ -1,34 +1,41 @@
 # adehone-admin 아키텍처
 
-스킬·아티팩트의 메뉴, API, 암호화는 [content-sharing.md](content-sharing.md), 사용자 가입·승인은 [user-approval.md](user-approval.md), 참고한 기존 Orca 계약은 [skill-sharing-api.md](skill-sharing-api.md)를 본다. `C1`~`C11`은 마지막 문서 6장의 클라이언트 변경 번호다.
+스킬·아티팩트의 메뉴, API, 암호화는 [content-sharing.md](content-sharing.md), 사용자 가입·승인은 [user-approval.md](user-approval.md)를 본다. [skill-sharing-api.md](skill-sharing-api.md)는 현재 코드를 분석한 참고 자료이며 연동 대상이 아니다.
 
 ## 1. 목표
 
-- adehone 사용자는 Claude, Codex, Gemini 같은 AI 에이전트를 구독해 사용한다(외부 인터넷 연결 전제).
-- 같은 망에 설치한 관리자 서버가 **사용 허가, 스킬 공유, 아티팩트 공유**를 제공한다.
-- 관리자가 승인한 사용자만 adehone을 사용한다.
+- 관리자 서버는 **추후 개발할 adehone 서버 연계 버전**(이하 "연계 버전")을 위한 서버다.
+- 연계 버전 사용자는 Claude, Codex, Gemini 같은 AI 에이전트를 구독해 사용한다(외부 인터넷 연결 전제).
+- 같은 망에 설치한 관리자 서버가 **로그인, 사용자·권한 관리, 스킬 공유, 아티팩트 공유**를 제공한다.
+- 관리자가 승인한 사용자만 연계 버전을 사용한다.
 - 관리자가 사용자, 스킬, 아티팩트, 이력을 통제한다.
-- 공유된 스킬·아티팩트는 외부 유출을 막기 위해 암호화해 관리하고, adehone이 복호화해 사용한다.
-- adehone 전용 스킬·아티팩트 메뉴를 추가하고 기존 Orca 공유 메뉴는 숨겨, 기능 추가의 영향을 줄인다.
+- 공유된 스킬·아티팩트는 외부 유출을 막기 위해 암호화해 관리하고, 연계 버전이 복호화해 사용한다.
+- **서버의 API 계약이 기준이며 연계 버전이 이를 구현한다.** 현재 adehone과의 연동 호환은 고려하지 않는다. 스킬 패키지 형식만 Orca와 같게 둔다(4.5).
 
-## 2. 현재 상태
+## 2. 대상 버전
 
-- 2026-11-13 커밋 `ec8c71ab70`에서 Orca 로그인·공유 서버의 기본 주소가 제거되었다. **현재 빌드의 스킬 공유는 주소 미설정 시 동작하지 않으며 Orca 서버로도 전송하지 않는다.** UI와 클라이언트 로직은 남아 있다.
-- 그 커밋은 주소만 제거하고 호스트 허용목록은 남겼다. 환경변수로 `onorca.dev`를 넣으면 여전히 외부 전송이 가능하므로, 기존 공유 기능은 메뉴를 숨기는 것에 더해 실행 경로도 차단한다.
-- 기존 Orca의 스킬·아티팩트 공유는 **참고용으로 분석**했다. adehone은 전용 API와 클라이언트 모듈을 새로 만들고, MIT 라이선스인 패키지 포맷 코드와 `cloud/packages/cloud-database`를 재사용한다(저작권 고지 유지).
+| 구분 | 로컬 버전 (현재) | 연계 버전 (추후 개발) |
+|---|---|---|
+| 용도 | 각 사용자 PC의 로컬 개발 | 로컬 개발 + 사내 공유 |
+| 관리자 서버 | 연계하지 않음 | 연계 |
+| 로그인·권한 관리 | 없음 | 있음 |
+| 스킬·아티팩트 공유 | 제공하지 않음 | 제공 |
+| 이 설계의 대상 | **아님** | **대상** |
+
+- 현재 adehone 코드는 기능·디자인을 파악하는 참고 자료다. 서버 연동 계약은 새로 정하고, 스킬 패키지는 Orca의 번들 형식을 채택한다.
+- 참고: `develop` `2f7e86d8e2`에는 Orca의 Share Skills·Artifacts 메뉴와 코드가 남아 있고, 환경변수로 `onorca.dev`를 지정하면 외부 전송이 가능하다. 로컬 버전에서 이를 제거하는 일은 이 설계 밖의 작업이다.
 
 ## 3. 구성
 
 ```
  사용자 PC (인터넷 연결)                        관리자 서버 (같은 망)
 ┌───────────────────────┐   HTTPS (사내 CA) ┌──────────────────────────────────────┐
-│ adehone               │                   │ TLS 종단                              │
-│  로그인·가입          ├── /v1/adehone/* ─▶│ ┌──────────────────────────────────┐ │
-│  adehone 스킬 메뉴    │                   │ │ 사용자 API  가입·로그인·상태      │ │
-│  adehone 아티팩트 메뉴│                   │ │ 공유 API    스킬·아티팩트·키 발급 │ │
-│  복호화·격리 뷰어     │                   │ │ 세션 호환   /v1/desktop/auth/*    │ │
-│  세션 갱신            ├── /v1/desktop/* ─▶│ │ 관리 API    /admin/api            │ │
-│  (기존 공유 메뉴 숨김)│                   │ │ 관리 콘솔   /console              │ │
+│ adehone 연계 버전     │                   │ TLS 종단                              │
+│  로그인·가입          │                   │ ┌──────────────────────────────────┐ │
+│  스킬 메뉴            ├── /v1/adehone/* ─▶│ │ 사용자 API  가입·로그인·세션·상태 │ │
+│  아티팩트 메뉴        │                   │ │ 공유 API    스킬·아티팩트·키 발급 │ │
+│  복호화·격리 뷰어     │                   │ │ 관리 API    /admin/api            │ │
+│  사용 권한 게이트     │                   │ │ 관리 콘솔   /console              │ │
 └──────────┬────────────┘                   │ └───────────────┬──────────────────┘ │
            │ 에이전트                       │ account · session · lease · key      │
            ▼                                │ · skill · artifact · policy · audit  │
@@ -40,75 +47,212 @@
 
 ## 4. 기술 선택
 
-| 영역 | 선택 | 이유 |
+### 4.1 언어 선정 기준
+
+백엔드는 **Rust → Java**, 프론트엔드는 **Next → React** 순서로 검토하고, 요구 조건과 기능에 맞는 것을 선택한다. 앞 순위가 요구 조건을 충족하면 그대로 채택하고, 맞지 않는 이유가 있을 때 다음 순위로 넘어간다.
+
+### 4.2 백엔드: Rust 선택
+
+| 요구 조건 | Rust | Java (Spring Boot) |
 |---|---|---|
-| 런타임 | Node 24 + TypeScript + Hono + zod | `cloud/apps/push`와 같은 구성. 검증 코드를 그대로 이식 가능 |
-| DB | SQLite(WAL) 기본, PostgreSQL 선택 | 설치 단순화. `cloud-database`가 두 방언을 지원한다. 단, upstream에서 SQLite는 테스트·로컬 용도이므로 운영 부하·백업 검증이 필요하다 |
-| 파일 저장소 | 로컬 파일시스템(암호문의 SHA-256 이름) | 외부 스토리지 불필요. 인터페이스를 두어 S3 호환 저장소로 교체 가능 |
-| 암호화 | AES-256-GCM + 키 감싸기(HPKE, X25519) | [content-sharing.md](content-sharing.md) 4장 |
-| 콘솔 | React + Vite, 서버가 정적 제공 | CDN·외부 폰트 사용 금지 |
-| 배포 | 컨테이너 이미지 또는 Node 동봉 서비스 패키지 | 고객사 서버 환경에 맞춤 |
+| 고객사 망에 간단히 설치 | 실행 파일 하나. 별도 런타임 불필요 | JVM 설치 또는 동봉 필요 |
+| 서버 자원 | 메모리 사용이 적음 | 상대적으로 큼 |
+| 암호화 키 취급 | 사용한 키를 메모리에서 지우기 쉬움(`zeroize`) | GC 때문에 삭제 시점을 보장하기 어려움 |
+| AES-GCM, HPKE, Ed25519 | 라이브러리 있음 | 있음(HPKE는 추가 라이브러리) |
+| 로그인·세션·CSRF·권한 | **직접 조립해야 함** | Spring Security가 제공 |
+| LDAP / OIDC(이후) | 라이브러리 있음 | 성숙. SAML까지 지원 |
+| Oracle·Tibero 등 상용 DB | 지원이 약함 | 강함 |
+| 패키지의 파일 정렬 규칙 | UTF-16 비교를 직접 지정 | 기본 문자열 비교가 일치 |
+
+**결정: Rust.** 1순위이며, 현재 요구 조건(단일 서버 설치, SQLite 기본, 자체 계정, 암호화 저장)에서 탈락시킬 이유가 없다. 대가는 인증·세션·권한 코드를 직접 작성하고 시험해야 한다는 것이다.
+
+**Java로 바꾸는 조건**(1단계 착수 전에 확인, D13):
+- 고객사가 서버를 JVM·Spring 표준으로 요구한다.
+- Oracle, Tibero 등 상용 DB를 써야 한다.
+- SAML 연동이 필요하다.
+- Rust 서버를 유지보수할 인력이 없다.
+
+### 4.3 프론트엔드: React 선택
+
+관리 콘솔은 로그인한 관리자만 쓰는 내부 화면이다. 검색 노출이나 서버 렌더링이 필요 없고, 서버 기능은 Rust API가 담당한다.
+
+| 요구 조건 | Next | React + Vite |
+|---|---|---|
+| 실행 파일 하나로 배포 | 전체 기능을 쓰면 Node 서버가 추가됨. 정적 빌드(`output: 'export'`)는 가능하나 기능이 제한됨 | 정적 파일을 Rust에 내장 |
+| `/users/{id}` 같은 화면 | 정적 빌드에서는 빌드 시점에 모든 ID를 알아야 함 | 클라이언트 라우팅으로 처리 |
+| 엄격한 CSP | nonce 방식은 동적 렌더링 필요. 정적 빌드의 대안인 SRI 방식은 실험 기능 | 외부 스크립트 파일만 사용해 `script-src 'self'` 적용(빌드 결과로 확인) |
+| 응답 헤더·리다이렉트 | 정적 빌드에서 미지원 | Rust 서버에서 설정 |
+
+**결정: React.** Next의 강점인 서버 렌더링과 서버 기능을 쓰지 않으며, 정적 빌드로 제한하면 위 제약만 남는다. 근거: Next 공식 문서의 [정적 내보내기](https://nextjs.org/docs/app/guides/static-exports), [CSP](https://nextjs.org/docs/app/guides/content-security-policy).
+
+### 4.4 구성 요소
+
+| 영역 | 선택 | 비고 |
+|---|---|---|
+| 서버 | Rust, axum + tokio, serde | |
+| API 계약 | OpenAPI(utoipa로 생성해 저장소에 관리) | 연계 버전과 콘솔의 기준. TypeScript 타입을 여기서 생성 |
+| DB | SQLite(WAL), sqlx | 1차는 SQLite만. 저장 계층을 분리해 PostgreSQL은 이후 추가. 운영 부하·백업 검증 필요 |
+| 파일 저장소 | 로컬 파일시스템(암호문의 SHA-256 이름) | 인터페이스를 두어 S3 호환 저장소로 교체 가능 |
+| 비밀번호 | Argon2id | |
+| 암호화 | AES-256-GCM + HPKE(X25519), 허가증 Ed25519 | [content-sharing.md](content-sharing.md) 4장. 라이브러리의 감사 이력·버전은 도입 시 확인 |
+| 콘솔 | React + TypeScript + Vite, 서버에 내장 | CDN·외부 폰트 사용 금지. 디자인은 4.6 |
+| 배포 | 단일 실행 파일, 필요하면 컨테이너 이미지 | 고객사 서버 환경에 맞춤 |
 
 저장소 구조(제안):
 
 ```
 adehone-admin/
-├─ apps/server/src/
-│  ├─ api/         adehone 라우트 (/v1/adehone)
-│  ├─ session/     기존 세션 계약 라우트 (/v1/desktop/auth)
-│  ├─ admin/       콘솔용 라우트 (/admin/api)
-│  ├─ domain/      account, session, lease, key, skill, artifact, policy, audit
-│  └─ storage/     db, blob
-├─ apps/console/
-├─ packages/skill-package/   adehone에서 이식 (출처 커밋 기록)
-├─ packages/contract/        zod 요청·응답 스키마
-├─ tests/contract/           adehone API와 세션 호환 계약 테스트
+├─ server/                  Cargo workspace
+│  └─ crates/
+│     ├─ api/              연계 버전(/v1/adehone), 콘솔(/admin/api)
+│     ├─ domain/           account, session, lease, key, skill, artifact, policy, audit
+│     ├─ storage/          db, blob
+│     ├─ crypto/           콘텐츠 키, 키 감싸기, 서명
+│     └─ skill-package/    Orca 번들 형식 검증 (Rust 구현)
+├─ console/                 React + Vite (components/ui, styles는 adehone에서 이식)
+├─ contract/                OpenAPI 명세, 패키지 기준 데이터(Orca 코드로 생성)
+├─ tests/contract/          API 계약 시험, 연계 버전을 대신하는 시험 클라이언트
 └─ docs/
 ```
+
+### 4.5 스킬 패키지 규격: Orca 번들 형식
+
+스킬 패키지는 **Orca의 번들 형식(`schemaVersion 1`)과 똑같이** 만든다. 연계 버전은 Orca의 생성·압축 해제·검증 코드를 재사용하고(MIT 저작권 고지 유지), 서버는 같은 규칙을 Rust로 구현해 업로드를 다시 검증한다. 기준은 `develop` `2f7e86d8e2`.
+
+- 스킬이 하나여도 번들로 만든다. 단일 패키지 형식은 지원하지 않는다.
+- 부서·분류·공개 범위 같은 관리 정보는 매니페스트에 넣지 않고 서버 DB에 둔다. 매니페스트는 정해진 필드 외에는 거부한다.
+- 경로 `dev.orca.skill-sharing/`와 스키마 필드 이름은 바꾸지 않는다.
+- 암호화는 아카이브 전체를 감싸는 별도 계층이며 패키지 형식을 바꾸지 않는다.
+
+```
+package.tar.gz                      gzip + ustar
+├─ plugin.json                      ① 첫 번째 항목
+├─ dev.orca.skill-sharing/
+│  └─ manifest.json                 ② 두 번째 항목
+└─ skills/{skill-name}/...          ③ 매니페스트에 적힌 순서
+```
+
+**매니페스트**
+
+```
+manifest = { schemaVersion: 1, packageId, versionId, bundleName, description, createdAt,
+             skills: [{ id, name, description, digest,
+                        files: [{ path, size, executable, classification, sha256, identitySha256 }] }],
+             bundleDigest }
+```
+
+| 제한 | 값 |
+|---|---|
+| 압축 파일 / tar 전개 | 각 40 MiB |
+| `plugin.json`, `manifest.json` | 각 1 MiB |
+| 번들 전체 파일 합계 / 파일 하나 | 32 MiB / 4 MiB |
+| 번들 전체 파일 수 / 경로 깊이 | 512 / 16 |
+| 스킬 이름 | `^[a-z0-9][a-z0-9-]{0,63}$`, Windows 예약어 제외 |
+| 번들 이름 | 1~64자 소문자·숫자·`.`·`-`, `..`와 `--` 불가 (한글 불가) |
+| 설명 | 4,096자 |
+
+**서버가 검증할 항목**
+
+- tar: ustar 형식, 헤더 체크섬, 일반 파일만. 끝의 빈 블록 뒤에 데이터가 없어야 한다.
+- 순서: 위 ①②③과 같아야 하고, 각 항목의 경로·크기·실행 속성이 매니페스트와 같아야 한다.
+- `plugin.json`의 `name`은 `bundleName`, `version`은 `versionId`와 같아야 한다.
+- 정렬: 스킬은 이름 순, 파일은 경로 순. ID와 이름은 중복될 수 없다.
+- 경로: UTF-8 NFC, 절대 경로·`..`·역슬래시·Windows 금지 문자 거부, 대소문자만 다른 이름 거부.
+- 스킬마다 `SKILL.md`가 있어야 하고 그 안의 `name`이 스킬 이름과 같아야 한다.
+- `.DS_Store`, `Thumbs.db`, `._*` 같은 OS 메타데이터 파일은 목록에 없어야 한다.
+- 파일의 `sha256`, `identitySha256`, `classification`, 스킬 `digest`, `bundleDigest`를 다시 계산해 비교한다.
+- 서버는 디스크에 풀지 않고 메모리에서 검증한다.
+
+**Rust 구현에서 맞춰야 할 해시 규칙**
+
+- 스킬 `digest` = `sha256(JSON.stringify([{path, executable, classification, identitySha256}]))`, `bundleDigest` = `sha256(JSON.stringify([{id, name, digest}]))`. 필드 순서와 공백 없는 형식을 맞춘다.
+- 파일 경로는 **UTF-16 코드 단위 순**이다. Rust의 기본 문자열 비교(바이트 순)와 다를 수 있다.
+- `classification`은 NUL 바이트가 없고 UTF-8로 읽히면 `text`, 아니면 `binary`.
+- 실행 파일이 아닌 텍스트의 `identitySha256`은 CRLF·CR을 LF로 바꾼 뒤 계산하며 **UTF-8 BOM도 제거된다**. 그 밖에는 원본 바이트의 해시다.
+- Orca 코드로 만든 정상·거부 사례를 기준 데이터로 두고 Rust 구현을 시험한다.
+
+upstream Orca가 형식을 바꾸면 병합할 때 `schemaVersion`과 기준 데이터를 확인한 뒤 서버를 함께 고친다.
+
+### 4.6 화면 디자인: adehone 디자인 기준 적용
+
+관리 콘솔의 화면 디자인은 **adehone의 디자인 기준을 따른다.** 현재 adehone `develop` `2f7e86d8e2`에는 `SKILL.md` 형태의 디자인 스킬이 없으며, `AGENTS.md`가 모든 UI 작업에 지정한 아래 자료를 기준으로 삼는다(D14).
+
+| 자료 (adehone 저장소) | 용도 |
+|---|---|
+| `docs/STYLEGUIDE.md` | 기본 원칙 |
+| `docs/styleguide/color.md`, `components.md` | 색 역할, 컴포넌트 규칙 |
+| `docs/styleguide/ux-rules.md`, `ux-review-rubric.md` | UX 규칙, 화면 검토 기준 |
+| `src/renderer/src/assets/main.css` | 색·글꼴·모서리 토큰 값의 원본 |
+| `src/renderer/src/components/ui/`, `components.json` | shadcn(new-york-v4, neutral) 기본 컴포넌트 |
+
+**핵심 원칙**
+- 무채색의 조용한 화면. 색은 상태 표시(선택, 삭제 등)에만 쓴다.
+- 색은 토큰만 사용하고 임의의 hex 값을 넣지 않는다. 라이트·다크 모드를 모두 지원한다.
+- 아이콘은 `lucide-react`만 쓴다. 높이 단계는 가이드의 세 단계를 넘지 않는다.
+- 한 흐름의 확정 동작은 `default` 버튼 하나, 취소는 조용한 `ghost`, 삭제·철회처럼 되돌리기 어려운 동작은 `destructive`.
+- 처리 결과를 확인하기 전에 "승인됨", "삭제됨" 같은 문구를 보여 주지 않는다.
+- 글꼴은 **Pretendard**(대체 Geist). `STYLEGUIDE.md`는 Geist로 적고 있지만 adehone의 `main.css`는 리브랜딩 이후 Pretendard가 1순위이므로 실제 코드를 따른다.
+
+**콘솔 적용 방법**
+- 콘솔은 React 19 + Tailwind CSS 4 + Radix UI로 adehone과 맞춘다.
+- `main.css`에서 필요한 토큰만 `console/src/styles/`로 옮긴다. 터미널·편집기·채팅·Git 상태용 토큰은 가져오지 않는다.
+- 컴포넌트는 `console/src/components/ui/`로 복사하고 원본 커밋과 MIT 저작권 고지를 남긴다.
+
+| 컴포넌트 | 가져오는 방법 |
+|---|---|
+| button, badge, card, label, checkbox, radio-group, switch, tabs, separator, scroll-area | `cn()`(`lib/class-names.ts`)과 함께 복사 |
+| input, textarea | 한글 조합 입력 처리(`lib/text-input/ime/`)를 함께 복사 |
+| dialog, sheet, select, dropdown-menu, popover, tooltip, command, sonner | 앱의 번역·상태 저장소·오버레이 코드에 의존하므로 의존 부분을 정리해 이식 |
+| table, pagination | **adehone에 없음.** shadcn 컴포넌트를 추가하고 같은 토큰을 적용 |
+
+- 글꼴 파일은 서버에 내장하고 라이선스 문서를 함께 배포한다. CDN은 쓰지 않는다.
+- 타이틀바, 단축키 표시, SSH 지연, 작업 트리 사이드바처럼 데스크톱 전용인 규칙은 콘솔에 적용하지 않는다.
+- 설정 형태의 화면은 `SettingsGroup`과 `SettingsFormControls`의 배치(본문 최대 720px, 행 단위)를 따른다. 사용자·감사 로그 같은 목록은 폭을 넓게 쓴다.
+- Radix 대화상자와 sonner는 실행 중에 `<style>`을 삽입할 수 있다. CSP의 `style-src` 설정은 빌드 결과로 확인한다. **[미검증]**
+
+연계 버전의 로그인·가입 화면과 스킬·아티팩트 메뉴도 같은 기준을 따른다.
 
 ## 5. 데이터 모델
 
 | 테이블 | 주요 컬럼 |
 |---|---|
 | `users`, `departments`, `devices`, `app_sessions`, `admin_sessions` 등 | [user-approval.md](user-approval.md) 10장 |
-| `orgs` | 서버당 하나. 기존 Session 형식을 맞추기 위해 유지 |
-| `auth_codes` | PKCE 코드(SSO 도입 시) |
-| `skill_packages` | id(클라이언트 생성), org_id, owner_id, name, visibility, status, deleted_at |
-| `skill_versions` | id, package_id, archive_sha256, blob_sha256, size, manifest, wrapped_key, release_notes, status, created_at |
-| `skill_uploads` | id, user_id, expected_sha256, expected_size, 상태, 만료 |
-| `skill_shares` | id, package_id, pinned_version_id?, created_by, expires_at?, revoked_at? |
+| `skills` | id(=packageId, 서버 발급), owner_id, name(=bundleName), visibility, status, deleted_at |
+| `skill_versions` | id(=versionId), skill_id, bundle_digest, archive_sha256, blob_sha256, size, manifest, wrapped_key, release_notes, status, created_at |
+| `skill_uploads` | id, user_id, skill_id, version_id, name, 상태, 만료 |
+| `skill_shares` | id, skill_id, pinned_version_id?, created_by, expires_at?, revoked_at? |
 | `artifacts` | id, owner_id, title, content_type, blob_sha256, wrapped_key, expires_at, deleted_at |
 | `master_keys` | kid, state (키 본문은 DB 밖에 보관) |
 | `idempotency_keys` | user_id, route, key, 요청 해시, 응답, 만료 |
-| `policies` | org_id, 기능 플래그 |
+| `policies` | 기능 플래그, 설정 |
 | `audit_logs` | 시각, 행위자, 행위, 대상, IP, 결과 (추가만 가능) |
 
-이름은 조직 안에서 삭제되지 않은 패키지 기준으로 유일하다. `packageId`는 전역 유일이며 최초 게시자에게 귀속된다.
+서버 하나가 한 조직이므로 조직 테이블은 두지 않는다. 스킬 이름은 삭제되지 않은 스킬과 만료되지 않은 업로드 예약 사이에서 유일하다.
 
 ## 6. 핵심 흐름
 
-**게시**: PC가 TLS로 아카이브를 보내면 서버가 크기를 제한하며 받고, finalize에서 SHA-256·tar 구조·매니페스트·digest를 재검증한 뒤 암호화해 저장한다. 평문은 남기지 않는다.
+**게시**: 연계 버전이 업로드를 요청하면 서버가 `packageId`, `versionId`를 발급한다. 연계 버전은 그 ID를 넣어 아카이브를 만들고 TLS로 보낸다. 서버는 finalize에서 4.5의 항목과 발급한 ID·이름의 일치를 검증한 뒤 암호화해 저장한다. 평문은 남기지 않는다.
 
-**설치·사용**: PC는 암호문을 받고, 서버는 `ACTIVE` 사용자이며 버전이 차단되지 않은 경우에만 기기용 콘텐츠 키를 발급한다. adehone이 사용할 때만 복호화한다.
+**설치·사용**: PC는 암호문을 받고, 서버는 `ACTIVE` 사용자이며 버전이 차단되지 않은 경우에만 기기용 콘텐츠 키를 발급한다. 연계 버전이 사용할 때만 복호화한다.
 
-**로그인**: adehone의 로그인 화면이 아이디·비밀번호를 `/v1/adehone/auth/login`으로 보내고, 승인된 사용자만 세션을 받는다. 응답은 기존 Session 형식이라 저장·갱신 코드를 재사용한다. 기존 PKCE 브라우저 로그인은 향후 SSO에 사용한다.
+**로그인**: 연계 버전의 로그인 화면이 아이디·비밀번호를 `/v1/adehone/auth/login`으로 보내고, 승인된 사용자만 세션을 받는다. 세션 형식은 [user-approval.md](user-approval.md) 6장에서 정한다. SSO는 이후에 추가한다.
 
 ## 7. 보안 정책
 
 1. **모든 공유 API는 로그인 필수.** 공유 링크도 같다.
 2. **저장·전달되는 스킬·아티팩트는 암호화한다.** 보호 범위와 한계는 [content-sharing.md](content-sharing.md) 4장.
-3. adehone 모듈은 설정된 관리자 서버 origin에만 요청하며, origin을 설정값과 정확히 비교한다. 리다이렉트는 따라가지 않는다.
+3. 연계 버전은 설정된 관리자 서버 origin에만 계정·공유 요청을 보내며, origin을 설정값과 정확히 비교한다. 리다이렉트는 따라가지 않는다. 사설 CA를 신뢰하는 방법을 제공해야 한다.
 4. **서버 주소는 설치 시 관리형 설정 파일로 제공**되며 사용자가 변경할 수 없다(예: macOS `/Library/Application Support/Adehone/`, Windows `%ProgramData%\Adehone\`). 환경변수는 개발 빌드에서만 허용한다.
-5. 서버 주소 변경 시 세션과 보관한 콘텐츠 키를 폐기한다(C8).
+5. 서버 주소 변경 시 세션과 보관한 콘텐츠 키를 폐기한다. 저장한 세션은 서버 origin에 묶는다.
 6. 스킬은 개발자 PC에서 실행될 수 있는 코드다. 스크립트·실행 파일을 콘솔에 표시하고, 관리자가 버전을 차단하면 신규 설치와 키 발급이 즉시 막힌다. 이미 받은 PC는 다음 상태 확인에서 키를 삭제한다. 사용 중 복사된 평문은 회수되지 않는다.
 7. 권한 검사는 서버에서 한다. 클라이언트의 정책 플래그는 화면 제어용이다.
 
 ### 외부 통신
 
-외부 인터넷 연결은 정상 상태이며, 에이전트의 LLM 통신은 막지 않는다. 대신 adehone이 공유 스킬·아티팩트와 계정 정보를 관리자 서버 외의 공유 서비스로 보내지 않게 한다.
+외부 인터넷 연결은 정상 상태이며, 에이전트의 LLM 통신은 막지 않는다. 대신 연계 버전이 공유 스킬·아티팩트와 계정 정보를 관리자 서버 외의 공유 서비스로 보내지 않게 한다.
 
 - **에이전트가 사용하는 스킬·아티팩트 내용은 LLM 제공사로 전송된다.** 암호화나 이 서버로 막을 수 없다.
-- 코드에는 그 밖의 외부 주소(`orca.dev`의 변경 이력·nudge·플러그인 통계·피드백, GitHub 업데이트, PostHog 등)가 남아 있다. 이 설계의 범위가 아니며 유지 여부를 따로 정한다.
+- 현재 adehone 코드에는 그 밖의 외부 주소(`orca.dev`의 변경 이력·nudge·플러그인 통계·피드백, GitHub 업데이트, PostHog 등)가 있다. 연계 버전에서 유지할지 따로 정한다.
 
 ## 8. 관리 콘솔 범위
 
@@ -125,16 +269,18 @@ adehone-admin/
 
 ## 9. 단계
 
-| 단계 | 서버 | adehone | 완료 기준 |
-|---|---|---|---|
-| 0 | 골격, `tests/contract` | **에이전트별 세션 전용 스킬 로딩 검증**, C9 검증 | 지원할 에이전트와 사설 CA 방식 확정 |
-| 1 | 가입·승인·로그인·철회, 사용자 콘솔, 감사 로그 | 로그인 화면·게이트(**구현 가정**), C7~C9 | [user-approval.md](user-approval.md) 12장 |
-| 2 | 스킬 API, 암호화 저장, 키 발급 | adehone 스킬 메뉴, 기존 메뉴 숨김·차단, C10 | PC A 게시 → PC B 설치·사용, 저장 파일이 암호문이고 세션 종료 후 평문이 없음 |
-| 3 | 콘솔에 스킬·링크 관리 추가 | 콘솔 열기 연결 | 버전 차단·링크 폐기 반영 |
-| 4 | 아티팩트 API | adehone 아티팩트 메뉴, 격리 뷰어 | 미승인 사용자 열람 차단, 뷰어의 외부 요청 차단 |
-| 5 | 설치 패키지, 백업·복구(마스터 키 포함) | 관리형 설정 배포 | 신규 설치·복구 리허설 |
+연계 버전이 아직 없으므로 **서버는 시험 클라이언트만으로 완료를 확인할 수 있게** 만든다.
 
-가장 위험한 항목은 **에이전트별 세션 전용 스킬 로딩**과 C9(Electron 패키지의 사설 CA)이므로 먼저 검증한다.
+| 단계 | 서버 | 서버 완료 기준 (단독 확인) | 연계 버전에서 할 일 |
+|---|---|---|---|
+| 0 | API 계약, 골격, 시험 클라이언트, 패키지 검증의 Rust 구현 | Orca 코드로 만든 기준 데이터와 일치 | **에이전트별 세션 전용 스킬 로딩 검증**, 사설 CA 방식 확인 |
+| 1 | 가입·승인·로그인·철회, 사용자 콘솔, 감사 로그 | [user-approval.md](user-approval.md) 12장의 서버 항목 | 로그인·가입 화면, 사용 권한 게이트 |
+| 2 | 스킬 API, 암호화 저장, 키 발급 | 저장 파일이 암호문, 철회 사용자의 키 요청 거부 | 스킬 메뉴, 세션 전용 복호화 |
+| 3 | 콘솔의 스킬·링크 관리 | 버전 차단·링크 폐기 반영 | 차단 상태 반영 |
+| 4 | 아티팩트 API | 미승인 사용자 열람 거부 | 아티팩트 메뉴, 격리 뷰어 |
+| 5 | 설치 패키지, 백업·복구(마스터 키 포함) | 신규 설치·복구 리허설 | 관리형 설정 배포, 통합 시험(PC A 게시 → PC B 사용) |
+
+가장 위험한 항목은 **에이전트별 세션 전용 스킬 로딩**이다. 안 되면 암호화한 스킬의 사용 방식을 다시 정해야 하므로 먼저 검증한다.
 
 ## 10. 결정이 필요한 사항
 
@@ -148,7 +294,14 @@ adehone-admin/
 | D6 | WSL·SSH·원격 런타임에서 공유 스킬을 써야 하는가 | 1차 미지원(평문이 원격에 생김) |
 | D7 | 서버 장애 시 허용할 오프라인 사용 시간 | 24시간 (= 오프라인 PC의 최대 철회 지연) |
 | D8 | 철회 시 실행 중인 작업 처리 | 화면 즉시 잠금, 신규 실행 차단, 정상 종료 요청 |
-| D9 | 이미 배포된 adehone 사용자의 전환 | 업데이트 후 모두 가입·승인 절차를 거친다 |
+| D9 | 로컬 버전 사용자가 연계 버전으로 옮길 때 데이터를 이전하는가 | 별도 설치. 설정·로컬 스킬을 자동 이전하지 않음 |
 | D10 | 사용 중 평문 스킬 파일을 허용하는가 | 세션 동안만 허용하고 종료 시 삭제 |
-| D11 | 아티팩트를 일반 브라우저에서도 열어야 하는가 | adehone 안에서만 열람 |
-| D12 | 기존 Skills 화면 전체를 숨기는가 | 공유 기능만 숨기고 로컬 스킬 목록은 유지 |
+| D11 | 아티팩트를 일반 브라우저에서도 열어야 하는가 | 연계 버전 안에서만 열람 |
+| D12 | 연계 버전에 PC의 로컬 스킬 목록도 두는가 | 둔다. 사내 공유 스킬과 구분해 표시 |
+| D13 | 서버를 Java로 바꿔야 하는 조건(고객사 표준, 상용 DB, SAML, 유지보수 인력)이 있는가 | 없음. Rust + React |
+| D14 | adehone에 별도의 디자인 스킬 문서가 있는가 | 없음. `docs/STYLEGUIDE.md`와 하위 문서, `main.css`를 기준으로 함 |
+| D15 | 연계 버전은 현재 adehone 코드에서 파생하는가 | 파생(TypeScript·Electron). 서버 계약은 이 선택에 의존하지 않음 |
+| D16 | 스킬 패키지에 기존 Orca 형식을 재사용하는가 | **확정**: Orca 번들 형식(`schemaVersion 1`)을 그대로 사용 |
+| D17 | 한 PC에 로컬 버전과 연계 버전을 함께 설치하는가 | 가능. 앱 식별자·데이터 폴더·URL 스킴·보안 저장소 항목을 분리 |
+| D18 | 승인된 일반 사용자 사이에 세부 권한 차이(게시 가능 여부, 부서별 공개 등)가 필요한가 | 1차는 모두 같은 권한 |
+| D19 | 승인·철회와 무관하게 로컬 버전은 누구나 쓸 수 있어도 되는가 | 허용. 통제 대상은 연계 버전과 서버의 공유 자원 |

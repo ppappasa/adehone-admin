@@ -1,6 +1,6 @@
-# 기존 Orca 스킬 공유 API 분석 (참고용)
+# 현재 코드의 Orca 스킬 공유 API 분석 (참고용)
 
-> **이 문서는 참고 자료다.** adehone의 스킬·아티팩트 공유는 별도 메뉴와 전용 API로 새로 만들며 기존 메뉴는 숨긴다. 구현 기준은 [content-sharing.md](content-sharing.md)다. 아래의 [제안]은 기존 계약 호환 서버를 가정했던 것으로, content-sharing.md에서 다시 채택한 것만 유효하다.
+> **이 문서는 참고 자료이며 연동 대상이 아니다.** 현재 adehone(로컬 버전) 코드를 분석한 것이다. 관리자 서버는 추후 개발할 서버 연계 버전을 대상으로 계약을 새로 정한다([architecture.md](architecture.md)). 이 문서의 [제안]과 "서버가 지켜야 하는 동작"은 설계에 적용하지 않는다. **예외로 5장의 패키지 형식(번들)은 채택했다.** 구현 기준은 [architecture.md](architecture.md) 4.5다.
 
 분석 기준: adehone `develop` `2f7e86d8e2` (2026-11-30). 경로는 adehone 저장소 기준이다.
 
@@ -102,20 +102,14 @@ package.tar.gz            결정적 gzip(무압축 stored block) + ustar, 일반
 
 - 매니페스트는 strict schema다. 부서·분류 등 관리 정보를 여기에 넣지 말고 **DB에 별도 저장**한다.
 - 스킬 digest = `sha256(JSON([{path, executable, classification, identitySha256}]))`, 번들 digest = `sha256(JSON([{id, name, digest}]))`. 키 순서와 정렬도 값에 영향을 준다.
-- `dev.orca.*` 경로와 MIME은 와이어 포맷이므로 리브랜딩하지 않는다.
-- 재사용 대상: `src/shared/skills/packages/`, `src/main/skills/package-archive/`, `src/main/skills/bundle-archive/skill-bundle-extraction.ts`
+- `dev.orca.*` 경로와 MIME은 현재 형식의 식별자이며 이름을 바꾸지 않는다.
+- 관련 코드: `src/shared/skills/packages/`, `src/main/skills/package-archive/`, `src/main/skills/bundle-archive/skill-bundle-extraction.ts`
 
-## 6. 클라이언트 변경 지점
+## 6. 현재 클라이언트 코드의 제약
 
-기존 화면을 그대로 쓴다면 필요했던 변경이다. 별도 모듈 방식에서의 처리는 다음과 같다.
+연계 버전을 현재 코드에서 파생할 때의 점검 항목이다. 현재 버전을 수정하는 계획이 아니다.
 
-| 번호 | 처리 |
-|---|---|
-| C1~C6, C11 | 기존 코드를 수정하지 않는다. 새 모듈이 origin 확인, 인증, 401 처리를 자체 구현하고 기존 기능은 숨김·차단한다 |
-| C7~C9 | **필요**. 로그인과 서버 연결에 해당한다 |
-| C10 | adehone 공유 링크를 앱으로 열려면 필요. 기존 `orca://`는 두고 `adehone://`를 추가한다 |
-
-| # | 현재 동작 | 위치 | 필요한 변경 |
+| # | 현재 동작 | 위치 | 사내 서버를 연결한다면 |
 |---|---|---|---|
 | C1 | API 호스트를 `onorca.dev`·`orca.dev`·loopback으로 제한. `https://admin.corp.local` 거부 **[실측]** | `src/main/artifacts/artifact-cloud-config.ts:22` | 설정된 관리자 서버 origin만 허용하고 외부 도메인 제거 |
 | C2 | 다운로드는 `https://storage.googleapis.com`만 허용. 추가 origin은 개발 빌드 전용 **[실측]** | `src/main/runtime/integrations/skill/runtime-skill-install-commands.ts:89`, `:157`, `src/main/skills/runtime-transfer/skill-client-mediated-transfer.ts:20` | 세 곳을 공통 함수로 합치고 관리자 서버 origin만 허용. 원격 런타임에도 같은 설정 필요 |
@@ -133,9 +127,7 @@ package.tar.gz            결정적 gzip(무압축 stored block) + ustar, 일반
 
 ## 7. 로그인 API [코드]
 
-> 로그인 계약은 참고용이 아니라 adehone이 재사용한다. 1차 로그인은 [user-approval.md](user-approval.md)의 아이디·비밀번호 API를 사용한다. 아래에서 1차 필수는 `refresh`, `capabilities`, `logout`이며 `authorize`, `session`은 SSO 도입 시 구현한다.
-
-관리자 서버가 함께 제공해야 한다.
+> 현재 코드의 로그인 계약이다. 연계 버전은 이 계약을 사용하지 않으며 [user-approval.md](user-approval.md)의 API를 쓴다.
 
 | 메서드 · 경로 | 요청 | 응답 |
 |---|---|---|
