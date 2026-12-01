@@ -44,6 +44,21 @@ describe("Console security and Stage 1 UX invariants", () => {
     expect(headers.get("X-CSRF-Token")).toBe("csrf-secret-123");
   });
 
+  it("calls the default global fetch without rebinding it to the client", async () => {
+    // Browsers throw "Illegal invocation" when `fetch` runs with any other receiver.
+    vi.stubGlobal("fetch", function (this: unknown) {
+      if (this !== undefined && this !== globalThis) {
+        return Promise.reject(new TypeError("Illegal invocation"));
+      }
+      return Promise.resolve(new Response(null, { status: 204 }));
+    });
+    try {
+      await expect(new AdminApiClient().request("GET", "/admin/api/auth/me")).resolves.toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("disables submit until mandatory reason and reauth password are provided", () => {
     const onConfirm = vi.fn();
     render(
