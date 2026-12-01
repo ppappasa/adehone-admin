@@ -16,6 +16,9 @@ npm-debug.log*
 *.sqlite-wal
 *.sqlite-shm
 
+# Server master key files (never commit)
+*.key
+
 # OS / Editor
 .DS_Store
 Thumbs.db

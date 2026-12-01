@@ -32,6 +32,7 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Stage 2: Skill upload, encrypted storage, HPKE key delivery, share links | integration, contract | critical path, rule protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage2_skill_sharing.rs` | required |
 | Stage 3: Admin console skill inspection, version blocking, share link management API | integration, contract | rule protection, critical path, specialized protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage3_skill_governance.rs` | required |
 | Stage 3: Console skill & share link screens | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillGovernance.test.tsx` | required |
+| Server keys: persistence across restart, fail-closed loading, CLI `init` | unit, integration, E2E | critical path, specialized protection, regression protection | Default server tests, Provider contract tests | SQLite + key file tempdir | `server/crates/api/src/keystore_tests.rs`, `tests/contract/tests/key_persistence.rs`, `server/crates/api/tests/cli.rs` | required |
 | Stage 4: Artifact CRUD, revision binding, encrypted delivery | integration, contract | critical path, rule protection | Provider contract tests | SQLite + blob tempdir | `TODO: tests/contract/` | missing |
 | Stage 5: Single-binary smoke, embedded console, backup/restore | smoke, E2E | critical path, specialized protection | Console production build & CSP check | Linux / container env | `TODO: tests/e2e/` | missing |
 
@@ -39,7 +40,7 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 
 | Interface or message boundary | Single contract source | Contract validation | Consumer evidence | Provider evidence | Integration evidence | Assessment |
 |---|---|---|---|---|---|---|
-| Linked-edition HTTP API (`/v1/adehone/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `tests/contract/` test client (`cargo test -p adehone-contract-tests`, exit 0, 14 passed) | `tests/contract/tests/stage1_user_approval.rs` + `stage2_skill_sharing.rs` + `stage3_skill_governance.rs` + `contract_suite.rs` (exit 0) | Stage 1–3 full flows covered; Stage 4 artifacts pending | in progress |
+| Linked-edition HTTP API (`/v1/adehone/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `tests/contract/` test client (`cargo test -p adehone-contract-tests`, exit 0, 16 passed) | `tests/contract/tests/stage1_user_approval.rs` + `stage2_skill_sharing.rs` + `stage3_skill_governance.rs` + `contract_suite.rs` (exit 0) | Stage 1–3 full flows covered; Stage 4 artifacts pending | in progress |
 | Admin console HTTP API (`/admin/api/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `npm --prefix console run generate:api-types && typecheck && test` (exit 0, 10 passed) | `stage1_user_approval.rs` + `stage3_skill_governance.rs` (exit 0) | Stage 1 and Stage 3 skill/link endpoints covered | covered |
 | Orca skill bundle v1 archive contract | `contract/fixtures/skill-package/expected.json` (`contract/generate-fixtures.mjs`) | `node contract/generate-fixtures.mjs` (exit 0, 13 fixtures) | Node.js fixture generator + Rust test client builder | `cargo test -p adehone-skill-package` (exit 0, 33 passed) | `stage2_skill_sharing.rs` live upload-finalize E2E (exit 0) | covered |
 
@@ -315,6 +316,51 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `npm --prefix console test`
 - Evidence: Exit 0 — passed (2026-12-01)
 
+### TEST-KEY-001 — Secrets Survive a Restart
+
+- State: covered
+- Purpose: critical path, regression protection
+- Source: `docs/architecture.md` §7 (server key storage), `docs/adr/0005-persistent-server-keys.md`
+- Representative input: Publish a skill, delete a user, restart the server over the same database, blobs, and key file
+- Observable expectation: Same `serverId` and lease public key; new HPKE key issue decrypts the old ciphertext; admin plaintext view works; new lease verifies with the previously shipped key; deleted login ID is still `409`
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server restarted with only persisted files
+- Test file: `tests/contract/tests/key_persistence.rs`
+- Test node: `test_key_001_restart_preserves_encrypted_data_identity_and_reservations`
+- Command: `cargo test -p adehone-contract-tests --test key_persistence`
+- Evidence: Exit 0 — passed (2026-12-01)
+
+### TEST-KEY-002 — Key Creation Happens Once and Loading Fails Closed
+
+- State: covered
+- Purpose: specialized protection, rule protection
+- Source: `docs/architecture.md` §7 (server key storage), `docs/adr/0005-persistent-server-keys.md`
+- Representative input: Uninitialized database; second `init`; reused key file; missing, group-readable, mismatched, malformed, or blob-directory key file; data from unsaved keys; damaged stored material; damaged check value at `/readyz`
+- Observable expectation: Only `init` creates secrets and never overwrites the file; each inconsistency returns a specific error without echoing key material; `/readyz` returns `503`
+- Level: unit, integration
+- Execution group: Default server tests, Provider contract tests
+- Boundary: Real keystore on SQLite and tempdir files
+- Test file: `server/crates/api/src/keystore_tests.rs`, `tests/contract/tests/key_persistence.rs`
+- Test node: `keystore::tests::*`, `test_key_002_readyz_fails_when_master_key_check_fails`
+- Command: `cargo test --workspace`
+- Evidence: Exit 0 — passed (2026-12-01)
+
+### TEST-KEY-003 — Binary Serves Only With Initialized Keys
+
+- State: covered
+- Purpose: regression protection, critical path
+- Source: `docs/architecture.md` §7 (server key storage), `docs/adr/0005-persistent-server-keys.md`
+- Representative input: Run the built binary before `init`, with a mistyped subcommand, with `init` twice, `show-lease-public-key`, and after deleting the key file
+- Observable expectation: Refuses to serve with an actionable message and creates no key file; secrets are never printed; public key output matches `init`
+- Level: E2E
+- Execution group: Default server tests
+- Boundary: Spawned `adehone-admin` process
+- Test file: `server/crates/api/tests/cli.rs`
+- Test node: `test_key_003_serving_requires_initialized_keys`
+- Command: `cargo test -p adehone-api --test cli`
+- Evidence: Exit 0 — passed (2026-12-01)
+
 ### TEST-ART-001 — Artifact Revision Binding & Authorization
 
 - State: missing
@@ -361,6 +407,7 @@ Use only when automation is genuinely unavailable.
 |---|---|---|---|---|
 | P1 | List pagination (users, app skill catalog, audit logs) | Cursor compares `id` while results are ordered by `created_at`, so pages can skip or repeat rows | Move to `(created_at, id)` keyset cursors as in `/admin/api/skills` | missing |
 | P1 | Request body rejections | Malformed JSON returns the `axum` plain-text rejection instead of `{code, message}` | Add a shared JSON extractor mapped to `ApiError` | missing |
+| P1 | Master key rotation | The key file format holds several `kid`s, but no command re-wraps stored keys or registers a new active key | Add a rotation command before first key change | missing |
 | P1 | `TEST-ART-001` | Stage 4 encrypted artifact CRUD & revision binding pending | Implement in Stage 4 | missing |
 | P2 | `TEST-UI-001` | Embedded static serving inside single Rust binary + Radix/sonner `style-src` check pending Stage 5 packaging | Embed `console/dist` in Rust binary and run live CSP/E2E smoke test | in progress |
 

@@ -4,6 +4,7 @@ pub mod auth_extractors;
 pub mod dto;
 pub mod error;
 pub mod handlers;
+pub mod keystore;
 pub mod openapi;
 pub mod state;
 
@@ -252,6 +253,10 @@ pub async fn readyz(State(state): State<Arc<AppState>>) -> Result<Json<ReadyzRes
         .check_writable()
         .await
         .map_err(|_| ApiError::service_unavailable("blob store check failed"))?;
+
+    keystore::verify_master_keys(&state.db, &state.master_keys)
+        .await
+        .map_err(|_| ApiError::service_unavailable("master key check failed"))?;
 
     Ok(Json(ReadyzResponse {
         status: "ready".into(),

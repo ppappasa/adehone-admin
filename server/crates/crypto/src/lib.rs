@@ -147,6 +147,15 @@ impl MasterKeyRing {
         &self.active_kid
     }
 
+    /// Returns a ring holding only `kid`, used to write that key's check value.
+    pub fn only(&self, kid: &str) -> Result<Self, CryptoError> {
+        let key = self
+            .keys
+            .get(kid)
+            .ok_or_else(|| CryptoError::UnknownKeyId(kid.to_owned()))?;
+        Ok(Self::new(kid, key.clone()))
+    }
+
     pub fn wrap_content_key(
         &self,
         content_key: &ContentKey,

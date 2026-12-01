@@ -51,7 +51,7 @@ ed25519-dalek = { version = "2.1", features = ["rand_core"] }
 hpke = { version = "0.12", features = ["x25519", "std"] }
 argon2 = "0.5"
 hmac = "0.12"
-zeroize = { version = "1.8", features = ["derive"] }
+zeroize = { version = "1.8", features = ["derive", "serde"] }
 rand = "0.8"
 base64 = "0.22"
 

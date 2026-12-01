@@ -222,7 +222,8 @@ upstream Orca가 형식을 바꾸면 병합할 때 `schemaVersion`과 기준 데
 | `skill_uploads` | id, user_id, skill_id, version_id, name, temp_blob_sha256, temp_wrapped_key, 상태, 만료 |
 | `skill_shares` | id, skill_id, pinned_version_id?, created_by, expires_at?, revoked_at? |
 | `artifacts` | id, owner_id, title, content_type, revision, blob_sha256, wrapped_key, expires_at, deleted_at |
-| `master_keys` | kid, state (키 본문은 DB 밖에 보관) |
+| `master_keys` | kid, state, 키 확인값 (키 본문은 DB 밖에 보관) |
+| `server_identity` | server_id, 마스터 키로 감싼 아이디 예약용 HMAC 비밀값 (한 행) |
 | `idempotency_keys` | user_id, route, key, 요청 해시, 응답, 만료 |
 | `policies` | 기능 플래그, 설정 |
 | `audit_logs` | 시각, 행위자, 행위, 대상, IP, 결과 (추가만 가능) |
@@ -235,6 +236,28 @@ upstream Orca가 형식을 바꾸면 병합할 때 `schemaVersion`과 기준 데
 - **주기 정리(GC)**: 백그라운드 작업이 만료된 `skill_uploads`(30분), `idempotency_keys`, 폐기 토큰 해시(30일), 반려·미처리 가입 신청(90일), 만료된 세션·아티팩트, 참조 없는 암호문 파일을 주기적으로 정리한다.
 - **프록시 IP 식별**: 리버스 프록시 뒤에서 실행할 때는 명시적으로 설정한 신뢰 프록시 대역에서 온 요청만 `X-Forwarded-For`를 신뢰한다. 그 외 요청은 소켓 피어 IP를 사용해 레이트리밋·감사 로그 IP 스푸핑을 막는다.
 - **부트스트랩**: 최초 시스템 관리자 생성과 마스터 키·서명 키 초기화는 서버 CLI 하위 명령으로만 수행한다.
+
+### 서버 키 보관
+
+결정 배경은 [ADR-0005](adr/0005-persistent-server-keys.md)를 본다.
+
+| 값 | 보관 위치 |
+|---|---|
+| 마스터 키 | 키 파일(`ADEHONE_MASTER_KEY_FILE`, 권한 0600). 파일 저장소 안에는 둘 수 없다 |
+| 허가증 서명 키 | DB `lease_keys`에 마스터 키로 감싸 저장 |
+| 삭제 아이디 HMAC 비밀값, `serverId` | DB `server_identity` (비밀값은 감싸 저장) |
+
+설치 순서:
+
+1. 환경변수 `ADEHONE_DATABASE_URL`, `ADEHONE_BLOB_DIR`, `ADEHONE_MASTER_KEY_FILE`을 정한다. 상대 경로는 실행 위치에 따라 달라지므로 절대 경로를 쓴다.
+2. `adehone-admin init` — 키를 한 번만 생성한다. 기존 키 파일은 덮어쓰지 않고 재사용한다.
+3. `adehone-admin bootstrap-admin <아이디> <이름> <비밀번호> [부서]`
+4. `adehone-admin` — 서버를 시작한다.
+
+- `adehone-admin show-lease-public-key`는 연계 버전 설치 설정에 넣을 `serverId`, `kid`, 공개키를 출력한다.
+- 키 파일이 없거나, 다른 사용자가 읽을 수 있거나, DB의 확인값과 맞지 않으면 서버는 시작하지 않는다. `/readyz`도 확인값을 검사한다.
+- 백업은 DB·파일 저장소와 키 파일을 **서로 다른 곳**에 둔다. 키 파일을 잃으면 저장한 스킬은 복구할 수 없다.
+- 키 파일 도입 전 빌드로 만든 데이터는 복구할 수 없다. `init`이 거부하므로 새 DB와 파일 저장소로 시작한다.
 
 ## 6. 핵심 흐름
 

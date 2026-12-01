@@ -4,12 +4,11 @@
 pub mod skill_fixtures;
 
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use adehone_api::{bootstrap_system_admin, build_router, AppState};
-use adehone_crypto::{generate_content_key, generate_lease_signing_key, MasterKeyRing};
-use adehone_domain::ManualClock;
+use adehone_api::{bootstrap_system_admin, build_router, keystore, AppState};
+use adehone_domain::{Clock, ManualClock};
 use adehone_storage::{init_sqlite_pool, LocalFsBlobStore};
 use axum::body::Body;
 use ed25519_dalek::VerifyingKey;
@@ -28,56 +27,76 @@ pub struct TestServer {
     pub addr: SocketAddr,
     pub db: SqlitePool,
     pub blob_dir: PathBuf,
+    pub key_file: PathBuf,
     pub clock: Arc<ManualClock>,
+    pub server_id: String,
     pub lease_verifying_key: VerifyingKey,
-    _temp_dir: TempDir,
-    _handle: JoinHandle<()>,
+    temp_dir: TempDir,
+    handle: JoinHandle<()>,
+}
+
+/// Starts a server over `root` the way the binary does: open, load persisted keys, serve.
+async fn start(
+    root: &Path,
+    clock: Arc<ManualClock>,
+) -> (SocketAddr, SqlitePool, Arc<AppState>, JoinHandle<()>) {
+    let db_url = format!("sqlite://{}", root.join("contract-test.sqlite").display());
+    let db = init_sqlite_pool(&db_url).await.expect("init sqlite");
+    let blob_dir = root.join("blobs");
+    let blobs = LocalFsBlobStore::new(blob_dir.clone())
+        .await
+        .expect("init blobs");
+    let key_file = root.join("master.key");
+    if keystore::lease_public_key(&db).await.is_err() {
+        keystore::initialize(&db, &key_file, &blob_dir, clock.now_unix())
+            .await
+            .expect("initialize keys");
+    }
+    let keys = keystore::load(&db, &key_file, &blob_dir)
+        .await
+        .expect("load keys");
+    let state = AppState::with_clock(db.clone(), blobs, keys, clock, 2);
+
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind ephemeral port");
+    let addr = listener.local_addr().expect("local addr");
+    let app = build_router(state.clone());
+    let handle = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    (addr, db, state, handle)
 }
 
 impl TestServer {
     pub async fn spawn() -> Self {
         let temp_dir = TempDir::new().expect("create tempdir");
-        let db_path = temp_dir.path().join("contract-test.sqlite");
-        let db_url = format!("sqlite://{}", db_path.display());
-        let blob_dir = temp_dir.path().join("blobs");
-
-        let db = init_sqlite_pool(&db_url).await.expect("init sqlite");
-        let blobs = LocalFsBlobStore::new(blob_dir.clone())
-            .await
-            .expect("init blobs");
-        let master_keys = MasterKeyRing::new("test-mk-1", generate_content_key());
-        let lease_sk = generate_lease_signing_key();
-        let lease_vk = lease_sk.verifying_key();
         let clock = Arc::new(ManualClock::new(1_796_000_000));
-        let state = AppState::with_clock(
-            db.clone(),
-            blobs,
-            master_keys,
-            lease_sk,
-            "lk-test-1",
-            "srv-test-1",
-            clock.clone(),
-            2,
-        );
-        let app = build_router(state);
-
-        let listener = TcpListener::bind("127.0.0.1:0")
-            .await
-            .expect("bind ephemeral port");
-        let addr = listener.local_addr().expect("local addr");
-        let handle = tokio::spawn(async move {
-            let _ = axum::serve(listener, app).await;
-        });
-
+        let (addr, db, state, handle) = start(temp_dir.path(), clock.clone()).await;
         Self {
             addr,
             db,
-            blob_dir,
+            blob_dir: temp_dir.path().join("blobs"),
+            key_file: temp_dir.path().join("master.key"),
             clock,
-            lease_verifying_key: lease_vk,
-            _temp_dir: temp_dir,
-            _handle: handle,
+            server_id: state.server_id.clone(),
+            lease_verifying_key: state.lease_verifying_key(),
+            temp_dir,
+            handle,
         }
+    }
+
+    /// Drops all in-memory state and starts again over the same files.
+    /// Clients created before the restart must be recreated.
+    pub async fn restart(&mut self) {
+        self.handle.abort();
+        self.db.close().await;
+        let (addr, db, state, handle) = start(self.temp_dir.path(), self.clock.clone()).await;
+        self.addr = addr;
+        self.db = db;
+        self.server_id = state.server_id.clone();
+        self.lease_verifying_key = state.lease_verifying_key();
+        self.handle = handle;
     }
 
     pub async fn bootstrap_admin(

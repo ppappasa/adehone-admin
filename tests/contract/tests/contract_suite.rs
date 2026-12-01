@@ -39,7 +39,12 @@ async fn healthz_and_readyz_return_ok_with_security_headers() {
     assert_eq!(ready_body.status, "ready");
     assert_eq!(ready_body.db, "ok");
     assert_eq!(ready_body.blob_store, "ok");
-    assert_eq!(ready_body.master_key_kid, "test-mk-1");
+    let (registered_kid,): (String,) =
+        sqlx::query_as("SELECT kid FROM master_keys WHERE state = 'ACTIVE'")
+            .fetch_one(&server.db)
+            .await
+            .unwrap();
+    assert_eq!(ready_body.master_key_kid, registered_kid);
 }
 
 #[tokio::test]

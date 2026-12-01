@@ -317,7 +317,12 @@ async fn test_skill_002_hpke_delivery_revocation_blocking_and_shares() {
     assert_eq!(key_resp.status, StatusCode::OK);
     let key_dto: HpkeKeyDeliveryResponse = key_resp.json();
 
-    let ctx = hpke_context("srv-test-1", &bob.device_id, &res.skill_id, &res.version_id);
+    let ctx = hpke_context(
+        &server.server_id,
+        &bob.device_id,
+        &res.skill_id,
+        &res.version_id,
+    );
     let sealed = HpkeSealedKey {
         encapped_key_b64: key_dto.encapped_key_b64,
         ciphertext_b64: key_dto.ciphertext_b64,

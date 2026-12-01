@@ -1,10 +1,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use adehone_crypto::{
-    generate_content_key, generate_lease_signing_key, generate_prefixed_id, hash_password,
-    MasterKeyRing,
-};
+use adehone_crypto::{generate_prefixed_id, hash_password, MasterKeyRing};
 use adehone_domain::{
     format_unix_utc, normalize_and_validate_login_id, validate_name, validate_password, Clock,
     SystemClock,
@@ -14,6 +11,8 @@ use ed25519_dalek::{SigningKey, VerifyingKey};
 use sqlx::SqlitePool;
 use tokio::sync::Semaphore;
 use zeroize::Zeroizing;
+
+use crate::keystore::ServerKeys;
 
 /// Shared server application state.
 pub struct AppState {
@@ -31,32 +30,26 @@ pub struct AppState {
 }
 
 impl AppState {
+    /// Secrets come from [`crate::keystore`]; the state never generates its own.
     pub fn new(
         db: SqlitePool,
         blobs: LocalFsBlobStore,
-        master_keys: MasterKeyRing,
+        keys: ServerKeys,
         max_concurrent_archive_validations: usize,
     ) -> Arc<Self> {
         Self::with_clock(
             db,
             blobs,
-            master_keys,
-            generate_lease_signing_key(),
-            "lk-1",
-            "srv-default",
+            keys,
             Arc::new(SystemClock),
             max_concurrent_archive_validations,
         )
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn with_clock(
         db: SqlitePool,
         blobs: LocalFsBlobStore,
-        master_keys: MasterKeyRing,
-        lease_signing_key: SigningKey,
-        lease_kid: impl Into<String>,
-        server_id: impl Into<String>,
+        keys: ServerKeys,
         clock: Arc<dyn Clock>,
         max_concurrent_archive_validations: usize,
     ) -> Arc<Self> {
@@ -66,11 +59,11 @@ impl AppState {
         Arc::new(Self {
             db,
             blobs,
-            master_keys,
-            lease_signing_key,
-            lease_kid: lease_kid.into(),
-            server_id: server_id.into(),
-            hmac_secret: generate_content_key(),
+            master_keys: keys.master_keys,
+            lease_signing_key: keys.lease_signing_key,
+            lease_kid: keys.lease_kid,
+            server_id: keys.server_id,
+            hmac_secret: keys.login_hmac_secret,
             dummy_password_hash,
             clock,
             archive_validation_permits: Arc::new(Semaphore::new(
