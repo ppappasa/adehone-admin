@@ -210,6 +210,19 @@ fn create_key_file(path: &Path) -> Result<(), KeyStoreError> {
             .map_err(|_| KeyStoreError::KeyFileInvalid(path.to_owned()))?,
     );
 
+    // A missing key directory is created owner-only; an existing one keeps its permissions.
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        if !parent.exists() {
+            fs::create_dir_all(parent).map_err(io_error(path))?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(parent, fs::Permissions::from_mode(0o700))
+                    .map_err(io_error(path))?;
+            }
+        }
+    }
+
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]

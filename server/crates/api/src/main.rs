@@ -1,7 +1,8 @@
+use std::io::Read;
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use adehone_api::{bootstrap_system_admin, build_router, keystore, AppState};
+use adehone_api::{backup, bootstrap_system_admin, build_router, keystore, AppState};
 use adehone_domain::{Clock, SystemClock};
 use adehone_storage::{init_sqlite_pool, LocalFsBlobStore};
 use anyhow::{bail, Context};
@@ -11,12 +12,14 @@ use tracing::info;
 use tracing_subscriber::EnvFilter;
 
 const MASTER_KEY_FILE_ENV: &str = "ADEHONE_MASTER_KEY_FILE";
-const USAGE: &str = "Usage: adehone-admin [init | show-lease-public-key | bootstrap-admin <loginId> <name> <password> [department]]";
+const USAGE: &str = "Usage: adehone-admin [init | show-lease-public-key | bootstrap-admin <loginId> <name> <password|-> [department] | backup <dir> | verify-backup <dir> | restore <dir> | version]\n  A password of `-` is read from standard input.";
+
+fn database_url() -> String {
+    std::env::var("ADEHONE_DATABASE_URL").unwrap_or_else(|_| "sqlite://adehone-admin.sqlite".into())
+}
 
 async fn open_database() -> anyhow::Result<SqlitePool> {
-    let db_url = std::env::var("ADEHONE_DATABASE_URL")
-        .unwrap_or_else(|_| "sqlite://adehone-admin.sqlite".into());
-    init_sqlite_pool(&db_url)
+    init_sqlite_pool(&database_url())
         .await
         .context("failed to initialize SQLite WAL pool")
 }
@@ -54,17 +57,84 @@ async fn main() -> anyhow::Result<()> {
             println!("{}", serde_json::to_string_pretty(&key)?);
             Ok(())
         }
-        Some("bootstrap-admin") if args.len() >= 4 => {
+        Some("version") if args.len() == 1 => {
+            println!("adehone-admin {}", adehone_api::SERVER_VERSION);
+            Ok(())
+        }
+        Some("backup") if args.len() == 2 => backup_to(Path::new(&args[1])).await,
+        Some("verify-backup") if args.len() == 2 => {
+            let manifest = backup::verify_backup(Path::new(&args[1]))?;
+            println!(
+                "Backup is intact: {} blobs, created {} by server {}",
+                manifest.blobs.len(),
+                manifest.created_at,
+                manifest.server_id
+            );
+            println!(
+                "Needs master key ids: {}",
+                manifest.master_key_ids.join(", ")
+            );
+            Ok(())
+        }
+        Some("restore") if args.len() == 2 => restore_from(Path::new(&args[1])).await,
+        Some("bootstrap-admin") if args.len() >= 4 && args.len() <= 5 => {
+            let password = read_password(&args[3])?;
             let db = open_database().await?;
             let dept = args.get(4).map(String::as_str).unwrap_or("Platform");
             let user_id =
-                bootstrap_system_admin(&db, &SystemClock, &args[1], &args[2], &args[3], dept)
+                bootstrap_system_admin(&db, &SystemClock, &args[1], &args[2], &password, dept)
                     .await?;
             println!("Bootstrapped initial SYSTEM_ADMIN: {user_id}");
             Ok(())
         }
         _ => bail!(USAGE),
     }
+}
+
+/// A password given as `-` comes from stdin so it stays out of the process list and history.
+fn read_password(arg: &str) -> anyhow::Result<zeroize::Zeroizing<String>> {
+    if arg != "-" {
+        return Ok(zeroize::Zeroizing::new(arg.to_owned()));
+    }
+    let mut input = zeroize::Zeroizing::new(String::new());
+    std::io::stdin()
+        .read_to_string(&mut input)
+        .context("cannot read the password from standard input")?;
+    let trimmed = input.trim_end_matches(['\r', '\n']).to_owned();
+    Ok(zeroize::Zeroizing::new(trimmed))
+}
+
+async fn backup_to(dest: &Path) -> anyhow::Result<()> {
+    let db = open_database().await?;
+    let report = backup::create_backup(&db, &blob_dir(), dest, SystemClock.now_unix()).await?;
+    println!(
+        "Backup written to {}: {} blobs ({} bytes of ciphertext)",
+        report.dir.display(),
+        report.manifest.blobs.len(),
+        report.manifest.blob_bytes
+    );
+    if report.skipped_deleted_blobs > 0 {
+        println!(
+            "{} ciphertext files of deleted records were already gone and not included.",
+            report.skipped_deleted_blobs
+        );
+    }
+    println!(
+        "The master key file is NOT part of this backup. Keep it in a separate place (key ids: {}).",
+        report.manifest.master_key_ids.join(", ")
+    );
+    Ok(())
+}
+
+async fn restore_from(dir: &Path) -> anyhow::Result<()> {
+    let db_path = backup::sqlite_file_path(&database_url())?;
+    let report = backup::restore_backup(dir, &db_path, &blob_dir(), &master_key_file()?).await?;
+    println!(
+        "Restored {} blobs; the master key file opens the restored data (server {}).",
+        report.blob_count, report.manifest.server_id
+    );
+    println!("Start the server and sign in to finish the rehearsal.");
+    Ok(())
 }
 
 async fn init() -> anyhow::Result<()> {
@@ -107,6 +177,32 @@ async fn serve() -> anyhow::Result<()> {
 
     let listener = TcpListener::bind(bind_addr).await?;
     info!(%bind_addr, "adehone-admin listening");
-    axum::serve(listener, app).await?;
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal())
+        .await?;
+    info!("adehone-admin stopped");
     Ok(())
+}
+
+/// Finishes in-flight requests when systemd or a container runtime asks the process to stop.
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut term) => {
+                term.recv().await;
+            }
+            Err(_) => std::future::pending::<()>().await,
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        _ = ctrl_c => {},
+        _ = terminate => {},
+    }
+    info!("shutdown requested");
 }

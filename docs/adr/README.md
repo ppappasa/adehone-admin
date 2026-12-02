@@ -7,3 +7,4 @@
 | [0003](0003-opaque-sessions-and-ed25519-lease.md) | Use opaque DB-verified sessions, separate admin cookies, and Ed25519 offline leases | accepted | 2026-12-01 |
 | [0004](0004-envelope-encryption-and-hpke-delivery.md) | Use AES-256-GCM envelope encryption and X25519 HPKE device key delivery | accepted | 2026-12-01 |
 | [0005](0005-persistent-server-keys.md) | Keep the master key in a separate key file and store other server secrets wrapped in the database | accepted | 2026-12-01 |
+| [0006](0006-single-binary-packaging-and-key-separated-backup.md) | Ship one binary with the console embedded, and back up data without the master key | accepted | 2026-12-02 |

@@ -70,8 +70,31 @@ async fn start(
 
 impl TestServer {
     pub async fn spawn() -> Self {
+        Self::over(
+            TempDir::new().expect("create tempdir"),
+            Arc::new(ManualClock::new(1_796_000_000)),
+        )
+        .await
+    }
+
+    /// A fresh installation location restored from `backup_dir`, with the master key file
+    /// brought back from its separate backup (`key_source`), as an operator would do it.
+    pub async fn spawn_restored(backup_dir: &Path, key_source: &Path) -> Self {
         let temp_dir = TempDir::new().expect("create tempdir");
-        let clock = Arc::new(ManualClock::new(1_796_000_000));
+        let key_file = temp_dir.path().join("master.key");
+        std::fs::copy(key_source, &key_file).expect("bring back master key file");
+        adehone_api::backup::restore_backup(
+            backup_dir,
+            &temp_dir.path().join("contract-test.sqlite"),
+            &temp_dir.path().join("blobs"),
+            &key_file,
+        )
+        .await
+        .expect("restore backup");
+        Self::over(temp_dir, Arc::new(ManualClock::new(1_796_000_000))).await
+    }
+
+    async fn over(temp_dir: TempDir, clock: Arc<ManualClock>) -> Self {
         let (addr, db, state, handle) = start(temp_dir.path(), clock.clone()).await;
         Self {
             addr,
