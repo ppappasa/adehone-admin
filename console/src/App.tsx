@@ -790,7 +790,7 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
                   <table className="w-full border-collapse text-left text-[12.5px]">
                     <thead className="sticky top-0 z-10 border-b border-[var(--border-default)] bg-[var(--surface-subtle)] text-[11.5px] font-semibold text-[var(--text-muted)]">
                       <tr>
-                        <th className="w-10 px-4 py-2.5">선택</th>
+                        <th className="w-16 min-w-16 whitespace-nowrap px-4 py-2.5">선택</th>
                         <th className="px-4 py-2.5">아이디</th>
                         <th className="px-4 py-2.5">이름</th>
                         <th className="px-4 py-2.5">신청 시각</th>
