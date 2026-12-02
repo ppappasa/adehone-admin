@@ -22,7 +22,7 @@
 | 스킬·아티팩트 공유 | 제공하지 않음 | 제공 |
 | 이 설계의 대상 | **아님** | **대상** |
 
-- 현재 adehone 코드는 기능·디자인을 파악하는 참고 자료다. 서버 연동 계약은 새로 정하고, 스킬 패키지는 Orca의 번들 형식을 채택한다.
+- 현재 adehone 코드는 기능을 파악하는 참고 자료다. 화면 디자인은 따르지 않는다(4.6). 서버 연동 계약은 새로 정하고, 스킬 패키지는 Orca의 번들 형식을 채택한다.
 - 참고: `develop` `2f7e86d8e2`에는 Orca의 Share Skills·Artifacts 메뉴와 코드가 남아 있고, 환경변수로 `onorca.dev`를 지정하면 외부 전송이 가능하다. 로컬 버전에서 이를 제거하는 일은 이 설계 밖의 작업이다.
 
 ## 3. 구성
@@ -109,7 +109,7 @@ adehone-admin/
 │     ├─ storage/          db, blob
 │     ├─ crypto/           콘텐츠 키, 키 감싸기, 서명
 │     └─ skill-package/    Orca 번들 형식 검증 (Rust 구현)
-├─ console/                 React + Vite (components/ui, styles는 adehone에서 이식)
+├─ console/                 React + Vite (화면 디자인은 4.6)
 ├─ contract/                OpenAPI 명세, 패키지 기준 데이터(Orca 코드로 생성)
 ├─ tests/contract/          API 계약 시험, 연계 버전을 대신하는 시험 클라이언트
 └─ docs/
@@ -173,44 +173,26 @@ manifest = { schemaVersion: 1, packageId, versionId, bundleName, description, cr
 
 upstream Orca가 형식을 바꾸면 병합할 때 `schemaVersion`과 기준 데이터를 확인한 뒤 서버를 함께 고친다.
 
-### 4.6 화면 디자인: adehone 디자인 기준 적용
+### 4.6 화면 디자인: 1안 채택 (정밀 거버넌스 원장 + 상태 아이콘 언어)
 
-관리 콘솔의 화면 디자인은 **adehone의 디자인 기준을 따른다.** 현재 adehone `develop` `2f7e86d8e2`에는 `SKILL.md` 형태의 디자인 스킬이 없으며, `AGENTS.md`가 모든 UI 작업에 지정한 아래 자료를 기준으로 삼는다(D14).
+관리 콘솔(`/console`)의 공식 룩앤필은 `ui-design-anthropic` 기반 **1안(정밀 거버넌스 원장 + Orca 인라인 상태 아이콘 언어)**으로 확정한다. 전체 디자인 명세(데스크탑 전용 반응형 브레이크포인트, 라이트·다크 색상 토큰, 타이포그래피, 인라인 상태 아이콘 매핑, 컴포넌트·화면별 구성, 보안 체크리스트)는 [design-console.md](design-console.md), 확정 1안의 데스크탑 룩앤필 시안 HTML은 [adehone-admin-anthropic-desktop.html](design/reference/adehone-admin-anthropic-desktop.html)에 있다. (이전 비교 자료는 [`docs/design/console-look/`](design/console-look/README.md)에 보관한다.)
 
-| 자료 (adehone 저장소) | 용도 |
-|---|---|
-| `docs/STYLEGUIDE.md` | 기본 원칙 |
-| `docs/styleguide/color.md`, `components.md` | 색 역할, 컴포넌트 규칙 |
-| `docs/styleguide/ux-rules.md`, `ux-review-rubric.md` | UX 규칙, 화면 검토 기준 |
-| `src/renderer/src/assets/main.css` | 색·글꼴·모서리 토큰 값의 원본 |
-| `src/renderer/src/components/ui/`, `components.json` | shadcn(new-york-v4, neutral) 기본 컴포넌트 |
+- **대상 환경**: 데스크탑 브라우저 전용이며 모바일 세로 스택으로 접지 않는다. 창 폭(`>= 1440px` / `1200~1439px` / `1024~1199px`)에 맞춰 수평 3단 구조(좌측 레일 + 원장 테이블 + 우측 인스펙터)를 유지하고, `1024~1199px` 좁은 창에서는 좌측 레일이 `62px` 아이콘 전용 레일로 자동 축소된다(사용자 수동 토글 우선). 설정·부서 화면은 인스펙터 없이 `max-w-[720px]` 행 단위로 구성한다.
+- **시각 정체성**: 쿨 슬레이트 캔버스(`#ECEFF3` / 다크 `#121418`), 좌측 레일(`#F3F5F8` / 다크 `#171A20`)과 다크 서버 상태 카드(`#1A1F28`), 흰색 메인 거버넌스 시트(`#FFFFFF` / 다크 `#1C2027`), 단일 강조색 시그널 오렌지(`#E85D04` / 다크 `#F07B32`)를 사용한다.
+- **인라인 상태 아이콘**: 각 행 식별자와 상태 문구 앞에 `lucide-react` `14px` 선형 상태 아이콘(`Clock`, `CheckCircle2`, `Lock`, `Ban`, `OctagonAlert`, `Terminal`, `KeyRound`)을 인라인 배치한다.
+- **색상·토큰 관리**: 컴포넌트에 임의의 hex/rgb 값을 직접 쓰지 않고 `console/src/styles/tokens.css`의 CSS 변수만 사용한다.
 
-**핵심 원칙**
-- 무채색의 조용한 화면. 색은 상태 표시(선택, 삭제 등)에만 쓴다.
-- 색은 토큰만 사용하고 임의의 hex 값을 넣지 않는다. 라이트·다크 모드를 모두 지원한다.
-- 아이콘은 `lucide-react`만 쓴다. 높이 단계는 가이드의 세 단계를 넘지 않는다.
-- 한 흐름의 확정 동작은 `default` 버튼 하나, 취소는 조용한 `ghost`, 삭제·철회처럼 되돌리기 어려운 동작은 `destructive`.
-- 처리 결과를 확인하기 전에 "승인됨", "삭제됨" 같은 문구를 보여 주지 않는다.
-- 글꼴은 **Pretendard**(대체 Geist). `STYLEGUIDE.md`는 Geist로 적고 있지만 adehone의 `main.css`는 리브랜딩 이후 Pretendard가 1순위이므로 실제 코드를 따른다.
+**디자인 방향과 무관하게 지키는 규칙** (보안·기능 요구이며 항상 유지)
+- 글꼴·스크립트·스타일을 외부에서 불러오지 않는다(CDN, Google Fonts 금지). 글꼴 파일은 서버에 내장하고 라이선스 문서를 함께 배포한다.
+- 사용자가 입력한 값과 스킬 파일 내용은 일반 텍스트로만 표시한다.
+- 서버가 처리 결과를 확인하기 전에 "승인했습니다", "삭제했습니다" 같은 완료 문구나 완료 상태 표시를 보여 주지 않는다.
+- 철회·삭제·버전 차단처럼 되돌리기 어려운 동작은 다른 동작과 구별되게 표시하고, 사유 입력을 요구한다.
+- 한글 조합 입력(IME) 중에는 Enter·Esc가 입력을 확정하거나 제출하지 않는다.
+- 라이트·다크 모드를 모두 지원한다.
+- 실행 중에 `<style>`을 삽입할 수 있는 라이브러리를 추가할 경우 CSP의 `style-src` 설정을 프로덕션 빌드 결과(`console/dist/`)로 검증한다.
+- Electron 타이틀바, 단축키 배지처럼 데스크톱 앱 전용 규칙은 웹 콘솔에 적용하지 않는다.
 
-**콘솔 적용 방법**
-- 콘솔은 React 19 + Tailwind CSS 4 + Radix UI로 adehone과 맞춘다.
-- `main.css`에서 필요한 토큰만 `console/src/styles/`로 옮긴다. 터미널·편집기·채팅·Git 상태용 토큰은 가져오지 않는다.
-- 컴포넌트는 `console/src/components/ui/`로 복사하고 원본 커밋과 MIT 저작권 고지를 남긴다.
-
-| 컴포넌트 | 가져오는 방법 |
-|---|---|
-| button, badge, card, label, checkbox, radio-group, switch, tabs, separator, scroll-area | `cn()`(`lib/class-names.ts`)과 함께 복사 |
-| input, textarea | 한글 조합 입력 처리(`lib/text-input/ime/`)를 함께 복사 |
-| dialog, sheet, select, dropdown-menu, popover, tooltip, command, sonner | 앱의 번역·상태 저장소·오버레이 코드에 의존하므로 의존 부분을 정리해 이식 |
-| table, pagination | **adehone에 없음.** shadcn 컴포넌트를 추가하고 같은 토큰을 적용 |
-
-- 글꼴 파일은 서버에 내장하고 라이선스 문서를 함께 배포한다. CDN은 쓰지 않는다.
-- 타이틀바, 단축키 표시, SSH 지연, 작업 트리 사이드바처럼 데스크톱 전용인 규칙은 콘솔에 적용하지 않는다.
-- 설정 형태의 화면은 `SettingsGroup`과 `SettingsFormControls`의 배치(본문 최대 720px, 행 단위)를 따른다. 사용자·감사 로그 같은 목록은 폭을 넓게 쓴다.
-- Radix 대화상자와 sonner는 실행 중에 `<style>`을 삽입할 수 있다. CSP의 `style-src` 설정은 빌드 결과로 확인한다. **[미검증]**
-
-연계 버전의 로그인·가입 화면과 스킬·아티팩트 메뉴도 같은 기준을 따른다.
+연계 버전의 로그인·가입 화면과 스킬·아티팩트 메뉴의 디자인은 이 문서가 정하지 않는다.
 
 ## 5. 데이터 모델
 
@@ -333,7 +315,7 @@ upstream Orca가 형식을 바꾸면 병합할 때 `schemaVersion`과 기준 데
 | D11 | 아티팩트를 일반 브라우저에서도 열어야 하는가 | 연계 버전 안에서만 열람 |
 | D12 | 연계 버전에 PC의 로컬 스킬 목록도 두는가 | 둔다. 사내 공유 스킬과 구분해 표시 |
 | D13 | 서버를 Java로 바꿔야 하는 조건(고객사 표준, 상용 DB, SAML, 유지보수 인력)이 있는가 | 없음. Rust + React |
-| D14 | adehone에 별도의 디자인 스킬 문서가 있는가 | 없음. `docs/STYLEGUIDE.md`와 하위 문서, `main.css`를 기준으로 함 |
+| D14 | 관리 콘솔의 화면 디자인 방향 | **확정**: `ui-design-anthropic` 기반 1안(정밀 거버넌스 원장 + Orca 인라인 상태 아이콘, 데스크탑 브라우저 전용 3단 반응형). 상세는 [design-console.md](design-console.md) 및 4.6 |
 | D15 | 연계 버전은 현재 adehone 코드에서 파생하는가 | 파생(TypeScript·Electron). 서버 계약은 이 선택에 의존하지 않음 |
 | D16 | 스킬 패키지에 기존 Orca 형식을 재사용하는가 | **확정**: Orca 번들 형식(`schemaVersion 1`)을 그대로 사용 |
 | D17 | 한 PC에 로컬 버전과 연계 버전을 함께 설치하는가 | 가능. 앱 식별자·데이터 폴더·URL 스킴·보안 저장소 항목을 분리 |

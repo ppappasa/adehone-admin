@@ -1,40 +1,175 @@
 @import "tailwindcss";
 
 /*
- * Achromatic token baseline following docs/architecture.md §4.6 (adehone styleguide).
- * No external fonts or CDNs; Pretendard is first priority (bundled locally in Stage 1+).
+ * Proposal 1 design tokens (docs/design-console.md, docs/architecture.md §4.6).
+ * Zero external CDN or Google Fonts; Pretendard uses local bundled/system fallback stack.
  */
 :root {
-  --font-sans: "Pretendard", "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --surface-canvas: oklch(0.99 0 0);
-  --surface-card: oklch(1 0 0);
-  --surface-subtle: oklch(0.96 0 0);
-  --border-default: oklch(0.89 0 0);
-  --text-primary: oklch(0.18 0 0);
-  --text-muted: oklch(0.48 0 0);
-  --accent-primary: oklch(0.2 0 0);
-  --accent-primary-fg: oklch(0.99 0 0);
-  --status-destructive: oklch(0.55 0.2 27);
-  --status-selected: oklch(0.52 0.16 255);
+  --font-sans: "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Segoe UI",
+    sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Surfaces */
+  --surface-canvas: #eceff3;
+  --surface-rail: #f3f5f8;
+  --surface-sheet: #ffffff;
+  --surface-subtle: #f7f8fa;
+  --surface-hover: #f0f3f7;
+
+  /* Borders */
+  --border-default: #dce1e8;
+  --border-soft: #e9edf2;
+
+  /* Typography */
+  --text-primary: #1b2028;
+  --text-secondary: #4a5462;
+  --text-muted: #6e7988;
+
+  /* Single Signal Orange Accent */
+  --accent-primary: #e85d04;
+  --accent-primary-hover: #cf5203;
+  --accent-primary-fg: #ffffff;
+  --accent-soft: #fff1e8;
+  --accent-ink: #b34400;
+
+  /* Dark Monolith (server status card & plaintext script viewer) */
+  --monolith-bg: #1a1f28;
+  --monolith-border: #2b3342;
+  --monolith-text: #e8edf5;
+  --monolith-muted: #98a4b8;
+
+  /* Semantic Statuses */
+  --status-ok: #157347;
+  --status-ok-soft: #e8f6ee;
+  --status-warn: #b45309;
+  --status-warn-soft: #fef3e2;
+  --status-danger: #c0392b;
+  --status-danger-soft: #fdecec;
+  --status-danger-fg: #ffffff;
+  --status-info: #1d5ec4;
+  --status-info-soft: #eaf1fc;
+
+  /* Backdrop & Geometry */
+  --overlay-backdrop: rgba(17, 20, 26, 0.56);
+  --radius-sm: 0.375rem;
   --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+
+  /* Desktop-only responsive 3-pane dimensions (>= 1440px default) */
+  --rail-width: 232px;
+  --rail-collapsed-width: 62px;
+  --inspector-width: 330px;
 }
 
 .dark {
-  --surface-canvas: oklch(0.14 0 0);
-  --surface-card: oklch(0.18 0 0);
-  --surface-subtle: oklch(0.22 0 0);
-  --border-default: oklch(0.29 0 0);
-  --text-primary: oklch(0.95 0 0);
-  --text-muted: oklch(0.68 0 0);
-  --accent-primary: oklch(0.95 0 0);
-  --accent-primary-fg: oklch(0.15 0 0);
-  --status-destructive: oklch(0.64 0.2 27);
-  --status-selected: oklch(0.66 0.16 255);
+  --surface-canvas: #121418;
+  --surface-rail: #171a20;
+  --surface-sheet: #1c2027;
+  --surface-subtle: #222730;
+  --surface-hover: #262c36;
+
+  --border-default: #2e3542;
+  --border-soft: #252b36;
+
+  --text-primary: #eceff4;
+  --text-secondary: #c2c9d4;
+  --text-muted: #8b95a5;
+
+  --accent-primary: #f07b32;
+  --accent-primary-hover: #e06a22;
+  --accent-primary-fg: #14100c;
+  --accent-soft: #312319;
+  --accent-ink: #f7a56e;
+
+  --monolith-bg: #11141a;
+  --monolith-border: #2a3140;
+  --monolith-text: #eceff4;
+  --monolith-muted: #8b95a5;
+
+  --status-ok: #5bd18b;
+  --status-ok-soft: #172b20;
+  --status-warn: #f0b45a;
+  --status-warn-soft: #2d2415;
+  --status-danger: #f27b72;
+  --status-danger-soft: #321a1b;
+  --status-danger-fg: #14100c;
+  --status-info: #6da3f8;
+  --status-info-soft: #182538;
+
+  --overlay-backdrop: rgba(7, 9, 13, 0.72);
+}
+
+/* Desktop breakpoint tuning (horizontal 3-pane preserved; never collapses to mobile stack) */
+@media (max-width: 1439px) {
+  :root {
+    --rail-width: 220px;
+    --inspector-width: 310px;
+  }
+}
+
+@media (max-width: 1199px) {
+  :root {
+    --inspector-width: 280px;
+  }
+}
+
+* {
+  box-sizing: border-box;
 }
 
 body {
   margin: 0;
   font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.5;
   background-color: var(--surface-canvas);
   color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+}
+
+code,
+pre,
+.font-mono {
+  font-family: var(--font-mono);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Desktop 3-pane layout utilities */
+.console-shell {
+  display: grid;
+  min-height: 100vh;
+  grid-template-columns: var(--active-rail-width, var(--rail-width)) minmax(0, 1fr);
+  background-color: var(--surface-canvas);
+  color: var(--text-primary);
+  transition: grid-template-columns 160ms ease;
+}
+
+.console-split {
+  display: grid;
+  min-height: 0;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1fr) var(--inspector-width);
+}
+
+.console-split-wide {
+  display: grid;
+  min-height: 0;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1.15fr) minmax(340px, 1fr);
+}
+
+.ledger-row-selected {
+  background-color: var(--accent-soft);
+  box-shadow: inset 3px 0 0 0 var(--accent-primary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .console-shell,
+  * {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }

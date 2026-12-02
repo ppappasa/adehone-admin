@@ -62,41 +62,81 @@ export function ShareLinksPanel({ api, onNotice, onError }: ShareLinksPanelProps
     }
   }
 
+  const activeCount = shares.filter((s) => s.state === "ACTIVE").length;
+  const expiredCount = shares.filter((s) => s.state === "EXPIRED").length;
+  const revokedCount = shares.filter((s) => s.state === "REVOKED").length;
+
   return (
-    <section>
-      <div className="mb-4 flex items-center justify-between">
-        <h1 className="text-base font-semibold">공유 링크</h1>
+    <section className="flex min-h-0 flex-1 flex-col">
+      <div className="flex items-start justify-between gap-4 border-b border-[var(--border-default)] px-6 py-4">
+        <div>
+          <h1 className="text-[19px] font-bold leading-tight tracking-[-0.025em] text-[var(--text-primary)]">
+            공유 링크
+          </h1>
+          <p className="mt-1 max-w-[68ch] text-[12.5px] text-[var(--text-secondary)]">
+            승인된 사내 사용자에게 발급된 스킬 공유 링크를 조회하고 필요 시 즉시 폐기합니다.
+          </p>
+        </div>
         <button
           type="button"
           onClick={() => void load()}
-          className="flex items-center gap-1 rounded-[var(--radius-md)] px-3 py-1.5 text-xs text-[var(--text-muted)] hover:bg-[var(--surface-subtle)]"
+          className="inline-flex items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3 py-1.5 text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
         >
           <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
           <span>새로고침</span>
         </button>
       </div>
 
-      <ShareTable
-        shares={shares}
-        showSkillName
-        disabled={busy}
-        onRevoke={(share) => {
-          setModalError(null);
-          setTarget(share);
-        }}
-      />
-
-      {nextCursor && (
-        <div className="mt-3 flex justify-center">
-          <button
-            type="button"
-            onClick={() => void load(nextCursor)}
-            className="rounded-[var(--radius-md)] border border-[var(--border-default)] px-3 py-1.5 text-xs"
-          >
-            더 보기
-          </button>
+      <div className="grid grid-cols-4 divide-x divide-[var(--border-default)] border-b border-[var(--border-default)] bg-[var(--surface-subtle)]">
+        <div className="px-5 py-2.5">
+          <div className="text-[11.5px] text-[var(--text-muted)]">전체 링크</div>
+          <div className="tabular-nums mt-0.5 text-[15px] font-bold text-[var(--text-primary)]">
+            {shares.length}건
+          </div>
         </div>
-      )}
+        <div className="px-5 py-2.5">
+          <div className="text-[11.5px] text-[var(--text-muted)]">사용 가능</div>
+          <div className="tabular-nums mt-0.5 text-[15px] font-bold text-[var(--status-ok)]">
+            {activeCount}건
+          </div>
+        </div>
+        <div className="px-5 py-2.5">
+          <div className="text-[11.5px] text-[var(--text-muted)]">만료</div>
+          <div className="tabular-nums mt-0.5 text-[15px] font-bold text-[var(--status-warn)]">
+            {expiredCount}건
+          </div>
+        </div>
+        <div className="px-5 py-2.5">
+          <div className="text-[11.5px] text-[var(--text-muted)]">폐기됨</div>
+          <div className="tabular-nums mt-0.5 text-[15px] font-bold text-[var(--status-danger)]">
+            {revokedCount}건
+          </div>
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-auto p-6">
+        <ShareTable
+          shares={shares}
+          showSkillName
+          disabled={busy}
+          onRevoke={(share) => {
+            setModalError(null);
+            setTarget(share);
+          }}
+        />
+
+        {nextCursor && (
+          <div className="mt-4 flex justify-center">
+            <button
+              type="button"
+              onClick={() => void load(nextCursor)}
+              className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3.5 py-1.5 text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
+            >
+              더 보기
+            </button>
+          </div>
+        )}
+      </div>
 
       {target && (
         <ActionConfirmModal

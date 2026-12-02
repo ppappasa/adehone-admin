@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlertTriangle, X } from "lucide-react";
+import { OctagonAlert, X } from "lucide-react";
 import { isImeComposing } from "../lib/ime";
 
 export interface ActionConfirmModalProps {
@@ -45,18 +45,22 @@ export function ActionConfirmModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="action-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--overlay-backdrop)] p-4"
     >
-      <div className="w-full max-w-md rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-card)] p-5 shadow-lg">
+      <div className="w-full max-w-md rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--surface-sheet)] p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2">
             {destructive && (
-              <AlertTriangle
-                className="h-4 w-4 text-[var(--status-destructive)]"
+              <OctagonAlert
+                className="h-4 w-4 shrink-0 text-[var(--status-danger)]"
+                strokeWidth={2.1}
                 aria-hidden="true"
               />
             )}
-            <h2 id="action-modal-title" className="text-base font-semibold">
+            <h2
+              id="action-modal-title"
+              className="text-[15.5px] font-bold tracking-[-0.015em] text-[var(--text-primary)]"
+            >
               {title}
             </h2>
           </div>
@@ -64,17 +68,22 @@ export function ActionConfirmModal({
             type="button"
             onClick={onCancel}
             aria-label="닫기"
-            className="rounded p-1 text-[var(--text-muted)] hover:bg-[var(--surface-subtle)]"
+            className="rounded-[var(--radius-sm)] p-1 text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
           >
-            <X className="h-4 w-4" />
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
-        <p className="mt-2 text-sm text-[var(--text-muted)]">{description}</p>
+        <p className="mt-2 text-[13px] leading-relaxed text-[var(--text-secondary)]">
+          {description}
+        </p>
 
         {requireReason && (
           <div className="mt-4">
-            <label htmlFor="action-reason-input" className="block text-xs font-medium">
+            <label
+              htmlFor="action-reason-input"
+              className="block text-[12px] font-semibold text-[var(--text-primary)]"
+            >
               사유 (필수)
             </label>
             <textarea
@@ -88,14 +97,17 @@ export function ActionConfirmModal({
                 }
               }}
               placeholder="감사 로그에 기록될 사유를 입력하세요"
-              className="mt-1 w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-canvas)] px-3 py-2 text-sm"
+              className="mt-1.5 w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3 py-2 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
             />
           </div>
         )}
 
         {requireReauth && (
           <div className="mt-4">
-            <label htmlFor="action-reauth-input" className="block text-xs font-medium">
+            <label
+              htmlFor="action-reauth-input"
+              className="block text-[12px] font-semibold text-[var(--text-primary)]"
+            >
               관리자 비밀번호 재확인 (필수)
             </label>
             <input
@@ -109,23 +121,26 @@ export function ActionConfirmModal({
                 }
               }}
               placeholder="현재 관리자 비밀번호"
-              className="mt-1 w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-canvas)] px-3 py-2 text-sm"
+              className="mt-1.5 w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3 py-2 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
             />
           </div>
         )}
 
         {errorMessage && (
-          <p role="alert" className="mt-3 text-xs text-[var(--status-destructive)]">
+          <p
+            role="alert"
+            className="mt-3 rounded-[var(--radius-sm)] border border-[var(--status-danger)] bg-[var(--status-danger-soft)] px-3 py-2 text-[12px] text-[var(--status-danger)]"
+          >
             {errorMessage}
           </p>
         )}
 
-        <div className="mt-5 flex justify-end gap-2">
+        <div className="mt-5 flex items-center justify-end gap-2 border-t border-[var(--border-soft)] pt-4">
           <button
             type="button"
             onClick={onCancel}
             disabled={submitting}
-            className="rounded-[var(--radius-md)] px-3 py-1.5 text-sm text-[var(--text-muted)] hover:bg-[var(--surface-subtle)]"
+            className="rounded-[var(--radius-md)] px-3 py-1.5 text-[12.5px] font-medium text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
           >
             취소
           </button>
@@ -135,8 +150,8 @@ export function ActionConfirmModal({
             disabled={!canSubmit}
             className={
               destructive
-                ? "rounded-[var(--radius-md)] bg-[var(--status-destructive)] px-3 py-1.5 text-sm font-medium text-white disabled:opacity-40"
-                : "rounded-[var(--radius-md)] bg-[var(--accent-primary)] px-3 py-1.5 text-sm font-medium text-[var(--accent-primary-fg)] disabled:opacity-40"
+                ? "rounded-[var(--radius-md)] border border-[var(--status-danger)] bg-[var(--status-danger-soft)] px-3.5 py-1.5 text-[12.5px] font-semibold text-[var(--status-danger)] disabled:opacity-40"
+                : "rounded-[var(--radius-md)] bg-[var(--accent-primary)] px-3.5 py-1.5 text-[12.5px] font-semibold text-[var(--accent-primary-fg)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
             }
           >
             {submitting ? "처리 중..." : confirmLabel}
