@@ -2,7 +2,7 @@
 
 > This registry answers: What tests exist? Which rules require protection? Where is the evidence?
 > Aggregate assets by module or workflow rather than mirroring every test function. Test code is executable truth; this document stores only indexes, assessments, and evidence.
-> Status: **Stage 4 complete** (Stage 0–3 + encrypted artifact API: create/update with revision-bound content keys, ciphertext-only storage, HPKE key delivery, idempotent create, owner/admin authorization, and deletion that removes ciphertext).
+> Status: **Stage 5 in progress** (Stage 0–4 + embedded console, `backup` / `verify-backup` / `restore` CLI, installer and container files). Installer, systemd unit and container image are written but have not been run on a Linux host yet; see §5 and §6.
 
 ## 1. Test Entry Points
 
@@ -14,6 +14,8 @@
 | Consumer contract tests (console) | `npm --prefix console run generate:api-types && npm --prefix console run typecheck && npm --prefix console test` | Console or contract changes / CI | None |
 | Provider contract tests | `cargo test -p adehone-contract-tests` | Server or contract changes / CI | None (local `127.0.0.1:0` server + SQLite tempdir) |
 | Console production build & CSP check | `npm --prefix console run build && npm --prefix console run check:csp` | Critical path or pre-release | None |
+| Shipped-binary E2E | `ADEHONE_REQUIRE_CONSOLE=1 cargo test -p adehone-api --test e2e` (build the console first; without `ADEHONE_REQUIRE_CONSOLE` the console assertions are replaced by a 404 check) | Packaging or CLI changes / pre-release | Built `console/dist` |
+| Package build | `packaging/build-package.sh` | Release | Node, Rust, network for `npm ci` |
 
 ## 2. Test Asset Map
 
@@ -34,7 +36,9 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Stage 3: Console skill & share link screens | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillGovernance.test.tsx` | required |
 | Server keys: persistence across restart, fail-closed loading, CLI `init` | unit, integration, E2E | critical path, specialized protection, regression protection | Default server tests, Provider contract tests | SQLite + key file tempdir | `server/crates/api/src/keystore_tests.rs`, `tests/contract/tests/key_persistence.rs`, `server/crates/api/tests/cli.rs` | required |
 | Stage 4: Artifact CRUD, revision binding, encrypted delivery | integration, contract | critical path, rule protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage4_artifacts.rs`, `server/crates/domain/src/lib.rs` | required |
-| Stage 5: Single-binary smoke, embedded console, backup/restore | smoke, E2E | critical path, specialized protection | Console production build & CSP check | Linux / container env | `TODO: tests/e2e/` | missing |
+| Stage 5: Shipped binary — install sequence, embedded console, live backup, restore onto fresh location | E2E, smoke | critical path, specialized protection | Shipped-binary E2E | `console/dist` | `server/crates/api/tests/e2e.rs` | required |
+| Stage 5: Backup/restore rehearsal with separated master key; corrupt-backup rejection | integration, contract | critical path, rule protection, specialized protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage5_backup_restore.rs` | required |
+| Stage 5: `install.sh`, systemd unit, `Dockerfile` | smoke | critical path | none automated | Linux host with systemd; Docker | `TODO: clean-host rehearsal` | missing |
 
 ## 3. Cross-Boundary Contract Evidence
 
@@ -430,11 +434,71 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Observable expectation: Built HTML contains zero inline `<script>` tags and zero external CDN/font URLs; untrusted payloads render strictly as inert text; Rust server sends `script-src 'self'` CSP header
 - Level: unit, smoke
 - Execution group: Console production build & CSP check
-- Boundary: Vitest jsdom + Vite production bundle + `console/scripts/check-csp.mjs` (full embedded-binary E2E with Radix/sonner `style-src` check scheduled for Stage 1)
+- Boundary: Vitest jsdom + Vite production bundle + `console/scripts/check-csp.mjs`; the embedded-binary serving and headers are covered by `TEST-PKG-003`. Loading the embedded console in a real browser is still unchecked (§6)
 - Test file: `console/src/App.test.tsx`, `console/scripts/check-csp.mjs`
 - Test node: `Console security and Stage 1 UX invariants`
 - Command: `npm --prefix console test && npm --prefix console run build && npm --prefix console run check:csp`
 - Evidence: Exit 0 — 4 passed (XSS plain-text, CSRF header, mandatory reason/reauth disable, no premature completion copy), CSP verification OK (2026-12-01)
+
+### TEST-PKG-003 — Shipped Binary: Install Sequence, Embedded Console, Backup, Restore
+
+- State: covered
+- Purpose: critical path, specialized protection
+- Source: `docs/architecture.md` §5 (설치 순서), §9 Stage 5, `docs/adr/0006-single-binary-packaging-and-key-separated-backup.md`
+- Representative input: Built binary run as `init` → `bootstrap-admin … -` (password on stdin) → serve; `GET /console`, `/console/`, the referenced script, `/console/users/42`, a missing asset, traversal attempts; admin login; `backup` while serving; `restore` on a second location without then with the key file; restore a second time; serve the restored data
+- Observable expectation: Console is served from the binary with `script-src 'self'` (no `unsafe-*`), `no-cache` on the shell and `immutable` on fingerprinted assets; missing files 404 and traversal yields only the app shell; backup holds no key file; restore without the key fails and creates nothing; a second restore refuses to overwrite; restored server signs the administrator in and reports the same lease public key
+- Level: E2E, smoke
+- Execution group: Shipped-binary E2E
+- Boundary: Spawned `adehone-admin` processes, raw HTTP over loopback
+- Test file: `server/crates/api/tests/e2e.rs`
+- Test node: `test_pkg_003_install_serve_backup_restore_with_the_shipped_binary`
+- Command: `ADEHONE_REQUIRE_CONSOLE=1 cargo test -p adehone-api --test e2e`
+- Evidence: Exit 0 — 2 passed with `ADEHONE_REQUIRE_CONSOLE=1`, console embedded (2026-12-02)
+
+### TEST-PKG-004 — Backup Refuses Uninitialized Data and Bad Invocations
+
+- State: covered
+- Purpose: regression protection
+- Source: `docs/adr/0006-single-binary-packaging-and-key-separated-backup.md`
+- Representative input: `backup` on a database that was never initialized; `backup` and `restore` with missing or extra arguments
+- Observable expectation: Non-zero exit; a failed backup leaves no half-written directory; extra arguments never fall through to starting the server
+- Level: E2E
+- Execution group: Shipped-binary E2E
+- Boundary: Spawned `adehone-admin` process
+- Test file: `server/crates/api/tests/e2e.rs`
+- Test node: `test_pkg_004_backup_refuses_uninitialized_database_and_bad_targets`
+- Command: `cargo test -p adehone-api --test e2e`
+- Evidence: Exit 0 — 2 passed with `ADEHONE_REQUIRE_CONSOLE=1`, console embedded (2026-12-02)
+
+### TEST-BAK-001 — Backup/Restore Rehearsal With the Master Key Kept Apart
+
+- State: covered
+- Purpose: critical path, rule protection
+- Source: `docs/architecture.md` §5 (키 파일 백업), §9 Stage 5; `docs/adr/0005-persistent-server-keys.md`
+- Representative input: Live installation with an encrypted skill and an unreferenced ciphertext file; `create_backup`; restore with a missing key file, another installation's key file, and a non-empty blob directory; then restore onto a fresh location with the key file copied in
+- Observable expectation: Backup lists only referenced ciphertext and contains neither the master key secret nor the plaintext archive; each failed restore leaves no database or blob and leaves existing files untouched; the restored server has the same `serverId` and lease public key, is ready, signs the administrator in, accepts the existing device token, and the same HPKE-delivered key decrypts the stored ciphertext to the original archive
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: In-process server over SQLite and blob tempdirs; real `adehone-crypto` on the client side
+- Test file: `tests/contract/tests/stage5_backup_restore.rs`
+- Test node: `test_bak_001_backup_and_restore_rehearsal`
+- Command: `cargo test -p adehone-contract-tests --test stage5_backup_restore`
+- Evidence: Exit 0 — 2 passed (2026-12-02)
+
+### TEST-BAK-002 — Damaged or Misplaced Backups Are Rejected
+
+- State: covered
+- Purpose: specialized protection, rule protection
+- Source: `docs/adr/0006-single-binary-packaging-and-key-separated-backup.md`
+- Representative input: Backup into a used directory and into the blob directory; a flipped byte in a backed-up blob; a removed blob; a modified database snapshot; a ciphertext file damaged in the live store
+- Observable expectation: Each case fails with a specific error before anything is restored or carried into a backup; a failed backup removes its partial directory
+- Level: integration
+- Execution group: Provider contract tests
+- Boundary: In-process server over SQLite and blob tempdirs
+- Test file: `tests/contract/tests/stage5_backup_restore.rs`
+- Test node: `test_bak_002_corrupt_backup_is_rejected`
+- Command: `cargo test -p adehone-contract-tests --test stage5_backup_restore`
+- Evidence: Exit 0 — 2 passed (2026-12-02)
 
 ## 5. Manual Verification Exits
 
@@ -444,7 +508,7 @@ Use only when automation is genuinely unavailable.
 |---|---|---|---|---|
 | `docs/architecture.md` §9 Stage 0 (agent session-scoped skill loading) | Requires validating real third-party agent CLIs (Claude, Codex, Gemini) against session-scoped skill directories on developer PCs | Test each target agent with a temporary session-only skill directory and verify cleanup on exit/crash | TODO: recorded validation note before Stage 2 | Linked-edition / architecture owner |
 | `docs/user-approval.md` §12 #3, #4, #10, #11 | Server-linked desktop edition does not exist yet in this repo | Execute integrated acceptance tests once linked edition implements `/v1/adehone/*` gate & decryption | TODO: linked-edition Stage 5 integration report | Linked-edition owner |
-| `docs/architecture.md` §9 Stage 5 (backup/restore rehearsal with separated master key) | Operational drill across clean Linux host/container and separate key storage | Provision fresh instance, restore DB + ciphertext blobs + master key, verify login and skill decryption | TODO: Stage 5 rehearsal log | Server owner |
+| `docs/architecture.md` §9 Stage 5 (clean-host install and restore) | The automated rehearsals (`TEST-BAK-001`, `TEST-PKG-003`) run the binary, not `install.sh`, systemd hardening, nginx, or the container image | On a clean Linux host: `./install.sh`, create admin, start, `backup`; on a second clean host `./install.sh --no-init`, bring back the key, `restore`, start, sign in, open a skill; build and run the `Dockerfile` image the same way | TODO: Stage 5 rehearsal log | Server owner |
 
 ## 6. Current Gaps and Actions
 
@@ -455,7 +519,11 @@ Use only when automation is genuinely unavailable.
 | P1 | Master key rotation | The key file format holds several `kid`s, but no command re-wraps stored keys or registers a new active key | Add a rotation command before first key change | missing |
 | P2 | Deleted skill ciphertext | Skill deletion (owner, admin, user disposal) marks rows deleted but keeps ciphertext until the background cleanup in `docs/architecture.md` §5 exists | Implement the cleanup job, or remove blobs on skill deletion as artifacts do | missing |
 | P2 | Admin console artifact management | `docs/architecture.md` §8 defers artifact list/delete/retention screens to a later release | Plan with the console roadmap | missing |
-| P2 | `TEST-UI-001` | Embedded static serving inside single Rust binary + Radix/sonner `style-src` check pending Stage 5 packaging | Embed `console/dist` in Rust binary and run live CSP/E2E smoke test | in progress |
+| P1 | `packaging/install.sh`, `adehone-admin.service`, `packaging/Dockerfile` | Written and syntax-checked only; never executed (no Linux/systemd or Docker on the development machine) | Run the clean-host rehearsal in §5 and record the log | missing |
+| P2 | `TEST-UI-001` | Server-side embedding, CSP header and cache headers are tested; the console has not been loaded in a real browser against the embedded build | Open `/console/` from the packaged binary in a browser and confirm no CSP violations in the console log | in progress |
+| P2 | Client IP behind the proxy | `X-Forwarded-For` is not read, so audit logs have no client IP; the packaged nginx example sets the header already | Implement trusted-proxy handling from `docs/architecture.md` §5 | missing |
+| P2 | Background cleanup (GC) | Expired uploads, idempotency keys, tokens, and unreferenced ciphertext are never removed; backups skip ciphertext already gone only for deleted records | Implement the jobs listed in `docs/architecture.md` §5 | missing |
+| P2 | Admin console system menu | `docs/architecture.md` §8 lists backup status; `/admin/api/system/status` has none | Record the last backup in the database and expose it through the contract | missing |
 
 ## 7. Maintenance Triggers
 

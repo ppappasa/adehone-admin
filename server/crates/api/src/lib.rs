@@ -1,6 +1,8 @@
 //! HTTP API server crate for `adehone-admin`.
 
 pub mod auth_extractors;
+pub mod backup;
+pub mod console_assets;
 pub mod dto;
 pub mod error;
 pub mod handlers;
@@ -216,6 +218,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         )
         .route("/admin/api/audit-logs", get(admin::admin_audit_logs_list))
         .route("/admin/api/system/status", get(admin::admin_system_status))
+        // Embedded admin console (static assets baked into the binary)
+        .route("/console", get(console_assets::console_root))
+        .route("/console/", get(console_assets::console_asset))
+        .route("/console/*path", get(console_assets::console_asset))
         .fallback(fallback_not_found)
         .layer(SetResponseHeaderLayer::overriding(
             HeaderName::from_static("content-security-policy"),

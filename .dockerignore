@@ -1,0 +1,12 @@
+target
+**/target
+console/node_modules
+console/dist
+.git
+.claude
+*.key
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.env
+.env.local

@@ -1,0 +1,37 @@
+[Unit]
+Description=adehone-admin (server-linked edition admin server and console)
+Documentation=file:///opt/adehone-admin/INSTALL.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=adehone
+Group=adehone
+EnvironmentFile=/etc/adehone-admin/adehone-admin.env
+ExecStart=/opt/adehone-admin/bin/adehone-admin
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=30
+
+# The server only needs its data directory and the key directory.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0077
+ReadWritePaths=/var/lib/adehone-admin
+
+[Install]
+WantedBy=multi-user.target
