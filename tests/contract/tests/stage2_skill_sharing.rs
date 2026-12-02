@@ -1,9 +1,11 @@
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use adehone_api::dto::*;
 use adehone_api::error::ErrorBody;
-use adehone_contract_tests::skill_fixtures::{build_valid_bundle_archive, setup_admin_and_users};
+use adehone_contract_tests::skill_fixtures::{
+    build_valid_bundle_archive, collect_blob_files, setup_admin_and_users,
+};
 use adehone_contract_tests::TestServer;
 use adehone_crypto::{
     decrypt_content, hpke_context, open_key_for_device, skill_aad, HpkeSealedKey,
@@ -11,21 +13,6 @@ use adehone_crypto::{
 use adehone_skill_package::sha256_hex;
 use http::StatusCode;
 use serde_json::json;
-
-fn collect_blob_files(dir: &Path) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    if let Ok(entries) = fs::read_dir(dir) {
-        for entry in entries.flatten() {
-            let p = entry.path();
-            if p.is_dir() {
-                out.extend(collect_blob_files(&p));
-            } else if p.is_file() {
-                out.push(p);
-            }
-        }
-    }
-    out
-}
 
 /// TEST-SKILL-001 & TEST-PKG-002: Encrypted publish, no plaintext on disk, temp blob cleanup,
 /// idempotency replay/409, reservation mismatch & zip-bomb rejection, owner enforcement, and name expiry.

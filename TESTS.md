@@ -2,7 +2,7 @@
 
 > This registry answers: What tests exist? Which rules require protection? Where is the evidence?
 > Aggregate assets by module or workflow rather than mirroring every test function. Test code is executable truth; this document stores only indexes, assessments, and evidence.
-> Status: **Stage 3 complete** (Stage 0–2 + admin console skill inventory, audited plaintext file inspection, version block/unblock, owner change, deletion, and share link revocation).
+> Status: **Stage 4 complete** (Stage 0–3 + encrypted artifact API: create/update with revision-bound content keys, ciphertext-only storage, HPKE key delivery, idempotent create, owner/admin authorization, and deletion that removes ciphertext).
 
 ## 1. Test Entry Points
 
@@ -33,14 +33,14 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Stage 3: Admin console skill inspection, version blocking, share link management API | integration, contract | rule protection, critical path, specialized protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage3_skill_governance.rs` | required |
 | Stage 3: Console skill & share link screens | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillGovernance.test.tsx` | required |
 | Server keys: persistence across restart, fail-closed loading, CLI `init` | unit, integration, E2E | critical path, specialized protection, regression protection | Default server tests, Provider contract tests | SQLite + key file tempdir | `server/crates/api/src/keystore_tests.rs`, `tests/contract/tests/key_persistence.rs`, `server/crates/api/tests/cli.rs` | required |
-| Stage 4: Artifact CRUD, revision binding, encrypted delivery | integration, contract | critical path, rule protection | Provider contract tests | SQLite + blob tempdir | `TODO: tests/contract/` | missing |
+| Stage 4: Artifact CRUD, revision binding, encrypted delivery | integration, contract | critical path, rule protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage4_artifacts.rs`, `server/crates/domain/src/lib.rs` | required |
 | Stage 5: Single-binary smoke, embedded console, backup/restore | smoke, E2E | critical path, specialized protection | Console production build & CSP check | Linux / container env | `TODO: tests/e2e/` | missing |
 
 ## 3. Cross-Boundary Contract Evidence
 
 | Interface or message boundary | Single contract source | Contract validation | Consumer evidence | Provider evidence | Integration evidence | Assessment |
 |---|---|---|---|---|---|---|
-| Linked-edition HTTP API (`/v1/adehone/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `tests/contract/` test client (`cargo test -p adehone-contract-tests`, exit 0, 16 passed) | `tests/contract/tests/stage1_user_approval.rs` + `stage2_skill_sharing.rs` + `stage3_skill_governance.rs` + `contract_suite.rs` (exit 0) | Stage 1–3 full flows covered; Stage 4 artifacts pending | in progress |
+| Linked-edition HTTP API (`/v1/adehone/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `tests/contract/` test client (`cargo test -p adehone-contract-tests`, exit 0, 20 passed) | `tests/contract/tests/stage1_user_approval.rs` + `stage2_skill_sharing.rs` + `stage3_skill_governance.rs` + `stage4_artifacts.rs` + `contract_suite.rs` (exit 0) | Stage 1–4 full flows covered | in progress |
 | Admin console HTTP API (`/admin/api/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `npm --prefix console run generate:api-types && typecheck && test` (exit 0, 10 passed) | `stage1_user_approval.rs` + `stage3_skill_governance.rs` (exit 0) | Stage 1 and Stage 3 skill/link endpoints covered | covered |
 | Orca skill bundle v1 archive contract | `contract/fixtures/skill-package/expected.json` (`contract/generate-fixtures.mjs`) | `node contract/generate-fixtures.mjs` (exit 0, 13 fixtures) | Node.js fixture generator + Rust test client builder | `cargo test -p adehone-skill-package` (exit 0, 33 passed) | `stage2_skill_sharing.rs` live upload-finalize E2E (exit 0) | covered |
 
@@ -361,20 +361,65 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `cargo test -p adehone-api --test cli`
 - Evidence: Exit 0 — passed (2026-12-01)
 
-### TEST-ART-001 — Artifact Revision Binding & Authorization
+### TEST-ART-001 — Artifact Revision Binding, Encrypted Delivery & Idempotency
 
-- State: missing
+- State: covered
 - Purpose: rule protection, critical path
 - Source: `docs/architecture.md` §9 Stage 4, `docs/content-sharing.md` §3
-- Representative input: Create `text/markdown` artifact, update with matching vs stale `expectedRevision`, fetch ciphertext and key for current vs mismatched revision, test unapproved/non-owner mutation
-- Observable expectation: Stale `expectedRevision` returns `409`; update rotates content key and increments `revision`; `GET /content` and `POST /key` align on `revision`; unapproved users and non-owners (non-admin) are rejected
+- Representative input: Create `text/markdown` with `Idempotency-Key` (replay, different body, two concurrent identical requests); download ciphertext and HPKE key as another user and decrypt; stale and concurrent `expectedRevision` updates; `revision` mismatch on `content` and `key`; reuse the revision-1 key on revision 2
+- Observable expectation: Replay returns the same artifact and a concurrent retry creates exactly one; only ciphertext is on disk (one file per artifact); `GET /content` and `POST /key` agree on `revision` and decrypt byte-for-byte; stale update returns `409 revision_conflict` and leaves no blob; exactly one concurrent update wins and the old ciphertext is removed; the old key cannot open the new revision; audit logs hold no content
 - Level: integration, contract
 - Execution group: Provider contract tests
 - Boundary: Real artifact handlers, `crypto`, SQLite, and blob tempdir
-- Test file: TODO
-- Test node: TODO
-- Command: TODO
-- Evidence: TODO
+- Test file: `tests/contract/tests/stage4_artifacts.rs`
+- Test node: `test_art_001_encrypted_revision_binding_and_idempotency`
+- Command: `cargo test -p adehone-contract-tests --test stage4_artifacts`
+- Evidence: Exit 0 — passed (2026-12-01)
+
+### TEST-ART-002 — Artifact Authorization, Lifecycle & Input Limits
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: `docs/architecture.md` §9 Stage 4, `docs/content-sharing.md` §3
+- Representative input: Anonymous calls on every route; non-owner without role; `SKILL_ADMIN` edit; invalid content type, empty content, path-like file name, long title, exactly 10 MiB and 10 MiB + 1; expiry; delete; revoked user
+- Observable expectation: Unauthenticated and revoked users get `401`; non-owners get `403` with no change; admin edits are audited with `asAdmin`; invalid input returns unified `400`/`413`; expired and deleted artifacts return `404` on every path and delete removes the ciphertext
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real artifact handlers, `crypto`, SQLite, and blob tempdir
+- Test file: `tests/contract/tests/stage4_artifacts.rs`
+- Test node: `test_art_002_authorization_lifecycle_and_input_limits`
+- Command: `cargo test -p adehone-contract-tests --test stage4_artifacts`
+- Evidence: Exit 0 — passed (2026-12-01)
+
+### TEST-ART-003 — Artifact Listing Pagination
+
+- State: covered
+- Purpose: rule protection, regression protection
+- Source: `docs/architecture.md` §9 Stage 4, `docs/content-sharing.md` §3
+- Representative input: 55 artifacts with shared timestamps and unordered IDs; invalid cursor
+- Observable expectation: Keyset pages return every artifact exactly once in `(created_at, id)` descending order; invalid cursor is `400`
+- Level: integration
+- Execution group: Provider contract tests
+- Boundary: Real artifact handlers, `crypto`, SQLite, and blob tempdir
+- Test file: `tests/contract/tests/stage4_artifacts.rs`
+- Test node: `test_art_003_listing_pagination`
+- Command: `cargo test -p adehone-contract-tests --test stage4_artifacts`
+- Evidence: Exit 0 — passed (2026-12-01)
+
+### TEST-ART-004 — User Deletion Transfers or Disposes Artifacts
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/architecture.md` §9 Stage 4, `docs/content-sharing.md` §3
+- Representative input: Delete one user with `dispose` and another with `transfer`
+- Observable expectation: Disposed artifacts disappear with their ciphertext; transferred artifacts keep working under the new owner
+- Level: integration
+- Execution group: Provider contract tests
+- Boundary: Real artifact handlers, `crypto`, SQLite, and blob tempdir
+- Test file: `tests/contract/tests/stage4_artifacts.rs`
+- Test node: `test_art_004_user_deletion_transfers_or_disposes_artifacts`
+- Command: `cargo test -p adehone-contract-tests --test stage4_artifacts`
+- Evidence: Exit 0 — passed (2026-12-01)
 
 ### TEST-UI-001 — Console CSP Compliance & XSS Plaintext Rendering
 
@@ -408,7 +453,8 @@ Use only when automation is genuinely unavailable.
 | P1 | List pagination (users, app skill catalog, audit logs) | Cursor compares `id` while results are ordered by `created_at`, so pages can skip or repeat rows | Move to `(created_at, id)` keyset cursors as in `/admin/api/skills` | missing |
 | P1 | Request body rejections | Malformed JSON returns the `axum` plain-text rejection instead of `{code, message}` | Add a shared JSON extractor mapped to `ApiError` | missing |
 | P1 | Master key rotation | The key file format holds several `kid`s, but no command re-wraps stored keys or registers a new active key | Add a rotation command before first key change | missing |
-| P1 | `TEST-ART-001` | Stage 4 encrypted artifact CRUD & revision binding pending | Implement in Stage 4 | missing |
+| P2 | Deleted skill ciphertext | Skill deletion (owner, admin, user disposal) marks rows deleted but keeps ciphertext until the background cleanup in `docs/architecture.md` §5 exists | Implement the cleanup job, or remove blobs on skill deletion as artifacts do | missing |
+| P2 | Admin console artifact management | `docs/architecture.md` §8 defers artifact list/delete/retention screens to a later release | Plan with the console roadmap | missing |
 | P2 | `TEST-UI-001` | Embedded static serving inside single Rust binary + Radix/sonner `style-src` check pending Stage 5 packaging | Embed `console/dist` in Rust binary and run live CSP/E2E smoke test | in progress |
 
 ## 7. Maintenance Triggers

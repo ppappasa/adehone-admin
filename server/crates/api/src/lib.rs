@@ -4,8 +4,10 @@ pub mod auth_extractors;
 pub mod dto;
 pub mod error;
 pub mod handlers;
+mod idempotency;
 pub mod keystore;
 pub mod openapi;
+mod pagination;
 pub mod state;
 
 use std::sync::Arc;
@@ -20,10 +22,14 @@ use tower_http::set_header::SetResponseHeaderLayer;
 
 use crate::dto::{HealthResponse, ReadyzResponse};
 use crate::error::ApiError;
-use crate::handlers::{admin, admin_skills, sharing_stubs, skills, user_auth};
+use crate::handlers::{admin, admin_skills, artifacts, skills, user_auth};
 pub use crate::state::{bootstrap_system_admin, AppState};
 
 pub const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// JSON escaping can make a 10 MiB document noticeably larger on the wire; the content size
+/// itself is enforced by the handler with a unified error.
+const ARTIFACT_REQUEST_LIMIT_BYTES: usize = 2 * adehone_domain::MAX_ARTIFACT_BYTES + 64 * 1024;
 
 /// Builds the complete `axum` router with security headers and unified error fallback.
 pub fn build_router(state: Arc<AppState>) -> Router {
@@ -89,18 +95,26 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             "/v1/adehone/skill-shares/:share_id",
             get(skills::v1_skill_share_resolve).delete(skills::v1_skill_share_revoke),
         )
-        // Linked-edition Artifact Sharing API (Stage 4 stubs, gated by AppAuth)
+        // Linked-edition Artifact Sharing API (Stage 4)
         .route(
             "/v1/adehone/artifacts",
-            post(sharing_stubs::v1_artifact_create),
+            get(artifacts::v1_artifacts_list)
+                .post(artifacts::v1_artifact_create)
+                .layer(DefaultBodyLimit::max(ARTIFACT_REQUEST_LIMIT_BYTES)),
         )
         .route(
             "/v1/adehone/artifacts/:id",
-            put(sharing_stubs::v1_artifact_update),
+            put(artifacts::v1_artifact_update)
+                .layer(DefaultBodyLimit::max(ARTIFACT_REQUEST_LIMIT_BYTES))
+                .delete(artifacts::v1_artifact_delete),
+        )
+        .route(
+            "/v1/adehone/artifacts/:id/content",
+            get(artifacts::v1_artifact_content),
         )
         .route(
             "/v1/adehone/artifacts/:id/key",
-            post(sharing_stubs::v1_artifact_key),
+            post(artifacts::v1_artifact_key),
         )
         // Admin Console Auth & Governance API (/admin/api/*)
         .route("/admin/api/auth/login", post(admin::admin_auth_login))

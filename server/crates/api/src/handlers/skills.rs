@@ -18,63 +18,16 @@ use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 use crate::auth_extractors::{record_audit_tx, AppAuth};
 use crate::dto::*;
 use crate::error::ApiError;
+use crate::idempotency::{
+    extract_idempotency_key, hash_json_payload, lookup_idempotency, IDEMPOTENCY_TTL_SECONDS,
+};
 use crate::state::AppState;
 
 const UPLOAD_RESERVATION_TTL_SECONDS: i64 = 30 * 60; // 30 minutes
-const IDEMPOTENCY_TTL_SECONDS: i64 = 24 * 3600; // 24 hours
-
-fn extract_idempotency_key(headers: &HeaderMap) -> Option<String> {
-    headers
-        .get("idempotency-key")
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-}
-
-fn hash_json_payload<T: serde::Serialize>(payload: &T) -> String {
-    let mut hasher = Sha256::new();
-    let bytes = serde_json::to_vec(payload).unwrap_or_default();
-    hasher.update(&bytes);
-    hex::encode(hasher.finalize())
-}
-
-async fn lookup_idempotency(
-    state: &AppState,
-    scope_key: &str,
-    route: &str,
-    key: &str,
-    req_hash: &str,
-) -> Result<Option<(StatusCode, String)>, ApiError> {
-    let existing = sqlx::query_as::<_, (String, i64, String)>(
-        r#"SELECT request_hash, response_status, response_body_json
-           FROM idempotency_keys
-           WHERE scope_key = ? AND route = ? AND idempotency_key = ?"#,
-    )
-    .bind(scope_key)
-    .bind(route)
-    .bind(key)
-    .fetch_optional(&state.db)
-    .await
-    .map_err(|_| ApiError::internal("idempotency lookup"))?;
-
-    if let Some((stored_hash, stored_status, stored_body)) = existing {
-        if stored_hash != req_hash {
-            return Err(ApiError::conflict(
-                "idempotency_conflict",
-                "Idempotency-Key was already used with a different request payload",
-            ));
-        }
-        let status = StatusCode::from_u16(stored_status as u16).unwrap_or(StatusCode::OK);
-        return Ok(Some((status, stored_body)));
-    }
-    Ok(None)
-}
 
 fn temp_upload_aad(upload_id: &str) -> Vec<u8> {
     format!("adehone:v1:skill-upload:{upload_id}").into_bytes()
@@ -338,7 +291,7 @@ pub async fn v1_skill_upload_reserve(
 
     if let Some(ref key) = idem_key {
         if let Some((status, body_json)) =
-            lookup_idempotency(&state, &auth.user_id, route, key, &req_hash).await?
+            lookup_idempotency(&state.db, &auth.user_id, route, key, &req_hash).await?
         {
             let parsed: SkillUploadReserveResponse = serde_json::from_str(&body_json)
                 .map_err(|_| ApiError::internal("decode idempotent reserve"))?;
@@ -611,7 +564,7 @@ pub async fn v1_skill_upload_finalize(
 
     if let Some(ref key) = idem_key {
         if let Some((status, body_json)) =
-            lookup_idempotency(&state, &auth.user_id, &route, key, &req_hash).await?
+            lookup_idempotency(&state.db, &auth.user_id, &route, key, &req_hash).await?
         {
             let parsed: SkillVersionDto = serde_json::from_str(&body_json)
                 .map_err(|_| ApiError::internal("decode idempotent finalize"))?;
@@ -1099,7 +1052,7 @@ pub async fn v1_skill_share_create(
 
     if let Some(ref key) = idem_key {
         if let Some((status, body_json)) =
-            lookup_idempotency(&state, &auth.user_id, &route, key, &req_hash).await?
+            lookup_idempotency(&state.db, &auth.user_id, &route, key, &req_hash).await?
         {
             let parsed: SkillShareSummaryDto = serde_json::from_str(&body_json)
                 .map_err(|_| ApiError::internal("decode idempotent share"))?;

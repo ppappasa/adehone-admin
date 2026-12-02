@@ -414,6 +414,22 @@ pub struct ArtifactMetadataDto {
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+pub struct ArtifactListResponse {
+    pub items: Vec<ArtifactMetadataDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtifactKeyRequest {
+    /// Revision the client holds ciphertext for; the latest when omitted.
+    #[serde(default)]
+    pub revision: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct AdminLoginRequest {
     pub login_id: String,
     pub password: String,

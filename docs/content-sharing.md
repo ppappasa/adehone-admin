@@ -61,12 +61,22 @@ API의 "스킬"은 번들 하나(스킬 1개 이상)다. `{id}`는 매니페스�
 
 | 메서드 · 경로 | 기능 |
 |---|---|
-| GET `/artifacts?cursor=` | 목록 (`revision` 포함) |
+| GET `/artifacts?cursor=` | 목록 (`revision` 포함, 생성 시각 역순) |
 | POST `/artifacts` (멱등키) | `{content, contentType, fileName, title?}` → `{id, revision, ...}` |
 | PUT `/artifacts/{id}` | 수정(소유자 또는 관리자, `expectedRevision` 포함, 불일치 시 409). 새 `revision` 발급 및 새 콘텐츠 키 생성 |
-| DELETE `/artifacts/{id}` | 삭제(소유자 또는 관리자) |
+| DELETE `/artifacts/{id}` | 삭제(소유자 또는 관리자). 암호문 파일도 함께 삭제 |
 | GET `/artifacts/{id}/content?revision=` | **암호화된** 콘텐츠 (`revision` 생략 시 최신, 응답 헤더에 `X-Artifact-Revision` 포함) |
 | POST `/artifacts/{id}/key` | `{revision?}` → 요청 기기 전용으로 감싼 콘텐츠 키와 해당 `revision` |
+
+아티팩트 규칙:
+- **최신 리비전만 보관한다.** 수정하면 이전 리비전의 암호문과 키는 삭제된다. 다른 `revision`을 지정한 `content`·`key` 요청은 `409 revision_mismatch`, 오래된 `expectedRevision`은 `409 revision_conflict`이며, 둘 다 `details.currentRevision`에 최신 값을 담는다.
+- "관리자"는 `SYSTEM_ADMIN` 또는 `SKILL_ADMIN` 역할을 가진 사용자다. 소유자가 아니면 이 역할이 있을 때만 수정·삭제할 수 있고, 감사 로그에 `asAdmin`으로 남는다.
+- 모든 승인된 사용자는 삭제·만료되지 않은 아티팩트를 목록으로 보고 열람할 수 있다(D18).
+- PUT은 전체 교체다. `title`을 보내지 않으면 제목이 지워진다.
+- 내용은 1바이트 이상 10 MiB 이하이고, `fileName`은 경로 구분자와 제어 문자가 없는 1~255자, `title`은 200자 이하다. 크기 초과는 `413 payload_too_large`다.
+- 요청 본문 상한은 JSON 이스케이프를 고려해 내용 상한의 2배(+64 KiB)다. 이를 넘는 요청은 프레임워크의 기본 413 응답을 받는다.
+- 같은 멱등키로 동시에 보낸 요청은 아티팩트를 하나만 만들고 같은 결과를 돌려준다.
+- 생성·수정·삭제·키 발급은 감사 로그에 남기며 내용은 기록하지 않는다.
 
 공통 규칙:
 - ID는 서버가 발급하며 `^[A-Za-z0-9_-]{1,128}$` 형식이다. 이름 규칙, 크기 제한, 검증 항목은 [architecture.md](architecture.md) 4.5.
@@ -74,7 +84,7 @@ API의 "스킬"은 번들 하나(스킬 1개 이상)다. `{id}`는 매니페스�
 - `PUT /skills/uploads/{id}/content`는 수신 크기 상한(40 MiB)을 초과하면 즉시 중단하고, 임시 콘텐츠 키로 암호화해 임시 저장한다. `finalize`에서 임시 파일을 메모리로 복호화해 재검증(동시 검증 수 제한 적용)하고, 매니페스트의 `packageId`, `versionId`, `bundleName` 일치와 `archiveSha256`·`compressedBytes`를 확인한 뒤 확정 버전용 콘텐츠 키로 암호화해 저장하고 임시 파일은 즉시 삭제한다.
 - 기존 스킬에 버전을 추가할 때는 소유자를 확인한다.
 - 같은 멱등키의 재시도는 같은 결과, 본문이 다르면 409.
-- 아티팩트는 `text/html`, `text/markdown`, 최대 10 MiB. 클라이언트는 캐시한 암호문의 `revision`과 키 발급 응답의 `revision`이 일치할 때만 복호화한다.
+- 아티팩트는 `text/html`, `text/markdown`만 허용한다. 클라이언트는 캐시한 암호문의 `revision`과 키 발급 응답의 `revision`이 일치할 때만 복호화한다.
 - 소유권은 로그인 계정으로 판단한다.
 
 ## 4. 암호화

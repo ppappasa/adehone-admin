@@ -1819,12 +1819,75 @@
       }
     },
     "/v1/adehone/artifacts": {
+      "get": {
+        "tags": [
+          "adehone-sharing"
+        ],
+        "summary": "Lists artifacts visible to every approved user, newest first.",
+        "operationId": "v1_artifacts_list",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from `nextCursor`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated artifact metadata including `revision`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [
           "adehone-sharing"
         ],
-        "summary": "Stage 4 artifact sharing stubs gated behind real `AppAuth` middleware.",
+        "summary": "Encrypts and stores a new artifact at revision 1 (`Idempotency-Key` supported).",
         "operationId": "v1_artifact_create",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Replays the first result for the same request",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -1846,6 +1909,16 @@
               }
             }
           },
+          "400": {
+            "description": "Invalid content type, file name, title, or empty content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Unauthorized",
             "content": {
@@ -1856,8 +1929,18 @@
               }
             }
           },
-          "501": {
-            "description": "Scheduled for Stage 4",
+          "409": {
+            "description": "Idempotency-Key reused with a different request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Content exceeds 10 MiB",
             "content": {
               "application/json": {
                 "schema": {
@@ -1874,6 +1957,8 @@
         "tags": [
           "adehone-sharing"
         ],
+        "summary": "Replaces the content with a new revision encrypted under a new content key.",
+        "description": "Owner, or a user holding the SystemAdmin or SkillAdmin role.",
         "operationId": "v1_artifact_update",
         "parameters": [
           {
@@ -1898,11 +1983,21 @@
         },
         "responses": {
           "200": {
-            "description": "Artifact updated with new revision",
+            "description": "Artifact updated with the next revision",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ArtifactMetadataDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid content type, file name, title, or empty content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -1917,8 +2012,8 @@
               }
             }
           },
-          "409": {
-            "description": "Revision conflict",
+          "403": {
+            "description": "Not the owner or an admin",
             "content": {
               "application/json": {
                 "schema": {
@@ -1927,8 +2022,162 @@
               }
             }
           },
-          "501": {
-            "description": "Scheduled for Stage 4",
+          "404": {
+            "description": "Artifact not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`expectedRevision` is stale; `details.currentRevision` holds the latest",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Content exceeds 10 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "adehone-sharing"
+        ],
+        "summary": "Deletes an artifact and its ciphertext. Owner, or SystemAdmin/SkillAdmin.",
+        "operationId": "v1_artifact_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Artifact ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Artifact deleted"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the owner or an admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Artifact not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/adehone/artifacts/{id}/content": {
+      "get": {
+        "tags": [
+          "adehone-sharing"
+        ],
+        "summary": "Downloads the encrypted content (`application/octet-stream`) of the latest revision.",
+        "operationId": "v1_artifact_content",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Artifact ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "query",
+            "description": "Revision the client expects; the latest when omitted",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "nullable": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Encrypted artifact ciphertext",
+            "headers": {
+              "X-Artifact-Blob-Sha256": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "SHA-256 of the ciphertext"
+              },
+              "X-Artifact-Revision": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "description": "Revision of the returned ciphertext"
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Artifact not found or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Only the latest revision is stored; `details.currentRevision` holds it",
             "content": {
               "application/json": {
                 "schema": {
@@ -1945,6 +2194,7 @@
         "tags": [
           "adehone-sharing"
         ],
+        "summary": "Issues a device-bound RFC 9180 HPKE sealed content key for a revision and audit logs it.",
         "operationId": "v1_artifact_key",
         "parameters": [
           {
@@ -1957,9 +2207,19 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArtifactKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
-            "description": "Device-bound HPKE sealed artifact key",
+            "description": "Sealed key and the `revision` it opens",
             "content": {
               "application/json": {
                 "schema": {
@@ -1969,7 +2229,7 @@
             }
           },
           "401": {
-            "description": "Unauthorized",
+            "description": "Unauthorized or revoked user/device",
             "content": {
               "application/json": {
                 "schema": {
@@ -1978,8 +2238,18 @@
               }
             }
           },
-          "501": {
-            "description": "Scheduled for Stage 4",
+          "404": {
+            "description": "Artifact not found or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Only the latest revision is stored; `details.currentRevision` holds it",
             "content": {
               "application/json": {
                 "schema": {
@@ -3882,6 +4152,35 @@
             "type": "string"
           },
           "title": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "ArtifactKeyRequest": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Revision the client holds ciphertext for; the latest when omitted.",
+            "nullable": true
+          }
+        }
+      },
+      "ArtifactListResponse": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArtifactMetadataDto"
+            }
+          },
+          "nextCursor": {
             "type": "string",
             "nullable": true
           }

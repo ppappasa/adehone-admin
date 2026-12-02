@@ -1,6 +1,8 @@
 //! Shared Orca bundle builder and approved-user setup for the skill contract tests.
 
+use std::fs;
 use std::io::Write;
+use std::path::{Path, PathBuf};
 
 use adehone_api::dto::*;
 use adehone_crypto::generate_device_hpke_keypair;
@@ -237,4 +239,19 @@ pub async fn setup_admin_and_users(
     let (alice, alice_sk) = create_active_user("alice.dev", "Alice Dev", "AliceSkillPass!26").await;
     let (bob, bob_sk) = create_active_user("bob.dev", "Bob Dev", "BobSkillPass!2026").await;
     (admin, alice, alice_sk, bob, bob_sk)
+}
+
+pub fn collect_blob_files(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                out.extend(collect_blob_files(&p));
+            } else if p.is_file() {
+                out.push(p);
+            }
+        }
+    }
+    out
 }

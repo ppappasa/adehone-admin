@@ -1109,6 +1109,9 @@ pub async fn admin_user_delete(
         other_sysadmins,
     )?;
 
+    // Ciphertext of disposed artifacts is removed once the deletion commits.
+    let mut disposed_blobs: Vec<String> = Vec::new();
+
     // Apply explicit skill & artifact disposition before deleting user.
     match req.asset_disposition {
         AssetDisposition::Transfer => {
@@ -1170,6 +1173,16 @@ pub async fn admin_user_delete(
             .execute(&mut *tx)
             .await
             .map_err(|_| ApiError::internal("dispose skills"))?;
+            disposed_blobs = sqlx::query_as::<_, (String,)>(
+                "SELECT blob_sha256 FROM artifacts WHERE owner_id = ? AND deleted_at IS NULL",
+            )
+            .bind(&user_id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal("list artifact blobs to dispose"))?
+            .into_iter()
+            .map(|(sha,)| sha)
+            .collect();
             sqlx::query(
                 "UPDATE artifacts SET deleted_at = ? WHERE owner_id = ? AND deleted_at IS NULL",
             )
@@ -1276,6 +1289,9 @@ pub async fn admin_user_delete(
         .await
         .map_err(|_| ApiError::internal("commit delete user"))?;
 
+    for blob_sha256 in disposed_blobs {
+        let _ = state.blobs.delete_ciphertext(&blob_sha256).await;
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 

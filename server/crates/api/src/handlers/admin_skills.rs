@@ -15,8 +15,6 @@ use axum::http::header::CACHE_CONTROL;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::Json;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64URL;
-use base64::Engine;
 use serde::Deserialize;
 use serde_json::json;
 use sqlx::{Sqlite, Transaction};
@@ -24,32 +22,11 @@ use sqlx::{Sqlite, Transaction};
 use crate::auth_extractors::{record_audit_tx, AdminAuth};
 use crate::dto::*;
 use crate::error::ApiError;
+use crate::pagination::{decode_cursor, encode_cursor, PAGE_SIZE};
 use crate::state::AppState;
-
-const PAGE_SIZE: usize = 50;
 
 fn require_skill_admin(admin: &AdminAuth) -> Result<(), ApiError> {
     admin.require_role(&[AdminRole::SystemAdmin, AdminRole::SkillAdmin])
-}
-
-/// Keyset cursor over `(created_at, id)`, matching the `ORDER BY` of both list queries.
-fn encode_cursor(created_at: &str, id: &str) -> String {
-    B64URL.encode(format!("{created_at}\n{id}"))
-}
-
-fn decode_cursor(cursor: Option<&str>) -> Result<(Option<String>, Option<String>), ApiError> {
-    let Some(raw) = cursor.filter(|c| !c.is_empty()) else {
-        return Ok((None, None));
-    };
-    B64URL
-        .decode(raw)
-        .ok()
-        .and_then(|bytes| String::from_utf8(bytes).ok())
-        .and_then(|text| {
-            let (created_at, id) = text.split_once('\n')?;
-            Some((Some(created_at.to_owned()), Some(id.to_owned())))
-        })
-        .ok_or_else(|| ApiError::bad_request("validation_error", "Invalid cursor"))
 }
 
 fn version_conflict() -> ApiError {

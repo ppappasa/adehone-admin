@@ -333,9 +333,100 @@ pub fn validate_mandatory_reason(reason: Option<&str>) -> Result<String, DomainE
     Ok(trimmed.to_owned())
 }
 
+/// Maximum artifact content size in bytes (`docs/content-sharing.md` §3).
+pub const MAX_ARTIFACT_BYTES: usize = 10 * 1024 * 1024;
+
+/// Content types an artifact may have.
+pub const ARTIFACT_CONTENT_TYPES: [&str; 2] = ["text/html", "text/markdown"];
+
+/// Validates artifact content type, display name, title, and size.
+pub fn validate_artifact_content_type(content_type: &str) -> Result<(), DomainError> {
+    if ARTIFACT_CONTENT_TYPES.contains(&content_type) {
+        Ok(())
+    } else {
+        Err(DomainError::Validation {
+            field: "contentType",
+            reason: "must be text/html or text/markdown",
+        })
+    }
+}
+
+/// A file name is a single path segment: no separators, control characters, or dot names.
+pub fn validate_artifact_file_name(file_name: &str) -> Result<(), DomainError> {
+    let count = file_name.chars().count();
+    let valid = (1..=255).contains(&count)
+        && file_name != "."
+        && file_name != ".."
+        && !file_name
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '/' | '\\'));
+    if valid {
+        Ok(())
+    } else {
+        Err(DomainError::Validation {
+            field: "fileName",
+            reason: "must be 1 to 255 characters without path separators or control characters",
+        })
+    }
+}
+
+/// Normalizes an optional title: blank becomes `None`, otherwise at most 200 characters.
+pub fn validate_artifact_title(title: Option<&str>) -> Result<Option<String>, DomainError> {
+    let Some(trimmed) = title.map(str::trim).filter(|t| !t.is_empty()) else {
+        return Ok(None);
+    };
+    if trimmed.chars().count() > 200 || trimmed.chars().any(char::is_control) {
+        return Err(DomainError::Validation {
+            field: "title",
+            reason: "must be at most 200 characters without control characters",
+        });
+    }
+    Ok(Some(trimmed.to_owned()))
+}
+
+pub fn validate_artifact_size(content_len: usize) -> Result<(), DomainError> {
+    if content_len == 0 {
+        return Err(DomainError::Validation {
+            field: "content",
+            reason: "must not be empty",
+        });
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn artifact_input_rules() {
+        assert!(validate_artifact_content_type("text/html").is_ok());
+        assert!(validate_artifact_content_type("text/markdown").is_ok());
+        for bad in ["text/plain", "application/javascript", "TEXT/HTML", ""] {
+            assert!(validate_artifact_content_type(bad).is_err(), "{bad}");
+        }
+
+        assert!(validate_artifact_file_name("report 한글.md").is_ok());
+        for bad in ["", ".", "..", "a/b.html", "a\\b.html", "a\nb.md", "x\0.md"] {
+            assert!(validate_artifact_file_name(bad).is_err(), "{bad:?}");
+        }
+        assert!(validate_artifact_file_name(&"a".repeat(255)).is_ok());
+        assert!(validate_artifact_file_name(&"a".repeat(256)).is_err());
+
+        assert_eq!(validate_artifact_title(None).unwrap(), None);
+        assert_eq!(validate_artifact_title(Some("  \t ")).unwrap(), None);
+        assert_eq!(
+            validate_artifact_title(Some(" 주간 보고 "))
+                .unwrap()
+                .as_deref(),
+            Some("주간 보고")
+        );
+        assert!(validate_artifact_title(Some(&"t".repeat(201))).is_err());
+        assert!(validate_artifact_title(Some("a\nb")).is_err());
+
+        assert!(validate_artifact_size(0).is_err());
+        assert!(validate_artifact_size(1).is_ok());
+    }
 
     #[test]
     fn user_status_transition_matrix() {

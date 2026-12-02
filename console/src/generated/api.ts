@@ -558,9 +558,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Lists artifacts visible to every approved user, newest first. */
+        get: operations["v1_artifacts_list"];
         put?: never;
-        /** Stage 4 artifact sharing stubs gated behind real `AppAuth` middleware. */
+        /** Encrypts and stores a new artifact at revision 1 (`Idempotency-Key` supported). */
         post: operations["v1_artifact_create"];
         delete?: never;
         options?: never;
@@ -576,7 +577,29 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
+        /**
+         * Replaces the content with a new revision encrypted under a new content key.
+         * @description Owner, or a user holding the SystemAdmin or SkillAdmin role.
+         */
         put: operations["v1_artifact_update"];
+        post?: never;
+        /** Deletes an artifact and its ciphertext. Owner, or SystemAdmin/SkillAdmin. */
+        delete: operations["v1_artifact_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/adehone/artifacts/{id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Downloads the encrypted content (`application/octet-stream`) of the latest revision. */
+        get: operations["v1_artifact_content"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -593,6 +616,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Issues a device-bound RFC 9180 HPKE sealed content key for a revision and audit logs it. */
         post: operations["v1_artifact_key"];
         delete?: never;
         options?: never;
@@ -1159,6 +1183,17 @@ export interface components {
             contentType: string;
             fileName: string;
             title?: string | null;
+        };
+        ArtifactKeyRequest: {
+            /**
+             * Format: int64
+             * @description Revision the client holds ciphertext for; the latest when omitted.
+             */
+            revision?: number | null;
+        };
+        ArtifactListResponse: {
+            items: components["schemas"]["ArtifactMetadataDto"][];
+            nextCursor?: string | null;
         };
         ArtifactMetadataDto: {
             contentType: string;
@@ -2893,10 +2928,54 @@ export interface operations {
             };
         };
     };
+    v1_artifacts_list: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from `nextCursor` */
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paginated artifact metadata including `revision` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtifactListResponse"];
+                };
+            };
+            /** @description Invalid cursor */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     v1_artifact_create: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Replays the first result for the same request */
+                "Idempotency-Key"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -2915,6 +2994,15 @@ export interface operations {
                     "application/json": components["schemas"]["ArtifactMetadataDto"];
                 };
             };
+            /** @description Invalid content type, file name, title, or empty content */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             /** @description Unauthorized */
             401: {
                 headers: {
@@ -2924,8 +3012,17 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Scheduled for Stage 4 */
-            501: {
+            /** @description Idempotency-Key reused with a different request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Content exceeds 10 MiB */
+            413: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2951,13 +3048,22 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Artifact updated with new revision */
+            /** @description Artifact updated with the next revision */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["ArtifactMetadataDto"];
+                };
+            };
+            /** @description Invalid content type, file name, title, or empty content */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             /** @description Unauthorized */
@@ -2969,7 +3075,25 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Revision conflict */
+            /** @description Not the owner or an admin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Artifact not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `expectedRevision` is stale; `details.currentRevision` holds the latest */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2978,8 +3102,111 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Scheduled for Stage 4 */
-            501: {
+            /** @description Content exceeds 10 MiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    v1_artifact_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Artifact ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Artifact deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not the owner or an admin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Artifact not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    v1_artifact_content: {
+        parameters: {
+            query?: {
+                /** @description Revision the client expects; the latest when omitted */
+                revision?: number | null;
+            };
+            header?: never;
+            path: {
+                /** @description Artifact ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Encrypted artifact ciphertext */
+            200: {
+                headers: {
+                    /** @description SHA-256 of the ciphertext */
+                    "X-Artifact-Blob-Sha256"?: string;
+                    /** @description Revision of the returned ciphertext */
+                    "X-Artifact-Revision"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Artifact not found or expired */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Only the latest revision is stored; `details.currentRevision` holds it */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2999,9 +3226,13 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArtifactKeyRequest"];
+            };
+        };
         responses: {
-            /** @description Device-bound HPKE sealed artifact key */
+            /** @description Sealed key and the `revision` it opens */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3010,7 +3241,7 @@ export interface operations {
                     "application/json": components["schemas"]["HpkeKeyDeliveryResponse"];
                 };
             };
-            /** @description Unauthorized */
+            /** @description Unauthorized or revoked user/device */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -3019,8 +3250,17 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Scheduled for Stage 4 */
-            501: {
+            /** @description Artifact not found or expired */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Only the latest revision is stored; `details.currentRevision` holds it */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
