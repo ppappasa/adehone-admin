@@ -37,5 +37,5 @@ We build the backend in Rust (`axum` + `tokio` + `sqlx`) with SQLite (WAL mode) 
 - UTF-16 file path sorting for Orca skill bundles must be implemented explicitly in Rust.
 
 ### Risks
-- Security regressions in hand-built auth/RBAC/CSRF — mitigated via `.claude/skills/adehone-security/SKILL.md`, comprehensive negative tests in `TESTS.md`, and `cargo audit`.
+- Security regressions in hand-built auth/RBAC/CSRF — mitigated via `.claude/skills/be-security-custom/SKILL.md`, comprehensive negative tests in `TESTS.md`, and `cargo audit`.
 - Phase 1 to PostgreSQL migration friction — mitigated by keeping SQL portable inside `crates/storage`.

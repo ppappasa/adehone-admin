@@ -22,7 +22,7 @@ Read these before designing or implementing features:
 
 ## Contract & Development Workflow
 
-1. **Contract before implementation (`utoipa` + `contract-first`)**: Update API DTOs / `utoipa` definitions first, regenerate `contract/openapi.json`, review the diff, regenerate `console/` TypeScript types, then implement Rust handlers and console UI.
+1. **Contract before implementation (`utoipa` + `be-api-ecc`)**: Update API DTOs / `utoipa` definitions first, regenerate `contract/openapi.json`, review the diff, regenerate `console/` TypeScript types, then implement Rust handlers and console UI.
 2. **Standalone server verification**: Because the linked desktop client does not exist yet, every stage (0–5) must be verifiable using `tests/contract/` and the test client alone.
 3. **Traceability**: Map requirements, security invariants, and bug fixes to `TEST-*` entries in `TESTS.md`. Record major architectural trade-offs in `docs/adr/`.
 
@@ -38,13 +38,16 @@ Read these before designing or implementing features:
 
 | Area | Skills to Load |
 |---|---|
-| Rust implementation & idioms | `rust-patterns`, `adehone-rust-backend` |
-| Rust unit/integration/property tests | `rust-testing` |
-| Auth, sessions, RBAC, crypto, archive parsing | `adehone-security` |
-| Admin console React/TS/Tailwind/CSP UI | `adehone-console-ui` |
-| OpenAPI boundary & client/server sync | `contract-first` |
-| Test registry, coverage & stage sign-off | `test-collaboration` |
-| Architectural trade-offs & D1–D19 decisions | `architecture-decision-records` |
-| Scoping new capabilities / Phase 2 specs | `product-capability` |
+| Rust implementation & idioms | `be-rust-ecc`, `be-rust-custom` |
+| Rust unit/integration/property tests | `test-rust-ecc` |
+| Auth, sessions, RBAC, crypto, archive parsing | `be-security-custom` |
+| Admin console React/TS/Tailwind/CSP UI | `ui-admin-custom` |
+| Visual design direction, typography, UI copy | `ui-design-anthropic`, `ui-design-google` |
+| OpenAPI boundary & client/server sync | `be-api-ecc` |
+| Test registry, coverage & stage sign-off | `test-registry-ecc` |
+| Architectural trade-offs & D1–D19 decisions | `doc-adr-ecc` |
+| Scoping new capabilities / Phase 2 specs | `doc-capability-ecc` |
 
-> Do not edit the 6 upstream ECC skills listed in `.claude/skills/ECC-NOTICE.md`; put project-specific rules in the `adehone-*` skills or this file.
+> Skill folders are named `{area}-{topic}-{source}`; see `.claude/skills/README.md`.
+> For the admin console, `ui-admin-custom` and `docs/architecture.md` §4.6 (achromatic, tokens only, no external fonts) win over the bold-aesthetic guidance of `ui-design-anthropic` and `ui-design-google` (palette, fonts, imagery, motion); their writing guidance still applies.
+> Do not edit the contents of the `*-ecc` skills (the 6 upstream ECC skills in `.claude/skills/ECC-NOTICE.md`) the `*-anthropic` skills (`.claude/skills/ANTHROPIC-NOTICE.md`), or the `*-google` skills (`.claude/skills/GOOGLE-NOTICE.md`); only their names were changed; put project-specific rules in the `*-custom` skills or this file.

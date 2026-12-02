@@ -1,5 +1,5 @@
 ---
-name: test-collaboration
+name: test-registry-ecc
 description: "Inventory and govern a project's test assets. Connect requirements, business rules, risks, bugs, and cross-boundary contracts to stable TEST-IDs and executable evidence in the repository's existing test registry or TESTS.md. Use for test inventory, test gap analysis, unit/integration/contract/E2E/smoke classification, bug-to-test regression protection, consumer/provider contract testing, test-necessity review, and pre-delivery evidence review."
 ---
 
@@ -20,7 +20,7 @@ description: "Inventory and govern a project's test assets. Connect requirements
 ## Related Skills
 
 - `ai-regression-testing`: turn important defects into executable regression tests.
-- `contract-first`: establish the shared machine-readable contract for consumers and providers.
+- `be-api-ecc`: establish the shared machine-readable contract for consumers and providers.
 - `module-regression`: run regression commands for changed modules and downstream consumers.
 - `living-docs-governance`: synchronize stage outcomes and append history.
 

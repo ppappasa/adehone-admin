@@ -1,5 +1,5 @@
 ---
-name: adehone-console-ui
+name: ui-admin-custom
 description: Admin console UI engineering and design rules for adehone-admin (React 19, TypeScript, Vite, Tailwind CSS 4, Radix UI / shadcn, adehone achromatic design tokens, Korean IME handling, strict CSP, and cookie+CSRF API client). Use when creating, editing, or reviewing console screens, components, styles, forms, tables, or frontend tests.
 metadata:
   origin: adehone-admin
@@ -27,6 +27,7 @@ The admin console (`/console`) is an embedded static React SPA served directly b
 
 ## 2. Visual & UX Principles (`docs/architecture.md` §4.6)
 
+- **Precedence**: when `ui-design-anthropic` or `ui-design-google` is also loaded, these project rules win over their guidance on palette, fonts (no external font loading), imagery, and motion. Their writing guidance (plain verbs, one name per action, actionable errors) still applies.
 - **Quiet achromatic aesthetic**: Keep surfaces neutral. Reserve chromatic color strictly for semantic status (selected, warning, destructive/revoked/blocked).
 - **Tokens only**: Use CSS custom properties ported from adehone `main.css`. Never hardcode arbitrary hex/rgb colors in components.
 - **Light & dark mode**: Every screen and custom component must work cleanly in both modes.

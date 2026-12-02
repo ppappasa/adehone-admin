@@ -1,5 +1,5 @@
 ---
-name: adehone-rust-backend
+name: be-rust-custom
 description: Backend architecture and implementation patterns for adehone-admin using Rust, Cargo workspace crates (api, domain, storage, crypto, skill-package), axum + tokio + tower, utoipa OpenAPI generation, and sqlx with SQLite (WAL) designed for future PostgreSQL support. Use when structuring crates, writing axum handlers/extractors, writing sqlx queries/migrations, implementing idempotency/pagination/optimistic locking, or running backend verification.
 metadata:
   origin: adehone-admin
@@ -7,7 +7,7 @@ metadata:
 
 # adehone-admin Rust Backend Patterns
 
-Complements `rust-patterns` and `rust-testing` with project-specific architecture for `server/` (`docs/architecture.md` §4.4, §5).
+Complements `be-rust-ecc` and `test-rust-ecc` with project-specific architecture for `server/` (`docs/architecture.md` §4.4, §5).
 
 ## When to Activate
 
@@ -33,9 +33,9 @@ api ──▶ domain ──▶ crypto
 - `domain`: Business rules and state machines (`account`, `session`, `lease`, `key`, `skill`, `artifact`, `policy`, `audit`). Only `account` mutates user status.
 - `api`: `axum` routers (`/v1/adehone/*`, `/admin/api/*`, `/console`, `/healthz`, `/readyz`), DTOs, `utoipa` OpenAPI schema export, extractors, error mapping.
 
-## 2. `utoipa` + `contract-first` Workflow
+## 2. `utoipa` + `be-api-ecc` Workflow
 
-To satisfy both `docs/architecture.md` §4.4 (`utoipa`) and `.claude/skills/contract-first`:
+To satisfy both `docs/architecture.md` §4.4 (`utoipa`) and `.claude/skills/be-api-ecc`:
 
 1. Define/update API request/response/error DTOs and `utoipa` path annotations **first** (before business logic or console UI changes).
 2. Export `contract/openapi.json` via the repo's deterministic generator binary/test (`cargo run -p api --bin export-openapi`).

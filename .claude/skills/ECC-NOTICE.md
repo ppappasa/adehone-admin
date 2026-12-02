@@ -2,9 +2,17 @@
 
 Source: https://github.com/affaan-m/everything-claude-code
 Commit: 4adeee6732a12d1540f49a4d50a38ce8c97f9a53
-Copied: 2026-12-01, unmodified
+Copied: 2026-12-01, content unmodified
+Local changes (2026-12-02): folder names and the `name:` field of each skill were changed to the project naming convention, and the one cross-reference to a renamed skill was updated (one line in `test-registry-ecc`). Mapping:
 
-Skills: architecture-decision-records, contract-first, product-capability, rust-patterns, rust-testing, test-collaboration
+| Upstream name | Local folder |
+|---|---|
+| architecture-decision-records | doc-adr-ecc |
+| contract-first | be-api-ecc |
+| product-capability | doc-capability-ecc |
+| rust-patterns | be-rust-ecc |
+| rust-testing | test-rust-ecc |
+| test-collaboration | test-registry-ecc |
 
 ---
 

@@ -1,5 +1,5 @@
 ---
-name: adehone-security
+name: be-security-custom
 description: Security, authentication, session, RBAC, cryptography (Argon2id, AES-256-GCM, HPKE X25519, Ed25519, zeroize), and skill-package archive parsing invariants for adehone-admin. Use when designing, implementing, or reviewing auth, sessions, admin permissions, crypto, file uploads, audit logs, CSP, or security boundaries.
 metadata:
   origin: adehone-admin
