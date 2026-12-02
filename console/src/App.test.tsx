@@ -135,4 +135,37 @@ describe("Console security and Stage 1 UX invariants", () => {
       expect(screen.getByText(/alice\.kim 사용자를 승인했습니다/)).toBeTruthy();
     });
   });
+
+  it("toggles desktop rail collapse and respects narrow desktop auto-collapse", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      new Response(JSON.stringify({ items: [] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+    const client = new AdminApiClient({ fetchImpl: fetchMock });
+    client.setCsrfToken(mockAdmin.csrfToken);
+
+    vi.stubGlobal("matchMedia", () => ({
+      matches: true,
+      media: "(max-width: 1199px)",
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+
+    try {
+      const { container } = render(<App client={client} initialAdmin={mockAdmin} />);
+      const shell = container.querySelector(".console-shell") as HTMLElement;
+      expect(shell.style.getPropertyValue("--active-rail-width")).toBe(
+        "var(--rail-collapsed-width)"
+      );
+
+      // Manual expand overrides narrow desktop auto-collapse
+      fireEvent.click(screen.getByRole("button", { name: "사이드바 펼치기" }));
+      expect(shell.style.getPropertyValue("--active-rail-width")).toBe("var(--rail-width)");
+      expect(screen.getByRole("button", { name: "사이드바 접기" })).toBeTruthy();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

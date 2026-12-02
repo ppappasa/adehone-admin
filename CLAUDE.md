@@ -5,7 +5,7 @@
 `adehone-admin` is the on-premises admin server and embedded web console for the future **adehone server-linked edition** ("연계 버전"). It provides user signup/approval, session & offline lease management, encrypted skill & artifact sharing, audit logging, and admin governance.
 
 - **Backend**: Rust (`axum`, `tokio`, `serde`, `utoipa`, `sqlx` + SQLite WAL)
-- **Console**: React 19 + TypeScript + Vite + Tailwind CSS 4 + Radix UI (`shadcn`), embedded as static assets in the single Rust binary
+- **Console**: React 19 + TypeScript + Vite + Tailwind CSS 4 (Proposal 1 finalized: `ui-design-anthropic` precision governance ledger + Orca inline status icons, desktop-browser-only 3-pane responsive layout; see `docs/design-console.md` and `docs/architecture.md` §4.6), embedded as static assets in the single Rust binary
 - **Skill Package Format**: Orca bundle format (`schemaVersion 1`), verified in memory by Rust
 
 ## Authoritative Documentation
@@ -13,6 +13,7 @@
 Read these before designing or implementing features:
 
 - `docs/architecture.md` — System architecture, tech choices, Orca bundle spec (§4.5), console design rules (§4.6), data model, stages 0–5, open decisions D1–D19
+- `docs/design-console.md` — Finalized Proposal 1 admin console design specification (desktop-only responsive 3-pane layout, light/dark CSS tokens, inline status icon language, copy & security checklist)
 - `docs/user-approval.md` — User lifecycle state machine, `/v1/adehone/*` auth/signup API, Ed25519 lease, `/admin/api/*` endpoints, RBAC, acceptance criteria (§12)
 - `docs/content-sharing.md` — Skill & artifact sharing API, envelope encryption (AES-256-GCM + HPKE X25519), threat model
 - `docs/adr/README.md` — Architectural Decision Records
@@ -32,7 +33,7 @@ Read these before designing or implementing features:
 - **Atomic audit**: Every admin action and plaintext view is recorded in `audit_logs` within the same DB transaction.
 - **No plaintext on disk**: Server validates skill archives in memory (bounded at 40 MiB compressed/uncompressed with concurrency limits) and persists ciphertext only. Zeroize secret keys/buffers after use.
 - **Unified API errors**: All `/v1/adehone/*` and `/admin/api/*` errors return `{ "code", "message", "details?" }` with no internal details or secrets leaked.
-- **Console rules**: Follow adehone achromatic token-only design (`docs/architecture.md` §4.6), `lucide-react` icons, Korean IME support, no CDN/external fonts, `script-src 'self'`, plain-text rendering of untrusted data, and no optimistic completion copy before server confirmation.
+- **Console rules**: Visual design is finalized as **Proposal 1** (`ui-design-anthropic` precision governance ledger + Orca inline status icons; see `docs/design-console.md` and `docs/architecture.md` §4.6). Desktop browser only (3-pane horizontal layout; auto-collapse left rail to `62px` at `1024–1199px`, never collapse to mobile stack). Always: CSS tokens only, Korean IME support, no CDN/external fonts or styles, `script-src 'self'`, plain-text rendering of untrusted data, no optimistic completion copy before server confirmation, and reason-gated destructive actions.
 
 ## Skills Map (`.claude/skills/`)
 
@@ -42,12 +43,12 @@ Read these before designing or implementing features:
 | Rust unit/integration/property tests | `test-rust-ecc` |
 | Auth, sessions, RBAC, crypto, archive parsing | `be-security-custom` |
 | Admin console React/TS/Tailwind/CSP UI | `ui-admin-custom` |
-| Visual design direction, typography, UI copy | `ui-design-anthropic`, `ui-design-google` |
+| Visual design direction, typography, UI copy | `ui-design-anthropic` (selected for Proposal 1; `docs/design-console.md`) |
 | OpenAPI boundary & client/server sync | `be-api-ecc` |
 | Test registry, coverage & stage sign-off | `test-registry-ecc` |
 | Architectural trade-offs & D1–D19 decisions | `doc-adr-ecc` |
 | Scoping new capabilities / Phase 2 specs | `doc-capability-ecc` |
 
 > Skill folders are named `{area}-{topic}-{source}`; see `.claude/skills/README.md`.
-> For the admin console, `ui-admin-custom` and `docs/architecture.md` §4.6 (achromatic, tokens only, no external fonts) win over the bold-aesthetic guidance of `ui-design-anthropic` and `ui-design-google` (palette, fonts, imagery, motion); their writing guidance still applies.
+> For the admin console, Proposal 1 (`ui-design-anthropic` + Orca inline status icons; `docs/design-console.md`) is the finalized direction. `ui-admin-custom` and the security/function rules in `docs/architecture.md` §4.6 (no external fonts or styles, plain-text rendering, no premature completion copy) still win over any skill guidance.
 > Do not edit the contents of the `*-ecc` skills (the 6 upstream ECC skills in `.claude/skills/ECC-NOTICE.md`) the `*-anthropic` skills (`.claude/skills/ANTHROPIC-NOTICE.md`), or the `*-google` skills (`.claude/skills/GOOGLE-NOTICE.md`); only their names were changed; put project-specific rules in the `*-custom` skills or this file.

@@ -1,78 +1,89 @@
 ---
 name: ui-admin-custom
-description: Admin console UI engineering and design rules for adehone-admin (React 19, TypeScript, Vite, Tailwind CSS 4, Radix UI / shadcn, adehone achromatic design tokens, Korean IME handling, strict CSP, and cookie+CSRF API client). Use when creating, editing, or reviewing console screens, components, styles, forms, tables, or frontend tests.
+description: Admin console UI engineering and design rules for adehone-admin (React 19, TypeScript, Vite, Tailwind CSS 4, Proposal 1 Anthropic governance ledger + Orca inline status icons, desktop-only responsive 3-pane shell, Korean IME handling, strict CSP, and cookie+CSRF API client). Use when creating, editing, or reviewing console screens, components, styles, forms, tables, or frontend tests.
 metadata:
   origin: adehone-admin
 ---
 
 # adehone-admin Console UI Guidelines
 
-The admin console (`/console`) is an embedded static React SPA served directly by the Rust binary (`docs/architecture.md` §4.3, §4.6). It follows **adehone's design baseline** while adapting for internal web administration and strict air-gapped / intranet CSP rules.
+The admin console (`/console`) is an embedded static React SPA served directly by the Rust binary (`docs/architecture.md` §4.3, §4.6). Its finalized visual direction is **Proposal 1 (`ui-design-anthropic` precision governance ledger + Orca inline status icons)** as specified in `docs/design-console.md`. All UI work must operate within internal desktop web administration and strict air-gapped / intranet CSP rules.
 
 ## When to Activate
 
-- Building or reviewing anything under `console/`
-- Porting UI primitives or CSS tokens from the `adehone` reference repository
-- Implementing forms, tables, approval dialogs, audit log views, or skill plaintext viewers
-- Configuring Vite build output, fonts, or CSP headers for `/console`
+- Building, styling, or reviewing anything under `console/`
+- Implementing forms, ledger tables, right-hand inspectors, approval dialogs, audit log views, or skill plaintext viewers
+- Configuring Vite build output, local fonts, or CSP headers for `/console`
 
 ## 1. Tech Stack & Packaging Rules
 
-- **Stack**: React 19 + TypeScript (strict) + Vite + Tailwind CSS 4 + Radix UI (`shadcn` `new-york-v4`, `neutral`).
-- **Icons**: `lucide-react` exclusively. Do not mix icon libraries.
+- **Stack**: React 19 + TypeScript (strict) + Vite + Tailwind CSS 4 + hand-built accessible primitives (`console/src/components/`).
+- **Icons**: `lucide-react` exclusively (`14px`, strokeWidth `2`–`2.2` for inline status indicators; `16px` for rail navigation).
 - **Zero external network dependencies**:
   - Never load CDN scripts, external stylesheets, or Google Fonts.
-  - Bundle **Pretendard** (fallback `Geist`, system sans) locally inside `console/` and include its license file.
+  - Use local Pretendard font stack (`"Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Segoe UI", sans-serif`) and bundle font files + licenses locally when shipping custom fonts.
 - **Single-binary embedding**: Build to static assets (`console/dist/`) served by Rust with SPA fallback for `/console/*` routes.
 
-## 2. Visual & UX Principles (`docs/architecture.md` §4.6)
+## 2. Proposal 1 Visual & Desktop Responsive Rules (`docs/design-console.md`)
 
-- **Precedence**: when `ui-design-anthropic` or `ui-design-google` is also loaded, these project rules win over their guidance on palette, fonts (no external font loading), imagery, and motion. Their writing guidance (plain verbs, one name per action, actionable errors) still applies.
-- **Quiet achromatic aesthetic**: Keep surfaces neutral. Reserve chromatic color strictly for semantic status (selected, warning, destructive/revoked/blocked).
-- **Tokens only**: Use CSS custom properties ported from adehone `main.css`. Never hardcode arbitrary hex/rgb colors in components.
-- **Light & dark mode**: Every screen and custom component must work cleanly in both modes.
-- **Elevation discipline**: Stay within the 3 elevation levels defined in the styleguide.
-- **Button hierarchy**:
-  - Primary confirming action per flow: at most one `default` button.
-  - Cancel / secondary dismissal: quiet `ghost`.
-  - Irreversible / high-impact actions (revoke, delete, block version, revoke link, force logout): `destructive`.
-- **No premature optimistic copy**: Never display "승인됨", "삭제됨", "철회됨", etc. before the server confirms the result. Show pending/loading state and render confirmed server state or explicit error.
-- **Layout widths**:
-  - Settings-style screens: `SettingsGroup` / `SettingsFormControls` pattern (max content width `720px`, row-based layout).
-  - Data-heavy list screens (users, pending approvals, skills, share links, audit logs): wide layout with shadcn `table` and cursor `pagination`.
-- **Exclude desktop-only rules**: Do not replicate Electron titlebars, shortcut badges, SSH latency indicators, or worktree sidebars.
+- **Desktop browser only (never mobile vertical stack)**:
+  - `>= 1440px`: `232px` expanded left rail + fluid ledger table (`minmax(0, 1fr)`) + `330px` right inspector.
+  - `1200px–1439px`: `220px` expanded left rail + fluid ledger table + `310px` right inspector.
+  - `1024px–1199px`: Left rail **auto-collapses to `62px` icon-only rail** (manual user toggle overrides auto-collapse) + fluid ledger table (horizontal scroll allowed) + `280px` right inspector.
+  - Row-oriented forms (`departments`, `settings`): hide inspector and constrain sheet body to `max-w-[720px]`.
+- **Tokens only (`console/src/styles/tokens.css`)**:
+  - Never hardcode hex/rgb values in TSX components; use the semantic CSS custom properties (`--surface-canvas`, `--surface-rail`, `--surface-sheet`, `--surface-subtle`, `--surface-hover`, `--border-default`, `--border-soft`, `--text-primary`, `--text-secondary`, `--text-muted`, `--accent-primary`, `--accent-soft`, `--accent-ink`, `--monolith-bg`, `--monolith-border`, `--status-ok/-warn/-danger/-info` and their `-soft` pairs).
+  - Restrict `--accent-primary` (`#E85D04` / dark `#F07B32`) strictly to the brand mark, selected table row 3px left bar, pending count badge, and the single primary confirming action per flow.
+- **Light & dark mode**: Every screen, dark monolith status card/code viewer, modal, and inspector must work cleanly in both modes.
+- **Orca inline status icon language**:
+  - Always place a `14px` `lucide-react` status icon inline before entity identifiers and status labels:
+    - `PENDING` → `Clock` (`--status-warn`)
+    - `ACTIVE` → `CheckCircle2` (`--status-ok`)
+    - `LOCKED` → `Lock` (`--status-danger`)
+    - `REVOKED` / `REJECTED` → `Ban` (`--status-danger`)
+    - `BLOCKED` → `OctagonAlert` (`--status-danger`)
+    - Encrypted skill bundle → `Lock` (`--status-info`)
+    - Executable script present → `Terminal` (`--status-warn`)
+    - HPKE key issuance audit → `KeyRound` (`--status-info`)
+- **Enterprise governance shell**:
+  - Left rail: brand mark, dark monolith server status card (`--monolith-bg`), grouped navigation (`접근 통제` / `콘텐츠 통제` / `운영`), bottom admin session footer with theme toggle & logout.
+  - Main sheet: page header (`h1` + one-line description + optional secondary bulk action), unified 4-column telemetry ribbon (no shadowed KPI cards), toolbar (search with IME guard + status filter), and split ledger + right inspector.
+- **Copy & motion discipline**:
+  - No ALL-CAPS eyebrow labels, no decorative em-dashes (`—`), no trailing `→` arrows on buttons, no `01/02/03` numbering for non-sequential items.
+  - Plain active Korean verbs consistent across button and confirmed notice.
+  - No page-load reveal animations or card hover lift; only minimal interactive transitions (`160ms` rail toggle, row selection) respecting `prefers-reduced-motion: reduce`.
+- **Destructive actions** (reject, revoke, delete, block version, revoke link): visually distinct (`--status-danger` / `--status-danger-soft`), mandatory reason before confirm is enabled, dismissal is the quietest control.
+- **No premature optimistic copy**: Never display "승인했습니다", "삭제했습니다", "철회했습니다", "차단했습니다" before the server confirms the result. Lock buttons in `처리 중...` while pending, then render confirmed server state or explicit error.
+- **Exclude desktop-app-only rules**: Do not replicate Electron titlebars, shortcut badges, SSH latency indicators, or worktree sidebars.
 
-## 3. Component Porting & Korean IME
+## 3. Components & Korean IME
 
-- When porting primitives from `adehone` (`2f7e86d8e2`) into `console/src/components/ui/`:
-  - Record source commit and preserve MIT notice.
-  - Port `cn()` (`lib/class-names.ts`) alongside primitives.
-  - Port Korean composition handling (`lib/text-input/ime/`) with `input` and `textarea` so Enter/Escape never prematurely submit or corrupt Hangul composition.
-  - Strip Electron/app-store/i18n dependencies from overlays (`dialog`, `sheet`, `select`, `dropdown-menu`, `popover`, `tooltip`, `command`, `sonner`).
-  - Omit unused desktop tokens (terminal, editor, chat, git status) when porting `main.css`.
+- Keep shared primitives cleanly separated under `console/src/components/` (e.g., `ActionConfirmModal.tsx`, `StatusIndicator.tsx`).
+- Korean composition handling (`console/src/lib/ime.ts`) must be used by every `input` and `textarea` so Enter/Escape never prematurely submit or corrupt Hangul composition.
+- Any library that injects runtime `<style>` tags (dialogs, toasts) must be checked against the production CSP.
 
 ## 4. Security & CSP Rules in the Console
 
 - **Strict CSP**:
-  - `script-src 'self'` — zero inline scripts in built HTML. Verify built `console/dist/index.html` in CI.
-  - Check whether Radix dialogs / `sonner` inject runtime `<style>` tags and document/minimize `style-src` accordingly (verified against production build, not dev server).
+  - `script-src 'self'` — zero inline scripts in built HTML. Verify built `console/dist/index.html` and CSS assets with `npm --prefix console run check:csp`.
+  - Verify no external `http://` or `https://` URLs exist in built HTML or CSS.
 - **Plaintext rendering (XSS defense)**:
   - Render all user-submitted fields (`name`, `purpose`, `extra`, `reason`, skill descriptions, script contents) strictly as **plain text**. Never use `dangerouslySetInnerHTML` for untrusted content.
-  - Skill file/script inspection must use a safe plain-text/code viewer (no HTML execution).
+  - Skill file/script inspection must render in a `--monolith-bg` plain-text `<pre>` block with explicit notice that the view is audit-logged.
 - **Cookie + CSRF API client**:
   - Use generated TypeScript types from `contract/openapi.json` (never hand-duplicate API DTOs).
   - Send `credentials: "same-origin"` and attach `X-CSRF-Token` (obtained from `GET /admin/api/auth/me`) on all non-GET requests.
-  - Send `version` on all mutating user/settings requests and handle `409` conflict cleanly by prompting refresh.
-  - Prompt password re-authentication (`POST /admin/api/auth/reauth`) before `DELETE /users/{id}` and `PUT /users/{id}/roles`.
-  - Enforce mandatory `reason` input before enabling submit on reject, revoke, delete, and version block dialogs.
+  - Send `version` on all mutating user/skill/settings requests and handle `409` conflict cleanly by reloading and notifying the admin.
+  - Prompt password re-authentication (`POST /admin/api/auth/reauth`) before `DELETE /users/{id}`, `PUT /users/{id}/roles`, and `DELETE /skills/{id}`.
+  - Enforce mandatory `reason` input before enabling submit on reject, revoke, delete, version block, and share revoke dialogs.
   - Handle temporary password display (`password-reset`) as a **one-time reveal** with explicit copy button and no client-side persistence.
 
 ## 5. Verification Checklist
 
 Before completing any console task:
-- [ ] `npm run typecheck` and `npm run build` succeed with zero warnings/errors.
+- [ ] `npm --prefix console run typecheck`, `npm --prefix console test`, `npm --prefix console run build`, and `npm --prefix console run check:csp` all pass.
 - [ ] Generated API types match `contract/openapi.json`.
-- [ ] No hardcoded hex colors, no external URLs/CDNs, no `dangerouslySetInnerHTML`.
+- [ ] Zero hardcoded hex/rgb colors in TSX, zero external URLs/CDNs, zero `dangerouslySetInnerHTML`.
 - [ ] Korean IME composition tested on search inputs and reason forms.
 - [ ] `console/dist/index.html` has no inline `<script>` tags (`script-src 'self'` compatible).
-- [ ] Light and dark modes and empty/loading/409/403 error states are handled.
+- [ ] Desktop widths (`1120px`, `1280px`, `1440px`) maintain horizontal layout with auto-collapsed `62px` rail below `1200px`, and light/dark modes plus empty/loading/409/403 states work cleanly.
