@@ -25,6 +25,7 @@ use crate::error::ApiError;
 use crate::idempotency::{
     extract_idempotency_key, hash_json_payload, lookup_idempotency, IDEMPOTENCY_TTL_SECONDS,
 };
+use crate::pagination::{decode_cursor, encode_cursor};
 use crate::state::AppState;
 
 const UPLOAD_RESERVATION_TTL_SECONDS: i64 = 30 * 60; // 30 minutes
@@ -61,6 +62,8 @@ pub async fn v1_skills_list(
         .filter(|s| !s.is_empty())
         .map(|s| format!("%{}%", s.to_ascii_lowercase()));
 
+    let (cursor_created_at, cursor_id) = decode_cursor(query.cursor.as_deref())?;
+
     #[allow(clippy::type_complexity)]
     let rows = sqlx::query_as::<_, (String, String, String, String, String)>(
         r#"SELECT id, name, owner_id, visibility, created_at
@@ -68,12 +71,13 @@ pub async fn v1_skills_list(
            WHERE deleted_at IS NULL
              AND status = 'ACTIVE'
              AND (?1 IS NULL OR LOWER(name) LIKE ?1)
-             AND (?2 IS NULL OR id > ?2)
-           ORDER BY created_at DESC, id ASC
+             AND (?2 IS NULL OR created_at < ?2 OR (created_at = ?2 AND id < ?3))
+           ORDER BY created_at DESC, id DESC
            LIMIT 51"#,
     )
     .bind(&q_like)
-    .bind(&query.cursor)
+    .bind(&cursor_created_at)
+    .bind(&cursor_id)
     .fetch_all(&state.db)
     .await
     .map_err(|_| ApiError::internal("list skills"))?;
@@ -119,7 +123,7 @@ pub async fn v1_skills_list(
     }
 
     let next_cursor = if has_more {
-        items.last().map(|s| s.id.clone())
+        items.last().map(|s| encode_cursor(&s.created_at, &s.id))
     } else {
         None
     };

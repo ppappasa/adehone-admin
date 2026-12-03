@@ -38,6 +38,7 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Stage 4: Artifact CRUD, revision binding, encrypted delivery | integration, contract | critical path, rule protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage4_artifacts.rs`, `server/crates/domain/src/lib.rs` | required |
 | Stage 5: Shipped binary — install sequence, embedded console, live backup, restore onto fresh location | E2E, smoke | critical path, specialized protection | Shipped-binary E2E | `console/dist` | `server/crates/api/tests/e2e.rs` | required |
 | Stage 5: Backup/restore rehearsal with separated master key; corrupt-backup rejection | integration, contract | critical path, rule protection, specialized protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage5_backup_restore.rs` | required |
+| Keyset pagination of `created_at` ordered lists (admin users, audit logs, app skill catalog) | integration | regression protection | Provider contract tests | SQLite tempdir | `tests/contract/tests/list_pagination.rs` | required |
 | Stage 5: `install.sh`, systemd unit, `Dockerfile` | smoke | critical path | none automated | Linux host with systemd; Docker | `TODO: clean-host rehearsal` | missing |
 
 ## 3. Cross-Boundary Contract Evidence
@@ -500,6 +501,21 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `cargo test -p adehone-contract-tests --test stage5_backup_restore`
 - Evidence: Exit 0 — 2 passed (2026-12-02)
 
+### TEST-LIST-001 — Keyset Pagination Serves Every Row Exactly Once
+
+- State: covered
+- Purpose: regression protection
+- Source: Defect found during Stage 6 planning: cursors compared the random `id` while results were ordered by `created_at`
+- Representative input: 120 rows per list with shared timestamps and IDs unrelated to creation order; follow `nextCursor` to the end; invalid cursor
+- Observable expectation: Admin users, audit logs, and the app skill catalog serve each row exactly once; invalid admin cursors are `400 validation_error`
+- Level: integration
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP on SQLite tempdir
+- Test file: `tests/contract/tests/list_pagination.rs`
+- Test node: `test_list_001_admin_user_list_serves_every_row_once`, `test_list_001_audit_log_serves_every_row_once`, `test_list_001_app_skill_catalog_serves_every_row_once`
+- Command: `cargo test -p adehone-contract-tests --test list_pagination`
+- Evidence: Before the fix all 3 failed with rows served twice and others never served; after it exit 0, 3 passed (2026-12-03)
+
 ## 5. Manual Verification Exits
 
 Use only when automation is genuinely unavailable.
@@ -514,7 +530,6 @@ Use only when automation is genuinely unavailable.
 
 | Priority | TEST-ID or asset | Gap | Next action | State |
 |---|---|---|---|---|
-| P1 | List pagination (users, app skill catalog, audit logs) | Cursor compares `id` while results are ordered by `created_at`, so pages can skip or repeat rows | Move to `(created_at, id)` keyset cursors as in `/admin/api/skills` | missing |
 | P1 | Request body rejections | Malformed JSON returns the `axum` plain-text rejection instead of `{code, message}` | Add a shared JSON extractor mapped to `ApiError` | missing |
 | P1 | Master key rotation | The key file format holds several `kid`s, but no command re-wraps stored keys or registers a new active key | Add a rotation command before first key change | missing |
 | P2 | Deleted skill ciphertext | Skill deletion (owner, admin, user disposal) marks rows deleted but keeps ciphertext until the background cleanup in `docs/architecture.md` §5 exists | Implement the cleanup job, or remove blobs on skill deletion as artifacts do | missing |
