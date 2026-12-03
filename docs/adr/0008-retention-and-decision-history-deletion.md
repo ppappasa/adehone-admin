@@ -1,7 +1,7 @@
 # ADR-0008: Delete rejected and unprocessed requests after a configurable retention period, and let system administrators delete decision history
 
 **Date**: 2026-12-03
-**Status**: proposed
+**Status**: accepted
 **Deciders**: adehone-admin project owner and design (`docs/user-approval.md` §9)
 
 ## Context

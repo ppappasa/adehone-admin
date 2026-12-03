@@ -1,7 +1,7 @@
 # ADR-0007: Require administrator approval before a published skill version is shared
 
 **Date**: 2026-12-03
-**Status**: proposed
+**Status**: accepted
 **Deciders**: adehone-admin project owner and design (`docs/content-sharing.md` §3)
 
 ## Context

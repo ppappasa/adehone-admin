@@ -8,5 +8,5 @@
 | [0004](0004-envelope-encryption-and-hpke-delivery.md) | Use AES-256-GCM envelope encryption and X25519 HPKE device key delivery | accepted | 2026-12-01 |
 | [0005](0005-persistent-server-keys.md) | Keep the master key in a separate key file and store other server secrets wrapped in the database | accepted | 2026-12-01 |
 | [0006](0006-single-binary-packaging-and-key-separated-backup.md) | Ship one binary with the console embedded, and back up data without the master key | accepted | 2026-12-02 |
-| [0007](0007-skill-share-approval-and-scope.md) | Require administrator approval before a published skill version is shared | proposed | 2026-12-03 |
-| [0008](0008-retention-and-decision-history-deletion.md) | Delete rejected and unprocessed requests after a configurable retention period, and let system administrators delete decision history | proposed | 2026-12-03 |
+| [0007](0007-skill-share-approval-and-scope.md) | Require administrator approval before a published skill version is shared | accepted | 2026-12-03 |
+| [0008](0008-retention-and-decision-history-deletion.md) | Delete rejected and unprocessed requests after a configurable retention period, and let system administrators delete decision history | accepted | 2026-12-03 |
