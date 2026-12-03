@@ -187,4 +187,43 @@ describe("Stage 3 console skill governance", () => {
     fireEvent.keyDown(input, { key: "Enter" });
     expect(screen.getByRole("dialog")).toBeTruthy();
   });
+
+  it("opens skill detail when clicking anywhere on the row", async () => {
+    setup();
+    const ownerCell = await screen.findByText("alice.dev");
+    fireEvent.click(ownerCell);
+    await screen.findByRole("button", { name: "버전 차단" });
+  });
+
+  it("renders share links with row selection inspector and revokes on confirm", async () => {
+    const share = {
+      id: "shr_01",
+      skillId: "pkg_1",
+      skillName: "corp.guard",
+      pinnedVersionId: "ver_1",
+      createdBy: "usr_alice",
+      createdByLoginId: "alice.dev",
+      createdAt: "2026-12-01T00:00:00Z",
+      expiresAt: null,
+      revokedAt: null,
+      state: "ACTIVE",
+      version: 2,
+    };
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.startsWith("/admin/api/skill-shares")) return json({ items: [share] });
+      if (url.startsWith("/admin/api/skills")) return json({ items: [summary] });
+      return json({ code: "forbidden", message: "Forbidden" }, 403);
+    });
+    const client = new AdminApiClient({ fetchImpl: fetchMock });
+    client.setCsrfToken(skillAdmin.csrfToken);
+    render(<App client={client} initialAdmin={skillAdmin} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "공유 링크" }));
+    const linkCell = await screen.findByText("shr_01");
+    expect(screen.getByText(/공유 링크 행을 선택하면/)).toBeTruthy();
+
+    fireEvent.click(linkCell);
+    expect(await screen.findByRole("button", { name: "공유 링크 폐기" })).toBeTruthy();
+  });
 });

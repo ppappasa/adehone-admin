@@ -1,6 +1,6 @@
 # adehone-admin 관리 콘솔 디자인 설계 (1안 채택)
 
-전체 시스템 구조는 [architecture.md](architecture.md), 사용자 가입·승인 화면 기능은 [user-approval.md](user-approval.md) 9장, 스킬·아티팩트 통제는 [content-sharing.md](content-sharing.md)를 본다. 채택된 1안의 인터랙티브 데스크탑 룩앤필 시안은 [adehone-admin-anthropic-desktop.html](design/reference/adehone-admin-anthropic-desktop.html)에 있다.
+전체 시스템 구조는 [architecture.md](architecture.md), 아키텍처 결정 기록은 [ADR-0001](adr/0001-rust-backend-and-react-console.md), 사용자 가입·승인 화면 기능은 [user-approval.md](user-approval.md) 9장, 스킬·아티팩트 통제는 [content-sharing.md](content-sharing.md)를 본다. 채택된 1안의 인터랙티브 데스크탑 룩앤필 시안은 [adehone-admin-anthropic-desktop.html](design/reference/adehone-admin-anthropic-desktop.html)에 있다.
 
 ## 1. 채택 방향과 목표
 
@@ -51,7 +51,12 @@
 2. **메인 시트 헤더 (`sheet-header`)**: 페이지 `<h1>` 제목, 1줄 설명(`<= 68ch`), 화면별 보조 동작 1개(예: `대기 전체 일괄 승인`).
 3. **통합 텔레메트리 리본 (`telemetry-ribbon`)**: 4개 핵심 운영 지표(`승인 대기`, `활성 사용자`, `암호화 스킬`, `차단된 버전`)를 1줄 테두리 분할 바에 배치한다. 개별 그림자 KPI 카드를 쓰지 않는다.
 4. **툴바 (`toolbar`)**: 좌측 검색 입력(`max-width: 340px`, 한글 IME 조합 보호), 우측 상태 필터 칩.
-5. **분할 워크스페이스 (`workspace`)**: 좌측 원장 테이블 + 우측 고정 폭 인스펙터. 행을 선택하면 좌측 `3px` 액센트 바로 표시하고 우측 인스펙터에 상세·평문 검토·통제 버튼을 연다.
+5. **분할 워크스페이스 (`workspace`)**: 좌측 풀블리드 원장 테이블 + 우측 인스펙터(`ResizableSplit`) 분할 구조로 구성한다.
+   - 모든 주요 원장 화면(`승인 대기`, `사용자`, `스킬`, `공유 링크`, `감사 로그`)은 여백 없는 풀블리드 테이블(`sticky top-0` 헤더, `px-4` 셀)과 우측 인스펙터를 동일하게 사용한다.
+   - 테이블 규격은 헤더 행 `38px`, 데이터 행 `44px`로 전 화면을 통일하며, 버튼이 포함된 행도 `py-1.5` 패딩으로 `44px`을 유지한다.
+   - 원장 테이블의 모든 행(마지막 행과 빈 상태 행 포함) 하단에 `--border-soft` 구분선을 유지한다(`last:border-0` 금지).
+   - 행의 어느 영역(아이콘, 이름, 소유자, 상태 등)을 클릭해도 해당 행이 선택(좌측 `3px` 액센트 바)되며 우측 인스펙터가 즉시 갱신된다. 행 내부 체크박스·개별 버튼은 이벤트 전파를 차단(`stopPropagation`)한다.
+   - 우측 인스펙터 경계선은 마우스 드래그, 키보드 좌/우 화살표(`Shift` 가속), `Home` 및 더블클릭 기본값 복원을 지원하며 조절된 너비는 `localStorage`에 유지한다. 경계선 강조는 주황색 대신 중립 슬레이트 `--border-strong`(`2px`)을 사용하며 **hover·드래그(active)·포커스 상태의 색상과 굵기를 동일하게** 맞춘다.
 
 ## 4. 색상 토큰 시스템
 
@@ -65,6 +70,7 @@
 | `--surface-subtle` | `#F7F8FA` | `#222730` | 텔레메트리 리본, 테이블 헤더, 우측 인스펙터 |
 | `--surface-hover` | `#F0F3F7` | `#262C36` | 행·메뉴 호버 배경 |
 | `--border-default` | `#DCE1E8` | `#2E3542` | 주요 경계선, 컨트롤 테두리 |
+| `--border-strong` | `#BCC6D4` | `#414B5C` | 분할 경계선(`ResizableSplit`) hover · 드래그(active) · 포커스 강조 (`2px`) |
 | `--border-soft` | `#E9EDF2` | `#252B36` | 테이블 행·구획 내부 구분선 |
 | `--text-primary` | `#1B2028` | `#ECEFF4` | 제목, 주 식별자, 본문 |
 | `--text-secondary` | `#4A5462` | `#C2C9D4` | 보조 본문, 부서, 메타 값 |
@@ -135,6 +141,9 @@ Orca에서 차용한 핵심 디테일로, 모든 상태 텍스트와 테이블 �
 3. **서버 확정 후 상태 반영**: 낙관적 UI 완료 문구를 금지한다. 요청 중에는 `처리 중...` 상태로 버튼을 잠그고, 서버의 `200`/`204` 응답을 받은 뒤에만 목록을 갱신하고 확인 알림을 표시한다. `409 version_conflict` 시 새로고침을 안내한다.
 4. **평문 스크립트 뷰어 (3단계)**: 인스펙터 내부의 `--monolith-bg` 코드 블록에 일반 텍스트로만 렌더링하며, 열람 요청 자체가 서버 `audit_logs`에 기록됨을 라벨에 명시한다.
 5. **모션 절제**: 페이지 로드 시 섹션별 페이드·슬라이드 애니메이션이나 카드 호버 떠오름 효과를 쓰지 않는다. 레일 접기/펼치기(`160ms`), 행 선택 전환 등 사용자 조작에 응답하는 최소 전환만 두고 `prefers-reduced-motion: reduce`를 준수한다.
+6. **분할 너비 조절과 테이블 변형 (`ResizableSplit` / `ShareTable`)**:
+   - 분할 경계선(`role="separator"`)은 기본 `1px` `--border-default`를 유지하다가 마우스 hover, 드래그(active), 키보드 포커스 시 모두 동일하게 `2px` `--border-strong`으로만 표현한다(주황색 강조 사용 금지).
+   - `ShareTable`은 최상위 `공유 링크` 메뉴에서 풀블리드 원장 형태(`variant="ledger"`)로, `스킬` 인스펙터 내부 `이 스킬의 공유 링크` 영역에서는 외곽 테두리 카드 형태(`variant="card"`)로 구분해 적용한다.
 
 ## 8. 화면별 적용 요약
 
@@ -143,17 +152,19 @@ Orca에서 차용한 핵심 디테일로, 모든 상태 텍스트와 테이블 �
 | 로그인 (`/console/login`) | 중앙 단일 시트 (`max-w-sm`) | 아이디·비밀번호 입력(IME 보호), 서버 오류 인라인 표시 |
 | 승인 대기 | 3단 (레일 + 원장 + 인스펙터) | 체크박스 일괄 승인, 행 선택 시 신청 목적 일반 텍스트 열람, `승인 확정` / `반려 사유 입력` |
 | 사용자 관리 | 3단 (레일 + 원장 + 인스펙터) | 검색·상태 칩 필터, 기기·허가증 상태, `비밀번호 초기화`(1회 표시)·`세션 즉시 종료`·`승인 철회`·역할·삭제 |
-| 스킬 거버넌스 (3단계) | 3단 (레일 + 원장 + 인스펙터) | 번들 목록, `스크립트 포함` 경고 아이콘, 평문 스크립트 뷰어(감사 기록), `이 버전 즉시 차단`·`공유 링크 폐기` |
-| 감사 로그 | 3단 (레일 + 원장 + 인스펙터) | 행위별 상태 아이콘, 행위자·대상·기간 검색, 커서 페이지네이션, 비밀 미기록 안내 |
+| 스킬 거버넌스 (3단계) | 3단 (레일 + 원장 + 인스펙터) | 행 전체 선택, `스크립트 포함` 경고 아이콘, 평문 스크립트 뷰어(감사 기록), `버전 차단`·`소유자 변경`·`스킬 삭제`, 내부 `ShareTable(card)` |
+| 공유 링크 | 3단 (레일 + 원장 + 인스펙터) | 풀블리드 `ShareTable(ledger)`, 4열 상태 텔레메트리, 행 선택 시 상세 인스펙터, `공유 링크 폐기`(사유 필수) |
+| 감사 로그 | 3단 (레일 + 원장 + 인스펙터) | 행위별 상태 아이콘, 행위자·대상·기간 검색, 행 선택 상세 인스펙터, 커서 페이지네이션, 비밀 미기록 안내 |
 | 부서 / 정책 설정 | 2단 (레일 + `max-w-[720px]` 시트) | `SettingsGroup` 행 단위 배치(가입 접수, 허가증 `0~168h`, 약관 버전), `version` 낙관적 잠금 |
 
 ## 9. 보안·구현 반영 체크리스트
 
 `console/`에 이 설계를 적용할 때 아래 항목을 CI 및 코드 리뷰 기준으로 검증한다.
 
-- [ ] `console/src/styles/tokens.css`에 4장의 라이트/다크 토큰을 정의하고 컴포넌트 내 하드코딩 hex 0건 확인
-- [ ] `npm --prefix console run build && npm --prefix console run check:csp` 통과 (인라인 `<script>` 0건, 외부 CDN/폰트 URL 0건)
-- [ ] 모든 사용자 입력(`name`, `purpose`, `reason`)과 스킬 파일 내용을 일반 텍스트로만 렌더링 (`dangerouslySetInnerHTML` 금지)
-- [ ] 모든 `<input>`·`<textarea>`에 한글 IME 조합 보호(`console/src/lib/ime.ts`) 적용
-- [ ] `1120px`, `1280px`, `1440px` 데스크탑 폭에서 수평 구조 유지 및 `1120px` 자동 레일 축소 확인
-- [ ] `docs/architecture.md` §4.6과 `.claude/skills/ui-admin-custom/SKILL.md`를 확정 내용으로 동기화
+- [x] `console/src/styles/tokens.css`에 4장의 라이트/다크 토큰(`--border-strong` 포함)을 정의하고 TSX 컴포넌트 내 하드코딩 hex 0건 확인
+- [x] `npm --prefix console run build && npm --prefix console run check:csp` 통과 (인라인 `<script>` 0건, 외부 CDN/폰트 URL 0건)
+- [x] 모든 사용자 입력(`name`, `purpose`, `reason`)과 스킬 파일 내용을 일반 텍스트로만 렌더링 (`dangerouslySetInnerHTML` 금지, Vitest 검증)
+- [x] 모든 `<input>`·`<textarea>`에 한글 IME 조합 보호(`console/src/lib/ime.ts`) 적용 및 단위 테스트 검증
+- [x] `1120px`, `1280px`, `1440px` 데스크탑 폭에서 수평 구조 유지, `<= 1199px` 자동 레일 축소, 인스펙터 너비 조절 및 전 화면 목록 규격(`38px`/`44px`, 하단선, 행 전체 선택) 반영
+- [x] `docs/architecture.md` §4.6, `docs/adr/0001-rust-backend-and-react-console.md`, `.claude/skills/ui-admin-custom/SKILL.md`를 확정 내용으로 동기화
+- [ ] 배포 패키지에 `Pretendard` 로컬 웹폰트 파일 및 라이선스 파일 동봉 여부 최종 확인 (현재는 외부 CDN 없이 로컬/시스템 폰트 스택만 사용)

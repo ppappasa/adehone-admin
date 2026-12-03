@@ -175,7 +175,7 @@ upstream Orca가 형식을 바꾸면 병합할 때 `schemaVersion`과 기준 데
 
 ### 4.6 화면 디자인: 1안 채택 (정밀 거버넌스 원장 + 상태 아이콘 언어)
 
-관리 콘솔(`/console`)의 공식 룩앤필은 `ui-design-anthropic` 기반 **1안(정밀 거버넌스 원장 + Orca 인라인 상태 아이콘 언어)**으로 확정한다. 전체 디자인 명세(데스크탑 전용 반응형 브레이크포인트, 라이트·다크 색상 토큰, 타이포그래피, 인라인 상태 아이콘 매핑, 컴포넌트·화면별 구성, 보안 체크리스트)는 [design-console.md](design-console.md), 확정 1안의 데스크탑 룩앤필 시안 HTML은 [adehone-admin-anthropic-desktop.html](design/reference/adehone-admin-anthropic-desktop.html)에 있다. (이전 비교 자료는 [`docs/design/console-look/`](design/console-look/README.md)에 보관한다.)
+관리 콘솔(`/console`)의 공식 룩앤필은 `ui-design-anthropic` 기반 **1안(정밀 거버넌스 원장 + Orca 인라인 상태 아이콘 언어)**으로 확정한다. 전체 디자인 명세(데스크탑 전용 반응형 브레이크포인트, 라이트·다크 색상 토큰, 타이포그래피, 인라인 상태 아이콘 매핑, 컴포넌트·화면별 구성, 보안 체크리스트)는 [design-console.md](design-console.md), 확정 1안의 데스크탑 룩앤필 시안 HTML은 [adehone-admin-anthropic-desktop.html](design/reference/adehone-admin-anthropic-desktop.html)에 있다.
 
 - **대상 환경**: 데스크탑 브라우저 전용이며 모바일 세로 스택으로 접지 않는다. 창 폭(`>= 1440px` / `1200~1439px` / `1024~1199px`)에 맞춰 수평 3단 구조(좌측 레일 + 원장 테이블 + 우측 인스펙터)를 유지하고, `1024~1199px` 좁은 창에서는 좌측 레일이 `62px` 아이콘 전용 레일로 자동 축소된다(사용자 수동 토글 우선). 설정·부서 화면은 인스펙터 없이 `max-w-[720px]` 행 단위로 구성한다.
 - **시각 정체성**: 쿨 슬레이트 캔버스(`#ECEFF3` / 다크 `#121418`), 좌측 레일(`#F3F5F8` / 다크 `#171A20`)과 다크 서버 상태 카드(`#1A1F28`), 흰색 메인 거버넌스 시트(`#FFFFFF` / 다크 `#1C2027`), 단일 강조색 시그널 오렌지(`#E85D04` / 다크 `#F07B32`)를 사용한다.
