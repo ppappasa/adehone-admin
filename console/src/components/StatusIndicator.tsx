@@ -8,11 +8,19 @@ import {
   RotateCcw,
   Terminal,
   Trash2,
+  Undo2,
 } from "lucide-react";
-import type { ApiApprovalAction, ApiSkillShareState, ApiUserStatus } from "../lib/api-client";
+import type {
+  ApiApprovalAction,
+  ApiApprovalTargetType,
+  ApiSkillShareState,
+  ApiSkillVersionStatus,
+  ApiUserStatus,
+} from "../lib/api-client";
 import {
   approvalActionLabel,
   shareStateLabel,
+  skillVersionStatusLabel,
   userStatusLabel,
   type ConsoleLanguage,
 } from "../lib/i18n";
@@ -266,7 +274,35 @@ const APPROVAL_ACTION_STYLE: Record<
   REJECTED: { Icon: Ban, ...DANGER_TONE },
   REVOKED: { Icon: Ban, ...DANGER_TONE },
   DELETED: { Icon: Trash2, ...MUTED_TONE },
+  BLOCKED: { Icon: OctagonAlert, ...DANGER_TONE },
+  UNBLOCKED: { Icon: RotateCcw, ...OK_TONE },
+  WITHDRAWN: { Icon: Undo2, ...MUTED_TONE },
+  OWNER_DELETED: { Icon: Trash2, ...MUTED_TONE },
 };
+
+const SKILL_VERSION_STYLE: Record<ApiSkillVersionStatus, { Icon: typeof Ban; tone: string }> = {
+  PENDING: { Icon: Clock, tone: WARN_TONE.tone },
+  ACTIVE: { Icon: CheckCircle2, tone: OK_TONE.tone },
+  REJECTED: { Icon: Ban, tone: DANGER_TONE.tone },
+  WITHDRAWN: { Icon: Undo2, tone: MUTED_TONE.tone },
+  BLOCKED: { Icon: OctagonAlert, tone: DANGER_TONE.tone },
+};
+
+export function SkillVersionStatusInline({
+  status,
+  lang = "ko",
+}: {
+  status: ApiSkillVersionStatus;
+  lang?: ConsoleLanguage;
+}) {
+  const { Icon, tone } = SKILL_VERSION_STYLE[status];
+  return (
+    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap font-medium ${tone}`}>
+      <Icon className={ICON_CLASS} strokeWidth={2.1} aria-hidden="true" />
+      <span>{skillVersionStatusLabel(status, lang)}</span>
+    </span>
+  );
+}
 
 /** Text and fill classes of a decision, for views that mark it without the inline icon. */
 export function approvalActionTone(action: ApiApprovalAction) {
@@ -276,9 +312,11 @@ export function approvalActionTone(action: ApiApprovalAction) {
 
 export function ApprovalActionInline({
   action,
+  targetType,
   lang = "ko",
 }: {
   action: ApiApprovalAction;
+  targetType?: ApiApprovalTargetType;
   lang?: ConsoleLanguage;
 }) {
   const { Icon, tone } = APPROVAL_ACTION_STYLE[action];
@@ -287,7 +325,7 @@ export function ApprovalActionInline({
       className={`inline-flex items-center gap-1.5 whitespace-nowrap align-middle font-medium ${tone}`}
     >
       <Icon className={ICON_CLASS} strokeWidth={2.1} aria-hidden="true" />
-      <span>{approvalActionLabel(action, lang)}</span>
+      <span>{approvalActionLabel(action, lang, targetType)}</span>
     </span>
   );
 }

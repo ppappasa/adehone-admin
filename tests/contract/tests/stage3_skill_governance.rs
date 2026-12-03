@@ -1,6 +1,8 @@
 use adehone_api::dto::*;
 use adehone_api::error::ErrorBody;
-use adehone_contract_tests::skill_fixtures::{build_valid_bundle_archive, setup_admin_and_users};
+use adehone_contract_tests::skill_fixtures::{
+    approve_version, build_valid_bundle_archive, setup_admin_and_users,
+};
 use adehone_contract_tests::{TestClient, TestResponse, TestServer};
 use adehone_skill_package::sha256_hex;
 use http::{Method, StatusCode};
@@ -14,8 +16,13 @@ struct Published {
     version_id: String,
 }
 
-/// Publishes a new skill, or a new version when `skill_id` is given.
-async fn publish(client: &TestClient, name: &str, skill_id: Option<&str>) -> Published {
+/// Publishes a new skill, or a new version when `skill_id` is given, and has it approved.
+async fn publish(
+    admin: &TestClient,
+    client: &TestClient,
+    name: &str,
+    skill_id: Option<&str>,
+) -> Published {
     let res: SkillUploadReserveResponse = client
         .post_json(
             "/v1/adehone/skills/uploads",
@@ -30,6 +37,7 @@ async fn publish(client: &TestClient, name: &str, skill_id: Option<&str>) -> Pub
     upload_and_finalize(client, &res.upload_id, &archive)
         .await
         .assert_status(StatusCode::OK);
+    approve_version(admin, &res.skill_id, &res.version_id).await;
     Published {
         skill_id: res.skill_id,
         version_id: res.version_id,
@@ -139,9 +147,9 @@ async fn test_skill_002_admin_version_block_is_enforced_on_app_api() {
     let alice_client = server.client().with_bearer(&alice.session.access_token);
     let bob_client = server.client().with_bearer(&bob.session.access_token);
 
-    let v1 = publish(&alice_client, "corp.guard", None).await;
+    let v1 = publish(&admin, &alice_client, "corp.guard", None).await;
     server.clock.advance(1);
-    let v2 = publish(&alice_client, "corp.guard", Some(&v1.skill_id)).await;
+    let v2 = publish(&admin, &alice_client, "corp.guard", Some(&v1.skill_id)).await;
     let share: SkillShareSummaryDto = alice_client
         .post_json(
             &format!("/v1/adehone/skills/{}/shares", v1.skill_id),
@@ -164,7 +172,7 @@ async fn test_skill_002_admin_version_block_is_enforced_on_app_api() {
 
     assert_error(
         admin
-            .post_json(&format!("{base}/block"), &transition(1, Some("  ")))
+            .post_json(&format!("{base}/block"), &transition(2, Some("  ")))
             .await,
         StatusCode::BAD_REQUEST,
         "validation_error",
@@ -178,7 +186,7 @@ async fn test_skill_002_admin_version_block_is_enforced_on_app_api() {
     );
     assert_error(
         admin
-            .post_json(&format!("{base}/unblock"), &transition(1, None))
+            .post_json(&format!("{base}/unblock"), &transition(2, None))
             .await,
         StatusCode::CONFLICT,
         "invalid_status_transition",
@@ -188,7 +196,7 @@ async fn test_skill_002_admin_version_block_is_enforced_on_app_api() {
     let blocked: AdminSkillDetailResponse = admin
         .post_json(
             &format!("{base}/block"),
-            &transition(1, Some("악성 스크립트 의심")),
+            &transition(2, Some("악성 스크립트 의심")),
         )
         .await
         .assert_status(StatusCode::OK)
@@ -199,7 +207,7 @@ async fn test_skill_002_admin_version_block_is_enforced_on_app_api() {
         .find(|v| v.id == v2.version_id)
         .unwrap();
     assert_eq!(row.status, ApiSkillVersionStatus::Blocked);
-    assert_eq!(row.version, 2);
+    assert_eq!(row.version, 3);
     assert_eq!(row.block_reason.as_deref(), Some("악성 스크립트 의심"));
     assert_eq!(blocked.skill.blocked_version_count, 1);
 
@@ -231,14 +239,14 @@ async fn test_skill_002_admin_version_block_is_enforced_on_app_api() {
 
     assert_error(
         admin
-            .post_json(&format!("{base}/block"), &transition(2, Some("again")))
+            .post_json(&format!("{base}/block"), &transition(3, Some("again")))
             .await,
         StatusCode::CONFLICT,
         "invalid_status_transition",
     );
 
     let restored: AdminSkillDetailResponse = admin
-        .post_json(&format!("{base}/unblock"), &transition(2, None))
+        .post_json(&format!("{base}/unblock"), &transition(3, None))
         .await
         .assert_status(StatusCode::OK)
         .json();
@@ -274,7 +282,7 @@ async fn test_skill_002_admin_version_block_is_enforced_on_app_api() {
                     "/admin/api/skills/pkg_other/versions/{}/block",
                     v2.version_id
                 ),
-                &transition(3, Some("wrong parent")),
+                &transition(4, Some("wrong parent")),
             )
             .await,
         StatusCode::NOT_FOUND,
@@ -289,7 +297,7 @@ async fn test_skill_003_audited_plaintext_inspection() {
     let server = TestServer::spawn().await;
     let (admin, alice, _, _, _) = setup_admin_and_users(&server).await;
     let alice_client = server.client().with_bearer(&alice.session.access_token);
-    let published = publish(&alice_client, "corp.inspect", None).await;
+    let published = publish(&admin, &alice_client, "corp.inspect", None).await;
 
     let d = detail(&admin, &published.skill_id).await;
     let skill = &d.versions[0].skills[0];
@@ -369,7 +377,7 @@ async fn test_skill_004_rbac_owner_share_and_delete_governance() {
     let (admin, alice, _, bob, _) = setup_admin_and_users(&server).await;
     let alice_client = server.client().with_bearer(&alice.session.access_token);
     let bob_client = server.client().with_bearer(&bob.session.access_token);
-    let published = publish(&alice_client, "corp.owned", None).await;
+    let published = publish(&admin, &alice_client, "corp.owned", None).await;
     let skill_url = format!("/admin/api/skills/{}", published.skill_id);
     let share: SkillShareSummaryDto = alice_client
         .post_json(
@@ -480,22 +488,22 @@ async fn test_skill_004_rbac_owner_share_and_delete_governance() {
     };
     for bad in ["nobody.here", "alice.dev"] {
         assert_error(
-            admin.patch_json(&owner_url, &change(1, bad)).await,
+            admin.patch_json(&owner_url, &change(2, bad)).await,
             StatusCode::BAD_REQUEST,
             "invalid_transfer_target",
         );
     }
     // Rejected attempts must not consume the optimistic lock.
-    assert_eq!(detail(&admin, &published.skill_id).await.skill.version, 1);
+    assert_eq!(detail(&admin, &published.skill_id).await.skill.version, 2);
     let moved: AdminSkillDetailResponse = admin
-        .patch_json(&owner_url, &change(1, "Bob.Dev"))
+        .patch_json(&owner_url, &change(2, "Bob.Dev"))
         .await
         .assert_status(StatusCode::OK)
         .json();
     assert_eq!(moved.skill.owner_login_id, "bob.dev");
-    assert_eq!(moved.skill.version, 2);
+    assert_eq!(moved.skill.version, 3);
     assert_error(
-        admin.patch_json(&owner_url, &change(1, "alice.dev")).await,
+        admin.patch_json(&owner_url, &change(2, "alice.dev")).await,
         StatusCode::CONFLICT,
         "version_conflict",
     );
@@ -514,10 +522,10 @@ async fn test_skill_004_rbac_owner_share_and_delete_governance() {
 
     // Publishing a new version invalidates decisions made on the older state.
     server.clock.advance(1);
-    publish(&bob_client, "corp.owned", Some(&published.skill_id)).await;
+    publish(&admin, &bob_client, "corp.owned", Some(&published.skill_id)).await;
     assert_error(
         admin
-            .delete_json(&skill_url, &transition(2, Some("stale")))
+            .delete_json(&skill_url, &transition(3, Some("stale")))
             .await,
         StatusCode::CONFLICT,
         "version_conflict",
@@ -675,7 +683,7 @@ async fn test_skill_005_listing_pagination_and_user_disposal() {
     let server = TestServer::spawn().await;
     let (admin, alice, _, _, _) = setup_admin_and_users(&server).await;
     let alice_client = server.client().with_bearer(&alice.session.access_token);
-    let published = publish(&alice_client, "corp.real-one", None).await;
+    let published = publish(&admin, &alice_client, "corp.real-one", None).await;
     alice_client
         .post_json(
             &format!("/v1/adehone/skills/{}/shares", published.skill_id),

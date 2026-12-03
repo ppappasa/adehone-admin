@@ -33,10 +33,28 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Deletes one target's whole decision history. A rejected signup is removed together with its
-         * @description application data. Irreversible; `audit_logs` is kept.
+         * Deletes one target's whole decision history. A rejected signup, and a skill that never had an
+         * @description approved version, are removed together with their data; rejected and withdrawn versions of
+         *     other skills are removed too. Irreversible; `audit_logs` is kept.
          */
         delete: operations["admin_approvals_history_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/approvals/skills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lists share requests waiting for a decision, newest first. */
+        get: operations["admin_approvals_skills"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -280,6 +298,23 @@ export interface paths {
         patch: operations["admin_skill_owner_update"];
         trace?: never;
     };
+    "/admin/api/skills/{id}/versions/{version_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approves a pending share request, which shares the version. */
+        post: operations["admin_skill_version_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/api/skills/{id}/versions/{version_id}/block": {
         parameters: {
             query?: never;
@@ -311,6 +346,23 @@ export interface paths {
         get: operations["admin_skill_version_file"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/skills/{id}/versions/{version_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rejects a pending share request with a reason the owner can read. */
+        post: operations["admin_skill_version_reject"];
         delete?: never;
         options?: never;
         head?: never;
@@ -869,7 +921,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Lists and searches organization skills visible to authenticated active users. */
+        /**
+         * Lists and searches skills with an approved version. `mine=true` lists the caller's own skills
+         * @description in any review state.
+         */
         get: operations["v1_skills_list"];
         put?: never;
         post?: never;
@@ -927,7 +982,8 @@ export interface paths {
         put?: never;
         /**
          * Re-verifies the uploaded Orca bundle completely in memory (bounded by concurrency semaphore),
-         * @description re-encrypts under a fresh version content key, commits metadata + audit log, and deletes the temp blob.
+         * @description re-encrypts under a fresh version content key, and commits it as a `PENDING` share request with
+         *     its history and audit log. Nobody receives the version until an administrator approves it.
          */
         post: operations["v1_skill_upload_finalize"];
         delete?: never;
@@ -1008,6 +1064,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/adehone/skills/{id}/versions/{version_id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancels the caller's own pending share request. */
+        post: operations["v1_skill_version_withdraw"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1072,6 +1145,14 @@ export interface components {
             /** Format: int64 */
             version: number;
         };
+        AdminSkillApproveRequest: {
+            scope?: components["schemas"]["ApiSkillScope"] | null;
+            /**
+             * Format: int64
+             * @description Optimistic lock value of the version.
+             */
+            version: number;
+        };
         AdminSkillDetailResponse: {
             shares: components["schemas"]["AdminSkillShareDto"][];
             skill: components["schemas"]["AdminSkillSummaryDto"];
@@ -1095,6 +1176,8 @@ export interface components {
             classification: string;
             executable: boolean;
             path: string;
+            /** @description Content digest, used to tell which files changed between versions. */
+            sha256: string;
             /** Format: int64 */
             size: number;
         };
@@ -1107,6 +1190,29 @@ export interface components {
             ownerLoginId: string;
             /** Format: int64 */
             version: number;
+        };
+        /** @description One share request waiting for a decision. */
+        AdminSkillReviewItemDto: {
+            hasScripts: boolean;
+            ownerId: string;
+            ownerLoginId: string;
+            ownerName: string;
+            ownerStatus: components["schemas"]["ApiUserStatus"];
+            releaseNotes?: string | null;
+            requestKind: components["schemas"]["ApiSkillRequestKind"];
+            requestedAt: string;
+            skillId: string;
+            skillName: string;
+            /**
+             * Format: int64
+             * @description Optimistic lock value of the version, required to decide it.
+             */
+            version: number;
+            versionId: string;
+        };
+        AdminSkillReviewListResponse: {
+            items: components["schemas"]["AdminSkillReviewItemDto"][];
+            nextCursor?: string | null;
         };
         AdminSkillShareDto: {
             createdAt: string;
@@ -1130,6 +1236,11 @@ export interface components {
             nextCursor?: string | null;
         };
         AdminSkillSummaryDto: {
+            /**
+             * Format: int64
+             * @description Versions that were approved, whether or not they are blocked now.
+             */
+            approvedVersionCount: number;
             /** Format: int64 */
             blockedVersionCount: number;
             createdAt: string;
@@ -1140,6 +1251,8 @@ export interface components {
             ownerLoginId: string;
             ownerName: string;
             ownerStatus: components["schemas"]["ApiUserStatus"];
+            /** Format: int64 */
+            pendingVersionCount: number;
             status: components["schemas"]["ApiSkillStatus"];
             /**
              * Format: int64
@@ -1158,12 +1271,15 @@ export interface components {
             createdAt: string;
             description: string;
             id: string;
+            /** @description Who asked for this version to be shared. Absent for deleted accounts. */
+            publishedByLoginId?: string | null;
+            rejectionReason?: string | null;
             releaseNotes?: string | null;
             skills: components["schemas"]["AdminBundledSkillDto"][];
             status: components["schemas"]["ApiSkillVersionStatus"];
             /**
              * Format: int64
-             * @description Optimistic lock counter for block and unblock.
+             * @description Optimistic lock counter for approval, rejection, block and unblock.
              */
             version: number;
         };
@@ -1236,13 +1352,22 @@ export interface components {
         /** @enum {string} */
         ApiAdminRole: "SYSTEM_ADMIN" | "USER_ADMIN" | "SKILL_ADMIN" | "AUDITOR";
         /**
-         * @description `REQUESTED` and `RESUBMITTED` are the applicant's own steps and appear only in a target's
-         *     timeline; the history list holds administrator decisions.
+         * @description `REQUESTED`, `RESUBMITTED`, `WITHDRAWN` and `OWNER_DELETED` are the applicant's or publisher's
+         *     own steps and appear only in a target's timeline; the history list holds administrator
+         *     decisions. Users: `APPROVED`, `REJECTED`, `REVOKED`, `REINSTATED`, `DELETED`. Skills:
+         *     `APPROVED`, `REJECTED`, `BLOCKED`, `UNBLOCKED`, `DELETED`.
          * @enum {string}
          */
-        ApiApprovalAction: "REQUESTED" | "RESUBMITTED" | "APPROVED" | "REJECTED" | "REVOKED" | "REINSTATED" | "DELETED";
+        ApiApprovalAction: "REQUESTED" | "RESUBMITTED" | "APPROVED" | "REJECTED" | "REVOKED" | "REINSTATED" | "DELETED" | "BLOCKED" | "UNBLOCKED" | "WITHDRAWN" | "OWNER_DELETED";
         /** @enum {string} */
-        ApiApprovalTargetType: "user";
+        ApiApprovalTargetType: "user" | "skill";
+        /** @enum {string} */
+        ApiSkillRequestKind: "NEW_SKILL" | "NEW_VERSION";
+        /**
+         * @description Sharing scope chosen at approval. `org` means no scope was designated: every approved user.
+         * @enum {string}
+         */
+        ApiSkillScope: "org";
         /**
          * @description Effective share link state evaluated with the server clock.
          * @enum {string}
@@ -1251,7 +1376,7 @@ export interface components {
         /** @enum {string} */
         ApiSkillStatus: "ACTIVE" | "DELETED";
         /** @enum {string} */
-        ApiSkillVersionStatus: "ACTIVE" | "BLOCKED";
+        ApiSkillVersionStatus: "PENDING" | "ACTIVE" | "REJECTED" | "WITHDRAWN" | "BLOCKED";
         /** @enum {string} */
         ApiUserStatus: "PENDING" | "ACTIVE" | "REJECTED" | "REVOKED" | "DELETED";
         ApprovalHistoryDeleteRequest: {
@@ -1264,14 +1389,14 @@ export interface components {
          *     devices, and sessions, because auditors may read it.
          */
         ApprovalHistoryDetailResponse: {
-            departmentName?: string | null;
             entries: components["schemas"]["ApprovalHistoryEntryDto"][];
-            loginId?: string | null;
+            /** @description The user's name (absent once deleted), or the skill's bundle name. */
             name?: string | null;
+            skill?: components["schemas"]["ApprovalSkillTargetDto"] | null;
             targetDeleted: boolean;
             targetId: string;
             targetType: components["schemas"]["ApiApprovalTargetType"];
-            userStatus: components["schemas"]["ApiUserStatus"];
+            user?: components["schemas"]["ApprovalUserTargetDto"] | null;
             /**
              * Format: int64
              * @description Optimistic lock value of the target, required to delete its history.
@@ -1285,6 +1410,8 @@ export interface components {
             createdAt: string;
             id: string;
             reason?: string | null;
+            /** @description Skills only. */
+            versionId?: string | null;
         };
         /** @description One administrator decision. Identity fields of a deleted account are omitted. */
         ApprovalHistoryItemDto: {
@@ -1293,16 +1420,35 @@ export interface components {
             actorLoginId?: string | null;
             createdAt: string;
             id: string;
+            /** @description Skills only: who published it. Absent for deleted accounts. */
+            publisherLoginId?: string | null;
             reason?: string | null;
+            /** @description The account or skill has been deleted. */
             targetDeleted: boolean;
             targetId: string;
+            /** @description Users only. */
             targetLoginId?: string | null;
+            /** @description The user's name, or the skill's bundle name. */
             targetName?: string | null;
             targetType: components["schemas"]["ApiApprovalTargetType"];
+            /** @description Skills only: the version decided on. Absent for steps on the whole skill. */
+            versionId?: string | null;
         };
         ApprovalHistoryListResponse: {
             items: components["schemas"]["ApprovalHistoryItemDto"][];
             nextCursor?: string | null;
+        };
+        ApprovalSkillTargetDto: {
+            departmentName?: string | null;
+            /** @description Current owner. Identity fields are absent for deleted accounts. */
+            ownerLoginId?: string | null;
+            status: components["schemas"]["ApiSkillStatus"];
+            /** @description Versions the server still holds, newest first. */
+            versions: components["schemas"]["ApprovalSkillVersionDto"][];
+        };
+        ApprovalSkillVersionDto: {
+            status: components["schemas"]["ApiSkillVersionStatus"];
+            versionId: string;
         };
         /**
          * @description Requests waiting for a decision. A field is absent when the caller's roles do not allow
@@ -1310,7 +1456,14 @@ export interface components {
          */
         ApprovalSummaryResponse: {
             /** Format: int64 */
+            pendingSkills?: number | null;
+            /** Format: int64 */
             pendingUsers?: number | null;
+        };
+        ApprovalUserTargetDto: {
+            departmentName?: string | null;
+            loginId?: string | null;
+            status: components["schemas"]["ApiUserStatus"];
         };
         ArtifactCreateRequest: {
             content: string;
@@ -1535,6 +1688,13 @@ export interface components {
             items: components["schemas"]["SkillSummaryDto"][];
             nextCursor?: string | null;
         };
+        /** @description Where the owner's newest share request stands. */
+        SkillRequestDto: {
+            rejectionReason?: string | null;
+            requestedAt: string;
+            status: components["schemas"]["ApiSkillVersionStatus"];
+            versionId: string;
+        };
         SkillShareCreateRequest: {
             /** Format: int32 */
             expiresInHours?: number | null;
@@ -1559,6 +1719,8 @@ export interface components {
             createdAt: string;
             description?: string | null;
             id: string;
+            latestRequest?: components["schemas"]["SkillRequestDto"] | null;
+            /** @description Newest `ACTIVE` version, if any. */
             latestVersionId?: string | null;
             name: string;
             ownerId: string;
@@ -1588,9 +1750,11 @@ export interface components {
             createdAt: string;
             id: string;
             manifest: unknown;
+            /** @description Why the share request was rejected. Shown to the skill owner only. */
+            rejectionReason?: string | null;
             releaseNotes?: string | null;
             skillId: string;
-            status: string;
+            status: components["schemas"]["ApiSkillVersionStatus"];
         };
         UserMeResponse: {
             approvedAt?: string | null;
@@ -1626,11 +1790,11 @@ export interface operations {
     admin_approvals_history: {
         parameters: {
             query?: {
-                /** @description Limit to one target type */
+                /** @description Limit to one target type; all readable types when omitted */
                 targetType?: components["schemas"]["ApiApprovalTargetType"] | null;
-                /** @description Limit to one decision; REQUESTED and RESUBMITTED are rejected */
+                /** @description Limit to one decision; applicants' and publishers' own steps are rejected */
                 action?: components["schemas"]["ApiApprovalAction"] | null;
-                /** @description Target login ID or name contains this text */
+                /** @description User login ID or name, or skill bundle name, contains this text */
                 q?: string | null;
                 /** @description Earliest decision time, `YYYY-MM-DDTHH:MM:SSZ` */
                 from?: string | null;
@@ -1771,6 +1935,58 @@ export interface operations {
             };
             /** @description Pending request or version conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_approvals_skills: {
+        parameters: {
+            query?: {
+                /** @description Bundle name or owner login ID contains this text */
+                q?: string | null;
+                /** @description `nextCursor` of the previous page */
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pending share requests */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSkillReviewListResponse"];
+                };
+            };
+            /** @description Invalid cursor */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admin login required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin or SkillAdmin */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2475,6 +2691,80 @@ export interface operations {
             };
         };
     };
+    admin_skill_version_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Skill package ID */
+                id: string;
+                /** @description Skill version ID */
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminSkillApproveRequest"];
+            };
+        };
+        responses: {
+            /** @description Version approved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSkillDetailResponse"];
+                };
+            };
+            /** @description Unsupported scope */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admin login required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden or CSRF failure */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Skill or version not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Version conflict, not pending, or owner not ACTIVE */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     admin_skill_version_block: {
         parameters: {
             query?: never;
@@ -2606,6 +2896,80 @@ export interface operations {
             };
             /** @description Skill, version, or file not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_skill_version_reject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Skill package ID */
+                id: string;
+                /** @description Skill version ID */
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminStateTransitionRequest"];
+            };
+        };
+        responses: {
+            /** @description Version rejected */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSkillDetailResponse"];
+                };
+            };
+            /** @description Missing reason */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admin login required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden or CSRF failure */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Skill or version not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Version conflict or not pending */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4031,7 +4395,14 @@ export interface operations {
     };
     v1_skills_list: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Case-insensitive bundle name search */
+                q?: string | null;
+                /** @description Only the caller's skills, including unapproved ones */
+                mine?: boolean | null;
+                /** @description Opaque cursor from `nextCursor` */
+                cursor?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -4107,7 +4478,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Skill name taken or idempotency conflict */
+            /** @description Skill name taken, a share request already pending, or idempotency conflict */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4195,7 +4566,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Skill version finalized */
+            /** @description Skill version stored and waiting for approval */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4222,7 +4593,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Idempotency or state conflict */
+            /** @description Idempotency, state, or pending share request conflict */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4347,7 +4718,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not skill owner */
+            /** @description Not skill owner, or the pinned version is blocked or unapproved */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -4358,6 +4729,15 @@ export interface operations {
             };
             /** @description Skill or pinned version not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No version has been approved yet, or idempotency conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4397,7 +4777,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Skill version is blocked */
+            /** @description Skill version is blocked, or the owner asked for an unapproved version */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -4449,7 +4829,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Skill version is blocked */
+            /** @description Skill version is blocked, or the owner asked for an unapproved version */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -4460,6 +4840,67 @@ export interface operations {
             };
             /** @description Skill or version not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    v1_skill_version_withdraw: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Skill package ID */
+                id: string;
+                /** @description Skill version ID */
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Share request withdrawn */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillVersionDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not skill owner */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Skill or version not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The version is not pending */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -241,6 +241,35 @@ pub async fn setup_admin_and_users(
     (admin, alice, alice_sk, bob, bob_sk)
 }
 
+/// Approves a pending share request the way the console does: read the lock value, then decide.
+pub async fn approve_version(admin: &TestClient, skill_id: &str, version_id: &str) {
+    let detail: AdminSkillDetailResponse = admin
+        .get(&format!("/admin/api/skills/{skill_id}"))
+        .await
+        .json();
+    let version = detail
+        .versions
+        .iter()
+        .find(|v| v.id == version_id)
+        .expect("version to approve")
+        .version;
+    let resp = admin
+        .post_json(
+            &format!("/admin/api/skills/{skill_id}/versions/{version_id}/approve"),
+            &AdminSkillApproveRequest {
+                version,
+                scope: None,
+            },
+        )
+        .await;
+    assert_eq!(
+        resp.status,
+        StatusCode::OK,
+        "approve: {}",
+        String::from_utf8_lossy(&resp.body)
+    );
+}
+
 pub fn collect_blob_files(dir: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Ok(entries) = fs::read_dir(dir) {

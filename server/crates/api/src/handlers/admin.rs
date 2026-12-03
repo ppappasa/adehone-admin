@@ -25,6 +25,7 @@ use crate::auth_extractors::{
 use crate::dto::*;
 use crate::error::ApiError;
 use crate::pagination::{decode_cursor, encode_cursor};
+use crate::skill_review::{record_skill_deletion_tx, ReviewAction};
 use crate::state::AppState;
 use crate::SERVER_VERSION;
 
@@ -1169,6 +1170,24 @@ pub async fn admin_user_delete(
             .execute(&mut *tx)
             .await
             .map_err(|_| ApiError::internal("revoke shares of disposed skills"))?;
+            let disposed_skills = sqlx::query_as::<_, (String,)>(
+                "SELECT id FROM skills WHERE owner_id = ? AND deleted_at IS NULL",
+            )
+            .bind(&user_id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal("list skills to dispose"))?;
+            for (skill_id,) in disposed_skills {
+                record_skill_deletion_tx(
+                    &mut tx,
+                    now_unix,
+                    &skill_id,
+                    &admin.user_id,
+                    ReviewAction::Deleted,
+                    Some(&reason),
+                )
+                .await?;
+            }
             sqlx::query(
                 "UPDATE skills SET status = 'DELETED', deleted_at = ?, version = version + 1 WHERE owner_id = ? AND deleted_at IS NULL",
             )

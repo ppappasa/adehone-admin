@@ -7,6 +7,7 @@ export interface DecisionTimelineProps {
   entries: ApprovalHistoryDetailResponse["entries"];
   /** The entry whose ledger row is selected. */
   currentId: string;
+  targetType?: ApprovalHistoryDetailResponse["targetType"];
   lang?: ConsoleLanguage;
 }
 
@@ -14,7 +15,12 @@ export interface DecisionTimelineProps {
  * A target's flow as a vertical time line, oldest first. Each dot takes the decision's status
  * color; the result is always written next to it, so color is never the only cue.
  */
-export function DecisionTimeline({ entries, currentId, lang = "ko" }: DecisionTimelineProps) {
+export function DecisionTimeline({
+  entries,
+  currentId,
+  targetType,
+  lang = "ko",
+}: DecisionTimelineProps) {
   const t = getMessages(lang);
   return (
     <ol>
@@ -46,7 +52,7 @@ export function DecisionTimeline({ entries, currentId, lang = "ko" }: DecisionTi
             >
               <div className="flex items-center gap-1.5 leading-[18px]">
                 <span className={`text-[12.5px] font-semibold ${tone}`}>
-                  {approvalActionLabel(entry.action, lang)}
+                  {approvalActionLabel(entry.action, lang, targetType)}
                 </span>
                 {current && (
                   // Neutral on purpose: an accent color here reads like one of the status colors.
@@ -59,6 +65,11 @@ export function DecisionTimeline({ entries, currentId, lang = "ko" }: DecisionTi
                 <div>
                   <Timestamp value={entry.createdAt} />
                 </div>
+                {entry.versionId && (
+                  <div className="break-all">
+                    {t.history.versionLabel} <span className="font-mono">{entry.versionId}</span>
+                  </div>
+                )}
                 <div className="break-all">
                   {t.history.actorLabel}{" "}
                   <span className="font-mono">

@@ -1,6 +1,8 @@
 use adehone_api::dto::*;
 use adehone_api::error::ErrorBody;
-use adehone_contract_tests::skill_fixtures::{build_valid_bundle_archive, setup_admin_and_users};
+use adehone_contract_tests::skill_fixtures::{
+    approve_version, build_valid_bundle_archive, setup_admin_and_users,
+};
 use adehone_contract_tests::{TestClient, TestServer};
 use adehone_crypto::{
     decrypt_content, hpke_context, open_key_for_device, skill_aad, verify_lease, HpkeSealedKey,
@@ -73,6 +75,7 @@ async fn test_key_001_restart_preserves_encrypted_data_identity_and_reservations
         )
         .await;
     assert_eq!(finalized.status, StatusCode::OK);
+    approve_version(&admin, &res.skill_id, &res.version_id).await;
 
     let users: AdminUserListResponse = admin.get("/admin/api/users?q=bob.dev").await.json();
     let deleted = admin

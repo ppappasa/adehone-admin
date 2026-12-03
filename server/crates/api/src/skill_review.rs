@@ -1,0 +1,145 @@
+//! Skill share approval state shared by the app API, the admin API, account disposal and
+//! retention (`docs/content-sharing.md` §3, ADR-0007).
+
+use adehone_crypto::generate_prefixed_id;
+use adehone_domain::format_unix_utc;
+use sqlx::{Sqlite, SqliteExecutor, Transaction};
+
+use crate::error::ApiError;
+
+/// One step of a skill's append-only review history.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ReviewAction {
+    Requested,
+    Withdrawn,
+    Approved,
+    Rejected,
+    Blocked,
+    Unblocked,
+    /// Deleted by an administrator, including disposal with its owner's account.
+    Deleted,
+    OwnerDeleted,
+}
+
+impl ReviewAction {
+    fn as_db_str(self) -> &'static str {
+        match self {
+            Self::Requested => "REQUESTED",
+            Self::Withdrawn => "WITHDRAWN",
+            Self::Approved => "APPROVED",
+            Self::Rejected => "REJECTED",
+            Self::Blocked => "BLOCKED",
+            Self::Unblocked => "UNBLOCKED",
+            Self::Deleted => "DELETED",
+            Self::OwnerDeleted => "OWNER_DELETED",
+        }
+    }
+}
+
+pub(crate) struct ReviewEntry<'a> {
+    pub skill_id: &'a str,
+    /// `None` for steps that concern the whole skill.
+    pub version_id: Option<&'a str>,
+    pub action: ReviewAction,
+    pub scope: Option<&'a str>,
+    pub reason: Option<&'a str>,
+    pub actor_id: &'a str,
+}
+
+/// Appends a history entry inside the transaction that changes the state it records.
+pub(crate) async fn record_review_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    now_unix: i64,
+    entry: ReviewEntry<'_>,
+) -> Result<(), ApiError> {
+    sqlx::query(
+        r#"INSERT INTO skill_review_history
+           (id, skill_id, version_id, action, scope, reason, actor_id, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)"#,
+    )
+    .bind(generate_prefixed_id("srh"))
+    .bind(entry.skill_id)
+    .bind(entry.version_id)
+    .bind(entry.action.as_db_str())
+    .bind(entry.scope)
+    .bind(entry.reason)
+    .bind(entry.actor_id)
+    .bind(format_unix_utc(now_unix))
+    .execute(&mut **tx)
+    .await
+    .map_err(|_| ApiError::internal("insert skill review history"))?;
+    Ok(())
+}
+
+/// Whether any version was ever approved. Only such skills exist for users other than the owner.
+pub(crate) async fn has_approved_version<'e>(
+    db: impl SqliteExecutor<'e>,
+    skill_id: &str,
+) -> Result<bool, ApiError> {
+    let (found,): (bool,) = sqlx::query_as(
+        r#"SELECT EXISTS(SELECT 1 FROM skill_versions
+                         WHERE skill_id = ? AND status IN ('ACTIVE', 'BLOCKED'))"#,
+    )
+    .bind(skill_id)
+    .fetch_one(db)
+    .await
+    .map_err(|_| ApiError::internal("check approved versions"))?;
+    Ok(found)
+}
+
+pub(crate) async fn has_pending_version<'e>(
+    db: impl SqliteExecutor<'e>,
+    skill_id: &str,
+) -> Result<bool, ApiError> {
+    let (found,): (bool,) = sqlx::query_as(
+        "SELECT EXISTS(SELECT 1 FROM skill_versions WHERE skill_id = ? AND status = 'PENDING')",
+    )
+    .bind(skill_id)
+    .fetch_one(db)
+    .await
+    .map_err(|_| ApiError::internal("check pending version"))?;
+    Ok(found)
+}
+
+pub(crate) fn review_pending() -> ApiError {
+    ApiError::conflict(
+        "skill_review_pending",
+        "This skill already has a share request waiting for a decision",
+    )
+}
+
+/// Records that a skill is being deleted. A pending request leaves the queue with it.
+/// Returns the withdrawn version, if there was one.
+pub(crate) async fn record_skill_deletion_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    now_unix: i64,
+    skill_id: &str,
+    actor_id: &str,
+    action: ReviewAction,
+    reason: Option<&str>,
+) -> Result<Option<String>, ApiError> {
+    let withdrawn: Option<(String,)> = sqlx::query_as(
+        r#"UPDATE skill_versions SET status = 'WITHDRAWN', closed_at = ?, version = version + 1
+           WHERE skill_id = ? AND status = 'PENDING'
+           RETURNING id"#,
+    )
+    .bind(format_unix_utc(now_unix))
+    .bind(skill_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|_| ApiError::internal("withdraw pending version of deleted skill"))?;
+    record_review_tx(
+        tx,
+        now_unix,
+        ReviewEntry {
+            skill_id,
+            version_id: None,
+            action,
+            scope: None,
+            reason,
+            actor_id,
+        },
+    )
+    .await?;
+    Ok(withdrawn.map(|(id,)| id))
+}

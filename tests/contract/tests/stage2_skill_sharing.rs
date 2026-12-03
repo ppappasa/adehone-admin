@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use adehone_api::dto::*;
 use adehone_api::error::ErrorBody;
 use adehone_contract_tests::skill_fixtures::{
-    build_valid_bundle_archive, collect_blob_files, setup_admin_and_users,
+    approve_version, build_valid_bundle_archive, collect_blob_files, setup_admin_and_users,
 };
 use adehone_contract_tests::TestServer;
 use adehone_crypto::{
@@ -19,7 +19,7 @@ use serde_json::json;
 #[tokio::test]
 async fn test_skill_001_encrypted_publish_no_plaintext_and_idempotency() {
     let server = TestServer::spawn().await;
-    let (_admin, alice, _alice_sk, bob, _bob_sk) = setup_admin_and_users(&server).await;
+    let (admin, alice, _alice_sk, bob, _bob_sk) = setup_admin_and_users(&server).await;
 
     let alice_client = server.client().with_bearer(&alice.session.access_token);
     let bob_client = server.client().with_bearer(&bob.session.access_token);
@@ -162,7 +162,7 @@ async fn test_skill_001_encrypted_publish_no_plaintext_and_idempotency() {
     let ver1: SkillVersionDto = fin_ok.json();
     assert_eq!(ver1.id, res1.version_id);
     assert_eq!(ver1.skill_id, res1.skill_id);
-    assert_eq!(ver1.status, "ACTIVE");
+    assert_eq!(ver1.status, ApiSkillVersionStatus::Pending);
 
     // Finalize idempotency replay succeeds with identical payload; different body -> 409
     let fin_replay = alice_client
@@ -206,15 +206,19 @@ async fn test_skill_001_encrypted_publish_no_plaintext_and_idempotency() {
         "stored blob must not contain plaintext script content"
     );
 
-    // 5. Non-owner (Bob) cannot reserve a new version on Alice's skill
+    // 5. Non-owner (Bob) cannot reserve a new version on Alice's skill; before approval the
+    // skill does not exist for him at all.
+    let new_version = SkillUploadReserveRequest {
+        skill_id: Some(res1.skill_id.clone()),
+        name: "corp.review-kit".into(),
+    };
+    let hidden = bob_client
+        .post_json("/v1/adehone/skills/uploads", &new_version)
+        .await;
+    assert_eq!(hidden.status, StatusCode::NOT_FOUND);
+    approve_version(&admin, &res1.skill_id, &res1.version_id).await;
     let bob_new_ver = bob_client
-        .post_json(
-            "/v1/adehone/skills/uploads",
-            &SkillUploadReserveRequest {
-                skill_id: Some(res1.skill_id.clone()),
-                name: "corp.review-kit".into(),
-            },
-        )
+        .post_json("/v1/adehone/skills/uploads", &new_version)
         .await;
     assert_eq!(bob_new_ver.status, StatusCode::FORBIDDEN);
     assert_eq!(bob_new_ver.json::<ErrorBody>().code, "not_skill_owner");
@@ -268,6 +272,7 @@ async fn test_skill_002_hpke_delivery_revocation_blocking_and_shares() {
         )
         .await;
     assert_eq!(fin.status, StatusCode::OK);
+    approve_version(&admin, &res.skill_id, &res.version_id).await;
 
     // Bob discovers skill in catalog and views detail
     let cat: SkillListResponse = bob_client.get("/v1/adehone/skills?q=deploy").await.json();

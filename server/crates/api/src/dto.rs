@@ -266,11 +266,26 @@ pub struct SkillSummaryDto {
     pub name: String,
     pub owner_id: String,
     pub visibility: String,
+    /// Newest `ACTIVE` version, if any.
     #[serde(default)]
     pub latest_version_id: Option<String>,
     #[serde(default)]
     pub description: Option<String>,
     pub created_at: String,
+    /// The newest version's share request. Present only for `mine=true`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_request: Option<SkillRequestDto>,
+}
+
+/// Where the owner's newest share request stands.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillRequestDto {
+    pub version_id: String,
+    pub status: ApiSkillVersionStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rejection_reason: Option<String>,
+    pub requested_at: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -292,7 +307,10 @@ pub struct SkillVersionDto {
     pub manifest: Value,
     #[serde(default)]
     pub release_notes: Option<String>,
-    pub status: String,
+    pub status: ApiSkillVersionStatus,
+    /// Why the share request was rejected. Shown to the skill owner only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rejection_reason: Option<String>,
     pub created_at: String,
 }
 
@@ -690,8 +708,43 @@ pub enum ApiSkillStatus {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ApiSkillVersionStatus {
+    /// Waiting for an administrator's decision; shared with nobody.
+    Pending,
     Active,
+    Rejected,
+    /// The share request was cancelled before a decision.
+    Withdrawn,
     Blocked,
+}
+
+impl ApiSkillVersionStatus {
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        Some(match raw {
+            "PENDING" => Self::Pending,
+            "ACTIVE" => Self::Active,
+            "REJECTED" => Self::Rejected,
+            "WITHDRAWN" => Self::Withdrawn,
+            "BLOCKED" => Self::Blocked,
+            _ => return None,
+        })
+    }
+
+    pub fn as_db_str(self) -> &'static str {
+        match self {
+            Self::Pending => "PENDING",
+            Self::Active => "ACTIVE",
+            Self::Rejected => "REJECTED",
+            Self::Withdrawn => "WITHDRAWN",
+            Self::Blocked => "BLOCKED",
+        }
+    }
+}
+
+/// Sharing scope chosen at approval. `org` means no scope was designated: every approved user.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ApiSkillScope {
+    Org,
 }
 
 /// Effective share link state evaluated with the server clock.
@@ -717,6 +770,9 @@ pub struct AdminSkillSummaryDto {
     /// Optimistic lock counter for owner change and deletion.
     pub version: i64,
     pub version_count: i64,
+    pub pending_version_count: i64,
+    /// Versions that were approved, whether or not they are blocked now.
+    pub approved_version_count: i64,
     pub blocked_version_count: i64,
     pub created_at: String,
     #[serde(default)]
@@ -739,6 +795,8 @@ pub struct AdminSkillFileDto {
     pub executable: bool,
     /// `text` or `binary`.
     pub classification: String,
+    /// Content digest, used to tell which files changed between versions.
+    pub sha256: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -754,10 +812,15 @@ pub struct AdminBundledSkillDto {
 pub struct AdminSkillVersionDto {
     pub id: String,
     pub status: ApiSkillVersionStatus,
-    /// Optimistic lock counter for block and unblock.
+    /// Optimistic lock counter for approval, rejection, block and unblock.
     pub version: i64,
     #[serde(default)]
     pub block_reason: Option<String>,
+    #[serde(default)]
+    pub rejection_reason: Option<String>,
+    /// Who asked for this version to be shared. Absent for deleted accounts.
+    #[serde(default)]
+    pub published_by_login_id: Option<String>,
     pub bundle_digest: String,
     pub archive_sha256: String,
     pub compressed_bytes: u64,
@@ -822,6 +885,54 @@ pub struct AdminSkillFileContentResponse {
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+pub struct AdminSkillApproveRequest {
+    /// Optimistic lock value of the version.
+    pub version: i64,
+    /// Defaults to `org` (no scope designated), the only value accepted today.
+    #[serde(default)]
+    #[schema(value_type = Option<ApiSkillScope>)]
+    pub scope: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ApiSkillRequestKind {
+    /// The skill has no approved version yet.
+    NewSkill,
+    NewVersion,
+}
+
+/// One share request waiting for a decision.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSkillReviewItemDto {
+    pub skill_id: String,
+    pub skill_name: String,
+    pub version_id: String,
+    /// Optimistic lock value of the version, required to decide it.
+    pub version: i64,
+    pub owner_id: String,
+    pub owner_login_id: String,
+    pub owner_name: String,
+    /// Approval requires an `ACTIVE` owner.
+    pub owner_status: ApiUserStatus,
+    pub request_kind: ApiSkillRequestKind,
+    pub has_scripts: bool,
+    #[serde(default)]
+    pub release_notes: Option<String>,
+    pub requested_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSkillReviewListResponse {
+    pub items: Vec<AdminSkillReviewItemDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct AdminSkillOwnerUpdateRequest {
     pub version: i64,
     /// Login ID of the new owner, who must be an `ACTIVE` user.
@@ -839,16 +950,21 @@ pub struct AdminSkillOwnerUpdateRequest {
 pub struct ApprovalSummaryResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pending_users: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pending_skills: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum ApiApprovalTargetType {
     User,
+    Skill,
 }
 
-/// `REQUESTED` and `RESUBMITTED` are the applicant's own steps and appear only in a target's
-/// timeline; the history list holds administrator decisions.
+/// `REQUESTED`, `RESUBMITTED`, `WITHDRAWN` and `OWNER_DELETED` are the applicant's or publisher's
+/// own steps and appear only in a target's timeline; the history list holds administrator
+/// decisions. Users: `APPROVED`, `REJECTED`, `REVOKED`, `REINSTATED`, `DELETED`. Skills:
+/// `APPROVED`, `REJECTED`, `BLOCKED`, `UNBLOCKED`, `DELETED`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ApiApprovalAction {
@@ -859,6 +975,10 @@ pub enum ApiApprovalAction {
     Revoked,
     Reinstated,
     Deleted,
+    Blocked,
+    Unblocked,
+    Withdrawn,
+    OwnerDeleted,
 }
 
 /// One administrator decision. Identity fields of a deleted account are omitted.
@@ -868,11 +988,20 @@ pub struct ApprovalHistoryItemDto {
     pub id: String,
     pub target_type: ApiApprovalTargetType,
     pub target_id: String,
+    /// The account or skill has been deleted.
     pub target_deleted: bool,
+    /// Users only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_login_id: Option<String>,
+    /// The user's name, or the skill's bundle name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_name: Option<String>,
+    /// Skills only: the version decided on. Absent for steps on the whole skill.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version_id: Option<String>,
+    /// Skills only: who published it. Absent for deleted accounts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publisher_login_id: Option<String>,
     pub action: ApiApprovalAction,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub actor_id: Option<String>,
@@ -896,6 +1025,9 @@ pub struct ApprovalHistoryListResponse {
 pub struct ApprovalHistoryEntryDto {
     pub id: String,
     pub action: ApiApprovalAction,
+    /// Skills only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub actor_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -913,16 +1045,48 @@ pub struct ApprovalHistoryDetailResponse {
     pub target_type: ApiApprovalTargetType,
     pub target_id: String,
     pub target_deleted: bool,
+    /// The user's name (absent once deleted), or the skill's bundle name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Optimistic lock value of the target, required to delete its history.
+    pub version: i64,
+    /// Present when `targetType` is `user`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<ApprovalUserTargetDto>,
+    /// Present when `targetType` is `skill`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skill: Option<ApprovalSkillTargetDto>,
+    pub entries: Vec<ApprovalHistoryEntryDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalUserTargetDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub login_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
+    pub department_name: Option<String>,
+    pub status: ApiUserStatus,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalSkillTargetDto {
+    pub status: ApiSkillStatus,
+    /// Current owner. Identity fields are absent for deleted accounts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_login_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub department_name: Option<String>,
-    pub user_status: ApiUserStatus,
-    /// Optimistic lock value of the target, required to delete its history.
-    pub version: i64,
-    pub entries: Vec<ApprovalHistoryEntryDto>,
+    /// Versions the server still holds, newest first.
+    pub versions: Vec<ApprovalSkillVersionDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalSkillVersionDto {
+    pub version_id: String,
+    pub status: ApiSkillVersionStatus,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]

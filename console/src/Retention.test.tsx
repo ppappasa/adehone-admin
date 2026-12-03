@@ -44,14 +44,13 @@ function decision(targetId: string, loginId: string) {
   };
 }
 
-function flow(targetId: string, loginId: string, userStatus: string) {
+function flow(targetId: string, loginId: string, status: string) {
   return {
     targetType: "user",
     targetId,
     targetDeleted: false,
-    loginId,
     name: loginId,
-    userStatus,
+    user: { loginId, status },
     version: 4,
     entries: [{ id: `ush_${targetId}`, action: "REJECTED", createdAt: "2026-12-02T09:00:00Z" }],
   };
@@ -87,7 +86,7 @@ function fakeApi(options: { deleteResponse?: () => Promise<Response> } = {}) {
     const target = TARGETS.find((t) => url.endsWith(`/history/user/${t.targetId}`));
     if (target) return json(target);
     if (url.includes("/approvals/history")) {
-      return json({ items: TARGETS.map((t) => decision(t.targetId, t.loginId)) });
+      return json({ items: TARGETS.map((t) => decision(t.targetId, t.user.loginId)) });
     }
     if (url.includes("/approvals/summary")) return json({ pendingUsers: 0 });
     return json({ items: [] });

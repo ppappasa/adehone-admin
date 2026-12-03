@@ -26,6 +26,10 @@ export type AdminSkillVersionDto = components["schemas"]["AdminSkillVersionDto"]
 export type AdminSkillShareDto = components["schemas"]["AdminSkillShareDto"];
 export type AdminSkillShareListResponse = components["schemas"]["AdminSkillShareListResponse"];
 export type AdminSkillFileContentResponse = components["schemas"]["AdminSkillFileContentResponse"];
+export type AdminSkillReviewItemDto = components["schemas"]["AdminSkillReviewItemDto"];
+export type AdminSkillReviewListResponse = components["schemas"]["AdminSkillReviewListResponse"];
+export type ApiSkillVersionStatus = components["schemas"]["ApiSkillVersionStatus"];
+export type ApiSkillRequestKind = components["schemas"]["ApiSkillRequestKind"];
 export type ApiSkillShareState = components["schemas"]["ApiSkillShareState"];
 export type ApprovalSummaryResponse = components["schemas"]["ApprovalSummaryResponse"];
 export type ApiApprovalAction = components["schemas"]["ApiApprovalAction"];
@@ -218,7 +222,42 @@ export class AdminApiClient {
     return this.request<ApprovalSummaryResponse>("GET", "/admin/api/approvals/summary");
   }
 
+  async listSkillReviews(params: { q?: string; cursor?: string } = {}): Promise<AdminSkillReviewListResponse> {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set("q", params.q);
+    if (params.cursor) qs.set("cursor", params.cursor);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return this.request<AdminSkillReviewListResponse>("GET", `/admin/api/approvals/skills${suffix}`);
+  }
+
+  /** Approval shares the version with every approved user (`org`, no scope designated). */
+  async approveSkillVersion(
+    skillId: string,
+    versionId: string,
+    version: number
+  ): Promise<AdminSkillDetailResponse> {
+    return this.request<AdminSkillDetailResponse>(
+      "POST",
+      `/admin/api/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/approve`,
+      { version, scope: "org" }
+    );
+  }
+
+  async rejectSkillVersion(
+    skillId: string,
+    versionId: string,
+    version: number,
+    reason: string
+  ): Promise<AdminSkillDetailResponse> {
+    return this.request<AdminSkillDetailResponse>(
+      "POST",
+      `/admin/api/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/reject`,
+      { version, reason }
+    );
+  }
+
   async listApprovalHistory(params: {
+    targetType?: ApiApprovalTargetType;
     action?: string;
     q?: string;
     from?: string;
@@ -226,6 +265,7 @@ export class AdminApiClient {
     cursor?: string;
   } = {}): Promise<ApprovalHistoryListResponse> {
     const qs = new URLSearchParams();
+    if (params.targetType) qs.set("targetType", params.targetType);
     if (params.action) qs.set("action", params.action);
     if (params.q) qs.set("q", params.q);
     if (params.from) qs.set("from", params.from);

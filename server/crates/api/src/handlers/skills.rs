@@ -26,6 +26,10 @@ use crate::idempotency::{
     extract_idempotency_key, hash_json_payload, lookup_idempotency, IDEMPOTENCY_TTL_SECONDS,
 };
 use crate::pagination::{decode_cursor, encode_cursor};
+use crate::skill_review::{
+    has_approved_version, has_pending_version, record_review_tx, record_skill_deletion_tx,
+    review_pending, ReviewAction, ReviewEntry,
+};
 use crate::state::AppState;
 
 const UPLOAD_RESERVATION_TTL_SECONDS: i64 = 30 * 60; // 30 minutes
@@ -38,13 +42,101 @@ fn temp_upload_aad(upload_id: &str) -> Vec<u8> {
 pub struct SkillsCatalogQuery {
     pub q: Option<String>,
     pub cursor: Option<String>,
+    pub mine: Option<String>,
 }
 
-/// Lists and searches organization skills visible to authenticated active users.
+#[derive(sqlx::FromRow)]
+struct VersionRow {
+    id: String,
+    skill_id: String,
+    bundle_digest: String,
+    archive_sha256: String,
+    compressed_bytes: i64,
+    manifest_json: String,
+    release_notes: Option<String>,
+    status: String,
+    reject_reason: Option<String>,
+    created_at: String,
+}
+
+const VERSION_SELECT: &str = r#"
+SELECT id, skill_id, bundle_digest, archive_sha256, compressed_bytes, manifest_json,
+       release_notes, status, reject_reason, created_at
+FROM skill_versions
+"#;
+
+fn version_status(raw: &str) -> Result<ApiSkillVersionStatus, ApiError> {
+    ApiSkillVersionStatus::from_db_str(raw)
+        .ok_or_else(|| ApiError::internal("unknown skill version status"))
+}
+
+impl VersionRow {
+    /// The rejection reason is only for the owner.
+    fn into_dto(self, for_owner: bool) -> Result<SkillVersionDto, ApiError> {
+        Ok(SkillVersionDto {
+            status: version_status(&self.status)?,
+            rejection_reason: self.reject_reason.filter(|_| for_owner),
+            id: self.id,
+            skill_id: self.skill_id,
+            bundle_digest: self.bundle_digest,
+            archive_sha256: self.archive_sha256,
+            compressed_bytes: self.compressed_bytes.max(0) as u64,
+            manifest: serde_json::from_str(&self.manifest_json).unwrap_or(Value::Null),
+            release_notes: self.release_notes,
+            created_at: self.created_at,
+        })
+    }
+}
+
+fn version_blocked() -> ApiError {
+    ApiError::forbidden(
+        "version_blocked",
+        "This skill version has been blocked by an administrator",
+    )
+}
+
+fn version_not_approved() -> ApiError {
+    ApiError::forbidden(
+        "version_not_approved",
+        "This skill version has not been approved for sharing",
+    )
+}
+
+/// Content and keys are issued for `ACTIVE` versions only. An unapproved version does not exist
+/// for anyone but its owner.
+fn require_distributable(status: &str, is_owner: bool) -> Result<(), ApiError> {
+    match version_status(status)? {
+        ApiSkillVersionStatus::Active => Ok(()),
+        ApiSkillVersionStatus::Blocked => Err(version_blocked()),
+        _ if is_owner => Err(version_not_approved()),
+        _ => Err(ApiError::not_found()),
+    }
+}
+
+/// Refuses a caller who does not own the skill, without revealing a skill they cannot see.
+async fn not_owner_error(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    skill_id: &str,
+    message: &str,
+) -> ApiError {
+    match has_approved_version(&mut **tx, skill_id).await {
+        Ok(true) => ApiError::forbidden("not_skill_owner", message),
+        Ok(false) => ApiError::not_found(),
+        Err(err) => err,
+    }
+}
+
+/// Lists and searches skills with an approved version. `mine=true` lists the caller's own skills
+/// in any review state.
 #[utoipa::path(
     get,
     path = "/v1/adehone/skills",
     tag = "adehone-sharing",
+    params(
+        ("q" = Option<String>, Query, description = "Case-insensitive bundle name search"),
+        ("mine" = Option<bool>, Query, description = "Only the caller's skills, including unapproved ones"),
+        ("cursor" = Option<String>, Query, description = "Opaque cursor from `nextCursor`")
+    ),
     responses(
         (status = 200, description = "Paginated skill catalog", body = SkillListResponse),
         (status = 401, description = "Unauthorized", body = ErrorBody)
@@ -52,9 +144,19 @@ pub struct SkillsCatalogQuery {
 )]
 pub async fn v1_skills_list(
     State(state): State<Arc<AppState>>,
-    _auth: AppAuth,
+    auth: AppAuth,
     Query(query): Query<SkillsCatalogQuery>,
 ) -> Result<Json<SkillListResponse>, ApiError> {
+    let mine = match query.mine.as_deref() {
+        None | Some("" | "false") => false,
+        Some("true") => true,
+        Some(_) => {
+            return Err(ApiError::bad_request(
+                "validation_error",
+                "mine must be true or false",
+            ))
+        }
+    };
     let q_like = query
         .q
         .as_deref()
@@ -72,12 +174,19 @@ pub async fn v1_skills_list(
              AND status = 'ACTIVE'
              AND (?1 IS NULL OR LOWER(name) LIKE ?1)
              AND (?2 IS NULL OR created_at < ?2 OR (created_at = ?2 AND id < ?3))
+             AND CASE
+                   WHEN ?4 IS NULL THEN EXISTS (
+                     SELECT 1 FROM skill_versions v
+                     WHERE v.skill_id = skills.id AND v.status IN ('ACTIVE', 'BLOCKED'))
+                   ELSE owner_id = ?4
+                 END
            ORDER BY created_at DESC, id DESC
            LIMIT 51"#,
     )
     .bind(&q_like)
     .bind(&cursor_created_at)
     .bind(&cursor_id)
+    .bind(mine.then_some(auth.user_id.as_str()))
     .fetch_all(&state.db)
     .await
     .map_err(|_| ApiError::internal("list skills"))?;
@@ -111,6 +220,12 @@ pub async fn v1_skills_list(
             None => (None, None),
         };
 
+        let latest_request = if mine {
+            latest_request(&state, &id).await?
+        } else {
+            None
+        };
+
         items.push(SkillSummaryDto {
             id,
             name,
@@ -119,6 +234,7 @@ pub async fn v1_skills_list(
             latest_version_id,
             description,
             created_at,
+            latest_request,
         });
     }
 
@@ -129,6 +245,32 @@ pub async fn v1_skills_list(
     };
 
     Ok(Json(SkillListResponse { items, next_cursor }))
+}
+
+async fn latest_request(
+    state: &AppState,
+    skill_id: &str,
+) -> Result<Option<SkillRequestDto>, ApiError> {
+    sqlx::query_as::<_, (String, String, Option<String>, String)>(
+        r#"SELECT id, status, reject_reason, created_at
+           FROM skill_versions
+           WHERE skill_id = ?
+           ORDER BY created_at DESC, rowid DESC
+           LIMIT 1"#,
+    )
+    .bind(skill_id)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("latest share request"))?
+    .map(|(version_id, status, rejection_reason, requested_at)| {
+        Ok(SkillRequestDto {
+            status: version_status(&status)?,
+            version_id,
+            rejection_reason,
+            requested_at,
+        })
+    })
+    .transpose()
 }
 
 /// Returns skill details, versions (with manifest), and shares.
@@ -161,57 +303,23 @@ pub async fn v1_skill_detail(
     };
 
     let can_manage = owner_id == auth.user_id;
+    if !can_manage && !has_approved_version(&state.db, &id).await? {
+        return Err(ApiError::not_found());
+    }
 
-    #[allow(clippy::type_complexity)]
-    let ver_rows = sqlx::query_as::<
-        _,
-        (
-            String,
-            String,
-            String,
-            i64,
-            String,
-            Option<String>,
-            String,
-            String,
-        ),
-    >(
-        r#"SELECT id, bundle_digest, archive_sha256, compressed_bytes, manifest_json,
-                  release_notes, status, created_at
-           FROM skill_versions
-           WHERE skill_id = ?
-           ORDER BY created_at DESC, id DESC"#,
-    )
+    let versions = sqlx::query_as::<_, VersionRow>(&format!(
+        r#"{VERSION_SELECT}
+           WHERE skill_id = ?1 AND (?2 OR status IN ('ACTIVE', 'BLOCKED'))
+           ORDER BY created_at DESC, id DESC"#
+    ))
     .bind(&id)
+    .bind(can_manage)
     .fetch_all(&state.db)
     .await
-    .map_err(|_| ApiError::internal("skill versions lookup"))?;
-
-    let versions = ver_rows
-        .into_iter()
-        .map(
-            |(
-                ver_id,
-                bundle_digest,
-                archive_sha256,
-                compressed_bytes,
-                manifest_json,
-                release_notes,
-                status,
-                ver_created_at,
-            )| SkillVersionDto {
-                id: ver_id,
-                skill_id: id.clone(),
-                bundle_digest,
-                archive_sha256,
-                compressed_bytes: compressed_bytes.max(0) as u64,
-                manifest: serde_json::from_str(&manifest_json).unwrap_or(Value::Null),
-                release_notes,
-                status,
-                created_at: ver_created_at,
-            },
-        )
-        .collect();
+    .map_err(|_| ApiError::internal("skill versions lookup"))?
+    .into_iter()
+    .map(|row| row.into_dto(can_manage))
+    .collect::<Result<Vec<_>, _>>()?;
 
     let shares = if can_manage {
         let share_rows = sqlx::query_as::<
@@ -280,7 +388,7 @@ pub async fn v1_skill_detail(
         (status = 400, description = "Invalid bundle name", body = ErrorBody),
         (status = 401, description = "Session revoked or unauthorized", body = ErrorBody),
         (status = 403, description = "Not owner of target skillId", body = ErrorBody),
-        (status = 409, description = "Skill name taken or idempotency conflict", body = ErrorBody)
+        (status = 409, description = "Skill name taken, a share request already pending, or idempotency conflict", body = ErrorBody)
     )
 )]
 pub async fn v1_skill_upload_reserve(
@@ -329,16 +437,21 @@ pub async fn v1_skill_upload_reserve(
             return Err(ApiError::not_found());
         };
         if owner_id != auth.user_id {
-            return Err(ApiError::forbidden(
-                "not_skill_owner",
+            return Err(not_owner_error(
+                &mut tx,
+                existing_skill_id,
                 "Only the skill owner can publish a new version",
-            ));
+            )
+            .await);
         }
         if existing_name != req.name {
             return Err(ApiError::bad_request(
                 "skill_name_mismatch",
                 "Bundle name must match the existing skill name",
             ));
+        }
+        if has_pending_version(&mut *tx, existing_skill_id).await? {
+            return Err(review_pending());
         }
         existing_skill_id.clone()
     } else {
@@ -541,7 +654,8 @@ pub async fn v1_skill_upload_content(
 }
 
 /// Re-verifies the uploaded Orca bundle completely in memory (bounded by concurrency semaphore),
-/// re-encrypts under a fresh version content key, commits metadata + audit log, and deletes the temp blob.
+/// re-encrypts under a fresh version content key, and commits it as a `PENDING` share request with
+/// its history and audit log. Nobody receives the version until an administrator approves it.
 #[utoipa::path(
     post,
     path = "/v1/adehone/skills/uploads/{id}/finalize",
@@ -549,10 +663,10 @@ pub async fn v1_skill_upload_content(
     params(("id" = String, Path, description = "Upload reservation ID")),
     request_body = SkillUploadFinalizeRequest,
     responses(
-        (status = 200, description = "Skill version finalized", body = SkillVersionDto),
+        (status = 200, description = "Skill version stored and waiting for approval", body = SkillVersionDto),
         (status = 400, description = "Archive verification or checksum failed", body = ErrorBody),
         (status = 401, description = "Unauthorized", body = ErrorBody),
-        (status = 409, description = "Idempotency or state conflict", body = ErrorBody)
+        (status = 409, description = "Idempotency, state, or pending share request conflict", body = ErrorBody)
     )
 )]
 pub async fn v1_skill_upload_finalize(
@@ -640,6 +754,10 @@ pub async fn v1_skill_upload_finalize(
         ));
     };
 
+    if has_pending_version(&state.db, &skill_id).await? {
+        return Err(review_pending());
+    }
+
     // Guard in-memory archive decryption + verification with semaphore to prevent concurrent OOM.
     let permit = state
         .archive_validation_permits
@@ -716,32 +834,110 @@ pub async fn v1_skill_upload_finalize(
         .await
         .map_err(|_| ApiError::internal("store finalized skill ciphertext"))?;
 
+    let resp = SkillVersionDto {
+        id: version_id,
+        skill_id,
+        bundle_digest: verified.manifest.bundle_digest,
+        archive_sha256: verified.archive_sha256,
+        compressed_bytes: verified.compressed_bytes as u64,
+        manifest: manifest_val,
+        release_notes: req.release_notes,
+        status: ApiSkillVersionStatus::Pending,
+        rejection_reason: None,
+        created_at: now_iso,
+    };
+    let request = ShareRequest {
+        upload_id: &upload_id,
+        bundle_name: &bundle_name,
+        blob_sha: &final_blob_sha,
+        manifest_json: &manifest_json,
+        wrapped_key_json: &final_wrapped_json,
+        idempotency: idem_key
+            .as_deref()
+            .map(|key| (route.as_str(), key, req_hash.as_str())),
+        version: &resp,
+    };
+    if let Err(err) = commit_share_request(&state, &auth.user_id, now_unix, request).await {
+        // Nothing refers to the new ciphertext when the request was not recorded.
+        let _ = state.blobs.delete_ciphertext(&final_blob_sha).await;
+        return Err(err);
+    }
+
+    // Clean up temporary encrypted upload blob now that finalized ciphertext is committed.
+    if temp_blob_sha != final_blob_sha {
+        let _ = state.blobs.delete_ciphertext(&temp_blob_sha).await;
+    }
+
+    Ok((StatusCode::OK, Json(resp)))
+}
+
+struct ShareRequest<'a> {
+    upload_id: &'a str,
+    bundle_name: &'a str,
+    blob_sha: &'a str,
+    manifest_json: &'a str,
+    wrapped_key_json: &'a str,
+    /// Route, key, and request hash.
+    idempotency: Option<(&'a str, &'a str, &'a str)>,
+    version: &'a SkillVersionDto,
+}
+
+/// Stores a finalized upload as a pending version: skill, version, history, audit log and the
+/// idempotent response commit together.
+async fn commit_share_request(
+    state: &AppState,
+    user_id: &str,
+    now_unix: i64,
+    request: ShareRequest<'_>,
+) -> Result<(), ApiError> {
+    let version = request.version;
+    let skill_id = version.skill_id.as_str();
     let mut tx = state
         .db
         .begin()
         .await
         .map_err(|_| ApiError::internal("begin finalize tx"))?;
 
+    // Claiming the upload first takes the write lock, so the checks below hold until commit.
+    let finalized_upload = sqlx::query(
+        r#"UPDATE skill_uploads
+           SET status = 'FINALIZED', temp_blob_sha256 = NULL, temp_wrapped_key_json = NULL
+           WHERE id = ? AND status = 'UPLOADED'"#,
+    )
+    .bind(request.upload_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("mark upload finalized"))?;
+    if finalized_upload.rows_affected() == 0 {
+        return Err(ApiError::conflict(
+            "upload_already_closed",
+            "Upload was already finalized concurrently",
+        ));
+    }
+
     // Upsert skills table (verify ownership if skill already exists)
     let existing_skill = sqlx::query_as::<_, (String,)>(
         "SELECT owner_id FROM skills WHERE id = ? AND deleted_at IS NULL",
     )
-    .bind(&skill_id)
+    .bind(skill_id)
     .fetch_optional(&mut *tx)
     .await
     .map_err(|_| ApiError::internal("check skill in finalize"))?;
 
     match existing_skill {
         Some((existing_owner,)) => {
-            if existing_owner != auth.user_id {
+            if existing_owner != user_id {
                 return Err(ApiError::forbidden(
                     "not_skill_owner",
                     "Only the skill owner can publish a new version",
                 ));
             }
+            if has_pending_version(&mut *tx, skill_id).await? {
+                return Err(review_pending());
+            }
             // A new version invalidates admin owner/delete decisions made on the older state.
             sqlx::query("UPDATE skills SET version = version + 1 WHERE id = ?")
-                .bind(&skill_id)
+                .bind(skill_id)
                 .execute(&mut *tx)
                 .await
                 .map_err(|_| ApiError::internal("bump skill version"))?;
@@ -751,10 +947,10 @@ pub async fn v1_skill_upload_finalize(
                 r#"INSERT INTO skills (id, owner_id, name, visibility, status, created_at)
                    VALUES (?, ?, ?, 'org', 'ACTIVE', ?)"#,
             )
-            .bind(&skill_id)
-            .bind(&auth.user_id)
-            .bind(&bundle_name)
-            .bind(&now_iso)
+            .bind(skill_id)
+            .bind(user_id)
+            .bind(request.bundle_name)
+            .bind(&version.created_at)
             .execute(&mut *tx)
             .await;
             if let Err(err) = insert_skill {
@@ -772,80 +968,67 @@ pub async fn v1_skill_upload_finalize(
     sqlx::query(
         r#"INSERT INTO skill_versions
            (id, skill_id, bundle_digest, archive_sha256, blob_sha256, compressed_bytes,
-            manifest_json, wrapped_key_json, release_notes, status, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?)"#,
+            manifest_json, wrapped_key_json, release_notes, status, published_by, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)"#,
     )
-    .bind(&version_id)
-    .bind(&skill_id)
-    .bind(&verified.manifest.bundle_digest)
-    .bind(&verified.archive_sha256)
-    .bind(&final_blob_sha)
-    .bind(verified.compressed_bytes as i64)
-    .bind(&manifest_json)
-    .bind(&final_wrapped_json)
-    .bind(&req.release_notes)
-    .bind(&now_iso)
+    .bind(&version.id)
+    .bind(skill_id)
+    .bind(&version.bundle_digest)
+    .bind(&version.archive_sha256)
+    .bind(request.blob_sha)
+    .bind(version.compressed_bytes as i64)
+    .bind(request.manifest_json)
+    .bind(request.wrapped_key_json)
+    .bind(&version.release_notes)
+    .bind(user_id)
+    .bind(&version.created_at)
     .execute(&mut *tx)
     .await
     .map_err(|_| ApiError::internal("insert skill_version"))?;
 
-    let finalized_upload = sqlx::query(
-        r#"UPDATE skill_uploads
-           SET status = 'FINALIZED', temp_blob_sha256 = NULL, temp_wrapped_key_json = NULL
-           WHERE id = ? AND status = 'UPLOADED'"#,
+    record_review_tx(
+        &mut tx,
+        now_unix,
+        ReviewEntry {
+            skill_id,
+            version_id: Some(&version.id),
+            action: ReviewAction::Requested,
+            scope: None,
+            reason: None,
+            actor_id: user_id,
+        },
     )
-    .bind(&upload_id)
-    .execute(&mut *tx)
-    .await
-    .map_err(|_| ApiError::internal("mark upload finalized"))?;
-    if finalized_upload.rows_affected() == 0 {
-        return Err(ApiError::conflict(
-            "upload_already_closed",
-            "Upload was already finalized concurrently",
-        ));
-    }
+    .await?;
 
     record_audit_tx(
         &mut tx,
         now_unix,
-        Some(&auth.user_id),
+        Some(user_id),
         "skill.publish",
         "skill_version",
-        Some(&version_id),
+        Some(&version.id),
         None,
         "SUCCESS",
         Some(&json!({
             "skillId": skill_id,
-            "bundleName": bundle_name,
-            "bundleDigest": verified.manifest.bundle_digest,
+            "bundleName": request.bundle_name,
+            "bundleDigest": version.bundle_digest,
         })),
     )
     .await?;
 
-    let resp = SkillVersionDto {
-        id: version_id,
-        skill_id,
-        bundle_digest: verified.manifest.bundle_digest,
-        archive_sha256: verified.archive_sha256,
-        compressed_bytes: verified.compressed_bytes as u64,
-        manifest: manifest_val,
-        release_notes: req.release_notes,
-        status: "ACTIVE".into(),
-        created_at: now_iso,
-    };
-
-    if let Some(ref key) = idem_key {
-        let body_json = serde_json::to_string(&resp).unwrap_or_default();
+    if let Some((route, key, req_hash)) = request.idempotency {
+        let body_json = serde_json::to_string(version).unwrap_or_default();
         let exp = (now_unix + IDEMPOTENCY_TTL_SECONDS).to_string();
         sqlx::query(
             r#"INSERT OR IGNORE INTO idempotency_keys
                (scope_key, route, idempotency_key, request_hash, response_status, response_body_json, expires_at)
                VALUES (?, ?, ?, ?, 200, ?, ?)"#,
         )
-        .bind(&auth.user_id)
-        .bind(&route)
+        .bind(user_id)
+        .bind(route)
         .bind(key)
-        .bind(&req_hash)
+        .bind(req_hash)
         .bind(&body_json)
         .bind(&exp)
         .execute(&mut *tx)
@@ -855,14 +1038,122 @@ pub async fn v1_skill_upload_finalize(
 
     tx.commit()
         .await
-        .map_err(|_| ApiError::internal("commit finalize"))?;
+        .map_err(|_| ApiError::internal("commit finalize"))
+}
 
-    // Clean up temporary encrypted upload blob now that finalized ciphertext is committed.
-    if temp_blob_sha != final_blob_sha {
-        let _ = state.blobs.delete_ciphertext(&temp_blob_sha).await;
+/// Cancels the caller's own pending share request.
+#[utoipa::path(
+    post,
+    path = "/v1/adehone/skills/{id}/versions/{version_id}/withdraw",
+    tag = "adehone-sharing",
+    params(
+        ("id" = String, Path, description = "Skill package ID"),
+        ("version_id" = String, Path, description = "Skill version ID")
+    ),
+    responses(
+        (status = 200, description = "Share request withdrawn", body = SkillVersionDto),
+        (status = 401, description = "Unauthorized", body = ErrorBody),
+        (status = 403, description = "Not skill owner", body = ErrorBody),
+        (status = 404, description = "Skill or version not found", body = ErrorBody),
+        (status = 409, description = "The version is not pending", body = ErrorBody)
+    )
+)]
+pub async fn v1_skill_version_withdraw(
+    State(state): State<Arc<AppState>>,
+    auth: AppAuth,
+    Path((skill_id, version_id)): Path<(String, String)>,
+) -> Result<Json<SkillVersionDto>, ApiError> {
+    let now_unix = state.clock.now_unix();
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("begin withdraw tx"))?;
+    // Writing first takes the write lock, so an administrator cannot decide in between.
+    sqlx::query("UPDATE skill_versions SET version = version WHERE id = ? AND skill_id = ?")
+        .bind(&version_id)
+        .bind(&skill_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("lock withdrawn version"))?;
+    let current = sqlx::query_as::<_, (String, String)>(
+        r#"SELECT v.status, s.owner_id FROM skill_versions v
+           JOIN skills s ON s.id = v.skill_id
+           WHERE v.id = ? AND v.skill_id = ? AND s.deleted_at IS NULL"#,
+    )
+    .bind(&version_id)
+    .bind(&skill_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("lookup withdrawn version"))?;
+    let Some((status, owner_id)) = current else {
+        return Err(ApiError::not_found());
+    };
+    let status = version_status(&status)?;
+    if owner_id != auth.user_id {
+        return Err(match status {
+            ApiSkillVersionStatus::Active | ApiSkillVersionStatus::Blocked => ApiError::forbidden(
+                "not_skill_owner",
+                "Only the skill owner can withdraw a share request",
+            ),
+            _ => ApiError::not_found(),
+        });
+    }
+    if status != ApiSkillVersionStatus::Pending {
+        return Err(ApiError::conflict(
+            "invalid_status_transition",
+            "Skill version is not PENDING",
+        ));
     }
 
-    Ok((StatusCode::OK, Json(resp)))
+    sqlx::query(
+        "UPDATE skill_versions SET status = 'WITHDRAWN', closed_at = ?, version = version + 1 WHERE id = ?",
+    )
+    .bind(format_unix_utc(now_unix))
+    .bind(&version_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("withdraw version"))?;
+    sqlx::query("UPDATE skills SET version = version + 1 WHERE id = ?")
+        .bind(&skill_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("bump skill version"))?;
+    record_review_tx(
+        &mut tx,
+        now_unix,
+        ReviewEntry {
+            skill_id: &skill_id,
+            version_id: Some(&version_id),
+            action: ReviewAction::Withdrawn,
+            scope: None,
+            reason: None,
+            actor_id: &auth.user_id,
+        },
+    )
+    .await?;
+    record_audit_tx(
+        &mut tx,
+        now_unix,
+        Some(&auth.user_id),
+        "skill.version_withdraw",
+        "skill_version",
+        Some(&version_id),
+        None,
+        "SUCCESS",
+        Some(&json!({ "skillId": skill_id })),
+    )
+    .await?;
+    let withdrawn = sqlx::query_as::<_, VersionRow>(&format!("{VERSION_SELECT} WHERE id = ?"))
+        .bind(&version_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("read withdrawn version"))?
+        .into_dto(true)?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("commit withdraw"))?;
+    Ok(Json(withdrawn))
 }
 
 /// Downloads the encrypted skill archive ciphertext (`application/octet-stream`).
@@ -877,17 +1168,17 @@ pub async fn v1_skill_upload_finalize(
     responses(
         (status = 200, description = "Encrypted skill archive ciphertext"),
         (status = 401, description = "Unauthorized", body = ErrorBody),
-        (status = 403, description = "Skill version is blocked", body = ErrorBody),
+        (status = 403, description = "Skill version is blocked, or the owner asked for an unapproved version", body = ErrorBody),
         (status = 404, description = "Skill or version not found", body = ErrorBody)
     )
 )]
 pub async fn v1_skill_version_content(
     State(state): State<Arc<AppState>>,
-    _auth: AppAuth,
+    auth: AppAuth,
     Path((skill_id, version_id)): Path<(String, String)>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let row = sqlx::query_as::<_, (String, String)>(
-        r#"SELECT v.blob_sha256, v.status
+    let row = sqlx::query_as::<_, (String, String, String)>(
+        r#"SELECT v.blob_sha256, v.status, s.owner_id
            FROM skill_versions v
            JOIN skills s ON s.id = v.skill_id
            WHERE v.skill_id = ? AND v.id = ? AND s.deleted_at IS NULL"#,
@@ -898,15 +1189,10 @@ pub async fn v1_skill_version_content(
     .await
     .map_err(|_| ApiError::internal("skill version content lookup"))?;
 
-    let Some((blob_sha256, status)) = row else {
+    let Some((blob_sha256, status, owner_id)) = row else {
         return Err(ApiError::not_found());
     };
-    if status != "ACTIVE" {
-        return Err(ApiError::forbidden(
-            "version_blocked",
-            "This skill version has been blocked by an administrator",
-        ));
-    }
+    require_distributable(&status, owner_id == auth.user_id)?;
 
     let ciphertext = state
         .blobs
@@ -942,7 +1228,7 @@ pub async fn v1_skill_version_content(
     responses(
         (status = 200, description = "Device-bound HPKE sealed content key", body = HpkeKeyDeliveryResponse),
         (status = 401, description = "Unauthorized or revoked user/device", body = ErrorBody),
-        (status = 403, description = "Skill version is blocked", body = ErrorBody),
+        (status = 403, description = "Skill version is blocked, or the owner asked for an unapproved version", body = ErrorBody),
         (status = 404, description = "Skill or version not found", body = ErrorBody)
     )
 )]
@@ -951,8 +1237,8 @@ pub async fn v1_skill_version_key(
     auth: AppAuth,
     Path((skill_id, version_id)): Path<(String, String)>,
 ) -> Result<Json<HpkeKeyDeliveryResponse>, ApiError> {
-    let row = sqlx::query_as::<_, (String, String)>(
-        r#"SELECT v.wrapped_key_json, v.status
+    let row = sqlx::query_as::<_, (String, String, String)>(
+        r#"SELECT v.wrapped_key_json, v.status, s.owner_id
            FROM skill_versions v
            JOIN skills s ON s.id = v.skill_id
            WHERE v.skill_id = ? AND v.id = ? AND s.deleted_at IS NULL"#,
@@ -963,15 +1249,10 @@ pub async fn v1_skill_version_key(
     .await
     .map_err(|_| ApiError::internal("skill key lookup"))?;
 
-    let Some((wrapped_key_json, status)) = row else {
+    let Some((wrapped_key_json, status, owner_id)) = row else {
         return Err(ApiError::not_found());
     };
-    if status != "ACTIVE" {
-        return Err(ApiError::forbidden(
-            "version_blocked",
-            "This skill version has been blocked by an administrator",
-        ));
-    }
+    require_distributable(&status, owner_id == auth.user_id)?;
 
     let (pub_b64,): (String,) =
         sqlx::query_as("SELECT public_key_b64 FROM devices WHERE id = ? AND revoked_at IS NULL")
@@ -1039,8 +1320,9 @@ pub async fn v1_skill_version_key(
     responses(
         (status = 201, description = "Share link created", body = SkillShareSummaryDto),
         (status = 401, description = "Unauthorized", body = ErrorBody),
-        (status = 403, description = "Not skill owner", body = ErrorBody),
-        (status = 404, description = "Skill or pinned version not found", body = ErrorBody)
+        (status = 403, description = "Not skill owner, or the pinned version is blocked or unapproved", body = ErrorBody),
+        (status = 404, description = "Skill or pinned version not found", body = ErrorBody),
+        (status = 409, description = "No version has been approved yet, or idempotency conflict", body = ErrorBody)
     )
 )]
 pub async fn v1_skill_share_create(
@@ -1087,9 +1369,17 @@ pub async fn v1_skill_share_create(
         return Err(ApiError::not_found());
     };
     if owner_id != auth.user_id {
-        return Err(ApiError::forbidden(
-            "not_skill_owner",
+        return Err(not_owner_error(
+            &mut tx,
+            &skill_id,
             "Only the skill owner can create share links",
+        )
+        .await);
+    }
+    if !has_approved_version(&mut *tx, &skill_id).await? {
+        return Err(ApiError::conflict(
+            "skill_not_approved",
+            "Share links can be created once a version has been approved",
         ));
     }
 
@@ -1105,12 +1395,7 @@ pub async fn v1_skill_share_create(
         let Some((v_status,)) = ver_row else {
             return Err(ApiError::not_found());
         };
-        if v_status != "ACTIVE" {
-            return Err(ApiError::forbidden(
-                "version_blocked",
-                "Cannot pin a share link to a blocked version",
-            ));
-        }
+        require_distributable(&v_status, true)?;
     }
 
     let share_id = generate_prefixed_id("shr");
@@ -1247,63 +1532,32 @@ pub async fn v1_skill_share_resolve(
         }
     }
 
-    #[allow(clippy::type_complexity)]
-    let ver_row: Option<(
-        String,
-        String,
-        String,
-        i64,
-        String,
-        Option<String>,
-        String,
-        String,
-    )> = if let Some(ref pinned) = pinned_version_id {
-        sqlx::query_as(
-            r#"SELECT id, bundle_digest, archive_sha256, compressed_bytes, manifest_json,
-                          release_notes, status, created_at
-                   FROM skill_versions
-                   WHERE id = ? AND skill_id = ?"#,
-        )
-        .bind(pinned)
-        .bind(&skill_id)
-        .fetch_optional(&state.db)
-        .await
-        .map_err(|_| ApiError::internal("resolve pinned version"))?
+    let ver_row = if let Some(ref pinned) = pinned_version_id {
+        sqlx::query_as::<_, VersionRow>(&format!("{VERSION_SELECT} WHERE id = ? AND skill_id = ?"))
+            .bind(pinned)
+            .bind(&skill_id)
+            .fetch_optional(&state.db)
+            .await
+            .map_err(|_| ApiError::internal("resolve pinned version"))?
     } else {
-        sqlx::query_as(
-            r#"SELECT id, bundle_digest, archive_sha256, compressed_bytes, manifest_json,
-                          release_notes, status, created_at
-                   FROM skill_versions
-                   WHERE skill_id = ? AND status = 'ACTIVE'
-                   ORDER BY created_at DESC, id DESC
-                   LIMIT 1"#,
-        )
+        sqlx::query_as::<_, VersionRow>(&format!(
+            r#"{VERSION_SELECT}
+               WHERE skill_id = ? AND status = 'ACTIVE'
+               ORDER BY created_at DESC, id DESC
+               LIMIT 1"#
+        ))
         .bind(&skill_id)
         .fetch_optional(&state.db)
         .await
         .map_err(|_| ApiError::internal("resolve latest version"))?
     };
 
-    let Some((
-        ver_id,
-        bundle_digest,
-        archive_sha256,
-        compressed_bytes,
-        manifest_json,
-        release_notes,
-        ver_status,
-        ver_created_at,
-    )) = ver_row
-    else {
+    let Some(ver_row) = ver_row else {
         return Err(ApiError::not_found());
     };
-
-    if ver_status != "ACTIVE" {
-        return Err(ApiError::forbidden(
-            "version_blocked",
-            "Target skill version has been blocked by an administrator",
-        ));
-    }
+    // A link never reveals a version that was not approved.
+    require_distributable(&ver_row.status, false)?;
+    let version = ver_row.into_dto(false)?;
 
     let share = SkillShareSummaryDto {
         id,
@@ -1319,19 +1573,9 @@ pub async fn v1_skill_share_resolve(
 
     Ok(Json(SkillShareResolveResponse {
         share,
-        skill_id: skill_id.clone(),
+        skill_id,
         skill_name,
-        version: SkillVersionDto {
-            id: ver_id,
-            skill_id,
-            bundle_digest,
-            archive_sha256,
-            compressed_bytes: compressed_bytes.max(0) as u64,
-            manifest: serde_json::from_str(&manifest_json).unwrap_or(Value::Null),
-            release_notes,
-            status: ver_status,
-            created_at: ver_created_at,
-        },
+        version,
     }))
 }
 
@@ -1444,10 +1688,12 @@ pub async fn v1_skill_delete(
         return Err(ApiError::not_found());
     };
     if owner_id != auth.user_id {
-        return Err(ApiError::forbidden(
-            "not_skill_owner",
+        return Err(not_owner_error(
+            &mut tx,
+            &skill_id,
             "Only the skill owner can delete this skill",
-        ));
+        )
+        .await);
     }
 
     sqlx::query(
@@ -1466,6 +1712,16 @@ pub async fn v1_skill_delete(
         .await
         .map_err(|_| ApiError::internal("revoke shares on skill delete"))?;
 
+    let withdrawn = record_skill_deletion_tx(
+        &mut tx,
+        now_unix,
+        &skill_id,
+        &auth.user_id,
+        ReviewAction::OwnerDeleted,
+        None,
+    )
+    .await?;
+
     record_audit_tx(
         &mut tx,
         now_unix,
@@ -1475,7 +1731,9 @@ pub async fn v1_skill_delete(
         Some(&skill_id),
         None,
         "SUCCESS",
-        None,
+        withdrawn
+            .map(|version_id| json!({ "withdrawnVersionId": version_id }))
+            .as_ref(),
     )
     .await?;
 

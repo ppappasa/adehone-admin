@@ -20,7 +20,7 @@
           {
             "name": "targetType",
             "in": "query",
-            "description": "Limit to one target type",
+            "description": "Limit to one target type; all readable types when omitted",
             "required": false,
             "schema": {
               "allOf": [
@@ -34,7 +34,7 @@
           {
             "name": "action",
             "in": "query",
-            "description": "Limit to one decision; REQUESTED and RESUBMITTED are rejected",
+            "description": "Limit to one decision; applicants' and publishers' own steps are rejected",
             "required": false,
             "schema": {
               "allOf": [
@@ -48,7 +48,7 @@
           {
             "name": "q",
             "in": "query",
-            "description": "Target login ID or name contains this text",
+            "description": "User login ID or name, or skill bundle name, contains this text",
             "required": false,
             "schema": {
               "type": "string",
@@ -184,8 +184,8 @@
         "tags": [
           "admin-approvals"
         ],
-        "summary": "Deletes one target's whole decision history. A rejected signup is removed together with its",
-        "description": "application data. Irreversible; `audit_logs` is kept.",
+        "summary": "Deletes one target's whole decision history. A rejected signup, and a skill that never had an",
+        "description": "approved version, are removed together with their data; rejected and withdrawn versions of\nother skills are removed too. Irreversible; `audit_logs` is kept.",
         "operationId": "admin_approvals_history_delete",
         "parameters": [
           {
@@ -253,6 +253,79 @@
           },
           "409": {
             "description": "Pending request or version conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/approvals/skills": {
+      "get": {
+        "tags": [
+          "admin-approvals"
+        ],
+        "summary": "Lists share requests waiting for a decision, newest first.",
+        "operationId": "admin_approvals_skills",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Bundle name or owner login ID contains this text",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`nextCursor` of the previous page",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Pending share requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSkillReviewListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin login required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin or SkillAdmin",
             "content": {
               "application/json": {
                 "schema": {
@@ -1101,6 +1174,107 @@
         }
       }
     },
+    "/admin/api/skills/{id}/versions/{version_id}/approve": {
+      "post": {
+        "tags": [
+          "admin-skills"
+        ],
+        "summary": "Approves a pending share request, which shares the version.",
+        "operationId": "admin_skill_version_approve",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Skill package ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "Skill version ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminSkillApproveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Version approved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSkillDetailResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unsupported scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin login required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden or CSRF failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Skill or version not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict, not pending, or owner not ACTIVE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/api/skills/{id}/versions/{version_id}/block": {
       "post": {
         "tags": [
@@ -1291,6 +1465,107 @@
           },
           "404": {
             "description": "Skill, version, or file not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/skills/{id}/versions/{version_id}/reject": {
+      "post": {
+        "tags": [
+          "admin-skills"
+        ],
+        "summary": "Rejects a pending share request with a reason the owner can read.",
+        "operationId": "admin_skill_version_reject",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Skill package ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "Skill version ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminStateTransitionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Version rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSkillDetailResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing reason",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin login required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden or CSRF failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Skill or version not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict or not pending",
             "content": {
               "application/json": {
                 "schema": {
@@ -3073,8 +3348,41 @@
         "tags": [
           "adehone-sharing"
         ],
-        "summary": "Lists and searches organization skills visible to authenticated active users.",
+        "summary": "Lists and searches skills with an approved version. `mine=true` lists the caller's own skills",
+        "description": "in any review state.",
         "operationId": "v1_skills_list",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Case-insensitive bundle name search",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "mine",
+            "in": "query",
+            "description": "Only the caller's skills, including unapproved ones",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from `nextCursor`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Paginated skill catalog",
@@ -3158,7 +3466,7 @@
             }
           },
           "409": {
-            "description": "Skill name taken or idempotency conflict",
+            "description": "Skill name taken, a share request already pending, or idempotency conflict",
             "content": {
               "application/json": {
                 "schema": {
@@ -3254,7 +3562,7 @@
           "adehone-sharing"
         ],
         "summary": "Re-verifies the uploaded Orca bundle completely in memory (bounded by concurrency semaphore),",
-        "description": "re-encrypts under a fresh version content key, commits metadata + audit log, and deletes the temp blob.",
+        "description": "re-encrypts under a fresh version content key, and commits it as a `PENDING` share request with\nits history and audit log. Nobody receives the version until an administrator approves it.",
         "operationId": "v1_skill_upload_finalize",
         "parameters": [
           {
@@ -3279,7 +3587,7 @@
         },
         "responses": {
           "200": {
-            "description": "Skill version finalized",
+            "description": "Skill version stored and waiting for approval",
             "content": {
               "application/json": {
                 "schema": {
@@ -3309,7 +3617,7 @@
             }
           },
           "409": {
-            "description": "Idempotency or state conflict",
+            "description": "Idempotency, state, or pending share request conflict",
             "content": {
               "application/json": {
                 "schema": {
@@ -3466,7 +3774,7 @@
             }
           },
           "403": {
-            "description": "Not skill owner",
+            "description": "Not skill owner, or the pinned version is blocked or unapproved",
             "content": {
               "application/json": {
                 "schema": {
@@ -3477,6 +3785,16 @@
           },
           "404": {
             "description": "Skill or pinned version not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No version has been approved yet, or idempotency conflict",
             "content": {
               "application/json": {
                 "schema": {
@@ -3530,7 +3848,7 @@
             }
           },
           "403": {
-            "description": "Skill version is blocked",
+            "description": "Skill version is blocked, or the owner asked for an unapproved version",
             "content": {
               "application/json": {
                 "schema": {
@@ -3602,7 +3920,7 @@
             }
           },
           "403": {
-            "description": "Skill version is blocked",
+            "description": "Skill version is blocked, or the owner asked for an unapproved version",
             "content": {
               "application/json": {
                 "schema": {
@@ -3613,6 +3931,87 @@
           },
           "404": {
             "description": "Skill or version not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/adehone/skills/{id}/versions/{version_id}/withdraw": {
+      "post": {
+        "tags": [
+          "adehone-sharing"
+        ],
+        "summary": "Cancels the caller's own pending share request.",
+        "operationId": "v1_skill_version_withdraw",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Skill package ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "Skill version ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Share request withdrawn",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillVersionDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not skill owner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Skill or version not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The version is not pending",
             "content": {
               "application/json": {
                 "schema": {
@@ -3833,6 +4232,27 @@
           }
         }
       },
+      "AdminSkillApproveRequest": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "scope": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ApiSkillScope"
+              }
+            ],
+            "nullable": true
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Optimistic lock value of the version."
+          }
+        }
+      },
       "AdminSkillDetailResponse": {
         "type": "object",
         "required": [
@@ -3904,7 +4324,8 @@
           "path",
           "size",
           "executable",
-          "classification"
+          "classification",
+          "sha256"
         ],
         "properties": {
           "classification": {
@@ -3916,6 +4337,10 @@
           },
           "path": {
             "type": "string"
+          },
+          "sha256": {
+            "type": "string",
+            "description": "Content digest, used to tell which files changed between versions."
           },
           "size": {
             "type": "integer",
@@ -3956,6 +4381,82 @@
           "version": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "AdminSkillReviewItemDto": {
+        "type": "object",
+        "description": "One share request waiting for a decision.",
+        "required": [
+          "skillId",
+          "skillName",
+          "versionId",
+          "version",
+          "ownerId",
+          "ownerLoginId",
+          "ownerName",
+          "ownerStatus",
+          "requestKind",
+          "hasScripts",
+          "requestedAt"
+        ],
+        "properties": {
+          "hasScripts": {
+            "type": "boolean"
+          },
+          "ownerId": {
+            "type": "string"
+          },
+          "ownerLoginId": {
+            "type": "string"
+          },
+          "ownerName": {
+            "type": "string"
+          },
+          "ownerStatus": {
+            "$ref": "#/components/schemas/ApiUserStatus"
+          },
+          "releaseNotes": {
+            "type": "string",
+            "nullable": true
+          },
+          "requestKind": {
+            "$ref": "#/components/schemas/ApiSkillRequestKind"
+          },
+          "requestedAt": {
+            "type": "string"
+          },
+          "skillId": {
+            "type": "string"
+          },
+          "skillName": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Optimistic lock value of the version, required to decide it."
+          },
+          "versionId": {
+            "type": "string"
+          }
+        }
+      },
+      "AdminSkillReviewListResponse": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminSkillReviewItemDto"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
           }
         }
       },
@@ -4042,10 +4543,17 @@
           "status",
           "version",
           "versionCount",
+          "pendingVersionCount",
+          "approvedVersionCount",
           "blockedVersionCount",
           "createdAt"
         ],
         "properties": {
+          "approvedVersionCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Versions that were approved, whether or not they are blocked now."
+          },
           "blockedVersionCount": {
             "type": "integer",
             "format": "int64"
@@ -4074,6 +4582,10 @@
           },
           "ownerStatus": {
             "$ref": "#/components/schemas/ApiUserStatus"
+          },
+          "pendingVersionCount": {
+            "type": "integer",
+            "format": "int64"
           },
           "status": {
             "$ref": "#/components/schemas/ApiSkillStatus"
@@ -4127,6 +4639,15 @@
           "id": {
             "type": "string"
           },
+          "publishedByLoginId": {
+            "type": "string",
+            "description": "Who asked for this version to be shared. Absent for deleted accounts.",
+            "nullable": true
+          },
+          "rejectionReason": {
+            "type": "string",
+            "nullable": true
+          },
           "releaseNotes": {
             "type": "string",
             "nullable": true
@@ -4143,7 +4664,7 @@
           "version": {
             "type": "integer",
             "format": "int64",
-            "description": "Optimistic lock counter for block and unblock."
+            "description": "Optimistic lock counter for approval, rejection, block and unblock."
           }
         }
       },
@@ -4411,7 +4932,7 @@
       },
       "ApiApprovalAction": {
         "type": "string",
-        "description": "`REQUESTED` and `RESUBMITTED` are the applicant's own steps and appear only in a target's\ntimeline; the history list holds administrator decisions.",
+        "description": "`REQUESTED`, `RESUBMITTED`, `WITHDRAWN` and `OWNER_DELETED` are the applicant's or publisher's\nown steps and appear only in a target's timeline; the history list holds administrator\ndecisions. Users: `APPROVED`, `REJECTED`, `REVOKED`, `REINSTATED`, `DELETED`. Skills:\n`APPROVED`, `REJECTED`, `BLOCKED`, `UNBLOCKED`, `DELETED`.",
         "enum": [
           "REQUESTED",
           "RESUBMITTED",
@@ -4419,13 +4940,32 @@
           "REJECTED",
           "REVOKED",
           "REINSTATED",
-          "DELETED"
+          "DELETED",
+          "BLOCKED",
+          "UNBLOCKED",
+          "WITHDRAWN",
+          "OWNER_DELETED"
         ]
       },
       "ApiApprovalTargetType": {
         "type": "string",
         "enum": [
-          "user"
+          "user",
+          "skill"
+        ]
+      },
+      "ApiSkillRequestKind": {
+        "type": "string",
+        "enum": [
+          "NEW_SKILL",
+          "NEW_VERSION"
+        ]
+      },
+      "ApiSkillScope": {
+        "type": "string",
+        "description": "Sharing scope chosen at approval. `org` means no scope was designated: every approved user.",
+        "enum": [
+          "org"
         ]
       },
       "ApiSkillShareState": {
@@ -4448,7 +4988,10 @@
       "ApiSkillVersionStatus": {
         "type": "string",
         "enum": [
+          "PENDING",
           "ACTIVE",
+          "REJECTED",
+          "WITHDRAWN",
           "BLOCKED"
         ]
       },
@@ -4485,27 +5028,27 @@
           "targetType",
           "targetId",
           "targetDeleted",
-          "userStatus",
           "version",
           "entries"
         ],
         "properties": {
-          "departmentName": {
-            "type": "string",
-            "nullable": true
-          },
           "entries": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ApprovalHistoryEntryDto"
             }
           },
-          "loginId": {
-            "type": "string",
-            "nullable": true
-          },
           "name": {
             "type": "string",
+            "description": "The user's name (absent once deleted), or the skill's bundle name.",
+            "nullable": true
+          },
+          "skill": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ApprovalSkillTargetDto"
+              }
+            ],
             "nullable": true
           },
           "targetDeleted": {
@@ -4517,8 +5060,13 @@
           "targetType": {
             "$ref": "#/components/schemas/ApiApprovalTargetType"
           },
-          "userStatus": {
-            "$ref": "#/components/schemas/ApiUserStatus"
+          "user": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ApprovalUserTargetDto"
+              }
+            ],
+            "nullable": true
           },
           "version": {
             "type": "integer",
@@ -4555,6 +5103,11 @@
           "reason": {
             "type": "string",
             "nullable": true
+          },
+          "versionId": {
+            "type": "string",
+            "description": "Skills only.",
+            "nullable": true
           }
         }
       },
@@ -4587,26 +5140,39 @@
           "id": {
             "type": "string"
           },
+          "publisherLoginId": {
+            "type": "string",
+            "description": "Skills only: who published it. Absent for deleted accounts.",
+            "nullable": true
+          },
           "reason": {
             "type": "string",
             "nullable": true
           },
           "targetDeleted": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "The account or skill has been deleted."
           },
           "targetId": {
             "type": "string"
           },
           "targetLoginId": {
             "type": "string",
+            "description": "Users only.",
             "nullable": true
           },
           "targetName": {
             "type": "string",
+            "description": "The user's name, or the skill's bundle name.",
             "nullable": true
           },
           "targetType": {
             "$ref": "#/components/schemas/ApiApprovalTargetType"
+          },
+          "versionId": {
+            "type": "string",
+            "description": "Skills only: the version decided on. Absent for steps on the whole skill.",
+            "nullable": true
           }
         }
       },
@@ -4628,15 +5194,83 @@
           }
         }
       },
+      "ApprovalSkillTargetDto": {
+        "type": "object",
+        "required": [
+          "status",
+          "versions"
+        ],
+        "properties": {
+          "departmentName": {
+            "type": "string",
+            "nullable": true
+          },
+          "ownerLoginId": {
+            "type": "string",
+            "description": "Current owner. Identity fields are absent for deleted accounts.",
+            "nullable": true
+          },
+          "status": {
+            "$ref": "#/components/schemas/ApiSkillStatus"
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApprovalSkillVersionDto"
+            },
+            "description": "Versions the server still holds, newest first."
+          }
+        }
+      },
+      "ApprovalSkillVersionDto": {
+        "type": "object",
+        "required": [
+          "versionId",
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/ApiSkillVersionStatus"
+          },
+          "versionId": {
+            "type": "string"
+          }
+        }
+      },
       "ApprovalSummaryResponse": {
         "type": "object",
         "description": "Requests waiting for a decision. A field is absent when the caller's roles do not allow\nthat queue.",
         "properties": {
+          "pendingSkills": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "minimum": 0
+          },
           "pendingUsers": {
             "type": "integer",
             "format": "int64",
             "nullable": true,
             "minimum": 0
+          }
+        }
+      },
+      "ApprovalUserTargetDto": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "departmentName": {
+            "type": "string",
+            "nullable": true
+          },
+          "loginId": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "$ref": "#/components/schemas/ApiUserStatus"
           }
         }
       },
@@ -5476,6 +6110,30 @@
           }
         }
       },
+      "SkillRequestDto": {
+        "type": "object",
+        "description": "Where the owner's newest share request stands.",
+        "required": [
+          "versionId",
+          "status",
+          "requestedAt"
+        ],
+        "properties": {
+          "rejectionReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "requestedAt": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ApiSkillVersionStatus"
+          },
+          "versionId": {
+            "type": "string"
+          }
+        }
+      },
       "SkillShareCreateRequest": {
         "type": "object",
         "properties": {
@@ -5569,8 +6227,17 @@
           "id": {
             "type": "string"
           },
+          "latestRequest": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SkillRequestDto"
+              }
+            ],
+            "nullable": true
+          },
           "latestVersionId": {
             "type": "string",
+            "description": "Newest `ACTIVE` version, if any.",
             "nullable": true
           },
           "name": {
@@ -5674,6 +6341,11 @@
             "type": "string"
           },
           "manifest": {},
+          "rejectionReason": {
+            "type": "string",
+            "description": "Why the share request was rejected. Shown to the skill owner only.",
+            "nullable": true
+          },
           "releaseNotes": {
             "type": "string",
             "nullable": true
@@ -5682,7 +6354,7 @@
             "type": "string"
           },
           "status": {
-            "type": "string"
+            "$ref": "#/components/schemas/ApiSkillVersionStatus"
           }
         }
       },

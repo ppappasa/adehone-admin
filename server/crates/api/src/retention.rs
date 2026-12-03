@@ -1,7 +1,5 @@
-//! Retention of rejected and unprocessed requests (`docs/user-approval.md` §9, ADR-0008).
-//!
-//! Only signups that were never approved are covered today. Rejected and withdrawn skill versions
-//! join once skill approval exists.
+//! Retention of rejected and unprocessed requests (`docs/user-approval.md` §9, ADR-0008):
+//! signups that were never approved, and rejected or withdrawn skill versions.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -9,7 +7,7 @@ use std::time::Duration;
 use adehone_domain::format_unix_utc;
 use serde_json::json;
 use sqlx::{Sqlite, Transaction};
-use tracing::{error, info};
+use tracing::{error, info, warn};
 
 use crate::auth_extractors::{load_settings, record_audit_tx};
 use crate::error::ApiError;
@@ -30,9 +28,16 @@ const EXPIRED_SIGNUP: &str = r#"
         ) <= ?1
 "#;
 
+/// A version whose request was rejected or withdrawn long enough ago (`?1` = cutoff). Pending,
+/// approved and blocked versions can never match.
+const EXPIRED_SKILL_VERSION: &str = r#"
+    status IN ('REJECTED', 'WITHDRAWN') AND closed_at <= ?1
+"#;
+
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct RetentionReport {
     pub signups_deleted: usize,
+    pub skill_versions_deleted: usize,
 }
 
 /// Runs a pass at start-up and then every hour for as long as the server lives.
@@ -42,8 +47,9 @@ pub fn spawn(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
         loop {
             timer.tick().await;
             match run_once(&state).await {
-                Ok(report) if report.signups_deleted > 0 => info!(
+                Ok(report) if report != RetentionReport::default() => info!(
                     signups_deleted = report.signups_deleted,
+                    skill_versions_deleted = report.skill_versions_deleted,
                     "retention pass deleted expired requests"
                 ),
                 Ok(_) => {}
@@ -119,7 +125,193 @@ pub async fn run_once(state: &AppState) -> Result<RetentionReport, ApiError> {
             .map_err(|_| ApiError::internal("commit retention delete"))?;
         report.signups_deleted += 1;
     }
+    report.skill_versions_deleted =
+        delete_expired_skill_versions(state, now_unix, &cutoff, settings.retention_days).await?;
     Ok(report)
+}
+
+async fn delete_expired_skill_versions(
+    state: &AppState,
+    now_unix: i64,
+    cutoff: &str,
+    retention_days: u32,
+) -> Result<usize, ApiError> {
+    let candidates: Vec<(String,)> = sqlx::query_as(&format!(
+        "SELECT id FROM skill_versions WHERE {EXPIRED_SKILL_VERSION}"
+    ))
+    .bind(cutoff)
+    .fetch_all(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("find expired skill versions"))?;
+
+    let mut deleted = 0;
+    for (version_id,) in candidates {
+        let mut tx = state
+            .db
+            .begin()
+            .await
+            .map_err(|_| ApiError::internal("begin skill retention tx"))?;
+        let still_expired = sqlx::query(&format!(
+            "UPDATE skill_versions SET version = version WHERE id = ?2 AND {EXPIRED_SKILL_VERSION}"
+        ))
+        .bind(cutoff)
+        .bind(&version_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("recheck expired skill version"))?;
+        if still_expired.rows_affected() == 0 {
+            continue;
+        }
+        let (skill_id, status): (String, String) =
+            sqlx::query_as("SELECT skill_id, status FROM skill_versions WHERE id = ?")
+                .bind(&version_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(|_| ApiError::internal("read expired skill version"))?;
+
+        let mut blobs = purge_skill_version_tx(&mut tx, &version_id).await?;
+        let (remaining,): (i64,) =
+            sqlx::query_as("SELECT COUNT(*) FROM skill_versions WHERE skill_id = ?")
+                .bind(&skill_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(|_| ApiError::internal("count remaining versions"))?;
+        // A skill with nothing left is removed, which frees its name.
+        let scope = if remaining == 0 {
+            blobs.extend(purge_skill_tx(&mut tx, &skill_id).await?);
+            "skill"
+        } else {
+            sqlx::query("UPDATE skills SET version = version + 1 WHERE id = ?")
+                .bind(&skill_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(|_| ApiError::internal("bump skill version"))?;
+            "skill_version"
+        };
+        record_audit_tx(
+            &mut tx,
+            now_unix,
+            None,
+            "approval_history.auto_delete",
+            "skill_version",
+            Some(&version_id),
+            None,
+            "SUCCESS",
+            Some(&json!({
+                "scope": scope,
+                "skillId": skill_id,
+                "status": status,
+                "retentionDays": retention_days,
+            })),
+        )
+        .await?;
+        tx.commit()
+            .await
+            .map_err(|_| ApiError::internal("commit skill retention delete"))?;
+        remove_blobs(state, blobs).await;
+        deleted += 1;
+    }
+    Ok(deleted)
+}
+
+/// Removes a rejected or withdrawn version with its history, wrapped key and upload records.
+/// Returns the ciphertext to remove after commit.
+///
+/// Only unapproved versions may be passed: a share link pinning the version would make the
+/// foreign key fail and the transaction roll back.
+pub(crate) async fn purge_skill_version_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    version_id: &str,
+) -> Result<Vec<String>, ApiError> {
+    let blobs =
+        sqlx::query_as::<_, (String,)>("SELECT blob_sha256 FROM skill_versions WHERE id = ?")
+            .bind(version_id)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(|_| ApiError::internal("read purged ciphertext"))?;
+    for sql in [
+        "DELETE FROM skill_review_history WHERE version_id = ?",
+        // The replayable finalize response repeats the version's manifest.
+        r#"DELETE FROM idempotency_keys WHERE route IN (
+             SELECT 'POST /v1/adehone/skills/uploads/' || id || '/finalize'
+             FROM skill_uploads WHERE version_id = ?)"#,
+        "DELETE FROM skill_uploads WHERE version_id = ? AND status = 'FINALIZED'",
+        "DELETE FROM skill_versions WHERE id = ?",
+    ] {
+        sqlx::query(sql)
+            .bind(version_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| ApiError::internal("purge skill version"))?;
+    }
+    Ok(blobs.into_iter().map(|(sha,)| sha).collect())
+}
+
+/// Removes a skill that never had an approved version, freeing its name. Open upload
+/// reservations are closed so that finalizing one cannot bring the skill back.
+pub(crate) async fn purge_skill_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    skill_id: &str,
+) -> Result<Vec<String>, ApiError> {
+    let versions =
+        sqlx::query_as::<_, (String,)>("SELECT id FROM skill_versions WHERE skill_id = ?")
+            .bind(skill_id)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(|_| ApiError::internal("list purged versions"))?;
+    let mut blobs = Vec::new();
+    for (version_id,) in versions {
+        blobs.extend(purge_skill_version_tx(tx, &version_id).await?);
+    }
+    let staged = sqlx::query_as::<_, (String,)>(
+        r#"SELECT temp_blob_sha256 FROM skill_uploads
+           WHERE skill_id = ? AND temp_blob_sha256 IS NOT NULL"#,
+    )
+    .bind(skill_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(|_| ApiError::internal("list staged uploads"))?;
+    blobs.extend(staged.into_iter().map(|(sha,)| sha));
+    for sql in [
+        r#"UPDATE skill_uploads
+           SET status = 'EXPIRED', temp_blob_sha256 = NULL, temp_wrapped_key_json = NULL
+           WHERE skill_id = ?"#,
+        "DELETE FROM skill_review_history WHERE skill_id = ?",
+        "DELETE FROM skill_shares WHERE skill_id = ?",
+        "DELETE FROM skills WHERE id = ?",
+    ] {
+        sqlx::query(sql)
+            .bind(skill_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| ApiError::internal("purge skill"))?;
+    }
+    Ok(blobs)
+}
+
+/// Deletes ciphertext that a committed purge left unreferenced. A failure leaves an orphaned
+/// file, which is unreadable without its deleted key.
+pub(crate) async fn remove_blobs(state: &AppState, blobs: Vec<String>) {
+    for sha in blobs {
+        let referenced: Result<(bool,), _> = sqlx::query_as(
+            r#"SELECT EXISTS(
+                 SELECT 1 FROM skill_versions WHERE blob_sha256 = ?1
+                 UNION ALL SELECT 1 FROM artifacts WHERE blob_sha256 = ?1 AND deleted_at IS NULL
+                 UNION ALL SELECT 1 FROM skill_uploads WHERE temp_blob_sha256 = ?1)"#,
+        )
+        .bind(&sha)
+        .fetch_one(&state.db)
+        .await;
+        match referenced {
+            Ok((true,)) => {}
+            Ok((false,)) => {
+                if state.blobs.delete_ciphertext(&sha).await.is_err() {
+                    warn!(blob = %sha, "could not delete purged ciphertext");
+                }
+            }
+            Err(_) => warn!(blob = %sha, "could not check purged ciphertext; keeping it"),
+        }
+    }
 }
 
 /// Removes a never-approved signup with all of its application data. The login ID becomes

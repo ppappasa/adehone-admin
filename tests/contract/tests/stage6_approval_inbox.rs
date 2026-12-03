@@ -179,18 +179,23 @@ async fn test_apr_001_pending_summary_counts_roles_and_idle_timeout() {
     }
     let counted: ApprovalSummaryResponse = admin.get(SUMMARY).await.json();
     assert_eq!(counted.pending_users, Some(60));
+    assert_eq!(counted.pending_skills, Some(0));
 
     let user_admin = role_session(&server, &admin, "user.admin", &[ApiAdminRole::UserAdmin]).await;
     let seen: ApprovalSummaryResponse = user_admin.get(SUMMARY).await.json();
     assert_eq!(seen.pending_users, Some(60));
-    for (login, role) in [
-        ("skill.admin", ApiAdminRole::SkillAdmin),
-        ("audit.reader", ApiAdminRole::Auditor),
+    for (login, role, visible) in [
+        (
+            "skill.admin",
+            ApiAdminRole::SkillAdmin,
+            json!({ "pendingSkills": 0 }),
+        ),
+        ("audit.reader", ApiAdminRole::Auditor, json!({})),
     ] {
         let other = role_session(&server, &admin, login, &[role]).await;
         let resp = other.get(SUMMARY).await;
         assert_eq!(resp.status, StatusCode::OK);
-        assert_eq!(resp.json::<Value>(), json!({}), "{login} sees no queue");
+        assert_eq!(resp.json::<Value>(), visible, "{login}");
     }
 
     assert_eq!(
@@ -309,8 +314,10 @@ async fn test_apr_002_decision_history_list_filters_pagination_and_roles() {
     for bad in [
         "?action=REQUESTED",
         "?action=RESUBMITTED",
+        "?action=WITHDRAWN",
+        "?action=OWNER_DELETED",
         "?action=NOPE",
-        "?targetType=skill",
+        "?targetType=bundle",
         "?from=2026-12-01",
         "?cursor=not-a-cursor",
     ] {
@@ -328,8 +335,9 @@ async fn test_apr_002_decision_history_list_filters_pagination_and_roles() {
     }
     let skill_admin =
         role_session(&server, &admin, "skill.admin", &[ApiAdminRole::SkillAdmin]).await;
+    assert!(history(&skill_admin, "").await.items.is_empty());
     assert_error(
-        &skill_admin.get(HISTORY).await,
+        &skill_admin.get(&format!("{HISTORY}?targetType=user")).await,
         StatusCode::FORBIDDEN,
         "forbidden",
     );
@@ -403,25 +411,34 @@ async fn test_apr_003_target_timeline_minimal_identity_and_deleted_accounts() {
     assert_eq!(
         keys,
         [
-            "departmentName",
             "entries",
-            "loginId",
             "name",
             "targetDeleted",
             "targetId",
             "targetType",
-            "userStatus",
+            "user",
             "version",
         ]
     );
+    let mut identity: Vec<&str> = raw["user"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    identity.sort_unstable();
+    assert_eq!(identity, ["departmentName", "loginId", "status"]);
     assert!(!raw.to_string().contains("Secret purpose text"));
 
     let detail: ApprovalHistoryDetailResponse = resp.json();
     use ApiApprovalAction::{Approved, Deleted, Rejected, Requested, Resubmitted};
     let steps: Vec<_> = detail.entries.iter().map(|e| e.action).collect();
     assert_eq!(steps, vec![Requested, Rejected, Resubmitted, Approved]);
-    assert_eq!(detail.user_status, ApiUserStatus::Active);
-    assert_eq!(detail.department_name.as_deref(), Some("Engineering"));
+    assert_eq!(detail.user.as_ref().unwrap().status, ApiUserStatus::Active);
+    assert_eq!(
+        detail.user.as_ref().unwrap().department_name.as_deref(),
+        Some("Engineering")
+    );
     assert_eq!(detail.entries[1].reason.as_deref(), Some("Purpose unclear"));
     assert_eq!(
         detail.entries[1].actor_login_id.as_deref(),
@@ -471,10 +488,10 @@ async fn test_apr_003_target_timeline_minimal_identity_and_deleted_accounts() {
 
     let after: ApprovalHistoryDetailResponse = admin.get(&url).await.json();
     assert!(after.target_deleted);
-    assert_eq!(after.login_id, None);
+    assert_eq!(after.user.as_ref().unwrap().login_id, None);
     assert_eq!(after.name, None);
-    assert_eq!(after.department_name, None);
-    assert_eq!(after.user_status, ApiUserStatus::Deleted);
+    assert_eq!(after.user.as_ref().unwrap().department_name, None);
+    assert_eq!(after.user.as_ref().unwrap().status, ApiUserStatus::Deleted);
     assert_eq!(after.entries.last().unwrap().action, Deleted);
     // The deleted account was the actor of its own signup steps.
     assert_eq!(after.entries[0].actor_login_id, None);

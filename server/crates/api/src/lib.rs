@@ -11,6 +11,7 @@ pub mod keystore;
 pub mod openapi;
 mod pagination;
 pub mod retention;
+mod skill_review;
 pub mod state;
 
 use std::sync::Arc;
@@ -89,6 +90,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route(
             "/v1/adehone/skills/:id/versions/:version_id/key",
             post(skills::v1_skill_version_key),
+        )
+        .route(
+            "/v1/adehone/skills/:id/versions/:version_id/withdraw",
+            post(skills::v1_skill_version_withdraw),
         )
         .route(
             "/v1/adehone/skills/:id/shares",
@@ -210,6 +215,14 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             post(admin_skills::admin_skill_version_unblock),
         )
         .route(
+            "/admin/api/skills/:id/versions/:version_id/approve",
+            post(admin_skills::admin_skill_version_approve),
+        )
+        .route(
+            "/admin/api/skills/:id/versions/:version_id/reject",
+            post(admin_skills::admin_skill_version_reject),
+        )
+        .route(
             "/admin/api/skill-shares",
             get(admin_skills::admin_skill_shares_list),
         )
@@ -221,6 +234,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route(
             "/admin/api/approvals/summary",
             get(approvals::admin_approvals_summary),
+        )
+        .route(
+            "/admin/api/approvals/skills",
+            get(approvals::admin_approvals_skills),
         )
         .route(
             "/admin/api/approvals/history",
