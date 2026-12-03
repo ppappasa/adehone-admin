@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { Lock, RefreshCw } from "lucide-react";
 import type { AdminApiClient, AdminSkillShareDto } from "../lib/api-client";
 import { CONFLICT_MESSAGE, errorMessage, isConflict } from "../lib/admin-errors";
 import { ActionConfirmModal } from "./ActionConfirmModal";
+import { ResizableSplit } from "./ResizableSplit";
 import { ShareTable } from "./ShareTable";
+import { ShareStateInline } from "./StatusIndicator";
 
 export interface ShareLinksPanelProps {
   api: AdminApiClient;
@@ -14,6 +16,7 @@ export interface ShareLinksPanelProps {
 export function ShareLinksPanel({ api, onNotice, onError }: ShareLinksPanelProps) {
   const [shares, setShares] = useState<AdminSkillShareDto[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [selectedShare, setSelectedShare] = useState<AdminSkillShareDto | null>(null);
   const [target, setTarget] = useState<AdminSkillShareDto | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -25,7 +28,11 @@ export function ShareLinksPanel({ api, onNotice, onError }: ShareLinksPanelProps
       try {
         const res = await api.listSkillShares({ cursor });
         if (seq !== requestSeq.current) return;
-        setShares((prev) => (cursor ? [...prev, ...res.items] : res.items));
+        setShares((prev) => {
+          const merged = cursor ? [...prev, ...res.items] : res.items;
+          setSelectedShare((sel) => (sel ? merged.find((item) => item.id === sel.id) ?? null : null));
+          return merged;
+        });
         setNextCursor(res.nextCursor ?? null);
       } catch (e) {
         if (seq === requestSeq.current) onError(errorMessage(e, "공유 링크 조회에 실패했습니다."));
@@ -114,29 +121,116 @@ export function ShareLinksPanel({ api, onNotice, onError }: ShareLinksPanelProps
         </div>
       </div>
 
-      <div className="flex-1 overflow-auto p-6">
-        <ShareTable
-          shares={shares}
-          showSkillName
-          disabled={busy}
-          onRevoke={(share) => {
-            setModalError(null);
-            setTarget(share);
-          }}
-        />
+      <ResizableSplit
+        storageKey="console:inspector-width"
+        ariaLabel="공유 링크 상세 패널 너비 조절"
+        left={
+          <div className="min-w-0 overflow-auto">
+            <ShareTable
+              shares={shares}
+              showSkillName
+              variant="ledger"
+              disabled={busy}
+              selectedShareId={selectedShare?.id}
+              onSelect={setSelectedShare}
+              onRevoke={(share) => {
+                setSelectedShare(share);
+                setModalError(null);
+                setTarget(share);
+              }}
+            />
 
-        {nextCursor && (
-          <div className="mt-4 flex justify-center">
-            <button
-              type="button"
-              onClick={() => void load(nextCursor)}
-              className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3.5 py-1.5 text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
-            >
-              더 보기
-            </button>
+            {nextCursor && (
+              <div className="p-3 text-center">
+                <button
+                  type="button"
+                  onClick={() => void load(nextCursor)}
+                  className="rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3 py-1 text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
+                >
+                  더 보기
+                </button>
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        }
+        right={
+          <aside className="min-h-0 flex-1 overflow-auto border-l border-[var(--border-default)] bg-[var(--surface-subtle)] p-5">
+            {!selectedShare ? (
+              <div className="rounded-[var(--radius-md)] border border-dashed border-[var(--border-default)] bg-[var(--surface-sheet)] p-4 text-[12.5px] text-[var(--text-muted)]">
+                공유 링크 행을 선택하면 상세 정보와 폐기 동작이 표시됩니다.
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div>
+                  <ShareStateInline state={selectedShare.state} />
+                  <h2 className="mt-1.5 inline-flex items-center gap-1.5 break-all font-mono text-[15px] font-bold tracking-[-0.015em] text-[var(--text-primary)]">
+                    <Lock
+                      className="h-3.5 w-3.5 shrink-0 text-[var(--status-info)]"
+                      strokeWidth={2.1}
+                      aria-hidden="true"
+                    />
+                    <span>{selectedShare.skillName}</span>
+                  </h2>
+                  <p className="mt-0.5 break-all font-mono text-[12px] text-[var(--text-muted)]">
+                    {selectedShare.id}
+                  </p>
+                </div>
+
+                <dl className="grid grid-cols-[76px_minmax(0,1fr)] gap-y-2 border-y border-[var(--border-default)] py-3 text-[12px]">
+                  <dt className="text-[var(--text-muted)]">스킬 ID</dt>
+                  <dd className="break-all font-mono text-[var(--text-secondary)]">
+                    {selectedShare.skillId}
+                  </dd>
+                  <dt className="text-[var(--text-muted)]">고정 버전</dt>
+                  <dd className="break-all font-mono text-[var(--text-primary)]">
+                    {selectedShare.pinnedVersionId ?? "최신"}
+                  </dd>
+                  <dt className="text-[var(--text-muted)]">생성자</dt>
+                  <dd className="font-mono text-[var(--text-secondary)]">
+                    {selectedShare.createdByLoginId}
+                  </dd>
+                  <dt className="text-[var(--text-muted)]">생성 시각</dt>
+                  <dd className="tabular-nums text-[var(--text-primary)]">
+                    {selectedShare.createdAt}
+                  </dd>
+                  <dt className="text-[var(--text-muted)]">만료 시각</dt>
+                  <dd className="tabular-nums text-[var(--text-primary)]">
+                    {selectedShare.expiresAt ?? "없음"}
+                  </dd>
+                  {selectedShare.revokedAt && (
+                    <>
+                      <dt className="text-[var(--text-muted)]">폐기 시각</dt>
+                      <dd className="tabular-nums text-[var(--status-danger)]">
+                        {selectedShare.revokedAt}
+                      </dd>
+                    </>
+                  )}
+                  <dt className="text-[var(--text-muted)]">버전</dt>
+                  <dd className="tabular-nums font-mono text-[var(--text-secondary)]">
+                    v{selectedShare.version}
+                  </dd>
+                </dl>
+
+                {selectedShare.state === "ACTIVE" && (
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        setModalError(null);
+                        setTarget(selectedShare);
+                      }}
+                      className="w-full rounded-[var(--radius-md)] border border-[var(--status-danger)] bg-[var(--status-danger-soft)] px-3.5 py-2 text-[12.5px] font-semibold text-[var(--status-danger)] disabled:opacity-40"
+                    >
+                      공유 링크 폐기
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </aside>
+        }
+      />
 
       {target && (
         <ActionConfirmModal

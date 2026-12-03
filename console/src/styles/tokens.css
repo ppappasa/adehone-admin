@@ -18,6 +18,7 @@
 
   /* Borders */
   --border-default: #dce1e8;
+  --border-strong: #bcc6d4;
   --border-soft: #e9edf2;
 
   /* Typography */
@@ -69,6 +70,7 @@
   --surface-hover: #262c36;
 
   --border-default: #2e3542;
+  --border-strong: #414b5c;
   --border-soft: #252b36;
 
   --text-primary: #eceff4;

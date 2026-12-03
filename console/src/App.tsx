@@ -36,6 +36,7 @@ import {
 } from "./lib/api-client";
 import { isImeComposing } from "./lib/ime";
 import { ActionConfirmModal } from "./components/ActionConfirmModal";
+import { ResizableSplit } from "./components/ResizableSplit";
 import { ShareLinksPanel } from "./components/ShareLinksPanel";
 import { SkillsPanel } from "./components/SkillsPanel";
 import {
@@ -785,21 +786,24 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
                 </div>
               </div>
 
-              <div className="console-split min-h-0 flex-1">
-                <div className="min-w-0 overflow-auto">
+              <ResizableSplit
+                storageKey="console:inspector-width"
+                ariaLabel="승인 대기 상세 패널 너비 조절"
+                left={
+                  <div className="min-w-0 overflow-auto">
                   <table className="w-full border-collapse text-left text-[12.5px]">
                     <thead className="sticky top-0 z-10 border-b border-[var(--border-default)] bg-[var(--surface-subtle)] text-[11.5px] font-semibold text-[var(--text-muted)]">
-                      <tr>
-                        <th className="w-16 min-w-16 whitespace-nowrap px-4 py-2.5">선택</th>
-                        <th className="px-4 py-2.5">아이디</th>
-                        <th className="px-4 py-2.5">이름</th>
-                        <th className="px-4 py-2.5">신청 시각</th>
-                        <th className="px-4 py-2.5 text-right">처리</th>
+                      <tr className="h-[38px]">
+                        <th className="w-16 min-w-16 whitespace-nowrap px-4 py-2">선택</th>
+                        <th className="px-4 py-2">아이디</th>
+                        <th className="px-4 py-2">이름</th>
+                        <th className="px-4 py-2">신청 시각</th>
+                        <th className="px-4 py-2 text-right">처리</th>
                       </tr>
                     </thead>
                     <tbody>
                       {pendingUsers.length === 0 ? (
-                        <tr>
+                        <tr className="border-b border-[var(--border-soft)]">
                           <td
                             colSpan={5}
                             className="px-4 py-10 text-center text-[12.5px] text-[var(--text-muted)]"
@@ -819,7 +823,7 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
                                   .then(setSelectedPendingDetail)
                                   .catch(() => {})
                               }
-                              className={`cursor-pointer border-b border-[var(--border-soft)] last:border-0 ${
+                              className={`h-[44px] cursor-pointer border-b border-[var(--border-soft)] ${
                                 selected ? "ledger-row-selected" : "hover:bg-[var(--surface-hover)]"
                               }`}
                             >
@@ -856,7 +860,7 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
                                 {u.createdAt}
                               </td>
                               <td
-                                className="px-4 py-2.5 text-right"
+                                className="px-4 py-1.5 text-right"
                                 onClick={(e) => e.stopPropagation()}
                               >
                                 <div className="inline-flex gap-1.5">
@@ -888,8 +892,9 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
                     </tbody>
                   </table>
                 </div>
-
-                <aside className="overflow-auto border-l border-[var(--border-default)] bg-[var(--surface-subtle)] p-5">
+                }
+                right={
+                <aside className="min-h-0 flex-1 overflow-auto border-l border-[var(--border-default)] bg-[var(--surface-subtle)] p-5">
                   {!selectedPendingDetail ? (
                     <div className="rounded-[var(--radius-md)] border border-dashed border-[var(--border-default)] bg-[var(--surface-sheet)] p-4 text-[12.5px] text-[var(--text-muted)]">
                       신청 행을 선택하면 신청 목적과 상세 정보를 확인할 수 있습니다.
@@ -957,7 +962,8 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
                     </div>
                   )}
                 </aside>
-              </div>
+                }
+              />
             </section>
           )}
 
@@ -1047,21 +1053,24 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
                 </button>
               </div>
 
-              <div className="console-split min-h-0 flex-1">
-                <div className="min-w-0 overflow-auto">
+              <ResizableSplit
+                storageKey="console:inspector-width"
+                ariaLabel="사용자 상세 패널 너비 조절"
+                left={
+                  <div className="min-w-0 overflow-auto">
                   <table className="w-full border-collapse text-left text-[12.5px]">
                     <thead className="sticky top-0 z-10 border-b border-[var(--border-default)] bg-[var(--surface-subtle)] text-[11.5px] font-semibold text-[var(--text-muted)]">
-                      <tr>
-                        <th className="px-4 py-2.5">아이디</th>
-                        <th className="px-4 py-2.5">이름</th>
-                        <th className="px-4 py-2.5">상태</th>
-                        <th className="px-4 py-2.5">역할</th>
-                        <th className="px-4 py-2.5">최근 접속</th>
+                      <tr className="h-[38px]">
+                        <th className="px-4 py-2">아이디</th>
+                        <th className="px-4 py-2">이름</th>
+                        <th className="px-4 py-2">상태</th>
+                        <th className="px-4 py-2">역할</th>
+                        <th className="px-4 py-2">최근 접속</th>
                       </tr>
                     </thead>
                     <tbody>
                       {users.length === 0 ? (
-                        <tr>
+                        <tr className="border-b border-[var(--border-soft)]">
                           <td
                             colSpan={5}
                             className="px-4 py-10 text-center text-[12.5px] text-[var(--text-muted)]"
@@ -1076,7 +1085,7 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
                             <tr
                               key={u.id}
                               onClick={() => void api.getUserDetail(u.id).then(setSelectedUser)}
-                              className={`cursor-pointer border-b border-[var(--border-soft)] last:border-0 ${
+                              className={`h-[44px] cursor-pointer border-b border-[var(--border-soft)] ${
                                 selected ? "ledger-row-selected" : "hover:bg-[var(--surface-hover)]"
                               }`}
                             >
@@ -1105,8 +1114,9 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
                     </tbody>
                   </table>
                 </div>
-
-                <aside className="overflow-auto border-l border-[var(--border-default)] bg-[var(--surface-subtle)] p-5">
+                }
+                right={
+                <aside className="min-h-0 flex-1 overflow-auto border-l border-[var(--border-default)] bg-[var(--surface-subtle)] p-5">
                   {!selectedUser ? (
                     <div className="rounded-[var(--radius-md)] border border-dashed border-[var(--border-default)] bg-[var(--surface-sheet)] p-4 text-[12.5px] text-[var(--text-muted)]">
                       목록에서 사용자를 선택하면 상세 정보와 통제 동작이 표시됩니다.
@@ -1272,7 +1282,8 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
                     </div>
                   )}
                 </aside>
-              </div>
+                }
+              />
             </section>
           )}
 
@@ -1449,21 +1460,24 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
                 </button>
               </div>
 
-              <div className="console-split min-h-0 flex-1">
-                <div className="min-w-0 overflow-auto">
-                  <table className="w-full border-collapse text-left text-[12px]">
+              <ResizableSplit
+                storageKey="console:inspector-width"
+                ariaLabel="감사 로그 상세 패널 너비 조절"
+                left={
+                  <div className="min-w-0 overflow-auto">
+                  <table className="w-full border-collapse text-left text-[12.5px]">
                     <thead className="sticky top-0 z-10 border-b border-[var(--border-default)] bg-[var(--surface-subtle)] text-[11.5px] font-semibold text-[var(--text-muted)]">
-                      <tr>
-                        <th className="px-4 py-2.5">시각</th>
-                        <th className="px-4 py-2.5">행위</th>
-                        <th className="px-4 py-2.5">행위자</th>
-                        <th className="px-4 py-2.5">대상</th>
-                        <th className="px-4 py-2.5">결과</th>
+                      <tr className="h-[38px]">
+                        <th className="px-4 py-2">시각</th>
+                        <th className="px-4 py-2">행위</th>
+                        <th className="px-4 py-2">행위자</th>
+                        <th className="px-4 py-2">대상</th>
+                        <th className="px-4 py-2">결과</th>
                       </tr>
                     </thead>
                     <tbody>
                       {auditLogs.length === 0 ? (
-                        <tr>
+                        <tr className="border-b border-[var(--border-soft)]">
                           <td
                             colSpan={5}
                             className="px-4 py-10 text-center text-[12.5px] text-[var(--text-muted)]"
@@ -1478,7 +1492,7 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
                             <tr
                               key={log.id}
                               onClick={() => setSelectedAudit(log)}
-                              className={`cursor-pointer border-b border-[var(--border-soft)] last:border-0 ${
+                              className={`h-[44px] cursor-pointer border-b border-[var(--border-soft)] ${
                                 selected ? "ledger-row-selected" : "hover:bg-[var(--surface-hover)]"
                               }`}
                             >
@@ -1507,8 +1521,9 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
                     </tbody>
                   </table>
                 </div>
-
-                <aside className="overflow-auto border-l border-[var(--border-default)] bg-[var(--surface-subtle)] p-5">
+                }
+                right={
+                <aside className="min-h-0 flex-1 overflow-auto border-l border-[var(--border-default)] bg-[var(--surface-subtle)] p-5">
                   {!selectedAudit ? (
                     <div className="rounded-[var(--radius-md)] border border-dashed border-[var(--border-default)] bg-[var(--surface-sheet)] p-4 text-[12.5px] text-[var(--text-muted)]">
                       감사 행을 선택하면 상세 내역이 표시됩니다. 비밀번호와 토큰 원문은 기록하지 않습니다.
@@ -1548,7 +1563,8 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
                     </div>
                   )}
                 </aside>
-              </div>
+                }
+              />
             </section>
           )}
         </main>

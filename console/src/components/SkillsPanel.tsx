@@ -19,6 +19,7 @@ import type {
 import { CONFLICT_MESSAGE, errorMessage, isConflict } from "../lib/admin-errors";
 import { isImeComposing } from "../lib/ime";
 import { ActionConfirmModal } from "./ActionConfirmModal";
+import { ResizableSplit } from "./ResizableSplit";
 import { ShareTable } from "./ShareTable";
 import { SkillBundleIcon } from "./StatusIndicator";
 
@@ -335,19 +336,26 @@ export function SkillsPanel({ api, onNotice, onError }: SkillsPanelProps) {
         </div>
       </div>
 
-      <div className="console-split-wide min-h-0 flex-1">
-        <div className="min-w-0 overflow-auto">
+      <ResizableSplit
+        storageKey="console:skills-inspector-width"
+        defaultWidth={480}
+        minWidth={340}
+        maxWidth={780}
+        maxRatio={0.62}
+        ariaLabel="스킬 상세 패널 너비 조절"
+        left={
+          <div className="min-w-0 overflow-auto">
           <table className="w-full border-collapse text-left text-[12.5px]">
             <thead className="sticky top-0 z-10 border-b border-[var(--border-default)] bg-[var(--surface-subtle)] text-[11.5px] font-semibold text-[var(--text-muted)]">
-              <tr>
-                <th className="px-4 py-2.5">이름</th>
-                <th className="px-4 py-2.5">소유자</th>
-                <th className="px-4 py-2.5 text-right">버전</th>
+              <tr className="h-[38px]">
+                <th className="px-4 py-2">이름</th>
+                <th className="px-4 py-2">소유자</th>
+                <th className="px-4 py-2 text-right">버전</th>
               </tr>
             </thead>
             <tbody>
               {skills.length === 0 && (
-                <tr>
+                <tr className="border-b border-[var(--border-soft)]">
                   <td
                     colSpan={3}
                     className="px-4 py-10 text-center text-[12.5px] text-[var(--text-muted)]"
@@ -361,7 +369,8 @@ export function SkillsPanel({ api, onNotice, onError }: SkillsPanelProps) {
                 return (
                   <tr
                     key={s.id}
-                    className={`border-b border-[var(--border-soft)] last:border-0 ${
+                    onClick={() => selectSkill(s.id)}
+                    className={`h-[44px] cursor-pointer border-b border-[var(--border-soft)] ${
                       selected ? "ledger-row-selected" : "hover:bg-[var(--surface-hover)]"
                     }`}
                   >
@@ -373,8 +382,11 @@ export function SkillsPanel({ api, onNotice, onError }: SkillsPanelProps) {
                         />
                         <button
                           type="button"
-                          onClick={() => selectSkill(s.id)}
-                          className="break-all text-left font-mono text-[12.5px] font-medium text-[var(--text-primary)] hover:underline"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            selectSkill(s.id);
+                          }}
+                          className="cursor-pointer break-all text-left font-mono text-[12.5px] font-medium text-[var(--text-primary)]"
                         >
                           {s.name}
                         </button>
@@ -402,7 +414,7 @@ export function SkillsPanel({ api, onNotice, onError }: SkillsPanelProps) {
           </table>
 
           {nextCursor && (
-            <div className="border-t border-[var(--border-soft)] p-3 text-center">
+            <div className="p-3 text-center">
               <button
                 type="button"
                 onClick={() => void loadList(nextCursor)}
@@ -413,8 +425,9 @@ export function SkillsPanel({ api, onNotice, onError }: SkillsPanelProps) {
             </div>
           )}
         </div>
-
-        <aside className="min-w-0 overflow-auto border-l border-[var(--border-default)] bg-[var(--surface-subtle)] p-5">
+        }
+        right={
+        <aside className="min-h-0 min-w-0 flex-1 overflow-auto border-l border-[var(--border-default)] bg-[var(--surface-subtle)] p-5">
           {!detail ? (
             <div className="rounded-[var(--radius-md)] border border-dashed border-[var(--border-default)] bg-[var(--surface-sheet)] p-5 text-[12.5px] text-[var(--text-muted)]">
               목록에서 스킬을 선택하면 버전, 파일, 공유 링크와 평문 감사 뷰어가 표시됩니다.
@@ -647,6 +660,7 @@ export function SkillsPanel({ api, onNotice, onError }: SkillsPanelProps) {
                 </h3>
                 <ShareTable
                   shares={detail.shares}
+                  variant="card"
                   disabled={busy}
                   onRevoke={(share) => choose({ kind: "revokeShare", skill: detail.skill, share })}
                 />
@@ -654,7 +668,8 @@ export function SkillsPanel({ api, onNotice, onError }: SkillsPanelProps) {
             </div>
           )}
         </aside>
-      </div>
+        }
+      />
 
       {action && (
         <ActionConfirmModal
