@@ -215,7 +215,7 @@ describe("Console security and Stage 1 UX invariants", () => {
     render(<App client={client} initialAdmin={mockAdmin} />);
 
     // Default Korean UI
-    expect(screen.getByRole("heading", { name: "가입 승인 대기" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "사용자 승인" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "설정" }));
     expect(await screen.findByRole("heading", { name: "운영 정책 설정" })).toBeTruthy();
 
@@ -237,7 +237,7 @@ describe("Console security and Stage 1 UX invariants", () => {
     fireEvent.change(langSelect, { target: { value: "en" } });
     expect(window.localStorage.getItem("console:language")).toBe("en");
     expect(screen.getByRole("heading", { name: "System & Policy Settings" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Pending" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "User Approvals" })).toBeTruthy();
 
       // Reset dark class for clean test isolation
     fireEvent.change(screen.getByLabelText("Appearance Mode"), { target: { value: "light" } });

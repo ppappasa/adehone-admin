@@ -9,6 +9,210 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/admin/api/approvals/history": {
+      "get": {
+        "tags": [
+          "admin-approvals"
+        ],
+        "summary": "Lists administrator decisions, newest first.",
+        "operationId": "admin_approvals_history",
+        "parameters": [
+          {
+            "name": "targetType",
+            "in": "query",
+            "description": "Limit to one target type",
+            "required": false,
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ApiApprovalTargetType"
+                }
+              ],
+              "nullable": true
+            }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "description": "Limit to one decision; REQUESTED and RESUBMITTED are rejected",
+            "required": false,
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ApiApprovalAction"
+                }
+              ],
+              "nullable": true
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Target login ID or name contains this text",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Earliest decision time, `YYYY-MM-DDTHH:MM:SSZ`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Latest decision time, `YYYY-MM-DDTHH:MM:SSZ`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`nextCursor` of the previous page",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated decision history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalHistoryListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filter or cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No readable target type for the caller's roles",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/approvals/history/{target_type}/{target_id}": {
+      "get": {
+        "tags": [
+          "admin-approvals"
+        ],
+        "summary": "Returns one target's whole flow, oldest first.",
+        "operationId": "admin_approvals_history_detail",
+        "parameters": [
+          {
+            "name": "target_type",
+            "in": "path",
+            "description": "Target type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "target_id",
+            "in": "path",
+            "description": "Target ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Target flow",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalHistoryDetailResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller's roles cannot read this target type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown target type or target",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/approvals/summary": {
+      "get": {
+        "tags": [
+          "admin-approvals"
+        ],
+        "summary": "Counts requests waiting for a decision. The console polls this, so it never extends the",
+        "description": "admin session's idle timeout.",
+        "operationId": "admin_approvals_summary",
+        "responses": {
+          "200": {
+            "description": "Pending counts allowed for the caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalSummaryResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin session missing or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/api/audit-logs": {
       "get": {
         "tags": [
@@ -4100,6 +4304,25 @@
           "AUDITOR"
         ]
       },
+      "ApiApprovalAction": {
+        "type": "string",
+        "description": "`REQUESTED` and `RESUBMITTED` are the applicant's own steps and appear only in a target's\ntimeline; the history list holds administrator decisions.",
+        "enum": [
+          "REQUESTED",
+          "RESUBMITTED",
+          "APPROVED",
+          "REJECTED",
+          "REVOKED",
+          "REINSTATED",
+          "DELETED"
+        ]
+      },
+      "ApiApprovalTargetType": {
+        "type": "string",
+        "enum": [
+          "user"
+        ]
+      },
       "ApiSkillShareState": {
         "type": "string",
         "description": "Effective share link state evaluated with the server clock.",
@@ -4133,6 +4356,162 @@
           "REVOKED",
           "DELETED"
         ]
+      },
+      "ApprovalHistoryDetailResponse": {
+        "type": "object",
+        "description": "A target's whole flow, oldest first. Deliberately omits signup purpose, contact details,\ndevices, and sessions, because auditors may read it.",
+        "required": [
+          "targetType",
+          "targetId",
+          "targetDeleted",
+          "userStatus",
+          "entries"
+        ],
+        "properties": {
+          "departmentName": {
+            "type": "string",
+            "nullable": true
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApprovalHistoryEntryDto"
+            }
+          },
+          "loginId": {
+            "type": "string",
+            "nullable": true
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "targetDeleted": {
+            "type": "boolean"
+          },
+          "targetId": {
+            "type": "string"
+          },
+          "targetType": {
+            "$ref": "#/components/schemas/ApiApprovalTargetType"
+          },
+          "userStatus": {
+            "$ref": "#/components/schemas/ApiUserStatus"
+          }
+        }
+      },
+      "ApprovalHistoryEntryDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "action",
+          "createdAt"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/ApiApprovalAction"
+          },
+          "actorId": {
+            "type": "string",
+            "nullable": true
+          },
+          "actorLoginId": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "ApprovalHistoryItemDto": {
+        "type": "object",
+        "description": "One administrator decision. Identity fields of a deleted account are omitted.",
+        "required": [
+          "id",
+          "targetType",
+          "targetId",
+          "targetDeleted",
+          "action",
+          "createdAt"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/ApiApprovalAction"
+          },
+          "actorId": {
+            "type": "string",
+            "nullable": true
+          },
+          "actorLoginId": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "targetDeleted": {
+            "type": "boolean"
+          },
+          "targetId": {
+            "type": "string"
+          },
+          "targetLoginId": {
+            "type": "string",
+            "nullable": true
+          },
+          "targetName": {
+            "type": "string",
+            "nullable": true
+          },
+          "targetType": {
+            "$ref": "#/components/schemas/ApiApprovalTargetType"
+          }
+        }
+      },
+      "ApprovalHistoryListResponse": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApprovalHistoryItemDto"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "ApprovalSummaryResponse": {
+        "type": "object",
+        "description": "Requests waiting for a decision. A field is absent when the caller's roles do not allow\nthat queue.",
+        "properties": {
+          "pendingUsers": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "minimum": 0
+          }
+        }
       },
       "ArtifactCreateRequest": {
         "type": "object",

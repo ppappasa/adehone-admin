@@ -5,10 +5,17 @@ import {
   KeyRound,
   Lock,
   OctagonAlert,
+  RotateCcw,
   Terminal,
+  Trash2,
 } from "lucide-react";
-import type { ApiSkillShareState, ApiUserStatus } from "../lib/api-client";
-import { shareStateLabel, userStatusLabel, type ConsoleLanguage } from "../lib/i18n";
+import type { ApiApprovalAction, ApiSkillShareState, ApiUserStatus } from "../lib/api-client";
+import {
+  approvalActionLabel,
+  shareStateLabel,
+  userStatusLabel,
+  type ConsoleLanguage,
+} from "../lib/i18n";
 
 const ICON_CLASS = "h-3.5 w-3.5 shrink-0";
 
@@ -240,5 +247,47 @@ export function AuditActionIcon({ action }: { action: string }) {
       strokeWidth={2.1}
       aria-hidden="true"
     />
+  );
+}
+
+const OK_TONE = { tone: "text-[var(--status-ok)]", dot: "bg-[var(--status-ok)]" };
+const WARN_TONE = { tone: "text-[var(--status-warn)]", dot: "bg-[var(--status-warn)]" };
+const DANGER_TONE = { tone: "text-[var(--status-danger)]", dot: "bg-[var(--status-danger)]" };
+const MUTED_TONE = { tone: "text-[var(--text-muted)]", dot: "bg-[var(--text-muted)]" };
+
+const APPROVAL_ACTION_STYLE: Record<
+  ApiApprovalAction,
+  { Icon: typeof Ban; tone: string; dot: string }
+> = {
+  REQUESTED: { Icon: Clock, ...WARN_TONE },
+  RESUBMITTED: { Icon: Clock, ...WARN_TONE },
+  APPROVED: { Icon: CheckCircle2, ...OK_TONE },
+  REINSTATED: { Icon: RotateCcw, ...OK_TONE },
+  REJECTED: { Icon: Ban, ...DANGER_TONE },
+  REVOKED: { Icon: Ban, ...DANGER_TONE },
+  DELETED: { Icon: Trash2, ...MUTED_TONE },
+};
+
+/** Text and fill classes of a decision, for views that mark it without the inline icon. */
+export function approvalActionTone(action: ApiApprovalAction) {
+  const { tone, dot } = APPROVAL_ACTION_STYLE[action];
+  return { tone, dot };
+}
+
+export function ApprovalActionInline({
+  action,
+  lang = "ko",
+}: {
+  action: ApiApprovalAction;
+  lang?: ConsoleLanguage;
+}) {
+  const { Icon, tone } = APPROVAL_ACTION_STYLE[action];
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap align-middle font-medium ${tone}`}
+    >
+      <Icon className={ICON_CLASS} strokeWidth={2.1} aria-hidden="true" />
+      <span>{approvalActionLabel(action, lang)}</span>
+    </span>
   );
 }

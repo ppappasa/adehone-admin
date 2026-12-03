@@ -4,6 +4,60 @@
  */
 
 export interface paths {
+    "/admin/api/approvals/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lists administrator decisions, newest first. */
+        get: operations["admin_approvals_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/approvals/history/{target_type}/{target_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Returns one target's whole flow, oldest first. */
+        get: operations["admin_approvals_history_detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/approvals/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Counts requests waiting for a decision. The console polls this, so it never extends the
+         * @description admin session's idle timeout.
+         */
+        get: operations["admin_approvals_summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/api/audit-logs": {
         parameters: {
             query?: never;
@@ -1168,6 +1222,14 @@ export interface components {
         /** @enum {string} */
         ApiAdminRole: "SYSTEM_ADMIN" | "USER_ADMIN" | "SKILL_ADMIN" | "AUDITOR";
         /**
+         * @description `REQUESTED` and `RESUBMITTED` are the applicant's own steps and appear only in a target's
+         *     timeline; the history list holds administrator decisions.
+         * @enum {string}
+         */
+        ApiApprovalAction: "REQUESTED" | "RESUBMITTED" | "APPROVED" | "REJECTED" | "REVOKED" | "REINSTATED" | "DELETED";
+        /** @enum {string} */
+        ApiApprovalTargetType: "user";
+        /**
          * @description Effective share link state evaluated with the server clock.
          * @enum {string}
          */
@@ -1178,6 +1240,54 @@ export interface components {
         ApiSkillVersionStatus: "ACTIVE" | "BLOCKED";
         /** @enum {string} */
         ApiUserStatus: "PENDING" | "ACTIVE" | "REJECTED" | "REVOKED" | "DELETED";
+        /**
+         * @description A target's whole flow, oldest first. Deliberately omits signup purpose, contact details,
+         *     devices, and sessions, because auditors may read it.
+         */
+        ApprovalHistoryDetailResponse: {
+            departmentName?: string | null;
+            entries: components["schemas"]["ApprovalHistoryEntryDto"][];
+            loginId?: string | null;
+            name?: string | null;
+            targetDeleted: boolean;
+            targetId: string;
+            targetType: components["schemas"]["ApiApprovalTargetType"];
+            userStatus: components["schemas"]["ApiUserStatus"];
+        };
+        ApprovalHistoryEntryDto: {
+            action: components["schemas"]["ApiApprovalAction"];
+            actorId?: string | null;
+            actorLoginId?: string | null;
+            createdAt: string;
+            id: string;
+            reason?: string | null;
+        };
+        /** @description One administrator decision. Identity fields of a deleted account are omitted. */
+        ApprovalHistoryItemDto: {
+            action: components["schemas"]["ApiApprovalAction"];
+            actorId?: string | null;
+            actorLoginId?: string | null;
+            createdAt: string;
+            id: string;
+            reason?: string | null;
+            targetDeleted: boolean;
+            targetId: string;
+            targetLoginId?: string | null;
+            targetName?: string | null;
+            targetType: components["schemas"]["ApiApprovalTargetType"];
+        };
+        ApprovalHistoryListResponse: {
+            items: components["schemas"]["ApprovalHistoryItemDto"][];
+            nextCursor?: string | null;
+        };
+        /**
+         * @description Requests waiting for a decision. A field is absent when the caller's roles do not allow
+         *     that queue.
+         */
+        ApprovalSummaryResponse: {
+            /** Format: int64 */
+            pendingUsers?: number | null;
+        };
         ArtifactCreateRequest: {
             content: string;
             contentType: string;
@@ -1489,6 +1599,129 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    admin_approvals_history: {
+        parameters: {
+            query?: {
+                /** @description Limit to one target type */
+                targetType?: components["schemas"]["ApiApprovalTargetType"] | null;
+                /** @description Limit to one decision; REQUESTED and RESUBMITTED are rejected */
+                action?: components["schemas"]["ApiApprovalAction"] | null;
+                /** @description Target login ID or name contains this text */
+                q?: string | null;
+                /** @description Earliest decision time, `YYYY-MM-DDTHH:MM:SSZ` */
+                from?: string | null;
+                /** @description Latest decision time, `YYYY-MM-DDTHH:MM:SSZ` */
+                to?: string | null;
+                /** @description `nextCursor` of the previous page */
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paginated decision history */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalHistoryListResponse"];
+                };
+            };
+            /** @description Invalid filter or cursor */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No readable target type for the caller's roles */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_approvals_history_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Target type */
+                target_type: string;
+                /** @description Target ID */
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Target flow */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalHistoryDetailResponse"];
+                };
+            };
+            /** @description Caller's roles cannot read this target type */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unknown target type or target */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_approvals_summary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pending counts allowed for the caller */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalSummaryResponse"];
+                };
+            };
+            /** @description Admin session missing or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     admin_audit_logs_list: {
         parameters: {
             query?: never;

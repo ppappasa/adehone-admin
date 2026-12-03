@@ -27,6 +27,12 @@ export type AdminSkillShareDto = components["schemas"]["AdminSkillShareDto"];
 export type AdminSkillShareListResponse = components["schemas"]["AdminSkillShareListResponse"];
 export type AdminSkillFileContentResponse = components["schemas"]["AdminSkillFileContentResponse"];
 export type ApiSkillShareState = components["schemas"]["ApiSkillShareState"];
+export type ApprovalSummaryResponse = components["schemas"]["ApprovalSummaryResponse"];
+export type ApiApprovalAction = components["schemas"]["ApiApprovalAction"];
+export type ApiApprovalTargetType = components["schemas"]["ApiApprovalTargetType"];
+export type ApprovalHistoryItemDto = components["schemas"]["ApprovalHistoryItemDto"];
+export type ApprovalHistoryListResponse = components["schemas"]["ApprovalHistoryListResponse"];
+export type ApprovalHistoryDetailResponse = components["schemas"]["ApprovalHistoryDetailResponse"];
 
 export class ApiClientError extends Error {
   readonly status: number;
@@ -205,6 +211,37 @@ export class AdminApiClient {
       version,
       roles,
     });
+  }
+
+  async getApprovalSummary(): Promise<ApprovalSummaryResponse> {
+    return this.request<ApprovalSummaryResponse>("GET", "/admin/api/approvals/summary");
+  }
+
+  async listApprovalHistory(params: {
+    action?: string;
+    q?: string;
+    from?: string;
+    to?: string;
+    cursor?: string;
+  } = {}): Promise<ApprovalHistoryListResponse> {
+    const qs = new URLSearchParams();
+    if (params.action) qs.set("action", params.action);
+    if (params.q) qs.set("q", params.q);
+    if (params.from) qs.set("from", params.from);
+    if (params.to) qs.set("to", params.to);
+    if (params.cursor) qs.set("cursor", params.cursor);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return this.request<ApprovalHistoryListResponse>("GET", `/admin/api/approvals/history${suffix}`);
+  }
+
+  async getApprovalHistoryDetail(
+    targetType: ApiApprovalTargetType,
+    targetId: string
+  ): Promise<ApprovalHistoryDetailResponse> {
+    return this.request<ApprovalHistoryDetailResponse>(
+      "GET",
+      `/admin/api/approvals/history/${targetType}/${encodeURIComponent(targetId)}`
+    );
   }
 
   async listDepartments(): Promise<DepartmentListResponse> {

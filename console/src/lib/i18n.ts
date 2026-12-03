@@ -1,4 +1,4 @@
-import type { ApiAdminRole, ApiSkillShareState } from "./api-client";
+import type { ApiAdminRole, ApiApprovalAction, ApiSkillShareState } from "./api-client";
 
 export type ConsoleLanguage = "ko" | "en";
 
@@ -96,6 +96,28 @@ export function shareStateLabel(state: ApiSkillShareState, lang: ConsoleLanguage
   return (lang === "en" ? en : ko)[state];
 }
 
+export function approvalActionLabel(action: ApiApprovalAction, lang: ConsoleLanguage): string {
+  const ko: Record<ApiApprovalAction, string> = {
+    REQUESTED: "가입 신청",
+    RESUBMITTED: "재신청",
+    APPROVED: "승인",
+    REJECTED: "반려",
+    REVOKED: "철회",
+    REINSTATED: "재승인",
+    DELETED: "삭제",
+  };
+  const en: Record<ApiApprovalAction, string> = {
+    REQUESTED: "Signup requested",
+    RESUBMITTED: "Resubmitted",
+    APPROVED: "Approved",
+    REJECTED: "Rejected",
+    REVOKED: "Revoked",
+    REINSTATED: "Reinstated",
+    DELETED: "Deleted",
+  };
+  return (lang === "en" ? en : ko)[action] ?? action;
+}
+
 export function auditResultLabel(result: string, lang: ConsoleLanguage): string {
   const normalized = result.trim().toUpperCase();
   const ko: Record<string, string> = {
@@ -160,12 +182,13 @@ export interface ConsoleMessages {
   };
   rail: {
     groups: {
-      access: string;
+      inbox: string;
       content: string;
       operations: string;
     };
     tabs: {
       pending: string;
+      history: string;
       users: string;
       skills: string;
       shares: string;
@@ -179,6 +202,34 @@ export interface ConsoleMessages {
     masterKey: string;
     connectedConfirmed: string;
     storageEngine: string;
+    pendingBadge: (count: number) => string;
+  };
+  history: {
+    title: string;
+    subtitle: string;
+    inspectorResizeLabel: string;
+    searchAria: string;
+    searchPlaceholder: string;
+    fromLabel: string;
+    toLabel: string;
+    actionFilterAria: string;
+    allActions: string;
+    colTime: string;
+    colAction: string;
+    colTarget: string;
+    colActor: string;
+    colReason: string;
+    empty: string;
+    inspectorEmpty: string;
+    deletedAccount: string;
+    loginIdLabel: string;
+    departmentLabel: string;
+    timelineTitle: string;
+    selectedMarker: string;
+    actorLabel: string;
+    openUser: string;
+    loadFailed: string;
+    detailLoadFailed: string;
   };
   banners: {
     tempPasswordHeader: (expiresAt: string) => string;
@@ -462,12 +513,13 @@ const KO_MESSAGES: ConsoleMessages = {
   },
   rail: {
     groups: {
-      access: "접근 통제",
+      inbox: "결재함",
       content: "콘텐츠 통제",
       operations: "운영",
     },
     tabs: {
-      pending: "승인 대기",
+      pending: "사용자 승인",
+      history: "처리 이력",
       users: "사용자",
       skills: "스킬",
       shares: "공유 링크",
@@ -481,6 +533,34 @@ const KO_MESSAGES: ConsoleMessages = {
     masterKey: "마스터 키",
     connectedConfirmed: "연결 확인됨",
     storageEngine: "저장소",
+    pendingBadge: (count) => `대기 ${count}건`,
+  },
+  history: {
+    title: "처리 이력",
+    subtitle: "사용자의 승인, 반려, 철회, 재승인, 삭제 내역을 확인합니다.",
+    inspectorResizeLabel: "처리 이력 상세 패널 너비 조절",
+    searchAria: "대상 아이디 또는 이름 검색",
+    searchPlaceholder: "대상 아이디 또는 이름 검색 (Enter)",
+    fromLabel: "시작일",
+    toLabel: "종료일",
+    actionFilterAria: "처리 종류 필터",
+    allActions: "전체",
+    colTime: "처리 시각",
+    colAction: "처리",
+    colTarget: "대상",
+    colActor: "처리자",
+    colReason: "사유",
+    empty: "조건에 맞는 처리 이력이 없습니다.",
+    inspectorEmpty: "처리 이력 행을 선택하면 대상의 전체 흐름을 확인할 수 있습니다.",
+    deletedAccount: "삭제된 사용자",
+    loginIdLabel: "아이디",
+    departmentLabel: "부서",
+    timelineTitle: "처리 흐름",
+    selectedMarker: "선택한 처리",
+    actorLabel: "처리자",
+    openUser: "사용자 상세로 이동",
+    loadFailed: "처리 이력을 불러오지 못했습니다.",
+    detailLoadFailed: "처리 흐름을 불러오지 못했습니다.",
   },
   banners: {
     tempPasswordHeader: (expiresAt) => `임시 비밀번호 (1회만 표시, 만료 ${expiresAt})`,
@@ -492,10 +572,10 @@ const KO_MESSAGES: ConsoleMessages = {
     reauthPlaceholder: "현재 관리자 비밀번호",
   },
   pending: {
-    title: "가입 승인 대기",
+    title: "사용자 승인",
     subtitle: "신규 가입 신청자의 신원과 사용 목적을 확인한 뒤 승인하거나 사유를 적어 반려합니다.",
     bulkApprove: (count) => `선택 일괄 승인 (${count})`,
-    inspectorResizeLabel: "승인 대기 상세 패널 너비 조절",
+    inspectorResizeLabel: "사용자 승인 상세 패널 너비 조절",
     telemetryPending: "승인 대기",
     telemetrySelected: "일괄 선택",
     telemetryPolicy: "처리 원칙",
@@ -774,12 +854,13 @@ const EN_MESSAGES: ConsoleMessages = {
   },
   rail: {
     groups: {
-      access: "Access Control",
+      inbox: "Approvals",
       content: "Content Governance",
       operations: "Operations",
     },
     tabs: {
-      pending: "Pending",
+      pending: "User Approvals",
+      history: "Decision History",
       users: "Users",
       skills: "Skills",
       shares: "Share Links",
@@ -793,6 +874,34 @@ const EN_MESSAGES: ConsoleMessages = {
     masterKey: "Master Key",
     connectedConfirmed: "Connected",
     storageEngine: "Storage",
+    pendingBadge: (count) => `${count} pending`,
+  },
+  history: {
+    title: "Decision History",
+    subtitle: "Review user approvals, rejections, revocations, reinstatements, and deletions.",
+    inspectorResizeLabel: "Resize decision history detail panel",
+    searchAria: "Search target login ID or name",
+    searchPlaceholder: "Search target login ID or name (Enter)",
+    fromLabel: "From",
+    toLabel: "To",
+    actionFilterAria: "Decision type filter",
+    allActions: "All",
+    colTime: "Decided At",
+    colAction: "Decision",
+    colTarget: "Target",
+    colActor: "Decided By",
+    colReason: "Reason",
+    empty: "No decisions match these filters.",
+    inspectorEmpty: "Select a decision row to review the target's whole flow.",
+    deletedAccount: "Deleted user",
+    loginIdLabel: "Login ID",
+    departmentLabel: "Department",
+    timelineTitle: "Flow",
+    selectedMarker: "Selected decision",
+    actorLabel: "By",
+    openUser: "Open user details",
+    loadFailed: "Failed to load decision history.",
+    detailLoadFailed: "Failed to load the target's flow.",
   },
   banners: {
     tempPasswordHeader: (expiresAt) => `Temporary Password (shown once, expires ${expiresAt})`,
@@ -804,10 +913,10 @@ const EN_MESSAGES: ConsoleMessages = {
     reauthPlaceholder: "Current admin password",
   },
   pending: {
-    title: "Pending Signups",
+    title: "User Approvals",
     subtitle: "Verify each applicant's identity and purpose before approving or rejecting with a reason.",
     bulkApprove: (count) => `Bulk Approve Selected (${count})`,
-    inspectorResizeLabel: "Resize pending signup detail panel",
+    inspectorResizeLabel: "Resize user approval detail panel",
     telemetryPending: "Pending",
     telemetrySelected: "Selected",
     telemetryPolicy: "Update Policy",

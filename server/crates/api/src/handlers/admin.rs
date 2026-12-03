@@ -23,6 +23,7 @@ use crate::auth_extractors::{
 };
 use crate::dto::*;
 use crate::error::ApiError;
+use crate::pagination::{decode_cursor, encode_cursor};
 use crate::state::AppState;
 use crate::SERVER_VERSION;
 
@@ -367,6 +368,7 @@ pub async fn admin_users_list(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(|s| format!("%{}%", s.to_ascii_lowercase()));
+    let (cursor_created_at, cursor_id) = decode_cursor(query.cursor.as_deref())?;
 
     #[allow(clippy::type_complexity)]
     let rows = sqlx::query_as::<
@@ -388,14 +390,15 @@ pub async fn admin_users_list(
            WHERE (?1 IS NULL OR status = ?1)
              AND (?2 IS NULL OR department_id = ?2)
              AND (?3 IS NULL OR LOWER(login_id) LIKE ?3 OR LOWER(COALESCE(name, '')) LIKE ?3)
-             AND (?4 IS NULL OR id > ?4)
-           ORDER BY created_at DESC, id ASC
+             AND (?4 IS NULL OR created_at < ?4 OR (created_at = ?4 AND id < ?5))
+           ORDER BY created_at DESC, id DESC
            LIMIT 51"#,
     )
     .bind(&query.status)
     .bind(&query.department_id)
     .bind(&q_like)
-    .bind(&query.cursor)
+    .bind(&cursor_created_at)
+    .bind(&cursor_id)
     .fetch_all(&state.db)
     .await
     .map_err(|_| ApiError::internal("list users"))?;
@@ -439,7 +442,7 @@ pub async fn admin_users_list(
     }
 
     let next_cursor = if has_more {
-        items.last().map(|u| u.id.clone())
+        items.last().map(|u| encode_cursor(&u.created_at, &u.id))
     } else {
         None
     };
@@ -2070,6 +2073,7 @@ pub async fn admin_audit_logs_list(
     Query(q): Query<AuditLogsQuery>,
 ) -> Result<Json<AuditLogListResponse>, ApiError> {
     admin.require_role(&[AdminRole::SystemAdmin, AdminRole::Auditor])?;
+    let (cursor_created_at, cursor_id) = decode_cursor(q.cursor.as_deref())?;
 
     #[allow(clippy::type_complexity)]
     let rows = sqlx::query_as::<
@@ -2092,7 +2096,7 @@ pub async fn admin_audit_logs_list(
              AND (?2 IS NULL OR target_id = ?2)
              AND (?3 IS NULL OR created_at >= ?3)
              AND (?4 IS NULL OR created_at <= ?4)
-             AND (?5 IS NULL OR id < ?5)
+             AND (?5 IS NULL OR created_at < ?5 OR (created_at = ?5 AND id < ?6))
            ORDER BY created_at DESC, id DESC
            LIMIT 51"#,
     )
@@ -2100,7 +2104,8 @@ pub async fn admin_audit_logs_list(
     .bind(&q.target)
     .bind(&q.from)
     .bind(&q.to)
-    .bind(&q.cursor)
+    .bind(&cursor_created_at)
+    .bind(&cursor_id)
     .fetch_all(&state.db)
     .await
     .map_err(|_| ApiError::internal("list audit logs"))?;
@@ -2137,7 +2142,7 @@ pub async fn admin_audit_logs_list(
         .collect();
 
     let next_cursor = if has_more {
-        items.last().map(|a| a.id.clone())
+        items.last().map(|a| encode_cursor(&a.created_at, &a.id))
     } else {
         None
     };
