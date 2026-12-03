@@ -50,8 +50,11 @@
   --status-info: #1d5ec4;
   --status-info-soft: #eaf1fc;
 
-  /* Backdrop & Geometry */
+  /* Backdrop, Switch & Geometry */
   --overlay-backdrop: rgba(17, 20, 26, 0.56);
+  --switch-track-off: #cbd3de;
+  --switch-track-on: var(--status-info);
+  --switch-thumb: #ffffff;
   --radius-sm: 0.375rem;
   --radius-md: 0.5rem;
   --radius-lg: 0.75rem;
@@ -99,6 +102,9 @@
   --status-info-soft: #182538;
 
   --overlay-backdrop: rgba(7, 9, 13, 0.72);
+  --switch-track-off: #3a4252;
+  --switch-track-on: #3b82f6;
+  --switch-thumb: #ffffff;
 }
 
 /* Desktop breakpoint tuning (horizontal 3-pane preserved; never collapses to mobile stack) */
@@ -142,8 +148,10 @@ pre,
 /* Desktop 3-pane layout utilities */
 .console-shell {
   display: grid;
-  min-height: 100vh;
+  height: 100vh;
+  overflow: hidden;
   grid-template-columns: var(--active-rail-width, var(--rail-width)) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   background-color: var(--surface-canvas);
   color: var(--text-primary);
   transition: grid-template-columns 160ms ease;
@@ -154,6 +162,7 @@ pre,
   min-height: 0;
   flex: 1 1 auto;
   grid-template-columns: minmax(0, 1fr) var(--inspector-width);
+  grid-template-rows: minmax(0, 1fr);
 }
 
 .console-split-wide {

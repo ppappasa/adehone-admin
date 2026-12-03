@@ -1,5 +1,6 @@
 import { Lock } from "lucide-react";
 import type { AdminSkillShareDto } from "../lib/api-client";
+import { getMessages, type ConsoleLanguage } from "../lib/i18n";
 import { ShareStateInline } from "./StatusIndicator";
 
 export interface ShareTableProps {
@@ -8,6 +9,7 @@ export interface ShareTableProps {
   disabled?: boolean;
   variant?: "ledger" | "card";
   selectedShareId?: string | null;
+  lang?: ConsoleLanguage;
   onSelect?: (share: AdminSkillShareDto) => void;
   onRevoke: (share: AdminSkillShareDto) => void;
 }
@@ -18,12 +20,14 @@ export function ShareTable({
   disabled,
   variant = "ledger",
   selectedShareId,
+  lang = "ko",
   onSelect,
   onRevoke,
 }: ShareTableProps) {
   const columns = showSkillName ? 7 : 6;
   const isCard = variant === "card";
   const cellX = isCard ? "px-3.5" : "px-4";
+  const t = getMessages(lang);
 
   const table = (
     <table className="w-full border-collapse text-left text-[12.5px]">
@@ -33,13 +37,13 @@ export function ShareTable({
         }`}
       >
         <tr className="h-[38px]">
-          {showSkillName && <th className={`${cellX} py-2`}>스킬</th>}
-          <th className={`${cellX} py-2`}>링크 ID</th>
-          <th className={`${cellX} py-2`}>고정 버전</th>
-          <th className={`${cellX} py-2`}>생성자</th>
-          <th className={`${cellX} py-2`}>만료 시각</th>
-          <th className={`${cellX} py-2`}>상태</th>
-          <th className={`${cellX} py-2 text-right`}>처리</th>
+          {showSkillName && <th className={`${cellX} py-2`}>{t.shares.colSkill}</th>}
+          <th className={`${cellX} py-2`}>{t.shares.colLinkId}</th>
+          <th className={`${cellX} py-2`}>{t.shares.colPinnedVersion}</th>
+          <th className={`${cellX} py-2`}>{t.shares.colCreator}</th>
+          <th className={`${cellX} py-2`}>{t.shares.colExpiresAt}</th>
+          <th className={`${cellX} py-2`}>{t.shares.colStatus}</th>
+          <th className={`${cellX} py-2 text-right`}>{t.shares.colAction}</th>
         </tr>
       </thead>
       <tbody>
@@ -49,7 +53,7 @@ export function ShareTable({
               colSpan={columns}
               className="px-4 py-10 text-center text-[12.5px] text-[var(--text-muted)]"
             >
-              공유 링크가 없습니다.
+              {t.shares.empty}
             </td>
           </tr>
         )}
@@ -85,7 +89,7 @@ export function ShareTable({
               <td
                 className={`break-all ${cellX} py-2.5 font-mono text-[12px] text-[var(--text-secondary)]`}
               >
-                {share.pinnedVersionId ?? "최신"}
+                {share.pinnedVersionId ?? t.common.latest}
               </td>
               <td
                 className={`${cellX} py-2.5 font-mono text-[12px] text-[var(--text-secondary)]`}
@@ -93,10 +97,10 @@ export function ShareTable({
                 {share.createdByLoginId}
               </td>
               <td className={`tabular-nums ${cellX} py-2.5 text-[12px] text-[var(--text-muted)]`}>
-                {share.expiresAt ?? "없음"}
+                {share.expiresAt ?? t.common.none}
               </td>
               <td className={`whitespace-nowrap ${cellX} py-2.5 text-[12px]`}>
-                <ShareStateInline state={share.state} />
+                <ShareStateInline state={share.state} lang={lang} />
               </td>
               <td
                 className={`${cellX} py-1.5 text-right`}
@@ -110,10 +114,10 @@ export function ShareTable({
                       e.stopPropagation();
                       onRevoke(share);
                     }}
-                    aria-label={`${share.id} 링크 폐기`}
+                    aria-label={t.shares.revokeAria(share.id)}
                     className="whitespace-nowrap rounded-[var(--radius-sm)] border border-[var(--status-danger)] bg-[var(--status-danger-soft)] px-2.5 py-1 text-[11.5px] font-semibold text-[var(--status-danger)] disabled:opacity-40"
                   >
-                    폐기
+                    {t.shares.revoke}
                   </button>
                 )}
               </td>

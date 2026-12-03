@@ -9,6 +9,7 @@ interface ResizableSplitProps {
   maxWidth?: number;
   maxRatio?: number;
   ariaLabel?: string;
+  resizeTitle?: string;
 }
 
 function readStoredWidth(
@@ -49,6 +50,7 @@ export function ResizableSplit({
   maxWidth = 540,
   maxRatio = 0.48,
   ariaLabel = "상세 패널 너비 조절",
+  resizeTitle = "드래그하여 너비 조절 (더블클릭 시 기본값 복원)",
 }: ResizableSplitProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState<number>(() =>
@@ -157,7 +159,7 @@ export function ResizableSplit({
           aria-valuemax={maxWidth}
           aria-valuenow={width}
           tabIndex={0}
-          title="드래그하여 너비 조절 (더블클릭 시 기본값 복원)"
+          title={resizeTitle}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={finishDrag}

@@ -6,6 +6,7 @@ import { AdminApiClient, type AdminMeResponse } from "./lib/api-client";
 
 afterEach(() => {
   cleanup();
+  window.localStorage.clear();
 });
 
 const mockAdmin: AdminMeResponse = {
@@ -167,5 +168,101 @@ describe("Console security and Stage 1 UX invariants", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("translates API error messages into Korean by default on login failure", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      new Response(
+        JSON.stringify({ code: "invalid_credentials", message: "Invalid login ID or password" }),
+        { status: 401, headers: { "Content-Type": "application/json" } }
+      )
+    );
+    const client = new AdminApiClient({ fetchImpl: fetchMock });
+
+    render(<App client={client} initialAdmin={null} />);
+    fireEvent.change(screen.getByLabelText("아이디"), { target: { value: "admin" } });
+    fireEvent.change(screen.getByLabelText("비밀번호"), { target: { value: "wrongpass" } });
+    fireEvent.click(screen.getByRole("button", { name: "로그인" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("아이디 또는 비밀번호가 올바르지 않습니다.");
+  });
+
+  it("defaults to Korean and switches UI language via Settings menu", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.includes("/admin/api/settings")) {
+        return new Response(
+          JSON.stringify({
+            version: 1,
+            leaseTtlHours: 24,
+            signupEnabled: true,
+            maxPendingSignups: 100,
+            termsVersion: "2026-01",
+            termsText: "약관",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(JSON.stringify({ items: [] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    const client = new AdminApiClient({ fetchImpl: fetchMock });
+    client.setCsrfToken(mockAdmin.csrfToken);
+
+    render(<App client={client} initialAdmin={mockAdmin} />);
+
+    // Default Korean UI
+    expect(screen.getByRole("heading", { name: "가입 승인 대기" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "설정" }));
+    expect(await screen.findByRole("heading", { name: "운영 정책 설정" })).toBeTruthy();
+
+    const langSelect = screen.getByLabelText("언어 설정") as HTMLSelectElement;
+    expect(langSelect.value).toBe("ko");
+
+    const signupSwitch = screen.getByRole("switch", { name: "신규 가입 접수" });
+    expect(signupSwitch.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(signupSwitch);
+    expect(signupSwitch.getAttribute("aria-checked")).toBe("false");
+
+    const themeSelect = screen.getByLabelText("모드 설정") as HTMLSelectElement;
+    expect(themeSelect.value).toBe("light");
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+    fireEvent.change(themeSelect, { target: { value: "dark" } });
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    expect(window.localStorage.getItem("console:theme")).toBe("dark");
+
+    fireEvent.change(langSelect, { target: { value: "en" } });
+    expect(window.localStorage.getItem("console:language")).toBe("en");
+    expect(screen.getByRole("heading", { name: "System & Policy Settings" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Pending" })).toBeTruthy();
+
+      // Reset dark class for clean test isolation
+    fireEvent.change(screen.getByLabelText("Appearance Mode"), { target: { value: "light" } });
+  });
+
+  it("keeps sidebar footer anchored and makes nav menu scrollable independently", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      new Response(JSON.stringify({ items: [] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+    const client = new AdminApiClient({ fetchImpl: fetchMock });
+    client.setCsrfToken(mockAdmin.csrfToken);
+
+    const { container } = render(<App client={client} initialAdmin={mockAdmin} />);
+    const rail = container.querySelector(".console-shell > aside") as HTMLElement;
+    const nav = screen.getByRole("navigation", { name: "관리 메뉴" });
+    const footer = rail.lastElementChild as HTMLElement;
+
+    expect(rail.className).toContain("h-full");
+    expect(rail.className).toContain("min-h-0");
+    expect(nav.className).toContain("min-h-0");
+    expect(nav.className).toContain("flex-1");
+    expect(nav.className).toContain("overflow-y-auto");
+    expect(footer.className).toContain("shrink-0");
   });
 });

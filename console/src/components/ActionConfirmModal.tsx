@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { OctagonAlert, X } from "lucide-react";
+import { getMessages, type ConsoleLanguage } from "../lib/i18n";
 import { isImeComposing } from "../lib/ime";
 
 export interface ActionConfirmModalProps {
@@ -11,6 +12,7 @@ export interface ActionConfirmModalProps {
   requireReauth?: boolean;
   submitting: boolean;
   errorMessage?: string | null;
+  lang?: ConsoleLanguage;
   onCancel: () => void;
   onConfirm: (payload: { reason: string; reauthPassword: string }) => Promise<void> | void;
 }
@@ -24,11 +26,13 @@ export function ActionConfirmModal({
   requireReauth = false,
   submitting,
   errorMessage,
+  lang = "ko",
   onCancel,
   onConfirm,
 }: ActionConfirmModalProps) {
   const [reason, setReason] = useState("");
   const [reauthPassword, setReauthPassword] = useState("");
+  const t = getMessages(lang);
 
   const canSubmit =
     !submitting &&
@@ -67,7 +71,7 @@ export function ActionConfirmModal({
           <button
             type="button"
             onClick={onCancel}
-            aria-label="닫기"
+            aria-label={t.common.close}
             className="rounded-[var(--radius-sm)] p-1 text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
           >
             <X className="h-4 w-4" aria-hidden="true" />
@@ -84,7 +88,7 @@ export function ActionConfirmModal({
               htmlFor="action-reason-input"
               className="block text-[12px] font-semibold text-[var(--text-primary)]"
             >
-              사유 (필수)
+              {t.modal.reasonLabel}
             </label>
             <textarea
               id="action-reason-input"
@@ -96,7 +100,7 @@ export function ActionConfirmModal({
                   void handleSubmit();
                 }
               }}
-              placeholder="감사 로그에 기록될 사유를 입력하세요"
+              placeholder={t.modal.reasonPlaceholder}
               className="mt-1.5 w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3 py-2 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
             />
           </div>
@@ -108,7 +112,7 @@ export function ActionConfirmModal({
               htmlFor="action-reauth-input"
               className="block text-[12px] font-semibold text-[var(--text-primary)]"
             >
-              관리자 비밀번호 재확인 (필수)
+              {t.modal.reauthLabel}
             </label>
             <input
               id="action-reauth-input"
@@ -120,7 +124,7 @@ export function ActionConfirmModal({
                   void handleSubmit();
                 }
               }}
-              placeholder="현재 관리자 비밀번호"
+              placeholder={t.modal.reauthPlaceholder}
               className="mt-1.5 w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3 py-2 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
             />
           </div>
@@ -142,7 +146,7 @@ export function ActionConfirmModal({
             disabled={submitting}
             className="rounded-[var(--radius-md)] px-3 py-1.5 text-[12.5px] font-medium text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
           >
-            취소
+            {t.common.cancel}
           </button>
           <button
             type="button"
@@ -154,7 +158,7 @@ export function ActionConfirmModal({
                 : "rounded-[var(--radius-md)] bg-[var(--accent-primary)] px-3.5 py-1.5 text-[12.5px] font-semibold text-[var(--accent-primary-fg)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
             }
           >
-            {submitting ? "처리 중..." : confirmLabel}
+            {submitting ? t.common.processing : confirmLabel}
           </button>
         </div>
       </div>

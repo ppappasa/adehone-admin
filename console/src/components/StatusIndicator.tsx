@@ -8,6 +8,7 @@ import {
   Terminal,
 } from "lucide-react";
 import type { ApiSkillShareState, ApiUserStatus } from "../lib/api-client";
+import { shareStateLabel, userStatusLabel, type ConsoleLanguage } from "../lib/i18n";
 
 const ICON_CLASS = "h-3.5 w-3.5 shrink-0";
 
@@ -64,32 +65,38 @@ export function UserStatusIcon({
   }
 }
 
-export function userStatusMeta(status: ApiUserStatus | string, locked?: boolean) {
+export function userStatusMeta(
+  status: ApiUserStatus | string,
+  locked?: boolean,
+  lang: ConsoleLanguage = "ko"
+) {
+  const label = userStatusLabel(status, locked, lang);
   if (locked) {
-    return { label: "일시 잠금", toneClass: "text-[var(--status-danger)]" };
+    return { label, toneClass: "text-[var(--status-danger)]" };
   }
   switch (status) {
     case "ACTIVE":
-      return { label: "사용 승인", toneClass: "text-[var(--status-ok)]" };
+      return { label, toneClass: "text-[var(--status-ok)]" };
     case "PENDING":
-      return { label: "승인 대기", toneClass: "text-[var(--status-warn)]" };
+      return { label, toneClass: "text-[var(--status-warn)]" };
     case "REVOKED":
-      return { label: "승인 철회", toneClass: "text-[var(--status-danger)]" };
     case "REJECTED":
-      return { label: "반려됨", toneClass: "text-[var(--status-danger)]" };
+      return { label, toneClass: "text-[var(--status-danger)]" };
     default:
-      return { label: status, toneClass: "text-[var(--text-muted)]" };
+      return { label, toneClass: "text-[var(--text-muted)]" };
   }
 }
 
 export function UserStatusInline({
   status,
   locked,
+  lang = "ko",
 }: {
   status: ApiUserStatus | string;
   locked?: boolean;
+  lang?: ConsoleLanguage;
 }) {
-  const meta = userStatusMeta(status, locked);
+  const meta = userStatusMeta(status, locked, lang);
   return (
     <span className={`inline-flex items-center gap-1.5 font-medium ${meta.toneClass}`}>
       <UserStatusIcon status={status} locked={locked} />
@@ -132,34 +139,41 @@ export function SkillBundleIcon({
   );
 }
 
-export function ShareStateInline({ state }: { state: ApiSkillShareState }) {
+export function ShareStateInline({
+  state,
+  lang = "ko",
+}: {
+  state: ApiSkillShareState;
+  lang?: ConsoleLanguage;
+}) {
+  const label = shareStateLabel(state, lang);
   switch (state) {
     case "ACTIVE":
       return (
         <span className="inline-flex items-center gap-1.5 font-medium text-[var(--status-ok)]">
           <CheckCircle2 className={ICON_CLASS} strokeWidth={2.1} aria-hidden="true" />
-          <span>사용 가능</span>
+          <span>{label}</span>
         </span>
       );
     case "EXPIRED":
       return (
         <span className="inline-flex items-center gap-1.5 font-medium text-[var(--status-warn)]">
           <Clock className={ICON_CLASS} strokeWidth={2.1} aria-hidden="true" />
-          <span>만료</span>
+          <span>{label}</span>
         </span>
       );
     case "REVOKED":
       return (
         <span className="inline-flex items-center gap-1.5 font-medium text-[var(--status-danger)]">
           <Ban className={ICON_CLASS} strokeWidth={2.1} aria-hidden="true" />
-          <span>폐기됨</span>
+          <span>{label}</span>
         </span>
       );
     case "SKILL_DELETED":
       return (
         <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-muted)]">
           <OctagonAlert className={ICON_CLASS} strokeWidth={2.1} aria-hidden="true" />
-          <span>스킬 삭제됨</span>
+          <span>{label}</span>
         </span>
       );
   }

@@ -1,0 +1,1056 @@
+import type { ApiAdminRole, ApiSkillShareState } from "./api-client";
+
+export type ConsoleLanguage = "ko" | "en";
+
+export type ConsoleTheme = "light" | "dark";
+
+export const LANGUAGE_STORAGE_KEY = "console:language";
+export const THEME_STORAGE_KEY = "console:theme";
+
+export function readStoredLanguage(): ConsoleLanguage {
+  try {
+    const raw = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
+    return raw === "en" ? "en" : "ko";
+  } catch {
+    return "ko";
+  }
+}
+
+export function writeStoredLanguage(lang: ConsoleLanguage): void {
+  try {
+    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, lang);
+  } catch {
+    // Ignore storage quota or restricted environment errors.
+  }
+}
+
+export function readStoredTheme(): ConsoleTheme {
+  try {
+    const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
+    return raw === "dark" ? "dark" : "light";
+  } catch {
+    return "light";
+  }
+}
+
+export function writeStoredTheme(theme: ConsoleTheme): void {
+  try {
+    window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+  } catch {
+    // Ignore storage quota or restricted environment errors.
+  }
+}
+
+export function roleLabel(role: ApiAdminRole, lang: ConsoleLanguage): string {
+  const ko: Record<ApiAdminRole, string> = {
+    SYSTEM_ADMIN: "시스템 관리자",
+    USER_ADMIN: "사용자 관리자",
+    SKILL_ADMIN: "스킬 관리자",
+    AUDITOR: "감사자",
+  };
+  const en: Record<ApiAdminRole, string> = {
+    SYSTEM_ADMIN: "System Admin",
+    USER_ADMIN: "User Admin",
+    SKILL_ADMIN: "Skill Admin",
+    AUDITOR: "Auditor",
+  };
+  return (lang === "en" ? en : ko)[role] ?? role;
+}
+
+export function userStatusLabel(
+  status: string,
+  locked: boolean | undefined,
+  lang: ConsoleLanguage
+): string {
+  if (locked) {
+    return lang === "en" ? "Temporarily Locked" : "일시 잠금";
+  }
+  const ko: Record<string, string> = {
+    ACTIVE: "사용 승인",
+    PENDING: "승인 대기",
+    REVOKED: "승인 철회",
+    REJECTED: "반려됨",
+  };
+  const en: Record<string, string> = {
+    ACTIVE: "Active",
+    PENDING: "Pending",
+    REVOKED: "Revoked",
+    REJECTED: "Rejected",
+  };
+  return (lang === "en" ? en : ko)[status] ?? status;
+}
+
+export function shareStateLabel(state: ApiSkillShareState, lang: ConsoleLanguage): string {
+  const ko: Record<ApiSkillShareState, string> = {
+    ACTIVE: "사용 가능",
+    EXPIRED: "만료",
+    REVOKED: "폐기됨",
+    SKILL_DELETED: "스킬 삭제됨",
+  };
+  const en: Record<ApiSkillShareState, string> = {
+    ACTIVE: "Active",
+    EXPIRED: "Expired",
+    REVOKED: "Revoked",
+    SKILL_DELETED: "Skill Deleted",
+  };
+  return (lang === "en" ? en : ko)[state];
+}
+
+export function auditResultLabel(result: string, lang: ConsoleLanguage): string {
+  const normalized = result.trim().toUpperCase();
+  const ko: Record<string, string> = {
+    SUCCESS: "성공",
+    OK: "성공",
+    DENIED: "거부",
+    REJECTED: "반려",
+    REVOKED: "철회",
+    FAILURE: "실패",
+    FAILED: "실패",
+    ERROR: "오류",
+  };
+  const en: Record<string, string> = {
+    SUCCESS: "Success",
+    OK: "Success",
+    DENIED: "Denied",
+    REJECTED: "Rejected",
+    REVOKED: "Revoked",
+    FAILURE: "Failure",
+    FAILED: "Failed",
+    ERROR: "Error",
+  };
+  return (lang === "en" ? en : ko)[normalized] ?? result;
+}
+
+export function countLabel(count: number, unitKo: string, unitEn: string, lang: ConsoleLanguage): string {
+  return lang === "en" ? `${count} ${unitEn}` : `${count}${unitKo}`;
+}
+
+export interface ConsoleMessages {
+  common: {
+    brandName: string;
+    checkingSession: string;
+    refresh: string;
+    close: string;
+    copy: string;
+    cancel: string;
+    processing: string;
+    query: string;
+    loadMore: string;
+    none: string;
+    latest: string;
+    themeToggle: string;
+    logout: string;
+    sidebarExpand: string;
+    sidebarCollapse: string;
+    navAriaLabel: string;
+    dragToResizeTitle: string;
+    defaultInspectorResizeLabel: string;
+    loadingFailed: string;
+    requestFailed: string;
+    conflictBanner: string;
+  };
+  login: {
+    title: string;
+    subtitle: string;
+    loginId: string;
+    password: string;
+    submit: string;
+    submitting: string;
+    fallbackError: string;
+  };
+  rail: {
+    groups: {
+      access: string;
+      content: string;
+      operations: string;
+    };
+    tabs: {
+      pending: string;
+      users: string;
+      skills: string;
+      shares: string;
+      audit: string;
+      departments: string;
+      settings: string;
+    };
+    serverHealthy: string;
+    serverConnected: string;
+    serverHealthyTitle: (kid: string) => string;
+    masterKey: string;
+    connectedConfirmed: string;
+    storageEngine: string;
+  };
+  banners: {
+    tempPasswordHeader: (expiresAt: string) => string;
+  };
+  modal: {
+    reasonLabel: string;
+    reasonPlaceholder: string;
+    reauthLabel: string;
+    reauthPlaceholder: string;
+  };
+  pending: {
+    title: string;
+    subtitle: string;
+    bulkApprove: (count: number) => string;
+    inspectorResizeLabel: string;
+    telemetryPending: string;
+    telemetrySelected: string;
+    telemetryPolicy: string;
+    telemetryPolicyVal: string;
+    telemetryAudit: string;
+    telemetryAuditVal: string;
+    colSelect: string;
+    colLoginId: string;
+    colName: string;
+    colRequestedAt: string;
+    colAction: string;
+    selectAria: (loginId: string) => string;
+    empty: string;
+    approve: string;
+    reject: string;
+    inspectorEmpty: string;
+    requestedAt: string;
+    version: string;
+    purposeLabel: string;
+    approveConfirm: string;
+    rejectReasonBtn: string;
+    approveSuccess: (loginId: string) => string;
+    approveFailed: string;
+    bulkApproveResult: (okCount: number, failCount: number) => string;
+    bulkApproveFailed: string;
+    rejectSuccess: (loginId: string) => string;
+    rejectModalTitle: string;
+    rejectModalDesc: (loginId: string) => string;
+    rejectModalConfirm: string;
+  };
+  users: {
+    title: string;
+    subtitle: string;
+    inspectorResizeLabel: string;
+    telemetryTotal: string;
+    telemetryActive: string;
+    telemetryLocked: string;
+    telemetryRevoked: string;
+    searchPlaceholder: string;
+    statusFilterAria: string;
+    allStatuses: string;
+    colLoginId: string;
+    colName: string;
+    colStatus: string;
+    colRoles: string;
+    colLastLogin: string;
+    empty: string;
+    inspectorEmpty: string;
+    deptLabel: string;
+    sessionsLabel: string;
+    devicesLabel: string;
+    purposeLabel: string;
+    reinstate: string;
+    reinstateSuccess: (loginId: string) => string;
+    resetPassword: string;
+    resetPasswordSuccess: (loginId: string) => string;
+    revokeSessions: string;
+    revokeSessionsSuccess: (loginId: string) => string;
+    unlock: string;
+    unlockSuccess: (loginId: string) => string;
+    revoke: string;
+    delete: string;
+    adminRolesHeading: string;
+    revokeSuccess: (loginId: string) => string;
+    deleteSuccess: (loginId: string) => string;
+    rolesSuccess: (loginId: string) => string;
+    revokeModalTitle: string;
+    revokeModalDesc: (loginId: string) => string;
+    revokeModalConfirm: string;
+    deleteModalTitle: string;
+    deleteModalDesc: (loginId: string) => string;
+    deleteModalConfirm: string;
+    rolesModalTitle: string;
+    rolesModalDesc: (loginId: string, nextRolesText: string) => string;
+    rolesModalConfirm: string;
+  };
+  skills: {
+    title: string;
+    subtitle: string;
+    inspectorResizeLabel: string;
+    telemetryTotal: string;
+    telemetryActive: string;
+    telemetryVersions: string;
+    telemetryBlocked: string;
+    searchPlaceholder: string;
+    searchAria: string;
+    statusFilterAria: string;
+    filterAll: string;
+    filterActive: string;
+    filterDeleted: string;
+    colName: string;
+    colOwner: string;
+    colVersion: string;
+    empty: string;
+    deletedBadge: string;
+    blockedBadge: (count: number) => string;
+    inspectorEmpty: string;
+    packageIdLabel: string;
+    ownerLabel: string;
+    ownerInactiveWarning: (statusText: string) => string;
+    newOwnerPlaceholder: string;
+    newOwnerAria: string;
+    changeOwner: string;
+    deleteSkill: string;
+    deletedSkillNotice: (deletedAt: string) => string;
+    versionAria: (id: string) => string;
+    versionBlocked: string;
+    versionActive: string;
+    unblockVersion: string;
+    blockVersion: string;
+    blockReasonPrefix: (reason: string) => string;
+    executableBadge: string;
+    binaryBadge: string;
+    viewFile: string;
+    viewFileAria: (skillName: string, path: string) => string;
+    closeFileAria: string;
+    fileViewAuditNotice: string;
+    binaryHidden: string;
+    skillSharesHeading: string;
+    listLoadFailed: string;
+    detailLoadFailed: string;
+    fileLoadFailed: string;
+    blockSuccess: (name: string) => string;
+    unblockSuccess: (name: string) => string;
+    ownerSuccess: (name: string) => string;
+    deleteSuccess: (name: string) => string;
+    revokeShareSuccess: (name: string) => string;
+    modalBlockTitle: string;
+    modalBlockDesc: (name: string, versionId: string) => string;
+    modalBlockConfirm: string;
+    modalUnblockTitle: string;
+    modalUnblockDesc: (name: string, versionId: string) => string;
+    modalUnblockConfirm: string;
+    modalOwnerTitle: string;
+    modalOwnerDesc: (name: string, fromLogin: string, toLogin: string) => string;
+    modalOwnerConfirm: string;
+    modalDeleteTitle: string;
+    modalDeleteDesc: (name: string) => string;
+    modalDeleteConfirm: string;
+    modalRevokeShareTitle: string;
+    modalRevokeShareDesc: (name: string, shareId: string) => string;
+    modalRevokeShareConfirm: string;
+  };
+  shares: {
+    title: string;
+    subtitle: string;
+    inspectorResizeLabel: string;
+    telemetryTotal: string;
+    telemetryActive: string;
+    telemetryExpired: string;
+    telemetryRevoked: string;
+    colSkill: string;
+    colLinkId: string;
+    colPinnedVersion: string;
+    colCreator: string;
+    colExpiresAt: string;
+    colStatus: string;
+    colAction: string;
+    empty: string;
+    revoke: string;
+    revokeAria: (id: string) => string;
+    inspectorEmpty: string;
+    skillIdLabel: string;
+    pinnedVersionLabel: string;
+    creatorLabel: string;
+    createdAtLabel: string;
+    expiresAtLabel: string;
+    revokedAtLabel: string;
+    versionLabel: string;
+    revokeButton: string;
+    loadFailed: string;
+    revokeFailed: string;
+    revokeSuccess: (skillName: string) => string;
+    modalTitle: string;
+    modalDesc: (skillName: string, shareId: string) => string;
+    modalConfirm: string;
+  };
+  audit: {
+    title: string;
+    subtitle: string;
+    inspectorResizeLabel: string;
+    colTime: string;
+    colAction: string;
+    colActor: string;
+    colTarget: string;
+    colResult: string;
+    empty: string;
+    inspectorEmpty: string;
+    logIdLabel: string;
+    actorLabel: string;
+    targetLabel: string;
+    resultLabel: string;
+    appendOnlyNotice: string;
+  };
+  departments: {
+    title: string;
+    subtitle: string;
+    newPlaceholder: string;
+    add: string;
+    deactivate: string;
+    reactivate: string;
+    addSuccess: (name: string) => string;
+    addFailed: string;
+  };
+  settings: {
+    title: string;
+    subtitle: string;
+    languageSectionTitle: string;
+    languageLabel: string;
+    languageHelp: string;
+    languageAria: string;
+    languageKo: string;
+    languageEn: string;
+    themeLabel: string;
+    themeHelp: string;
+    themeAria: string;
+    themeLight: string;
+    themeDark: string;
+    policySectionTitle: string;
+    signupEnabledLabel: string;
+    signupEnabledHelp: string;
+    leaseTtlLabel: string;
+    leaseTtlHelp: string;
+    termsVersionLabel: string;
+    termsTextLabel: string;
+    save: string;
+    saving: string;
+    saveSuccess: string;
+    saveFailed: string;
+  };
+}
+
+const KO_MESSAGES: ConsoleMessages = {
+  common: {
+    brandName: "adehone-admin",
+    checkingSession: "세션 확인 중...",
+    refresh: "새로고침",
+    close: "닫기",
+    copy: "복사",
+    cancel: "취소",
+    processing: "처리 중...",
+    query: "조회",
+    loadMore: "더 보기",
+    none: "없음",
+    latest: "최신",
+    themeToggle: "테마 전환",
+    logout: "로그아웃",
+    sidebarExpand: "사이드바 펼치기",
+    sidebarCollapse: "사이드바 접기",
+    navAriaLabel: "관리 메뉴",
+    dragToResizeTitle: "드래그하여 너비 조절 (더블클릭 시 기본값 복원)",
+    defaultInspectorResizeLabel: "상세 패널 너비 조절",
+    loadingFailed: "데이터 조회에 실패했습니다.",
+    requestFailed: "요청 처리에 실패했습니다.",
+    conflictBanner:
+      "다른 곳에서 먼저 변경되어 처리하지 않았습니다. 다시 불러온 내용을 확인해 주세요.",
+  },
+  login: {
+    title: "adehone-admin 콘솔 로그인",
+    subtitle: "관리자 역할이 부여된 계정으로 로그인합니다.",
+    loginId: "아이디",
+    password: "비밀번호",
+    submit: "로그인",
+    submitting: "확인 중...",
+    fallbackError: "로그인에 실패했습니다. 다시 시도해 주세요.",
+  },
+  rail: {
+    groups: {
+      access: "접근 통제",
+      content: "콘텐츠 통제",
+      operations: "운영",
+    },
+    tabs: {
+      pending: "승인 대기",
+      users: "사용자",
+      skills: "스킬",
+      shares: "공유 링크",
+      audit: "감사 로그",
+      departments: "부서",
+      settings: "설정",
+    },
+    serverHealthy: "사내 서버 정상",
+    serverConnected: "사내 서버 연결됨",
+    serverHealthyTitle: (kid) => `사내 서버 정상 (${kid})`,
+    masterKey: "마스터 키",
+    connectedConfirmed: "연결 확인됨",
+    storageEngine: "저장소",
+  },
+  banners: {
+    tempPasswordHeader: (expiresAt) => `임시 비밀번호 (1회만 표시, 만료 ${expiresAt})`,
+  },
+  modal: {
+    reasonLabel: "사유 (필수)",
+    reasonPlaceholder: "감사 로그에 기록될 사유를 입력하세요",
+    reauthLabel: "관리자 비밀번호 재확인 (필수)",
+    reauthPlaceholder: "현재 관리자 비밀번호",
+  },
+  pending: {
+    title: "가입 승인 대기",
+    subtitle: "신규 가입 신청자의 신원과 사용 목적을 확인한 뒤 승인하거나 사유를 적어 반려합니다.",
+    bulkApprove: (count) => `선택 일괄 승인 (${count})`,
+    inspectorResizeLabel: "승인 대기 상세 패널 너비 조절",
+    telemetryPending: "승인 대기",
+    telemetrySelected: "일괄 선택",
+    telemetryPolicy: "처리 원칙",
+    telemetryPolicyVal: "서버 확정 후 반영",
+    telemetryAudit: "감사 기록",
+    telemetryAuditVal: "트랜잭션 원자 기록",
+    colSelect: "선택",
+    colLoginId: "아이디",
+    colName: "이름",
+    colRequestedAt: "신청 시각",
+    colAction: "처리",
+    selectAria: (loginId) => `${loginId} 선택`,
+    empty: "승인 대기 중인 신청이 없습니다.",
+    approve: "승인",
+    reject: "반려",
+    inspectorEmpty: "신청 행을 선택하면 신청 목적과 상세 정보를 확인할 수 있습니다.",
+    requestedAt: "신청 시각",
+    version: "버전",
+    purposeLabel: "신청 목적 (일반 텍스트)",
+    approveConfirm: "승인 확정",
+    rejectReasonBtn: "반려 사유 입력",
+    approveSuccess: (loginId) => `${loginId} 사용자를 승인했습니다.`,
+    approveFailed: "승인 처리에 실패했습니다.",
+    bulkApproveResult: (okCount, failCount) => `일괄 승인 결과: 성공 ${okCount}건, 실패 ${failCount}건`,
+    bulkApproveFailed: "일괄 승인에 실패했습니다.",
+    rejectSuccess: (loginId) => `${loginId} 신청을 반려했습니다.`,
+    rejectModalTitle: "가입 신청 반려",
+    rejectModalDesc: (loginId) => `${loginId} 신청을 반려합니다.`,
+    rejectModalConfirm: "반려 확정",
+  },
+  users: {
+    title: "사용자 관리",
+    subtitle: "사용자 계정 상태, 기기·허가증, 관리자 역할을 조회하고 철회·세션 종료를 실행합니다.",
+    inspectorResizeLabel: "사용자 상세 패널 너비 조절",
+    telemetryTotal: "조회 사용자",
+    telemetryActive: "사용 승인",
+    telemetryLocked: "일시 잠금",
+    telemetryRevoked: "승인 철회",
+    searchPlaceholder: "아이디 또는 이름 검색",
+    statusFilterAria: "상태 필터",
+    allStatuses: "전체 상태",
+    colLoginId: "아이디",
+    colName: "이름",
+    colStatus: "상태",
+    colRoles: "역할",
+    colLastLogin: "최근 접속",
+    empty: "조건에 맞는 사용자가 없습니다.",
+    inspectorEmpty: "목록에서 사용자를 선택하면 상세 정보와 통제 동작이 표시됩니다.",
+    deptLabel: "부서",
+    sessionsLabel: "활성 세션",
+    devicesLabel: "등록 기기",
+    purposeLabel: "가입 목적",
+    reinstate: "재승인",
+    reinstateSuccess: (loginId) => `${loginId} 사용자를 재승인했습니다.`,
+    resetPassword: "비밀번호 초기화",
+    resetPasswordSuccess: (loginId) => `${loginId} 임시 비밀번호를 발급했습니다.`,
+    revokeSessions: "세션 강제 종료",
+    revokeSessionsSuccess: (loginId) => `${loginId} 세션을 모두 종료했습니다.`,
+    unlock: "잠금 해제",
+    unlockSuccess: (loginId) => `${loginId} 계정 잠금을 해제했습니다.`,
+    revoke: "승인 철회",
+    delete: "삭제",
+    adminRolesHeading: "관리자 역할",
+    revokeSuccess: (loginId) => `${loginId} 승인을 철회했습니다.`,
+    deleteSuccess: (loginId) => `${loginId} 사용자를 삭제했습니다.`,
+    rolesSuccess: (loginId) => `${loginId} 관리자 역할을 변경했습니다.`,
+    revokeModalTitle: "사용자 승인 철회",
+    revokeModalDesc: (loginId) => `${loginId}의 모든 세션이 즉시 종료됩니다.`,
+    revokeModalConfirm: "철회 확정",
+    deleteModalTitle: "사용자 영구 삭제",
+    deleteModalDesc: (loginId) =>
+      `${loginId} 계정을 삭제하고 개인정보를 지웁니다. 복구할 수 없습니다.`,
+    deleteModalConfirm: "영구 삭제",
+    rolesModalTitle: "관리자 역할 변경",
+    rolesModalDesc: (loginId, nextRolesText) =>
+      `${loginId}의 관리자 역할을 [${nextRolesText}](으)로 변경합니다.`,
+    rolesModalConfirm: "역할 저장",
+  },
+  skills: {
+    title: "스킬",
+    subtitle: "암호화 보관된 사내 스킬 번들을 감사 열람하고, 위험 버전을 차단하거나 소유자를 변경합니다.",
+    inspectorResizeLabel: "스킬 상세 패널 너비 조절",
+    telemetryTotal: "조회된 스킬",
+    telemetryActive: "암호화 배포 중",
+    telemetryVersions: "누적 버전",
+    telemetryBlocked: "차단된 버전",
+    searchPlaceholder: "스킬 이름 검색",
+    searchAria: "스킬 이름 검색",
+    statusFilterAria: "스킬 상태 필터",
+    filterAll: "전체",
+    filterActive: "사용 중",
+    filterDeleted: "삭제됨",
+    colName: "이름",
+    colOwner: "소유자",
+    colVersion: "버전",
+    empty: "표시할 스킬이 없습니다.",
+    deletedBadge: "삭제됨",
+    blockedBadge: (count) => `차단 ${count}`,
+    inspectorEmpty: "목록에서 스킬을 선택하면 버전, 파일, 공유 링크와 평문 감사 뷰어가 표시됩니다.",
+    packageIdLabel: "패키지 ID",
+    ownerLabel: "소유자",
+    ownerInactiveWarning: (statusText) =>
+      `소유자가 활성 상태가 아닙니다 (${statusText}). 소유자를 변경하거나 버전을 차단하세요.`,
+    newOwnerPlaceholder: "새 소유자 아이디",
+    newOwnerAria: "새 소유자 아이디",
+    changeOwner: "소유자 변경",
+    deleteSkill: "스킬 삭제",
+    deletedSkillNotice: (deletedAt) =>
+      `${deletedAt}에 삭제된 스킬입니다. 파일 열람과 변경을 할 수 없습니다.`,
+    versionAria: (id) => `버전 ${id}`,
+    versionBlocked: "차단",
+    versionActive: "배포 중",
+    unblockVersion: "차단 해제",
+    blockVersion: "버전 차단",
+    blockReasonPrefix: (reason) => `차단 사유: ${reason}`,
+    executableBadge: "실행 파일",
+    binaryBadge: "바이너리",
+    viewFile: "열람",
+    viewFileAria: (skillName, path) => `${skillName}/${path} 열람`,
+    closeFileAria: "파일 닫기",
+    fileViewAuditNotice: "이 열람은 감사 로그에 기록되었습니다.",
+    binaryHidden: "바이너리 파일은 내용을 표시하지 않습니다.",
+    skillSharesHeading: "이 스킬의 공유 링크",
+    listLoadFailed: "스킬 목록 조회에 실패했습니다.",
+    detailLoadFailed: "스킬 상세 조회에 실패했습니다.",
+    fileLoadFailed: "파일을 열람하지 못했습니다.",
+    blockSuccess: (name) => `${name} 버전을 차단했습니다.`,
+    unblockSuccess: (name) => `${name} 버전 차단을 해제했습니다.`,
+    ownerSuccess: (name) => `${name} 소유자를 변경했습니다.`,
+    deleteSuccess: (name) => `${name} 스킬을 삭제했습니다.`,
+    revokeShareSuccess: (name) => `${name} 공유 링크를 폐기했습니다.`,
+    modalBlockTitle: "버전 차단",
+    modalBlockDesc: (name, versionId) =>
+      `${name} ${versionId}의 신규 다운로드와 키 발급을 즉시 차단합니다. 이미 복사된 평문은 회수되지 않습니다.`,
+    modalBlockConfirm: "차단 확정",
+    modalUnblockTitle: "버전 차단 해제",
+    modalUnblockDesc: (name, versionId) => `${name} ${versionId}를 다시 내려받을 수 있게 합니다.`,
+    modalUnblockConfirm: "해제 확정",
+    modalOwnerTitle: "스킬 소유자 변경",
+    modalOwnerDesc: (name, fromLogin, toLogin) =>
+      `${name}의 소유자를 ${fromLogin}에서 ${toLogin}(으)로 변경합니다.`,
+    modalOwnerConfirm: "변경 확정",
+    modalDeleteTitle: "스킬 삭제",
+    modalDeleteDesc: (name) =>
+      `${name}을(를) 삭제하고 모든 공유 링크를 폐기합니다. 복구할 수 없습니다.`,
+    modalDeleteConfirm: "삭제 확정",
+    modalRevokeShareTitle: "공유 링크 폐기",
+    modalRevokeShareDesc: (name, shareId) =>
+      `${name}의 링크 ${shareId}를 폐기합니다. 폐기한 링크는 되살릴 수 없습니다.`,
+    modalRevokeShareConfirm: "폐기 확정",
+  },
+  shares: {
+    title: "공유 링크",
+    subtitle: "승인된 사내 사용자에게 발급된 스킬 공유 링크를 조회하고 필요 시 즉시 폐기합니다.",
+    inspectorResizeLabel: "공유 링크 상세 패널 너비 조절",
+    telemetryTotal: "전체 링크",
+    telemetryActive: "사용 가능",
+    telemetryExpired: "만료",
+    telemetryRevoked: "폐기됨",
+    colSkill: "스킬",
+    colLinkId: "링크 ID",
+    colPinnedVersion: "고정 버전",
+    colCreator: "생성자",
+    colExpiresAt: "만료 시각",
+    colStatus: "상태",
+    colAction: "처리",
+    empty: "공유 링크가 없습니다.",
+    revoke: "폐기",
+    revokeAria: (id) => `${id} 링크 폐기`,
+    inspectorEmpty: "공유 링크 행을 선택하면 상세 정보와 폐기 동작이 표시됩니다.",
+    skillIdLabel: "스킬 ID",
+    pinnedVersionLabel: "고정 버전",
+    creatorLabel: "생성자",
+    createdAtLabel: "생성 시각",
+    expiresAtLabel: "만료 시각",
+    revokedAtLabel: "폐기 시각",
+    versionLabel: "버전",
+    revokeButton: "공유 링크 폐기",
+    loadFailed: "공유 링크 조회에 실패했습니다.",
+    revokeFailed: "공유 링크 폐기에 실패했습니다.",
+    revokeSuccess: (skillName) => `${skillName} 공유 링크를 폐기했습니다.`,
+    modalTitle: "공유 링크 폐기",
+    modalDesc: (skillName, shareId) =>
+      `${skillName}의 링크 ${shareId}를 폐기합니다. 폐기한 링크는 되살릴 수 없습니다.`,
+    modalConfirm: "폐기 확정",
+  },
+  audit: {
+    title: "감사 로그",
+    subtitle: "로그인, 승인, 키 발급, 평문 열람, 차단 및 폐기 이력을 시간 순으로 조회합니다.",
+    inspectorResizeLabel: "감사 로그 상세 패널 너비 조절",
+    colTime: "시각",
+    colAction: "행위",
+    colActor: "행위자",
+    colTarget: "대상",
+    colResult: "결과",
+    empty: "표시할 감사 로그가 없습니다.",
+    inspectorEmpty: "감사 행을 선택하면 상세 내역이 표시됩니다. 비밀번호와 토큰 원문은 기록하지 않습니다.",
+    logIdLabel: "로그 ID",
+    actorLabel: "행위자",
+    targetLabel: "대상",
+    resultLabel: "결과",
+    appendOnlyNotice:
+      "감사 로그는 추가만 가능하며, 비밀번호·토큰·복호화 키 원문은 저장되지 않습니다.",
+  },
+  departments: {
+    title: "부서 관리",
+    subtitle: "가입 신청 시 사용자가 선택할 조직 부서 목록을 관리합니다.",
+    newPlaceholder: "새 부서 이름",
+    add: "추가",
+    deactivate: "사용 중지",
+    reactivate: "다시 활성화",
+    addSuccess: (name) => `부서 '${name}'을(를) 추가했습니다.`,
+    addFailed: "부서 추가에 실패했습니다.",
+  },
+  settings: {
+    title: "운영 정책 설정",
+    subtitle: "콘솔 표시 언어·화면 모드, 신규 가입 접수 여부, 오프라인 허가증 유효 시간, 약관 문구를 관리합니다.",
+    languageSectionTitle: "콘솔 표시",
+    languageLabel: "언어 설정",
+    languageHelp: "관리 콘솔 화면과 오류 메시지 표시 언어를 선택합니다. (기본값: 한국어)",
+    languageAria: "언어 설정",
+    languageKo: "한국어",
+    languageEn: "English",
+    themeLabel: "모드 설정",
+    themeHelp: "콘솔 화면의 라이트·다크 테마를 선택합니다. (기본값: 라이트 모드)",
+    themeAria: "모드 설정",
+    themeLight: "라이트 모드",
+    themeDark: "다크 모드",
+    policySectionTitle: "접근·허가증 정책",
+    signupEnabledLabel: "신규 가입 접수",
+    signupEnabledHelp: "비활성화하면 신규 가입이 차단됩니다.",
+    leaseTtlLabel: "오프라인 허가증 유효 시간 (0~168시간)",
+    leaseTtlHelp: "0이면 항상 온라인 확인이 필요합니다.",
+    termsVersionLabel: "약관 버전",
+    termsTextLabel: "약관 문구",
+    save: "설정 저장",
+    saving: "저장 중...",
+    saveSuccess: "설정을 저장했습니다.",
+    saveFailed: "설정 저장에 실패했습니다.",
+  },
+};
+
+const EN_MESSAGES: ConsoleMessages = {
+  common: {
+    brandName: "adehone-admin",
+    checkingSession: "Checking session...",
+    refresh: "Refresh",
+    close: "Close",
+    copy: "Copy",
+    cancel: "Cancel",
+    processing: "Processing...",
+    query: "Search",
+    loadMore: "Load more",
+    none: "None",
+    latest: "Latest",
+    themeToggle: "Toggle theme",
+    logout: "Log out",
+    sidebarExpand: "Expand sidebar",
+    sidebarCollapse: "Collapse sidebar",
+    navAriaLabel: "Admin navigation",
+    dragToResizeTitle: "Drag to resize (double-click to reset)",
+    defaultInspectorResizeLabel: "Resize detail panel",
+    loadingFailed: "Failed to load data.",
+    requestFailed: "Failed to process request.",
+    conflictBanner:
+      "The item was updated elsewhere. Please review the reloaded state and try again.",
+  },
+  login: {
+    title: "adehone-admin Console Sign In",
+    subtitle: "Sign in with an account assigned an administrator role.",
+    loginId: "Login ID",
+    password: "Password",
+    submit: "Sign In",
+    submitting: "Signing in...",
+    fallbackError: "Sign in failed. Please try again.",
+  },
+  rail: {
+    groups: {
+      access: "Access Control",
+      content: "Content Governance",
+      operations: "Operations",
+    },
+    tabs: {
+      pending: "Pending",
+      users: "Users",
+      skills: "Skills",
+      shares: "Share Links",
+      audit: "Audit Logs",
+      departments: "Departments",
+      settings: "Settings",
+    },
+    serverHealthy: "Server Healthy",
+    serverConnected: "Server Connected",
+    serverHealthyTitle: (kid) => `Server healthy (${kid})`,
+    masterKey: "Master Key",
+    connectedConfirmed: "Connected",
+    storageEngine: "Storage",
+  },
+  banners: {
+    tempPasswordHeader: (expiresAt) => `Temporary Password (shown once, expires ${expiresAt})`,
+  },
+  modal: {
+    reasonLabel: "Reason (Required)",
+    reasonPlaceholder: "Enter the reason recorded in audit logs",
+    reauthLabel: "Admin Password Re-verification (Required)",
+    reauthPlaceholder: "Current admin password",
+  },
+  pending: {
+    title: "Pending Signups",
+    subtitle: "Verify each applicant's identity and purpose before approving or rejecting with a reason.",
+    bulkApprove: (count) => `Bulk Approve Selected (${count})`,
+    inspectorResizeLabel: "Resize pending signup detail panel",
+    telemetryPending: "Pending",
+    telemetrySelected: "Selected",
+    telemetryPolicy: "Update Policy",
+    telemetryPolicyVal: "Server-confirmed",
+    telemetryAudit: "Audit Trail",
+    telemetryAuditVal: "Atomic transaction",
+    colSelect: "Select",
+    colLoginId: "Login ID",
+    colName: "Name",
+    colRequestedAt: "Requested At",
+    colAction: "Actions",
+    selectAria: (loginId) => `Select ${loginId}`,
+    empty: "No pending signup requests.",
+    approve: "Approve",
+    reject: "Reject",
+    inspectorEmpty: "Select a signup row to inspect its purpose and details.",
+    requestedAt: "Requested At",
+    version: "Version",
+    purposeLabel: "Purpose (Plain Text)",
+    approveConfirm: "Confirm Approval",
+    rejectReasonBtn: "Enter Rejection Reason",
+    approveSuccess: (loginId) => `Approved user ${loginId}.`,
+    approveFailed: "Approval failed.",
+    bulkApproveResult: (okCount, failCount) =>
+      `Bulk approval result: ${okCount} succeeded, ${failCount} failed`,
+    bulkApproveFailed: "Bulk approval failed.",
+    rejectSuccess: (loginId) => `Rejected application for ${loginId}.`,
+    rejectModalTitle: "Reject Signup Request",
+    rejectModalDesc: (loginId) => `Reject signup request from ${loginId}.`,
+    rejectModalConfirm: "Confirm Rejection",
+  },
+  users: {
+    title: "Users",
+    subtitle: "Inspect user states, devices, leases, and admin roles, or revoke access and sessions.",
+    inspectorResizeLabel: "Resize user detail panel",
+    telemetryTotal: "Listed Users",
+    telemetryActive: "Active",
+    telemetryLocked: "Locked",
+    telemetryRevoked: "Revoked",
+    searchPlaceholder: "Search by login ID or name",
+    statusFilterAria: "Status filter",
+    allStatuses: "All statuses",
+    colLoginId: "Login ID",
+    colName: "Name",
+    colStatus: "Status",
+    colRoles: "Roles",
+    colLastLogin: "Last Seen",
+    empty: "No matching users found.",
+    inspectorEmpty: "Select a user row to inspect details and controls.",
+    deptLabel: "Department",
+    sessionsLabel: "Active Sessions",
+    devicesLabel: "Devices",
+    purposeLabel: "Signup Purpose",
+    reinstate: "Reinstate",
+    reinstateSuccess: (loginId) => `Reinstated user ${loginId}.`,
+    resetPassword: "Reset Password",
+    resetPasswordSuccess: (loginId) => `Issued temporary password for ${loginId}.`,
+    revokeSessions: "Terminate Sessions",
+    revokeSessionsSuccess: (loginId) => `Terminated all sessions for ${loginId}.`,
+    unlock: "Unlock",
+    unlockSuccess: (loginId) => `Unlocked account ${loginId}.`,
+    revoke: "Revoke",
+    delete: "Delete",
+    adminRolesHeading: "Admin Roles",
+    revokeSuccess: (loginId) => `Revoked approval for ${loginId}.`,
+    deleteSuccess: (loginId) => `Deleted user ${loginId}.`,
+    rolesSuccess: (loginId) => `Updated admin roles for ${loginId}.`,
+    revokeModalTitle: "Revoke User Approval",
+    revokeModalDesc: (loginId) => `All active sessions for ${loginId} will be terminated immediately.`,
+    revokeModalConfirm: "Confirm Revocation",
+    deleteModalTitle: "Permanently Delete User",
+    deleteModalDesc: (loginId) =>
+      `Deletes ${loginId} and wipes personal data. This cannot be undone.`,
+    deleteModalConfirm: "Delete Permanently",
+    rolesModalTitle: "Update Admin Roles",
+    rolesModalDesc: (loginId, nextRolesText) =>
+      `Change admin roles for ${loginId} to [${nextRolesText}].`,
+    rolesModalConfirm: "Save Roles",
+  },
+  skills: {
+    title: "Skills",
+    subtitle: "Audit encrypted skill bundles in plaintext, block unsafe versions, or transfer ownership.",
+    inspectorResizeLabel: "Resize skill detail panel",
+    telemetryTotal: "Listed Skills",
+    telemetryActive: "Active Encrypted",
+    telemetryVersions: "Total Versions",
+    telemetryBlocked: "Blocked Versions",
+    searchPlaceholder: "Search skill name",
+    searchAria: "Search skill name",
+    statusFilterAria: "Skill status filter",
+    filterAll: "All",
+    filterActive: "Active",
+    filterDeleted: "Deleted",
+    colName: "Name",
+    colOwner: "Owner",
+    colVersion: "Versions",
+    empty: "No skills to display.",
+    deletedBadge: "Deleted",
+    blockedBadge: (count) => `Blocked ${count}`,
+    inspectorEmpty: "Select a skill to inspect versions, files, share links, and plaintext viewer.",
+    packageIdLabel: "Package ID",
+    ownerLabel: "Owner",
+    ownerInactiveWarning: (statusText) =>
+      `Owner is not active (${statusText}). Transfer ownership or block versions.`,
+    newOwnerPlaceholder: "New owner login ID",
+    newOwnerAria: "New owner login ID",
+    changeOwner: "Transfer Owner",
+    deleteSkill: "Delete Skill",
+    deletedSkillNotice: (deletedAt) =>
+      `Deleted at ${deletedAt}. File viewing and changes are disabled.`,
+    versionAria: (id) => `Version ${id}`,
+    versionBlocked: "Blocked",
+    versionActive: "Active",
+    unblockVersion: "Unblock Version",
+    blockVersion: "Block Version",
+    blockReasonPrefix: (reason) => `Block reason: ${reason}`,
+    executableBadge: "Executable",
+    binaryBadge: "Binary",
+    viewFile: "Inspect",
+    viewFileAria: (skillName, path) => `Inspect ${skillName}/${path}`,
+    closeFileAria: "Close file",
+    fileViewAuditNotice: "This plaintext view has been recorded in audit logs.",
+    binaryHidden: "Binary file contents are not displayed.",
+    skillSharesHeading: "Share Links for This Skill",
+    listLoadFailed: "Failed to load skills.",
+    detailLoadFailed: "Failed to load skill details.",
+    fileLoadFailed: "Failed to inspect file.",
+    blockSuccess: (name) => `Blocked version of ${name}.`,
+    unblockSuccess: (name) => `Unblocked version of ${name}.`,
+    ownerSuccess: (name) => `Transferred ownership of ${name}.`,
+    deleteSuccess: (name) => `Deleted skill ${name}.`,
+    revokeShareSuccess: (name) => `Revoked share link for ${name}.`,
+    modalBlockTitle: "Block Version",
+    modalBlockDesc: (name, versionId) =>
+      `Immediately blocks new downloads and key issuance for ${name} ${versionId}. Already copied plaintext cannot be recalled.`,
+    modalBlockConfirm: "Confirm Block",
+    modalUnblockTitle: "Unblock Version",
+    modalUnblockDesc: (name, versionId) => `Allows ${name} ${versionId} to be downloaded again.`,
+    modalUnblockConfirm: "Confirm Unblock",
+    modalOwnerTitle: "Transfer Skill Ownership",
+    modalOwnerDesc: (name, fromLogin, toLogin) =>
+      `Transfer ownership of ${name} from ${fromLogin} to ${toLogin}.`,
+    modalOwnerConfirm: "Confirm Transfer",
+    modalDeleteTitle: "Delete Skill",
+    modalDeleteDesc: (name) =>
+      `Deletes ${name} and revokes all share links. This cannot be undone.`,
+    modalDeleteConfirm: "Confirm Deletion",
+    modalRevokeShareTitle: "Revoke Share Link",
+    modalRevokeShareDesc: (name, shareId) =>
+      `Revokes link ${shareId} for ${name}. Revoked links cannot be restored.`,
+    modalRevokeShareConfirm: "Confirm Revocation",
+  },
+  shares: {
+    title: "Share Links",
+    subtitle: "Inspect active skill share links and revoke them immediately when necessary.",
+    inspectorResizeLabel: "Resize share link detail panel",
+    telemetryTotal: "Total Links",
+    telemetryActive: "Active",
+    telemetryExpired: "Expired",
+    telemetryRevoked: "Revoked",
+    colSkill: "Skill",
+    colLinkId: "Link ID",
+    colPinnedVersion: "Pinned Version",
+    colCreator: "Created By",
+    colExpiresAt: "Expires At",
+    colStatus: "Status",
+    colAction: "Action",
+    empty: "No share links found.",
+    revoke: "Revoke",
+    revokeAria: (id) => `Revoke link ${id}`,
+    inspectorEmpty: "Select a share link row to inspect details and revoke access.",
+    skillIdLabel: "Skill ID",
+    pinnedVersionLabel: "Pinned Version",
+    creatorLabel: "Created By",
+    createdAtLabel: "Created At",
+    expiresAtLabel: "Expires At",
+    revokedAtLabel: "Revoked At",
+    versionLabel: "Version",
+    revokeButton: "Revoke Share Link",
+    loadFailed: "Failed to load share links.",
+    revokeFailed: "Failed to revoke share link.",
+    revokeSuccess: (skillName) => `Revoked share link for ${skillName}.`,
+    modalTitle: "Revoke Share Link",
+    modalDesc: (skillName, shareId) =>
+      `Revokes link ${shareId} for ${skillName}. Revoked links cannot be restored.`,
+    modalConfirm: "Confirm Revocation",
+  },
+  audit: {
+    title: "Audit Logs",
+    subtitle: "Chronological log of logins, approvals, key issuance, plaintext inspection, and revocations.",
+    inspectorResizeLabel: "Resize audit log detail panel",
+    colTime: "Timestamp",
+    colAction: "Action",
+    colActor: "Actor",
+    colTarget: "Target",
+    colResult: "Result",
+    empty: "No audit logs found.",
+    inspectorEmpty: "Select an audit row to inspect details. Secrets and tokens are never logged.",
+    logIdLabel: "Log ID",
+    actorLabel: "Actor",
+    targetLabel: "Target",
+    resultLabel: "Result",
+    appendOnlyNotice:
+      "Audit logs are append-only; passwords, tokens, and decryption keys are never recorded.",
+  },
+  departments: {
+    title: "Departments",
+    subtitle: "Manage the organization department list shown on signup forms.",
+    newPlaceholder: "New department name",
+    add: "Add",
+    deactivate: "Deactivate",
+    reactivate: "Reactivate",
+    addSuccess: (name) => `Added department '${name}'.`,
+    addFailed: "Failed to add department.",
+  },
+  settings: {
+    title: "System & Policy Settings",
+    subtitle: "Configure console language, appearance mode, signup availability, offline lease TTL, and terms.",
+    languageSectionTitle: "Console Display",
+    languageLabel: "Language",
+    languageHelp: "Select the display language for console UI and error messages. (Default: Korean)",
+    languageAria: "Language",
+    languageKo: "한국어",
+    languageEn: "English",
+    themeLabel: "Appearance Mode",
+    themeHelp: "Choose light or dark theme for the console. (Default: Light mode)",
+    themeAria: "Appearance Mode",
+    themeLight: "Light mode",
+    themeDark: "Dark mode",
+    policySectionTitle: "Access & Lease Policy",
+    signupEnabledLabel: "Allow New Signups",
+    signupEnabledHelp: "When disabled, new signup requests are blocked.",
+    leaseTtlLabel: "Offline Lease TTL (0–168 hours)",
+    leaseTtlHelp: "0 requires online verification on every launch.",
+    termsVersionLabel: "Terms Version",
+    termsTextLabel: "Terms Text",
+    save: "Save Settings",
+    saving: "Saving...",
+    saveSuccess: "Settings saved.",
+    saveFailed: "Failed to save settings.",
+  },
+};
+
+export function getMessages(lang: ConsoleLanguage): ConsoleMessages {
+  return lang === "en" ? EN_MESSAGES : KO_MESSAGES;
+}

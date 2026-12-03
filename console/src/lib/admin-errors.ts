@@ -1,4 +1,5 @@
 import { ApiClientError } from "./api-client";
+import type { ConsoleLanguage } from "./i18n";
 
 /** A 409 means the row on screen is stale, so the caller reloads before the admin retries. */
 export function isConflict(error: unknown): boolean {
@@ -8,6 +9,156 @@ export function isConflict(error: unknown): boolean {
 export const CONFLICT_MESSAGE =
   "다른 곳에서 먼저 변경되어 처리하지 않았습니다. 다시 불러온 내용을 확인해 주세요.";
 
-export function errorMessage(error: unknown, fallback: string): string {
-  return error instanceof ApiClientError ? error.body.message : fallback;
+export const CONFLICT_MESSAGE_EN =
+  "The item was modified elsewhere. Please review the reloaded state and try again.";
+
+export function conflictMessage(lang: ConsoleLanguage = "ko"): string {
+  return lang === "en" ? CONFLICT_MESSAGE_EN : CONFLICT_MESSAGE;
+}
+
+const KO_ERROR_BY_CODE: Record<string, string> = {
+  invalid_credentials: "아이디 또는 비밀번호가 올바르지 않습니다.",
+  account_inactive: "관리자 계정이 활성 상태가 아닙니다.",
+  unauthorized: "관리자 인증이 필요하거나 세션이 만료되었습니다. 다시 로그인해 주세요.",
+  session_revoked: "세션이 만료되었거나 종료되었습니다. 다시 로그인해 주세요.",
+  forbidden: "이 작업을 수행할 관리자 권한이 없습니다.",
+  csrf_invalid: "보안 토큰이 유효하지 않습니다. 페이지를 새로고침한 뒤 다시 시도해 주세요.",
+  reauth_required: "이 작업을 수행하려면 관리자 비밀번호 재확인이 필요합니다.",
+  version_conflict: CONFLICT_MESSAGE,
+  invalid_status_transition: "현재 계정 또는 리소스 상태에서는 이 작업을 수행할 수 없습니다.",
+  self_action_forbidden: "본인 계정에 대해서는 이 작업을 수행할 수 없습니다.",
+  privilege_escalation_forbidden: "관리자 역할을 가진 계정의 상태나 정보는 변경할 수 없습니다.",
+  last_system_admin_protected: "마지막 시스템 관리자 권한은 제거·철회·삭제할 수 없습니다.",
+  department_exists: "이미 존재하는 부서 이름입니다.",
+  invalid_department: "존재하지 않거나 비활성화된 부서입니다.",
+  invalid_transfer_target: "소유권을 이전할 수 없는 대상입니다. 활성 상태의 사용자만 지정할 수 있습니다.",
+  too_many_attempts: "요청 횟수가 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+  not_found: "요청한 대상을 찾을 수 없습니다.",
+  service_unavailable: "서버 저장소 또는 키 상태를 확인할 수 없습니다. 잠시 후 다시 시도해 주세요.",
+  internal_error: "서버 내부 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
+  payload_too_large: "요청 데이터 크기가 허용 한도를 초과했습니다.",
+};
+
+const EN_ERROR_BY_CODE: Record<string, string> = {
+  invalid_credentials: "Invalid login ID or password.",
+  account_inactive: "Administrator account is not active.",
+  unauthorized: "Administrator authentication is required or the session has expired.",
+  session_revoked: "Session is invalid or revoked.",
+  forbidden: "Insufficient administrator role for this action.",
+  csrf_invalid: "Security token is invalid. Please refresh the page and retry.",
+  reauth_required: "Recent password re-authentication is required for this action.",
+  version_conflict: CONFLICT_MESSAGE_EN,
+  invalid_status_transition: "This action is not allowed in the current state.",
+  self_action_forbidden: "You cannot perform this action on your own account.",
+  privilege_escalation_forbidden: "You cannot modify an account that holds an administrator role.",
+  last_system_admin_protected: "Cannot remove, revoke, or delete the last system administrator.",
+  department_exists: "Department name already exists.",
+  invalid_department: "Department does not exist or is inactive.",
+  invalid_transfer_target: "Target user must be an active user to receive ownership.",
+  too_many_attempts: "Too many attempts; please retry later.",
+  not_found: "Resource not found.",
+  service_unavailable: "Service temporarily unavailable; please retry later.",
+  internal_error: "An internal server error occurred.",
+  payload_too_large: "Request payload exceeds the maximum allowed size.",
+};
+
+const KO_FIELD_LABELS: Record<string, string> = {
+  loginId: "아이디",
+  password: "비밀번호",
+  newPassword: "새 비밀번호",
+  currentPassword: "현재 비밀번호",
+  name: "이름",
+  reason: "사유",
+  ownerLoginId: "새 소유자 아이디",
+  departmentId: "부서",
+  leaseTtlHours: "오프라인 허가증 유효 시간",
+  maxPendingSignups: "최대 가입 대기 수",
+  termsVersion: "약관 버전",
+  termsText: "약관 문구",
+  cursor: "목록 커서",
+  skill: "스킬 이름",
+  path: "파일 경로",
+};
+
+function formatValidationError(
+  error: ApiClientError,
+  lang: ConsoleLanguage
+): string {
+  const details = error.body.details;
+  const field =
+    details && typeof details === "object" && "field" in details && typeof details.field === "string"
+      ? details.field
+      : null;
+
+  if (lang === "en") {
+    return error.body.message || "Please check the submitted input.";
+  }
+
+  const fieldKo = field ? (KO_FIELD_LABELS[field] ?? field) : null;
+  const rawMsg = error.body.message.toLowerCase();
+  if (rawMsg.includes("must not contain loginid")) {
+    return "비밀번호에는 아이디를 포함할 수 없습니다.";
+  }
+  if (rawMsg.includes("empty") || rawMsg.includes("required")) {
+    return fieldKo ? `${fieldKo} 항목을 입력해 주세요.` : "필수 입력 항목이 비어 있습니다.";
+  }
+  if (rawMsg.includes("too long") || rawMsg.includes("max")) {
+    return fieldKo
+      ? `${fieldKo} 길이가 허용 범위를 초과했습니다.`
+      : "입력 길이가 허용 범위를 초과했습니다.";
+  }
+  if (rawMsg.includes("too short") || rawMsg.includes("min")) {
+    return fieldKo
+      ? `${fieldKo} 길이가 최소 요구 길이보다 짧습니다.`
+      : "입력 길이가 최소 요구 길이보다 짧습니다.";
+  }
+  if (fieldKo) {
+    return `${fieldKo} 입력값이 올바르지 않습니다.`;
+  }
+  return "입력값이 올바르지 않습니다. 내용을 확인한 뒤 다시 시도해 주세요.";
+}
+
+export function errorMessage(
+  error: unknown,
+  fallback: string,
+  lang: ConsoleLanguage = "ko"
+): string {
+  if (!(error instanceof ApiClientError)) {
+    return fallback;
+  }
+
+  const { code, message, details } = error.body;
+  if (code === "validation_error") {
+    return formatValidationError(error, lang);
+  }
+  if (code === "too_many_attempts") {
+    const retrySecs =
+      details &&
+      typeof details === "object" &&
+      "retryAfterSeconds" in details &&
+      typeof details.retryAfterSeconds === "number"
+        ? details.retryAfterSeconds
+        : null;
+    if (retrySecs !== null) {
+      return lang === "en"
+        ? `Too many attempts. Please retry in ${retrySecs} seconds.`
+        : `요청 횟수가 너무 많습니다. ${retrySecs}초 후 다시 시도해 주세요.`;
+    }
+  }
+  if (code === "http_error") {
+    return lang === "en"
+      ? `Server returned HTTP ${error.status}.`
+      : `서버 요청 처리에 실패했습니다 (HTTP ${error.status}).`;
+  }
+
+  const localized = (lang === "en" ? EN_ERROR_BY_CODE : KO_ERROR_BY_CODE)[code];
+  if (localized) {
+    return localized;
+  }
+
+  if (lang === "en") {
+    return message || fallback;
+  }
+  // In Korean mode, avoid displaying unlocalized raw English error messages when fallback is Korean.
+  return /[가-힣]/.test(message) ? message : fallback;
 }
