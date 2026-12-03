@@ -199,8 +199,9 @@ upstream Orca가 형식을 바꾸면 병합할 때 `schemaVersion`과 기준 데
 | 테이블 | 주요 컬럼 |
 |---|---|
 | `users`, `departments`, `devices`, `app_sessions`, `admin_sessions` 등 | [user-approval.md](user-approval.md) 10장 |
-| `skills` | id(=packageId, 서버 발급), owner_id, name(=bundleName), visibility(1차 기본 `org`), status, deleted_at |
-| `skill_versions` | id(=versionId), skill_id, bundle_digest, archive_sha256, blob_sha256, size, manifest, wrapped_key, release_notes, status, created_at |
+| `skills` | id(=packageId, 서버 발급), owner_id, name(=bundleName), visibility(공유 범위. `org` = 범위 지정 없음), status, deleted_at |
+| `skill_versions` | id(=versionId), skill_id, bundle_digest, archive_sha256, blob_sha256, size, manifest, wrapped_key, release_notes, status(6단계: `PENDING`·`ACTIVE`·`REJECTED`·`WITHDRAWN`·`BLOCKED`), created_at |
+| `skill_review_history` (6단계) | skill_id, version_id?, action, scope?, reason, actor_id, created_at (추가만 가능. 보존 기간 삭제와 이력 삭제만 예외) |
 | `skill_uploads` | id, user_id, skill_id, version_id, name, temp_blob_sha256, temp_wrapped_key, 상태, 만료 |
 | `skill_shares` | id, skill_id, pinned_version_id?, created_by, expires_at?, revoked_at? |
 | `artifacts` | id, owner_id, title, content_type, revision, blob_sha256, wrapped_key, expires_at, deleted_at |
@@ -215,7 +216,7 @@ upstream Orca가 형식을 바꾸면 병합할 때 `schemaVersion`과 기준 데
 ### 운영 기본 규약
 
 - **상태 점검**: 무인증 `/healthz`(프로세스 생존)와 `/readyz`(DB·마스터 키·파일 저장소 점검)를 제공한다.
-- **주기 정리(GC)**: 백그라운드 작업이 만료된 `skill_uploads`(30분), `idempotency_keys`, 폐기 토큰 해시(30일), 반려·미처리 가입 신청(90일), 만료된 세션·아티팩트, 참조 없는 암호문 파일을 주기적으로 정리한다.
+- **주기 정리(GC)**: 백그라운드 작업이 만료된 `skill_uploads`(30분), `idempotency_keys`, 폐기 토큰 해시(30일), 반려·미처리 가입 신청과 반려·취소된 스킬 버전(설정한 보존 기간, 기본 90일, 설정에서 끌 수 있음. [ADR-0008](adr/0008-retention-and-decision-history-deletion.md)), 만료된 세션·아티팩트, 참조 없는 암호문 파일을 주기적으로 정리한다. 이 정리 작업은 아직 구현되지 않았다(`TESTS.md`의 Background cleanup 항목).
 - **프록시 IP 식별**: 리버스 프록시 뒤에서 실행할 때는 명시적으로 설정한 신뢰 프록시 대역에서 온 요청만 `X-Forwarded-For`를 신뢰한다. 그 외 요청은 소켓 피어 IP를 사용해 레이트리밋·감사 로그 IP 스푸핑을 막는다.
 - **부트스트랩**: 최초 시스템 관리자 생성과 마스터 키·서명 키 초기화는 서버 CLI 하위 명령으로만 수행한다.
 
@@ -247,9 +248,11 @@ upstream Orca가 형식을 바꾸면 병합할 때 `schemaVersion`과 기준 데
 
 ## 6. 핵심 흐름
 
-**게시**: 연계 버전이 업로드를 요청하면 서버가 `packageId`, `versionId`를 발급한다. 연계 버전은 그 ID를 넣어 아카이브를 만들고 TLS로 보낸다. 서버는 finalize에서 4.5의 항목과 발급한 ID·이름의 일치를 검증한 뒤 암호화해 저장한다. 평문은 남기지 않는다.
+**게시(공유 요청)**: 연계 버전이 업로드를 요청하면 서버가 `packageId`, `versionId`를 발급한다. 연계 버전은 그 ID를 넣어 아카이브를 만들고 TLS로 보낸다. 서버는 finalize에서 4.5의 항목과 발급한 ID·이름의 일치를 검증한 뒤 암호화해 저장한다. 평문은 남기지 않는다.
 
-**설치·사용**: PC는 암호문을 받고, 서버는 `ACTIVE` 사용자이며 버전이 차단되지 않은 경우에만 기기용 콘텐츠 키를 발급한다. 연계 버전이 사용할 때만 복호화한다.
+**공유 승인**(6단계, [ADR-0007](adr/0007-skill-share-approval-and-scope.md)): finalize한 버전은 `PENDING`이다. 시스템 관리자나 스킬 관리자가 콘솔에서 내용을 확인하고 공유 범위를 정해 승인하거나 사유를 적어 반려한다. 승인해야 `ACTIVE`가 되어 공유된다. 상태와 규칙은 [content-sharing.md](content-sharing.md) 3장. 현재 구현은 finalize 즉시 `ACTIVE`다.
+
+**설치·사용**: PC는 암호문을 받고, 서버는 `ACTIVE` 사용자이며 버전이 승인되었고 차단되지 않은 경우에만 기기용 콘텐츠 키를 발급한다. 연계 버전이 사용할 때만 복호화한다.
 
 **로그인**: 연계 버전의 로그인 화면이 아이디·비밀번호를 `/v1/adehone/auth/login`으로 보내고, 승인된 사용자만 세션을 받는다. 세션 형식은 [user-approval.md](user-approval.md) 6장에서 정한다. SSO는 이후에 추가한다.
 
@@ -260,7 +263,7 @@ upstream Orca가 형식을 바꾸면 병합할 때 `schemaVersion`과 기준 데
 3. 연계 버전은 설정된 관리자 서버 origin에만 계정·공유 요청을 보내며, origin을 설정값과 정확히 비교한다. 리다이렉트는 따라가지 않는다. 사설 CA를 신뢰하는 방법을 제공해야 한다.
 4. **서버 주소는 설치 시 관리형 설정 파일로 제공**되며 사용자가 변경할 수 없다(예: macOS `/Library/Application Support/Adehone/`, Windows `%ProgramData%\Adehone\`). 환경변수는 개발 빌드에서만 허용한다.
 5. 서버 주소 변경 시 세션과 보관한 콘텐츠 키를 폐기한다. 저장한 세션은 서버 origin에 묶는다.
-6. 스킬은 개발자 PC에서 실행될 수 있는 코드다. 스크립트·실행 파일을 콘솔에 표시하고, 관리자가 버전을 차단하면 신규 설치와 키 발급이 즉시 막힌다. 이미 받은 PC는 다음 상태 확인에서 키를 삭제한다. 사용 중 복사된 평문은 회수되지 않는다.
+6. 스킬은 개발자 PC에서 실행될 수 있는 코드다. 게시한 버전은 관리자가 승인하기 전까지 배포하지 않는다(6단계). 스크립트·실행 파일을 콘솔에 표시하고, 관리자가 버전을 차단하면 신규 설치와 키 발급이 즉시 막힌다. 이미 받은 PC는 다음 상태 확인에서 키를 삭제한다. 사용 중 복사된 평문은 회수되지 않는다.
 7. 권한 검사는 서버에서 한다. 클라이언트의 정책 플래그는 화면 제어용이다.
 
 ### 외부 통신
@@ -274,14 +277,15 @@ upstream Orca가 형식을 바꾸면 병합할 때 `schemaVersion`과 기준 데
 
 | 메뉴 | 1차 | 이후 |
 |---|---|---|
-| 사용자 | 가입 승인·반려, 정보 변경, 승인 철회·재승인, 삭제, 비밀번호 초기화, 세션 종료, 부서, 관리자 역할 | OIDC / LDAP 연동 |
-| 스킬 | 목록, 파일·스크립트 열람, 버전 차단, 삭제 | 승인 절차, 카테고리, 필수 배포 |
-| 공유 링크 | 조회, 폐기, 만료 | 부서별 공개 범위 |
+| 결재함 (6단계) | 사용자 승인, 스킬 승인(공유 범위 선택), 처리 이력(시스템 관리자 삭제 가능), 대기 건수, 자동 삭제·보존 기간 설정 | 그룹별 공유 범위, 승인 후 범위 변경 |
+| 사용자 | 가입 승인·반려, 정보 변경, 승인 철회·재승인, 삭제, 비밀번호 초기화, 세션 종료, 부서, 관리자 역할 | OIDC / LDAP 연동, 그룹, 사용자별 권한 |
+| 스킬 | 목록, 파일·스크립트 열람, 버전 차단, 삭제 | 카테고리, 필수 배포 |
+| 공유 링크 | 조회, 폐기, 만료 | 그룹별 공유 범위 |
 | 아티팩트 | - | 조회, 삭제, 보존 기간 |
 | 감사 로그 | 로그인, 게시, 키 발급, 평문 열람, 폐기 | 내보내기 |
 | 시스템 | 용량, 버전, 백업 상태, 마스터 키 상태 | PostgreSQL / S3 설정, 키 교체 |
 
-게시 전 승인은 1차에서 제외한다(D5).
+스킬 게시 전 승인은 필수다(D5, 6단계). 콘솔 메뉴는 `결재함`(사용자 승인, 스킬 승인, 처리 이력), `콘텐츠 통제`(스킬, 공유 링크, 감사 로그), `운영`(사용자, 부서)으로 묶는다. 6단계를 구현하기 전의 콘솔은 `접근 통제`(승인 대기, 사용자) 구성이다.
 
 ## 9. 단계
 
@@ -295,6 +299,7 @@ upstream Orca가 형식을 바꾸면 병합할 때 `schemaVersion`과 기준 데
 | 3 | 콘솔의 스킬·링크 관리 | 버전 차단·링크 폐기 반영 | 차단 상태 반영 |
 | 4 | 아티팩트 API | 미승인 사용자 열람 거부 | 아티팩트 메뉴, 격리 뷰어 |
 | 5 | 설치 패키지(콘솔 내장 단일 실행 파일, systemd 설치기, 컨테이너 파일), 백업·복구(마스터 키는 별도 보관) | 신규 설치·복구 리허설 (`TEST-PKG-003`, `TEST-BAK-001`) | 관리형 설정 배포, 통합 시험(PC A 게시 → PC B 사용) |
+| 6 (미구현) | 스킬 게시 전 승인, `결재함` 메뉴, 대기 건수, 처리 이력과 삭제, 보존 기간 자동 삭제 | [content-sharing.md](content-sharing.md) 3장의 승인 인수 기준, [user-approval.md](user-approval.md) 9장의 삭제 인수 기준 | 공유 요청 상태·반려 사유 표시, 요청 취소 |
 
 가장 위험한 항목은 **에이전트별 세션 전용 스킬 로딩**이다. 안 되면 암호화한 스킬의 사용 방식을 다시 정해야 하므로 먼저 검증한다.
 
@@ -306,7 +311,7 @@ upstream Orca가 형식을 바꾸면 병합할 때 `schemaVersion`과 기준 데
 | D2 | 사내 인증 연동(AD / LDAP / OIDC)이 필요한가 | **1차 확정**: 자체 가입·승인. 연동은 이후 |
 | D3 | 한 서버를 여러 고객사가 함께 쓰는가 | 고객사별 독립 설치 |
 | D4 | 고객사 서버 환경(컨테이너 가능 여부, OS, 사설 CA) | Linux, 사설 CA 있음 |
-| D5 | **스킬** 게시 전 관리자 승인이 필수인가(사용자 승인과 별개) | 게시 후 통제 |
+| D5 | **스킬** 게시 전 관리자 승인이 필수인가(사용자 승인과 별개) | **필수**. 버전마다 승인하며 기본 공유 범위는 지정 없음(모든 승인 사용자). 게시자 본인 승인 허용. [ADR-0007](adr/0007-skill-share-approval-and-scope.md) |
 | D6 | WSL·SSH·원격 런타임에서 공유 스킬을 써야 하는가 | 1차 미지원(평문이 원격에 생김) |
 | D7 | 서버 장애 시 허용할 오프라인 사용 시간 | 24시간 (= 오프라인 PC의 최대 철회 지연) |
 | D8 | 철회 시 실행 중인 작업 처리 | 화면 즉시 잠금, 신규 실행 차단, 정상 종료 요청 |
@@ -319,5 +324,7 @@ upstream Orca가 형식을 바꾸면 병합할 때 `schemaVersion`과 기준 데
 | D15 | 연계 버전은 현재 adehone 코드에서 파생하는가 | 파생(TypeScript·Electron). 서버 계약은 이 선택에 의존하지 않음 |
 | D16 | 스킬 패키지에 기존 Orca 형식을 재사용하는가 | **확정**: Orca 번들 형식(`schemaVersion 1`)을 그대로 사용 |
 | D17 | 한 PC에 로컬 버전과 연계 버전을 함께 설치하는가 | 가능. 앱 식별자·데이터 폴더·URL 스킴·보안 저장소 항목을 분리 |
-| D18 | 승인된 일반 사용자 사이에 세부 권한 차이(게시 가능 여부, 부서별 공개 등)가 필요한가 | 1차는 모두 같은 권한 |
+| D18 | 승인된 일반 사용자 사이에 세부 권한 차이(게시 가능 여부, 그룹별 공유 등)가 필요한가 | 1차는 모두 같은 권한. 그룹별 공유 범위는 이후(D20) |
 | D19 | 승인·철회와 무관하게 로컬 버전은 누구나 쓸 수 있어도 되는가 | 허용. 통제 대상은 연계 버전과 서버의 공유 자원 |
+| D20 | 사용자 그룹·부서를 어떻게 정의하고, 공유 범위·승인 후 범위 변경·사용자별 권한 부여에 어떻게 연결하는가 | 추후 논의. 그 전에는 공유 범위가 `지정 없음` 하나이며, 관리자 권한은 기존 4개 역할 |
+| D21 | 처리 이력과 반려된 데이터(가입 신청, 스킬 버전 암호문)를 얼마나 보관하는가 | 반려·미처리 가입 신청과 반려·취소된 스킬 버전은 이력까지 기본 90일 뒤 자동 삭제(설정 가능). 승인된 대상의 이력은 계속 보관하며 시스템 관리자가 수동 삭제할 수 있다. 감사 로그는 삭제하지 않는다. [ADR-0008](adr/0008-retention-and-decision-history-deletion.md) |

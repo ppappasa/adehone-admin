@@ -59,7 +59,10 @@ Rust was chosen for `adehone-admin`, which means auth, session, CSRF, RBAC, cryp
   - Any other transition returns `409`. All mutations require matching `version` (optimistic lock; mismatch -> `409`).
 - **Privilege escalation & safety guards**:
   - `UserAdmin` cannot modify accounts holding any admin role.
-  - No admin can approve, reject, revoke, delete, or change roles on their own account.
+  - No admin can approve, reject, revoke, delete, or change roles on their own account. This covers user accounts only: a skill publisher holding approval permission may approve their own version (ADR-0007).
+  - `SystemAdmin` holds every other admin role's permissions; `Auditor` is read-only.
+  - Skill approval (stage 6, `docs/content-sharing.md` §3): unapproved versions are invisible to other users and no content or key is issued for them; the state change, `skill_review_history`, and audit log commit together; the pending-count endpoint must not slide the admin idle timeout.
+  - Retention and history deletion (stage 6, ADR-0008): manual deletion is `SystemAdmin` only with reason and recent reauth, refused while a request is pending; automatic deletion touches only rejected/unprocessed signups and rejected/withdrawn skill versions; every deletion writes an audit entry without PII in the same transaction, and `audit_logs` is never deleted.
   - The **last `SystemAdmin`** cannot be revoked, deleted, or stripped of `SystemAdmin`.
   - Initial `SystemAdmin` is created exclusively via server CLI bootstrap; never ship default credentials.
 - **Transactional audit**: Every admin action, state change, revocation, and plaintext inspection writes to `audit_logs` (and `user_status_history` where applicable) in the **same DB transaction** as the state mutation.
