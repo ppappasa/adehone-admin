@@ -7,6 +7,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use adehone_api::retention::RetentionReport;
 use adehone_api::{bootstrap_system_admin, build_router, keystore, AppState};
 use adehone_domain::{Clock, ManualClock};
 use adehone_storage::{init_sqlite_pool, LocalFsBlobStore};
@@ -31,6 +32,7 @@ pub struct TestServer {
     pub clock: Arc<ManualClock>,
     pub server_id: String,
     pub lease_verifying_key: VerifyingKey,
+    state: Arc<AppState>,
     temp_dir: TempDir,
     handle: JoinHandle<()>,
 }
@@ -104,6 +106,7 @@ impl TestServer {
             clock,
             server_id: state.server_id.clone(),
             lease_verifying_key: state.lease_verifying_key(),
+            state,
             temp_dir,
             handle,
         }
@@ -119,7 +122,15 @@ impl TestServer {
         self.db = db;
         self.server_id = state.server_id.clone();
         self.lease_verifying_key = state.lease_verifying_key();
+        self.state = state;
         self.handle = handle;
+    }
+
+    /// Runs one pass of the retention job the server otherwise runs on a timer.
+    pub async fn run_retention(&self) -> RetentionReport {
+        adehone_api::retention::run_once(&self.state)
+            .await
+            .expect("retention pass")
     }
 
     pub async fn bootstrap_admin(

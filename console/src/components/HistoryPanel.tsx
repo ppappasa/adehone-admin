@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw, Search } from "lucide-react";
-import type {
-  AdminApiClient,
-  ApiApprovalAction,
-  ApprovalHistoryDetailResponse,
-  ApprovalHistoryItemDto,
+import {
+  ApiClientError,
+  type AdminApiClient,
+  type ApiApprovalAction,
+  type ApprovalHistoryDetailResponse,
+  type ApprovalHistoryItemDto,
 } from "../lib/api-client";
 import { errorMessage } from "../lib/admin-errors";
 import { localDayBoundary } from "../lib/datetime";
 import { approvalActionLabel, getMessages, type ConsoleLanguage } from "../lib/i18n";
 import { isImeComposing } from "../lib/ime";
+import { ActionConfirmModal } from "./ActionConfirmModal";
 import { DecisionTimeline } from "./DecisionTimeline";
 import { ResizableSplit } from "./ResizableSplit";
 import { ApprovalActionInline, UserStatusInline } from "./StatusIndicator";
@@ -20,6 +22,9 @@ export interface HistoryPanelProps {
   lang?: ConsoleLanguage;
   /** Offered only to roles that may manage user accounts. */
   onOpenUser?: (userId: string) => void;
+  /** Present only for system administrators; the ID of the signed-in administrator. */
+  deletableBy?: string;
+  onNotice: (message: string | null) => void;
   onError: (message: string | null) => void;
 }
 
@@ -34,7 +39,14 @@ const DECISIONS: ApiApprovalAction[] = [
 const INPUT =
   "rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] py-1.5 text-[12.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none";
 
-export function HistoryPanel({ api, lang = "ko", onOpenUser, onError }: HistoryPanelProps) {
+export function HistoryPanel({
+  api,
+  lang = "ko",
+  onOpenUser,
+  deletableBy,
+  onNotice,
+  onError,
+}: HistoryPanelProps) {
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<{
     action: ApiApprovalAction | "";
@@ -46,6 +58,10 @@ export function HistoryPanel({ api, lang = "ko", onOpenUser, onError }: HistoryP
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [selected, setSelected] = useState<ApprovalHistoryItemDto | null>(null);
   const [detail, setDetail] = useState<ApprovalHistoryDetailResponse | null>(null);
+  // The target exactly as the administrator saw it when choosing to delete.
+  const [deleting, setDeleting] = useState<ApprovalHistoryDetailResponse | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   // Late responses for earlier filters or selections must not overwrite the current ones.
   const listSeq = useRef(0);
   const detailSeq = useRef(0);
@@ -100,6 +116,53 @@ export function HistoryPanel({ api, lang = "ko", onOpenUser, onError }: HistoryP
     void loadDetail(item);
   }
 
+  function clearSelection() {
+    detailSeq.current += 1;
+    setSelected(null);
+    setDetail(null);
+  }
+
+  const displayName = (target: ApprovalHistoryDetailResponse) =>
+    target.loginId ?? t.history.deletedAccount;
+
+  function deleteDescription(target: ApprovalHistoryDetailResponse) {
+    if (target.targetDeleted) return t.history.deleteDeletedDesc;
+    return target.userStatus === "REJECTED"
+      ? t.history.deleteSignupDesc(displayName(target))
+      : t.history.deleteHistoryDesc(displayName(target));
+  }
+
+  async function confirmDelete(payload: { reason: string; reauthPassword: string }) {
+    if (!deleting) return;
+    setBusy(true);
+    setDeleteError(null);
+    onNotice(null);
+    onError(null);
+    try {
+      await api.reauth(payload.reauthPassword);
+      await api.deleteApprovalHistory(deleting.targetType, deleting.targetId, {
+        version: deleting.version,
+        reason: payload.reason,
+      });
+      setDeleting(null);
+      clearSelection();
+      onNotice(t.history.deleteSuccess(displayName(deleting)));
+      await loadList();
+    } catch (e) {
+      // A conflict or a missing target means the screen is stale: reload before any retry.
+      if (e instanceof ApiClientError && (e.status === 409 || e.status === 404)) {
+        setDeleting(null);
+        clearSelection();
+        onError(errorMessage(e, t.common.requestFailed, lang));
+        await loadList();
+      } else {
+        setDeleteError(errorMessage(e, t.common.requestFailed, lang));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function applyFilters(patch: Partial<typeof filters>) {
     onError(null);
     setFilters((prev) => ({ ...prev, ...patch }));
@@ -109,6 +172,12 @@ export function HistoryPanel({ api, lang = "ko", onOpenUser, onError }: HistoryP
     actorLoginId ?? t.history.deletedAccount;
   const targetName = (item: ApprovalHistoryItemDto) =>
     item.targetDeleted ? t.history.deletedAccount : (item.targetLoginId ?? item.targetId);
+
+  function deleteBlocker(target: ApprovalHistoryDetailResponse): string | null {
+    if (target.userStatus === "PENDING") return t.history.deleteBlockedPending;
+    if (target.targetId === deletableBy) return t.history.deleteBlockedSelf;
+    return null;
+  }
 
   return (
     <section className="flex min-h-0 flex-1 flex-col">
@@ -334,11 +403,48 @@ export function HistoryPanel({ api, lang = "ko", onOpenUser, onError }: HistoryP
                     {t.history.openUser}
                   </button>
                 )}
+
+                {deletableBy !== undefined && (
+                  <div className="border-t border-[var(--border-default)] pt-4">
+                    <button
+                      type="button"
+                      disabled={deleteBlocker(detail) !== null}
+                      onClick={() => {
+                        setDeleteError(null);
+                        setDeleting(detail);
+                      }}
+                      className="w-full rounded-[var(--radius-md)] border border-[var(--status-danger)] bg-[var(--status-danger-soft)] px-3.5 py-2 text-[12.5px] font-semibold text-[var(--status-danger)] disabled:opacity-40"
+                    >
+                      {t.history.deleteButton}
+                    </button>
+                    {deleteBlocker(detail) && (
+                      <p className="mt-1.5 text-[11.5px] text-[var(--text-muted)]">
+                        {deleteBlocker(detail)}
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </aside>
         }
       />
+
+      {deleting && (
+        <ActionConfirmModal
+          title={t.history.deleteTitle}
+          description={deleteDescription(deleting)}
+          confirmLabel={t.history.deleteConfirm}
+          destructive
+          requireReason
+          requireReauth
+          submitting={busy}
+          errorMessage={deleteError}
+          lang={lang}
+          onCancel={() => setDeleting(null)}
+          onConfirm={confirmDelete}
+        />
+      )}
     </section>
   );
 }

@@ -2,16 +2,19 @@
 
 use std::sync::Arc;
 
-use adehone_domain::{AdminRole, UserStatus};
+use adehone_domain::{validate_mandatory_reason, AdminRole, DomainError, UserStatus};
 use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
 use axum::Json;
 use serde::Deserialize;
+use serde_json::json;
 use sqlx::FromRow;
 
-use crate::auth_extractors::{AdminAuth, PassiveAdminAuth};
+use crate::auth_extractors::{record_audit_tx, AdminAuth, PassiveAdminAuth};
 use crate::dto::*;
 use crate::error::ApiError;
 use crate::pagination::{decode_cursor, encode_cursor, PAGE_SIZE};
+use crate::retention::purge_signup_tx;
 use crate::state::AppState;
 
 /// Roles that may decide user signups, and therefore see the user queue.
@@ -259,8 +262,8 @@ pub async fn admin_approvals_history_detail(
     }
     admin.require_role(&USER_HISTORY_ROLES)?;
 
-    let target = sqlx::query_as::<_, (String, Option<String>, String, Option<String>)>(
-        r#"SELECT u.login_id, u.name, u.status, d.name
+    let target = sqlx::query_as::<_, (String, Option<String>, String, Option<String>, i64)>(
+        r#"SELECT u.login_id, u.name, u.status, d.name, u.version
            FROM users u
            LEFT JOIN departments d ON d.id = u.department_id
            WHERE u.id = ?"#,
@@ -269,7 +272,7 @@ pub async fn admin_approvals_history_detail(
     .fetch_optional(&state.db)
     .await
     .map_err(|_| ApiError::internal("load history target"))?;
-    let Some((login_id, name, status, department_name)) = target else {
+    let Some((login_id, name, status, department_name, version)) = target else {
         return Err(ApiError::not_found());
     };
     let deleted = status == "DELETED";
@@ -309,8 +312,120 @@ pub async fn admin_approvals_history_detail(
         user_status: UserStatus::from_db_str(&status)
             .unwrap_or(UserStatus::Deleted)
             .into(),
+        version,
         entries,
     }))
+}
+
+/// Deletes one target's whole decision history. A rejected signup is removed together with its
+/// application data. Irreversible; `audit_logs` is kept.
+#[utoipa::path(
+    delete,
+    path = "/admin/api/approvals/history/{target_type}/{target_id}",
+    tag = "admin-approvals",
+    params(
+        ("target_type" = ApiApprovalTargetType, Path, description = "Target type"),
+        ("target_id" = String, Path, description = "Target ID")
+    ),
+    request_body = ApprovalHistoryDeleteRequest,
+    responses(
+        (status = 204, description = "History deleted"),
+        (status = 400, description = "Reason required", body = ErrorBody),
+        (status = 403, description = "Requires SystemAdmin and recent reauth; not one's own account", body = ErrorBody),
+        (status = 404, description = "Unknown target, or no history left", body = ErrorBody),
+        (status = 409, description = "Pending request or version conflict", body = ErrorBody)
+    )
+)]
+pub async fn admin_approvals_history_delete(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+    Path((target_type, target_id)): Path<(String, String)>,
+    Json(req): Json<ApprovalHistoryDeleteRequest>,
+) -> Result<StatusCode, ApiError> {
+    if target_type != "user" {
+        return Err(ApiError::not_found());
+    }
+    admin.require_role(&[AdminRole::SystemAdmin])?;
+    let now_unix = state.clock.now_unix();
+    admin.require_recent_reauth(now_unix)?;
+    let reason = validate_mandatory_reason(Some(&req.reason))?;
+
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("begin history delete tx"))?;
+    // Writing first takes the write lock, so the checks below hold until commit.
+    let locked = sqlx::query("UPDATE users SET version = version WHERE id = ?")
+        .bind(&target_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("lock history target"))?;
+    if locked.rows_affected() == 0 {
+        return Err(ApiError::not_found());
+    }
+    if target_id == admin.user_id {
+        return Err(DomainError::SelfActionForbidden.into());
+    }
+    let (status, version, approved_at): (String, i64, Option<String>) =
+        sqlx::query_as("SELECT status, version, approved_at FROM users WHERE id = ?")
+            .bind(&target_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal("read history target"))?;
+    if status == "PENDING" {
+        return Err(ApiError::conflict(
+            "pending_review_exists",
+            "Decide the pending request before deleting its history",
+        ));
+    }
+    if version != req.version {
+        return Err(DomainError::VersionConflict.into());
+    }
+    let (entries,): (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM user_status_history WHERE user_id = ?")
+            .bind(&target_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal("count history entries"))?;
+
+    // A rejected signup that was never approved is nothing but its application, so it goes too.
+    let scope = if status == "REJECTED" && approved_at.is_none() {
+        purge_signup_tx(&mut tx, &target_id).await?;
+        "signup"
+    } else {
+        if entries == 0 {
+            return Err(ApiError::not_found());
+        }
+        sqlx::query("DELETE FROM user_status_history WHERE user_id = ?")
+            .bind(&target_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal("delete status history"))?;
+        "history"
+    };
+
+    record_audit_tx(
+        &mut tx,
+        now_unix,
+        Some(&admin.user_id),
+        "approval_history.delete",
+        "user",
+        Some(&target_id),
+        None,
+        "SUCCESS",
+        Some(&json!({
+            "scope": scope,
+            "status": status,
+            "entries": entries,
+            "reason": reason,
+        })),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("commit history delete"))?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Debug, Deserialize)]

@@ -2,7 +2,7 @@
 
 > This registry answers: What tests exist? Which rules require protection? Where is the evidence?
 > Aggregate assets by module or workflow rather than mirroring every test function. Test code is executable truth; this document stores only indexes, assessments, and evidence.
-> Status: **Stage 5 in progress, Stage 6 partly implemented** (approval inbox menu, user pending count, user decision history). Stage 0–4 + embedded console, `backup` / `verify-backup` / `restore` CLI, installer and container files. Installer, systemd unit and container image are written but have not been run on a Linux host yet; see §5 and §6.
+> Status: **Stage 5 in progress, Stage 6 partly implemented** (approval inbox menu, user pending count, user decision history with deletion, signup retention). Stage 0–4 + embedded console, `backup` / `verify-backup` / `restore` CLI, installer and container files. Installer, systemd unit and container image are written but have not been run on a Linux host yet; see §5 and §6.
 
 ## 1. Test Entry Points
 
@@ -41,6 +41,8 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Keyset pagination of `created_at` ordered lists (admin users, audit logs, app skill catalog) | integration | regression protection | Provider contract tests | SQLite tempdir | `tests/contract/tests/list_pagination.rs` | required |
 | Stage 6: Approval inbox pending counts and user decision history API | integration, contract | rule protection, critical path, specialized protection | Provider contract tests | SQLite tempdir | `tests/contract/tests/stage6_approval_inbox.rs` | required |
 | Stage 6: Console inbox navigation, pending badge, decision history screen | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/ApprovalInbox.test.tsx` | required |
+| Stage 6: Retention settings, automatic signup cleanup, manual history deletion | integration, contract, E2E | rule protection, specialized protection | Provider contract tests, Default server tests | SQLite tempdir | `tests/contract/tests/stage6_retention.rs`, `server/crates/api/tests/e2e.rs` | required |
+| Stage 6: Console retention settings and history deletion | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/Retention.test.tsx` | required |
 | Stage 5: `install.sh`, systemd unit, `Dockerfile` | smoke | critical path | none automated | Linux host with systemd; Docker | `TODO: clean-host rehearsal` | missing |
 
 ## 3. Cross-Boundary Contract Evidence
@@ -48,7 +50,7 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Interface or message boundary | Single contract source | Contract validation | Consumer evidence | Provider evidence | Integration evidence | Assessment |
 |---|---|---|---|---|---|---|
 | Linked-edition HTTP API (`/v1/adehone/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `tests/contract/` test client (`cargo test -p adehone-contract-tests`, exit 0, 20 passed) | `tests/contract/tests/stage1_user_approval.rs` + `stage2_skill_sharing.rs` + `stage3_skill_governance.rs` + `stage4_artifacts.rs` + `contract_suite.rs` (exit 0) | Stage 1–4 full flows covered | in progress |
-| Admin console HTTP API (`/admin/api/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `npm --prefix console run generate:api-types && typecheck && test` (exit 0, 29 passed, 2026-12-03) | `stage1_user_approval.rs` + `stage3_skill_governance.rs` + `stage6_approval_inbox.rs` + `list_pagination.rs` (exit 0) | Stage 1, Stage 3 skill/link, and Stage 6 summary/history endpoints covered | covered |
+| Admin console HTTP API (`/admin/api/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `npm --prefix console run generate:api-types && typecheck && test` (exit 0, 36 passed, 2026-12-03) | `stage1_user_approval.rs` + `stage3_skill_governance.rs` + `stage6_approval_inbox.rs` + `stage6_retention.rs` + `list_pagination.rs` (exit 0) | Stage 1, Stage 3 skill/link, and Stage 6 summary/history endpoints covered | covered |
 | Orca skill bundle v1 archive contract | `contract/fixtures/skill-package/expected.json` (`contract/generate-fixtures.mjs`) | `node contract/generate-fixtures.mjs` (exit 0, 13 fixtures) | Node.js fixture generator + Rust test client builder | `cargo test -p adehone-skill-package` (exit 0, 33 passed) | `stage2_skill_sharing.rs` live upload-finalize E2E (exit 0) | covered |
 
 ## 4. Required Test Points
@@ -593,6 +595,81 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `npm --prefix console test`
 - Evidence: Exit 0 — 29 passed across the console suite (2026-12-03)
 
+### TEST-RET-001 — Retention Settings: Defaults, Upgrade, Validation
+
+- State: covered
+- Purpose: rule protection, regression protection
+- Source: `docs/user-approval.md` §9, `docs/adr/0008-retention-and-decision-history-deletion.md`
+- Representative input: Fresh install; settings stored without the retention fields; periods 0 and 3651; a PUT omitting a field; UserAdmin session
+- Observable expectation: Defaults are on and 90 days; every older saved value survives the upgrade; invalid or partial updates change nothing; changes are audited; only SystemAdmin writes
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers on SQLite tempdir
+- Test file: `tests/contract/tests/stage6_retention.rs`
+- Test node: `test_ret_001_retention_settings_defaults_upgrade_and_validation`
+- Command: `cargo test -p adehone-contract-tests --test stage6_retention`
+- Evidence: Exit 0 — passed (2026-12-03)
+
+### TEST-RET-002 — Automatic Cleanup Removes Only Expired Unapproved Signups
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: `docs/user-approval.md` §9, `docs/adr/0008-retention-and-decision-history-deletion.md`
+- Representative input: Rejected, unprocessed, resubmitted, approved, revoked, and recently rejected accounts; clock one second before and at 90 days; disabled; shortened period
+- Observable expectation: Only expired rejected or pending signups disappear with their history and consents; resubmission restarts the period; nothing while disabled; one system audit entry each without applicant details; the login ID is free again
+- Level: integration
+- Execution group: Provider contract tests
+- Boundary: Retention pass invoked directly with a manual clock
+- Test file: `tests/contract/tests/stage6_retention.rs`
+- Test node: `test_ret_002_automatic_cleanup_scope_age_and_audit`
+- Command: `cargo test -p adehone-contract-tests --test stage6_retention`
+- Evidence: Exit 0 — passed (2026-12-03)
+
+### TEST-RET-003 — Manual History Deletion Guards and Atomicity
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: `docs/user-approval.md` §9, `docs/adr/0008-retention-and-decision-history-deletion.md`
+- Representative input: Lapsed reauthentication; UserAdmin, Auditor, anonymous; blank reason; stale version; pending target; own account; unknown target and type; forced audit insert failure; rejected and approved targets
+- Observable expectation: Each guard refuses with the documented code; an audit failure deletes nothing; a rejected signup is removed with its data; an approved user keeps the account and can still sign in
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers, cookie/CSRF extractor, SQLite trigger
+- Test file: `tests/contract/tests/stage6_retention.rs`
+- Test node: `test_ret_003_manual_history_deletion_guards_and_effects`
+- Command: `cargo test -p adehone-contract-tests --test stage6_retention`
+- Evidence: Exit 0 — passed (2026-12-03)
+
+### TEST-RET-004 — Shipped Binary Runs Cleanup at Start
+
+- State: covered
+- Purpose: critical path
+- Source: `docs/user-approval.md` §9, `docs/adr/0008-retention-and-decision-history-deletion.md`
+- Representative input: Initialized installation holding an expired and a current pending account, then start the server
+- Observable expectation: The expired account is gone shortly after start; the current one stays
+- Level: E2E
+- Execution group: Default server tests
+- Boundary: Spawned `adehone-admin` process on the real clock; the hourly repetition is not exercised
+- Test file: `server/crates/api/tests/e2e.rs`
+- Test node: `test_ret_004_shipped_binary_cleans_up_expired_signups_at_start`
+- Command: `cargo test -p adehone-api --test e2e`
+- Evidence: Exit 0 — passed (2026-12-03)
+
+### TEST-UI-005 — Console Retention Settings and History Deletion
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: `docs/design-console.md` §7, §8
+- Representative input: Toggle off; empty, zero, oversized, and fractional periods; shorter and longer saves; deletion as UserAdmin and SystemAdmin; pending and own targets; delayed and conflicting delete responses
+- Observable expectation: Widening deletion asks for confirmation; invalid input blocks saving; deletion needs reason and password; no completion copy before the server confirms; conflicts reload the list
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: Vitest jsdom with a fake `fetch`. A manual headless Chrome pass against a debug build saved settings and deleted one rejected signup with no console errors (2026-12-03)
+- Test file: `console/src/Retention.test.tsx`
+- Test node: `Data retention settings`, `Decision history deletion`
+- Command: `npm --prefix console test`
+- Evidence: Exit 0 — 36 passed across the console suite (2026-12-03)
+
 ## 5. Manual Verification Exits
 
 Use only when automation is genuinely unavailable.
@@ -614,7 +691,7 @@ Use only when automation is genuinely unavailable.
 | P1 | `packaging/install.sh`, `adehone-admin.service`, `packaging/Dockerfile` | Written and syntax-checked only; never executed (no Linux/systemd or Docker on the development machine) | Run the clean-host rehearsal in §5 and record the log | missing |
 | P2 | `TEST-UI-001` | Server-side embedding, CSP header and cache headers are tested; only the sign-in, user approval and decision history screens have been loaded in headless Chrome against a debug build (2026-12-03, no console errors), not the packaged binary or the other screens | Open `/console/` from the packaged binary in a browser and confirm no CSP violations in the console log | in progress |
 | P2 | Client IP behind the proxy | `X-Forwarded-For` is not read, so audit logs have no client IP; the packaged nginx example sets the header already | Implement trusted-proxy handling from `docs/architecture.md` §5 | missing |
-| P2 | Background cleanup (GC) | Expired uploads, idempotency keys, tokens, and unreferenced ciphertext are never removed; backups skip ciphertext already gone only for deleted records | Implement the jobs listed in `docs/architecture.md` §5 | missing |
+| P2 | Background cleanup (GC) | Only rejected and unprocessed signups are cleaned up (`TEST-RET-002`). Expired uploads, idempotency keys, tokens, and unreferenced ciphertext are never removed; backups skip ciphertext already gone only for deleted records | Implement the jobs listed in `docs/architecture.md` §5 | missing |
 | P2 | Admin console system menu | `docs/architecture.md` §8 lists backup status; `/admin/api/system/status` has none | Record the last backup in the database and expose it through the contract | missing |
 
 ## 7. Maintenance Triggers

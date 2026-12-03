@@ -200,6 +200,8 @@ describe("Console security and Stage 1 UX invariants", () => {
             maxPendingSignups: 100,
             termsVersion: "2026-01",
             termsText: "약관",
+            autoDeleteEnabled: true,
+            retentionDays: 90,
           }),
           { status: 200, headers: { "Content-Type": "application/json" } }
         );

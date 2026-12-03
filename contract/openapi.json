@@ -179,6 +179,89 @@
             }
           }
         }
+      },
+      "delete": {
+        "tags": [
+          "admin-approvals"
+        ],
+        "summary": "Deletes one target's whole decision history. A rejected signup is removed together with its",
+        "description": "application data. Irreversible; `audit_logs` is kept.",
+        "operationId": "admin_approvals_history_delete",
+        "parameters": [
+          {
+            "name": "target_type",
+            "in": "path",
+            "description": "Target type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "target_id",
+            "in": "path",
+            "description": "Target ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalHistoryDeleteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "History deleted"
+          },
+          "400": {
+            "description": "Reason required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin and recent reauth; not one's own account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown target, or no history left",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Pending request or version conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/admin/api/approvals/summary": {
@@ -3664,9 +3747,15 @@
           "signupEnabled",
           "maxPendingSignups",
           "termsVersion",
-          "termsText"
+          "termsText",
+          "autoDeleteEnabled",
+          "retentionDays"
         ],
         "properties": {
+          "autoDeleteEnabled": {
+            "type": "boolean",
+            "description": "Whether rejected and unprocessed signups are deleted once the retention period passes."
+          },
           "leaseTtlHours": {
             "type": "integer",
             "format": "int32",
@@ -3675,6 +3764,12 @@
           "maxPendingSignups": {
             "type": "integer",
             "format": "int32",
+            "minimum": 0
+          },
+          "retentionDays": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Retention period in days (1 to 3650).",
             "minimum": 0
           },
           "signupEnabled": {
@@ -3700,15 +3795,25 @@
           "signupEnabled",
           "maxPendingSignups",
           "termsVersion",
-          "termsText"
+          "termsText",
+          "autoDeleteEnabled",
+          "retentionDays"
         ],
         "properties": {
+          "autoDeleteEnabled": {
+            "type": "boolean"
+          },
           "leaseTtlHours": {
             "type": "integer",
             "format": "int32",
             "minimum": 0
           },
           "maxPendingSignups": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "retentionDays": {
             "type": "integer",
             "format": "int32",
             "minimum": 0
@@ -4357,6 +4462,22 @@
           "DELETED"
         ]
       },
+      "ApprovalHistoryDeleteRequest": {
+        "type": "object",
+        "required": [
+          "version",
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "ApprovalHistoryDetailResponse": {
         "type": "object",
         "description": "A target's whole flow, oldest first. Deliberately omits signup purpose, contact details,\ndevices, and sessions, because auditors may read it.",
@@ -4365,6 +4486,7 @@
           "targetId",
           "targetDeleted",
           "userStatus",
+          "version",
           "entries"
         ],
         "properties": {
@@ -4397,6 +4519,11 @@
           },
           "userStatus": {
             "$ref": "#/components/schemas/ApiUserStatus"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Optimistic lock value of the target, required to delete its history."
           }
         }
       },

@@ -20,6 +20,7 @@ use sqlx::{Sqlite, Transaction};
 
 use crate::auth_extractors::{
     load_settings, record_audit_tx, AdminAuth, ADMIN_COOKIE_NAME, ADMIN_SESSION_IDLE_SECONDS,
+    MAX_RETENTION_DAYS,
 };
 use crate::dto::*;
 use crate::error::ApiError;
@@ -1966,6 +1967,12 @@ pub async fn admin_settings_update(
             "leaseTtlHours must be between 0 and 168",
         ));
     }
+    if !(1..=MAX_RETENTION_DAYS).contains(&req.retention_days) {
+        return Err(ApiError::bad_request(
+            "validation_error",
+            "retentionDays must be between 1 and 3650",
+        ));
+    }
     if req.terms_version.trim().is_empty() || req.terms_text.trim().is_empty() {
         return Err(ApiError::bad_request(
             "validation_error",
@@ -2015,6 +2022,8 @@ pub async fn admin_settings_update(
         max_pending_signups: req.max_pending_signups.clamp(1, 10_000),
         terms_version: req.terms_version.trim().to_owned(),
         terms_text: req.terms_text.trim().to_owned(),
+        auto_delete_enabled: req.auto_delete_enabled,
+        retention_days: req.retention_days,
     };
     let val_json =
         serde_json::to_string(&dto).map_err(|_| ApiError::internal("encode settings"))?;
@@ -2042,7 +2051,12 @@ pub async fn admin_settings_update(
         Some("server_settings"),
         None,
         "SUCCESS",
-        Some(&json!({ "leaseTtlHours": dto.lease_ttl_hours, "signupEnabled": dto.signup_enabled })),
+        Some(&json!({
+            "leaseTtlHours": dto.lease_ttl_hours,
+            "signupEnabled": dto.signup_enabled,
+            "autoDeleteEnabled": dto.auto_delete_enabled,
+            "retentionDays": dto.retention_days,
+        })),
     )
     .await?;
 

@@ -411,6 +411,7 @@ async fn test_apr_003_target_timeline_minimal_identity_and_deleted_accounts() {
             "targetId",
             "targetType",
             "userStatus",
+            "version",
         ]
     );
     assert!(!raw.to_string().contains("Secret purpose text"));

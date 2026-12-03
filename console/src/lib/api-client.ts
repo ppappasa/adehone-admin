@@ -33,6 +33,7 @@ export type ApiApprovalTargetType = components["schemas"]["ApiApprovalTargetType
 export type ApprovalHistoryItemDto = components["schemas"]["ApprovalHistoryItemDto"];
 export type ApprovalHistoryListResponse = components["schemas"]["ApprovalHistoryListResponse"];
 export type ApprovalHistoryDetailResponse = components["schemas"]["ApprovalHistoryDetailResponse"];
+export type ApprovalHistoryDeleteRequest = components["schemas"]["ApprovalHistoryDeleteRequest"];
 
 export class ApiClientError extends Error {
   readonly status: number;
@@ -241,6 +242,18 @@ export class AdminApiClient {
     return this.request<ApprovalHistoryDetailResponse>(
       "GET",
       `/admin/api/approvals/history/${targetType}/${encodeURIComponent(targetId)}`
+    );
+  }
+
+  async deleteApprovalHistory(
+    targetType: ApiApprovalTargetType,
+    targetId: string,
+    body: ApprovalHistoryDeleteRequest
+  ): Promise<void> {
+    await this.request<void>(
+      "DELETE",
+      `/admin/api/approvals/history/${targetType}/${encodeURIComponent(targetId)}`,
+      body
     );
   }
 

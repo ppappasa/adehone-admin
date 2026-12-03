@@ -230,6 +230,25 @@ export interface ConsoleMessages {
     openUser: string;
     loadFailed: string;
     detailLoadFailed: string;
+    deleteButton: string;
+    deleteBlockedPending: string;
+    deleteBlockedSelf: string;
+    deleteTitle: string;
+    deleteSignupDesc: (name: string) => string;
+    deleteHistoryDesc: (name: string) => string;
+    deleteDeletedDesc: string;
+    deleteConfirm: string;
+    deleteSuccess: (name: string) => string;
+  };
+  retention: {
+    sectionTitle: string;
+    autoDeleteLabel: string;
+    autoDeleteHelp: string;
+    daysLabel: string;
+    daysHelp: string;
+    confirmTitle: string;
+    confirmDesc: (days: number) => string;
+    confirmButton: string;
   };
   banners: {
     tempPasswordHeader: (expiresAt: string) => string;
@@ -556,11 +575,34 @@ const KO_MESSAGES: ConsoleMessages = {
     loginIdLabel: "아이디",
     departmentLabel: "부서",
     timelineTitle: "처리 흐름",
-    selectedMarker: "선택한 처리",
+    selectedMarker: "선택",
     actorLabel: "처리자",
     openUser: "사용자 상세로 이동",
     loadFailed: "처리 이력을 불러오지 못했습니다.",
     detailLoadFailed: "처리 흐름을 불러오지 못했습니다.",
+    deleteButton: "처리 이력 삭제",
+    deleteBlockedPending: "대기 중인 신청이 있어 삭제할 수 없습니다. 먼저 승인하거나 반려하세요.",
+    deleteBlockedSelf: "자기 계정의 처리 이력은 삭제할 수 없습니다.",
+    deleteTitle: "처리 이력 삭제",
+    deleteSignupDesc: (name) =>
+      `${name}의 가입 신청 정보와 처리 이력을 모두 삭제합니다. 같은 아이디로 다시 가입할 수 있게 됩니다. 삭제하면 되돌릴 수 없습니다.`,
+    deleteHistoryDesc: (name) =>
+      `${name}의 처리 이력만 삭제합니다. 계정은 그대로 유지됩니다. 삭제하면 되돌릴 수 없습니다.`,
+    deleteDeletedDesc: "삭제된 사용자의 남은 처리 이력을 삭제합니다. 삭제하면 되돌릴 수 없습니다.",
+    deleteConfirm: "삭제 확정",
+    deleteSuccess: (name) => `${name}의 처리 이력 삭제를 완료했습니다.`,
+  },
+  retention: {
+    sectionTitle: "데이터 보존",
+    autoDeleteLabel: "자동 삭제",
+    autoDeleteHelp:
+      "반려되었거나 처리되지 않은 가입 신청을 보존 기간이 지난 뒤 삭제합니다. 승인된 사용자와 감사 로그는 삭제하지 않습니다.",
+    daysLabel: "보존 기간 (일)",
+    daysHelp: "1일부터 3650일까지 입력합니다.",
+    confirmTitle: "자동 삭제 범위 확대",
+    confirmDesc: (days) =>
+      `저장하면 반려되었거나 처리되지 않은 지 ${days}일이 지난 가입 신청이 다음 정리 때 삭제됩니다. 삭제한 데이터는 되돌릴 수 없습니다.`,
+    confirmButton: "저장 확정",
   },
   banners: {
     tempPasswordHeader: (expiresAt) => `임시 비밀번호 (1회만 표시, 만료 ${expiresAt})`,
@@ -792,7 +834,7 @@ const KO_MESSAGES: ConsoleMessages = {
   },
   settings: {
     title: "운영 정책 설정",
-    subtitle: "콘솔 표시 언어·화면 모드, 신규 가입 접수 여부, 오프라인 허가증 유효 시간, 약관 문구를 관리합니다.",
+    subtitle: "콘솔 표시 언어·화면 모드, 신규 가입 접수 여부, 오프라인 허가증 유효 시간, 약관 문구, 데이터 보존을 관리합니다.",
     languageSectionTitle: "콘솔 표시",
     languageLabel: "언어 설정",
     languageHelp: "관리 콘솔 화면과 오류 메시지 표시 언어를 선택합니다. (기본값: 한국어)",
@@ -897,11 +939,34 @@ const EN_MESSAGES: ConsoleMessages = {
     loginIdLabel: "Login ID",
     departmentLabel: "Department",
     timelineTitle: "Flow",
-    selectedMarker: "Selected decision",
+    selectedMarker: "Selected",
     actorLabel: "By",
     openUser: "Open user details",
     loadFailed: "Failed to load decision history.",
     detailLoadFailed: "Failed to load the target's flow.",
+    deleteButton: "Delete decision history",
+    deleteBlockedPending: "A request is still pending. Approve or reject it before deleting.",
+    deleteBlockedSelf: "You cannot delete the history of your own account.",
+    deleteTitle: "Delete Decision History",
+    deleteSignupDesc: (name) =>
+      `Deletes ${name}'s signup application together with its decision history. The login ID can be registered again. This cannot be undone.`,
+    deleteHistoryDesc: (name) =>
+      `Deletes only the decision history of ${name}. The account is kept. This cannot be undone.`,
+    deleteDeletedDesc: "Deletes the remaining decision history of a deleted user. This cannot be undone.",
+    deleteConfirm: "Confirm Deletion",
+    deleteSuccess: (name) => `Deleted the decision history of ${name}.`,
+  },
+  retention: {
+    sectionTitle: "Data Retention",
+    autoDeleteLabel: "Automatic Deletion",
+    autoDeleteHelp:
+      "Deletes rejected and unprocessed signups once the retention period passes. Approved users and audit logs are never deleted.",
+    daysLabel: "Retention Period (days)",
+    daysHelp: "Enter a value from 1 to 3650.",
+    confirmTitle: "Widen Automatic Deletion",
+    confirmDesc: (days) =>
+      `Saving deletes signups rejected or left unprocessed for ${days} days or more on the next pass. Deleted data cannot be recovered.`,
+    confirmButton: "Confirm Save",
   },
   banners: {
     tempPasswordHeader: (expiresAt) => `Temporary Password (shown once, expires ${expiresAt})`,
@@ -1134,7 +1199,7 @@ const EN_MESSAGES: ConsoleMessages = {
   },
   settings: {
     title: "System & Policy Settings",
-    subtitle: "Configure console language, appearance mode, signup availability, offline lease TTL, and terms.",
+    subtitle: "Configure console language, appearance mode, signup availability, offline lease TTL, terms, and data retention.",
     languageSectionTitle: "Console Display",
     languageLabel: "Language",
     languageHelp: "Select the display language for console UI and error messages. (Default: Korean)",

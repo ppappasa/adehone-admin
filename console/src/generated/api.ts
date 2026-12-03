@@ -32,7 +32,11 @@ export interface paths {
         get: operations["admin_approvals_history_detail"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Deletes one target's whole decision history. A rejected signup is removed together with its
+         * @description application data. Irreversible; `audit_logs` is kept.
+         */
+        delete: operations["admin_approvals_history_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1037,10 +1041,17 @@ export interface components {
             version: number;
         };
         AdminSettingsDto: {
+            /** @description Whether rejected and unprocessed signups are deleted once the retention period passes. */
+            autoDeleteEnabled: boolean;
             /** Format: int32 */
             leaseTtlHours: number;
             /** Format: int32 */
             maxPendingSignups: number;
+            /**
+             * Format: int32
+             * @description Retention period in days (1 to 3650).
+             */
+            retentionDays: number;
             signupEnabled: boolean;
             termsText: string;
             termsVersion: string;
@@ -1048,10 +1059,13 @@ export interface components {
             version: number;
         };
         AdminSettingsUpdateRequest: {
+            autoDeleteEnabled: boolean;
             /** Format: int32 */
             leaseTtlHours: number;
             /** Format: int32 */
             maxPendingSignups: number;
+            /** Format: int32 */
+            retentionDays: number;
             signupEnabled: boolean;
             termsText: string;
             termsVersion: string;
@@ -1240,6 +1254,11 @@ export interface components {
         ApiSkillVersionStatus: "ACTIVE" | "BLOCKED";
         /** @enum {string} */
         ApiUserStatus: "PENDING" | "ACTIVE" | "REJECTED" | "REVOKED" | "DELETED";
+        ApprovalHistoryDeleteRequest: {
+            reason: string;
+            /** Format: int64 */
+            version: number;
+        };
         /**
          * @description A target's whole flow, oldest first. Deliberately omits signup purpose, contact details,
          *     devices, and sessions, because auditors may read it.
@@ -1253,6 +1272,11 @@ export interface components {
             targetId: string;
             targetType: components["schemas"]["ApiApprovalTargetType"];
             userStatus: components["schemas"]["ApiUserStatus"];
+            /**
+             * Format: int64
+             * @description Optimistic lock value of the target, required to delete its history.
+             */
+            version: number;
         };
         ApprovalHistoryEntryDto: {
             action: components["schemas"]["ApiApprovalAction"];
@@ -1684,6 +1708,69 @@ export interface operations {
             };
             /** @description Unknown target type or target */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_approvals_history_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Target type */
+                target_type: string;
+                /** @description Target ID */
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApprovalHistoryDeleteRequest"];
+            };
+        };
+        responses: {
+            /** @description History deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Reason required */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin and recent reauth; not one's own account */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unknown target, or no history left */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Pending request or version conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
