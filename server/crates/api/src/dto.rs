@@ -626,6 +626,10 @@ pub struct AdminSettingsDto {
     pub max_pending_signups: u32,
     pub terms_version: String,
     pub terms_text: String,
+    /// Whether rejected and unprocessed signups are deleted once the retention period passes.
+    pub auto_delete_enabled: bool,
+    /// Retention period in days (1 to 3650).
+    pub retention_days: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -637,6 +641,8 @@ pub struct AdminSettingsUpdateRequest {
     pub max_pending_signups: u32,
     pub terms_version: String,
     pub terms_text: String,
+    pub auto_delete_enabled: bool,
+    pub retention_days: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -914,5 +920,14 @@ pub struct ApprovalHistoryDetailResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub department_name: Option<String>,
     pub user_status: ApiUserStatus,
+    /// Optimistic lock value of the target, required to delete its history.
+    pub version: i64,
     pub entries: Vec<ApprovalHistoryEntryDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalHistoryDeleteRequest {
+    pub version: i64,
+    pub reason: String,
 }

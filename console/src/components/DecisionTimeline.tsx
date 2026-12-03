@@ -41,13 +41,20 @@ export function DecisionTimeline({ entries, currentId, lang = "ko" }: DecisionTi
             />
             <div
               className={`rounded-[var(--radius-sm)] px-2 py-1 ${
-                current ? "bg-[var(--accent-soft)]" : ""
+                current ? "bg-[var(--surface-hover)]" : ""
               }`}
             >
-              <div className={`text-[12.5px] font-semibold leading-[18px] ${tone}`}>
-                {approvalActionLabel(entry.action, lang)}
+              <div className="flex items-center gap-1.5 leading-[18px]">
+                <span className={`text-[12.5px] font-semibold ${tone}`}>
+                  {approvalActionLabel(entry.action, lang)}
+                </span>
+                {current && (
+                  // Neutral on purpose: an accent color here reads like one of the status colors.
+                  <span className="rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface-sheet)] px-1 text-[10.5px] font-medium leading-[14px] text-[var(--text-secondary)]">
+                    {t.history.selectedMarker}
+                  </span>
+                )}
               </div>
-              {current && <span className="sr-only">{t.history.selectedMarker}</span>}
               <div className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
                 <div>
                   <Timestamp value={entry.createdAt} />

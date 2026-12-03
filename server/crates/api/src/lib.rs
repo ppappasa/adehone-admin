@@ -10,6 +10,7 @@ mod idempotency;
 pub mod keystore;
 pub mod openapi;
 mod pagination;
+pub mod retention;
 pub mod state;
 
 use std::sync::Arc;
@@ -227,7 +228,8 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         )
         .route(
             "/admin/api/approvals/history/:target_type/:target_id",
-            get(approvals::admin_approvals_history_detail),
+            get(approvals::admin_approvals_history_detail)
+                .delete(approvals::admin_approvals_history_delete),
         )
         .route("/admin/api/audit-logs", get(admin::admin_audit_logs_list))
         .route("/admin/api/system/status", get(admin::admin_system_status))

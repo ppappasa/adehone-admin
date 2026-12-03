@@ -49,9 +49,11 @@ import {
   type ConsoleTheme,
 } from "./lib/i18n";
 import { isImeComposing } from "./lib/ime";
+import { isValidRetentionDays, widensDeletion } from "./lib/retention";
 import { ActionConfirmModal } from "./components/ActionConfirmModal";
 import { HistoryPanel } from "./components/HistoryPanel";
 import { ResizableSplit } from "./components/ResizableSplit";
+import { RetentionSettings } from "./components/RetentionSettings";
 import { ShareLinksPanel } from "./components/ShareLinksPanel";
 import { SkillsPanel } from "./components/SkillsPanel";
 import { Timestamp } from "./components/Timestamp";
@@ -155,6 +157,9 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
   const [departments, setDepartments] = useState<DepartmentDto[]>([]);
   const [newDeptName, setNewDeptName] = useState("");
   const [settings, setSettings] = useState<AdminSettingsDto | null>(null);
+  // The last server-confirmed values, to tell whether a save would delete more than before.
+  const [savedSettings, setSavedSettings] = useState<AdminSettingsDto | null>(null);
+  const [confirmingRetention, setConfirmingRetention] = useState(false);
   const [auditLogs, setAuditLogs] = useState<AuditItem[]>([]);
   const [selectedAudit, setSelectedAudit] = useState<AuditItem | null>(null);
   const [tempPasswordBanner, setTempPasswordBanner] = useState<AdminPasswordResetResponse | null>(
@@ -314,6 +319,7 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
   const loadSettings = useCallback(async () => {
     const res = await api.getSettings();
     setSettings(res);
+    setSavedSettings(res);
   }, [api]);
 
   const loadAudits = useCallback(async () => {
@@ -464,8 +470,13 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
     }
   }
 
-  async function handleSaveSettings() {
-    if (!settings || busyAction) return;
+  async function handleSaveSettings(retentionConfirmed = false) {
+    if (!settings || busyAction || !isValidRetentionDays(settings.retentionDays)) return;
+    if (!retentionConfirmed && savedSettings && widensDeletion(savedSettings, settings)) {
+      setConfirmingRetention(true);
+      return;
+    }
+    setConfirmingRetention(false);
     setBusyAction(true);
     setErrorBanner(null);
     setNotice(null);
@@ -477,8 +488,11 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
         maxPendingSignups: settings.maxPendingSignups,
         termsVersion: settings.termsVersion,
         termsText: settings.termsText,
+        autoDeleteEnabled: settings.autoDeleteEnabled,
+        retentionDays: settings.retentionDays,
       });
       setSettings(updated);
+      setSavedSettings(updated);
       setNotice(t.settings.saveSuccess);
     } catch (e) {
       setErrorBanner(errorMessage(e, t.settings.saveFailed, language));
@@ -1130,7 +1144,9 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
             <HistoryPanel
               api={api}
               lang={language}
+              onNotice={setNotice}
               onError={setErrorBanner}
+              deletableBy={isSystemAdmin ? admin.id : undefined}
               onOpenUser={
                 canDecideUsers
                   ? (userId) => {
@@ -1732,10 +1748,18 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
                         />
                       </div>
                     </div>
+                    <div className="mt-6">
+                      <RetentionSettings
+                        enabled={settings.autoDeleteEnabled}
+                        days={settings.retentionDays}
+                        lang={language}
+                        onChange={(next) => setSettings({ ...settings, ...next })}
+                      />
+                    </div>
                     <div className="mt-4 flex justify-end">
                       <button
                         type="button"
-                        disabled={busyAction}
+                        disabled={busyAction || !isValidRetentionDays(settings.retentionDays)}
                         onClick={() => void handleSaveSettings()}
                         className="rounded-[var(--radius-md)] bg-[var(--accent-primary)] px-4 py-2 text-[12.5px] font-semibold text-[var(--accent-primary-fg)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
                       >
@@ -1880,6 +1904,19 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
           )}
         </main>
       </div>
+
+      {confirmingRetention && settings && (
+        <ActionConfirmModal
+          title={t.retention.confirmTitle}
+          description={t.retention.confirmDesc(settings.retentionDays)}
+          confirmLabel={t.retention.confirmButton}
+          destructive
+          submitting={busyAction}
+          lang={language}
+          onCancel={() => setConfirmingRetention(false)}
+          onConfirm={() => handleSaveSettings(true)}
+        />
+      )}
 
       {modalAction && (
         <ActionConfirmModal

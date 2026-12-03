@@ -305,3 +305,58 @@ fn test_pkg_004_backup_refuses_uninitialized_database_and_bad_targets() {
     assert!(!a.run(&["backup"], None).status.success());
     assert!(!a.run(&["restore", "a", "b"], None).status.success());
 }
+
+/// TEST-RET-004: the shipped server runs the retention job by itself as soon as it starts.
+#[test]
+fn test_ret_004_shipped_binary_cleans_up_expired_signups_at_start() {
+    let install = Install::new();
+    assert!(install.run(&["init"], None).status.success());
+    let admin = install.run(
+        &["bootstrap-admin", "sysadmin", "System Admin", "-"],
+        Some(&format!("{PASSWORD}\n")),
+    );
+    assert!(admin.status.success(), "{}", stderr(&admin));
+
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let url = format!("sqlite://{}", install.path("server.sqlite").display());
+    let db = runtime.block_on(async {
+        let db = adehone_storage::init_sqlite_pool(&url).await.unwrap();
+        for (id, created_at) in [
+            ("usr_expired", "2020-01-01T00:00:00Z"),
+            ("usr_current", "2999-01-01T00:00:00Z"),
+        ] {
+            sqlx::query(
+                "INSERT INTO users (id, login_id, status, created_at) VALUES (?, ?, 'PENDING', ?)",
+            )
+            .bind(id)
+            .bind(id)
+            .bind(created_at)
+            .execute(&db)
+            .await
+            .unwrap();
+        }
+        db
+    });
+    let remaining = |db: &sqlx::SqlitePool| -> Vec<String> {
+        runtime.block_on(async {
+            sqlx::query_as::<_, (String,)>("SELECT id FROM users WHERE status = 'PENDING'")
+                .fetch_all(db)
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|(id,)| id)
+                .collect()
+        })
+    };
+
+    let _server = install.serve();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while remaining(&db) != ["usr_current"] {
+        assert!(
+            Instant::now() < deadline,
+            "the expired signup was not cleaned up: {:?}",
+            remaining(&db)
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}

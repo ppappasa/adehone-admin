@@ -76,7 +76,8 @@ use crate::error::ErrorBody;
         crate::handlers::admin_skills::admin_skill_share_revoke,
         crate::handlers::approvals::admin_approvals_summary,
         crate::handlers::approvals::admin_approvals_history,
-        crate::handlers::approvals::admin_approvals_history_detail
+        crate::handlers::approvals::admin_approvals_history_detail,
+        crate::handlers::approvals::admin_approvals_history_delete
     ),
     components(schemas(
         ErrorBody,
@@ -87,6 +88,7 @@ use crate::error::ErrorBody;
         ApprovalHistoryListResponse,
         ApprovalHistoryEntryDto,
         ApprovalHistoryDetailResponse,
+        ApprovalHistoryDeleteRequest,
         HealthResponse,
         ReadyzResponse,
         ApiUserStatus,

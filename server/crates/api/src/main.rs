@@ -2,7 +2,7 @@ use std::io::Read;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
-use adehone_api::{backup, bootstrap_system_admin, build_router, keystore, AppState};
+use adehone_api::{backup, bootstrap_system_admin, build_router, keystore, retention, AppState};
 use adehone_domain::{Clock, SystemClock};
 use adehone_storage::{init_sqlite_pool, LocalFsBlobStore};
 use anyhow::{bail, Context};
@@ -173,13 +173,16 @@ async fn serve() -> anyhow::Result<()> {
         .await
         .context("refusing to start without the installation's keys")?;
     let state = AppState::new(db, blobs, keys, 4);
-    let app = build_router(state);
+    let app = build_router(state.clone());
 
     let listener = TcpListener::bind(bind_addr).await?;
     info!(%bind_addr, "adehone-admin listening");
+    // Started only once the server is certain to run, so a failed start deletes nothing.
+    let cleanup = retention::spawn(state);
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await?;
+    cleanup.abort();
     info!("adehone-admin stopped");
     Ok(())
 }

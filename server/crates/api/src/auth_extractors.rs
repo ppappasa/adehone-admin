@@ -19,6 +19,8 @@ pub const ADMIN_COOKIE_NAME: &str = "adehone_admin_session";
 pub const CSRF_HEADER_NAME: &str = "x-csrf-token";
 pub const ADMIN_SESSION_IDLE_SECONDS: i64 = 30 * 60; // 30 minutes
 pub const ADMIN_REAUTH_WINDOW_SECONDS: i64 = 5 * 60; // 5 minutes
+pub const DEFAULT_RETENTION_DAYS: u32 = 90;
+pub const MAX_RETENTION_DAYS: u32 = 3650;
 
 /// Authenticated desktop app context (`/v1/adehone/*`).
 /// Verified against DB on every request (`users.status == 'ACTIVE'`, non-revoked session & device).
@@ -372,7 +374,7 @@ pub async fn load_settings(db: &SqlitePool) -> Result<AdminSettingsDto, ApiError
     .map_err(|_| ApiError::internal("load settings"))?;
 
     if let Some((raw, version)) = row {
-        if let Ok(mut parsed) = serde_json::from_str::<AdminSettingsDto>(&raw) {
+        if let Some(mut parsed) = parse_stored_settings(&raw) {
             parsed.version = version;
             return Ok(parsed);
         }
@@ -385,5 +387,21 @@ pub async fn load_settings(db: &SqlitePool) -> Result<AdminSettingsDto, ApiError
         max_pending_signups: 500,
         terms_version: "2026-12-v1".into(),
         terms_text: "사내 개발 도구 사용 및 보안 정책 준수에 동의합니다.".into(),
+        auto_delete_enabled: true,
+        retention_days: DEFAULT_RETENTION_DAYS,
     })
+}
+
+/// Settings saved by an earlier version lack the retention fields. They are filled with the
+/// defaults so that every other saved value survives the upgrade.
+fn parse_stored_settings(raw: &str) -> Option<AdminSettingsDto> {
+    let mut value: Value = serde_json::from_str(raw).ok()?;
+    let fields = value.as_object_mut()?;
+    fields
+        .entry("autoDeleteEnabled")
+        .or_insert(Value::Bool(true));
+    fields
+        .entry("retentionDays")
+        .or_insert(Value::from(DEFAULT_RETENTION_DAYS));
+    serde_json::from_value(value).ok()
 }

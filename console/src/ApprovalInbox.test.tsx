@@ -184,6 +184,10 @@ describe("Decision history screen", () => {
     expect(steps.map((s) => s.getAttribute("aria-current"))).toEqual([null, "true"]);
     expect(steps[0]?.textContent).toContain("가입 신청");
     expect(steps[1]?.textContent).toContain(HOSTILE_REASON);
+    // The chosen step is labelled in words on a neutral background, not in a status-like color.
+    expect(within(steps[1]!).getByText("선택")).toBeTruthy();
+    expect(within(steps[0]!).queryByText("선택")).toBeNull();
+    expect(steps[1]?.innerHTML).not.toContain("--accent-soft");
     // Each step's dot takes the decision's status color.
     const dots = screen.getAllByTestId("timeline-dot").map((d) => d.className);
     expect(dots[0]).toContain("bg-[var(--status-warn)]");
