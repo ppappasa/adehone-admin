@@ -7,6 +7,7 @@ import { ActionConfirmModal } from "./ActionConfirmModal";
 import { ResizableSplit } from "./ResizableSplit";
 import { ShareTable } from "./ShareTable";
 import { ShareStateInline } from "./StatusIndicator";
+import { Timestamp } from "./Timestamp";
 
 export interface ShareLinksPanelProps {
   api: AdminApiClient;
@@ -201,17 +202,17 @@ export function ShareLinksPanel({
                   </dd>
                   <dt className="text-[var(--text-muted)]">{t.shares.createdAtLabel}</dt>
                   <dd className="tabular-nums text-[var(--text-primary)]">
-                    {selectedShare.createdAt}
+                    <Timestamp value={selectedShare.createdAt} />
                   </dd>
                   <dt className="text-[var(--text-muted)]">{t.shares.expiresAtLabel}</dt>
                   <dd className="tabular-nums text-[var(--text-primary)]">
-                    {selectedShare.expiresAt ?? t.common.none}
+                    <Timestamp value={selectedShare.expiresAt} fallback={t.common.none} />
                   </dd>
                   {selectedShare.revokedAt && (
                     <>
                       <dt className="text-[var(--text-muted)]">{t.shares.revokedAtLabel}</dt>
                       <dd className="tabular-nums text-[var(--status-danger)]">
-                        {selectedShare.revokedAt}
+                        <Timestamp value={selectedShare.revokedAt} />
                       </dd>
                     </>
                   )}

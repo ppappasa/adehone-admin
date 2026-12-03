@@ -2,6 +2,7 @@ import { Lock } from "lucide-react";
 import type { AdminSkillShareDto } from "../lib/api-client";
 import { getMessages, type ConsoleLanguage } from "../lib/i18n";
 import { ShareStateInline } from "./StatusIndicator";
+import { Timestamp } from "./Timestamp";
 
 export interface ShareTableProps {
   shares: AdminSkillShareDto[];
@@ -97,7 +98,7 @@ export function ShareTable({
                 {share.createdByLoginId}
               </td>
               <td className={`tabular-nums ${cellX} py-2.5 text-[12px] text-[var(--text-muted)]`}>
-                {share.expiresAt ?? t.common.none}
+                <Timestamp value={share.expiresAt} fallback={t.common.none} />
               </td>
               <td className={`whitespace-nowrap ${cellX} py-2.5 text-[12px]`}>
                 <ShareStateInline state={share.state} lang={lang} />

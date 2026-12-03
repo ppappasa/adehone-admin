@@ -821,3 +821,98 @@ pub struct AdminSkillOwnerUpdateRequest {
     /// Login ID of the new owner, who must be an `ACTIVE` user.
     pub owner_login_id: String,
 }
+
+// ---------------------------------------------------------------------------
+// Approval inbox (stage 6): pending counts and decision history
+// ---------------------------------------------------------------------------
+
+/// Requests waiting for a decision. A field is absent when the caller's roles do not allow
+/// that queue.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalSummaryResponse {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pending_users: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ApiApprovalTargetType {
+    User,
+}
+
+/// `REQUESTED` and `RESUBMITTED` are the applicant's own steps and appear only in a target's
+/// timeline; the history list holds administrator decisions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ApiApprovalAction {
+    Requested,
+    Resubmitted,
+    Approved,
+    Rejected,
+    Revoked,
+    Reinstated,
+    Deleted,
+}
+
+/// One administrator decision. Identity fields of a deleted account are omitted.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalHistoryItemDto {
+    pub id: String,
+    pub target_type: ApiApprovalTargetType,
+    pub target_id: String,
+    pub target_deleted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_login_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_name: Option<String>,
+    pub action: ApiApprovalAction,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actor_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actor_login_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalHistoryListResponse {
+    pub items: Vec<ApprovalHistoryItemDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalHistoryEntryDto {
+    pub id: String,
+    pub action: ApiApprovalAction,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actor_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actor_login_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    pub created_at: String,
+}
+
+/// A target's whole flow, oldest first. Deliberately omits signup purpose, contact details,
+/// devices, and sessions, because auditors may read it.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalHistoryDetailResponse {
+    pub target_type: ApiApprovalTargetType,
+    pub target_id: String,
+    pub target_deleted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub department_name: Option<String>,
+    pub user_status: ApiUserStatus,
+    pub entries: Vec<ApprovalHistoryEntryDto>,
+}

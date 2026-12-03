@@ -73,10 +73,20 @@ use crate::error::ErrorBody;
         crate::handlers::admin_skills::admin_skill_owner_update,
         crate::handlers::admin_skills::admin_skill_delete,
         crate::handlers::admin_skills::admin_skill_shares_list,
-        crate::handlers::admin_skills::admin_skill_share_revoke
+        crate::handlers::admin_skills::admin_skill_share_revoke,
+        crate::handlers::approvals::admin_approvals_summary,
+        crate::handlers::approvals::admin_approvals_history,
+        crate::handlers::approvals::admin_approvals_history_detail
     ),
     components(schemas(
         ErrorBody,
+        ApprovalSummaryResponse,
+        ApiApprovalTargetType,
+        ApiApprovalAction,
+        ApprovalHistoryItemDto,
+        ApprovalHistoryListResponse,
+        ApprovalHistoryEntryDto,
+        ApprovalHistoryDetailResponse,
         HealthResponse,
         ReadyzResponse,
         ApiUserStatus,

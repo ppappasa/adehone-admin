@@ -17,6 +17,7 @@ import type {
   AdminSkillVersionDto,
 } from "../lib/api-client";
 import { conflictMessage, errorMessage, isConflict } from "../lib/admin-errors";
+import { formatDateTime } from "../lib/datetime";
 import {
   countLabel,
   getMessages,
@@ -29,6 +30,7 @@ import { ActionConfirmModal } from "./ActionConfirmModal";
 import { ResizableSplit } from "./ResizableSplit";
 import { ShareTable } from "./ShareTable";
 import { SkillBundleIcon } from "./StatusIndicator";
+import { Timestamp } from "./Timestamp";
 
 export interface SkillsPanelProps {
   api: AdminApiClient;
@@ -522,7 +524,7 @@ export function SkillsPanel({
 
                   {!live && (
                     <p className="mt-3 text-[12px] text-[var(--text-muted)]">
-                      {t.skills.deletedSkillNotice(detail.skill.deletedAt ?? "")}
+                      {t.skills.deletedSkillNotice(formatDateTime(detail.skill.deletedAt, ""))}
                     </p>
                   )}
                 </div>
@@ -553,7 +555,7 @@ export function SkillsPanel({
                           </span>
                         </div>
                         <p className="tabular-nums mt-0.5 text-[11.5px] text-[var(--text-muted)]">
-                          {v.createdAt}
+                          <Timestamp value={v.createdAt} />
                         </p>
                       </div>
                       {live && (

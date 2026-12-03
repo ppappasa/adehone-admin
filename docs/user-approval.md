@@ -194,19 +194,19 @@ user    = { id, loginId, name, departmentId }
 
 ## 9. 관리 기능
 
-**[6단계]** 표시는 설계에 반영했으나 아직 구현하지 않은 것이다([architecture.md](architecture.md) 9장). 6단계 전의 콘솔은 `접근 통제` 그룹에 `승인 대기`와 `사용자`를 둔다.
+**[6단계]** 표시는 설계에 반영했으나 아직 구현하지 않은 것이다([architecture.md](architecture.md) 9장). 6단계 중 `결재함` 메뉴(사용자 승인, 처리 이력), 사용자 대기 건수, 사용자 처리 이력 조회는 구현했다.
 
-| 메뉴 그룹 [6단계] | 메뉴 |
+| 메뉴 그룹 | 메뉴 |
 |---|---|
-| 결재함 | 사용자 승인(대기 건수), 스킬 승인(대기 건수), 처리 이력 |
+| 결재함 | 사용자 승인(대기 건수), 스킬 승인(대기 건수) [6단계], 처리 이력 |
 | 콘텐츠 통제 | 스킬, 공유 링크, 감사 로그 |
 | 운영 | 사용자, 부서 |
 
 | 화면 | 기능 |
 |---|---|
-| 사용자 승인 (현재 `승인 대기`) | 신청 정보 열람, 승인, 반려(사유 필수), 일괄 승인, 대기 건수 표시 |
+| 사용자 승인 | 신청 정보 열람, 승인, 반려(사유 필수), 일괄 승인, 대기 건수 표시 |
 | 스킬 승인 [6단계] | 대기 중인 공유 요청 열람, 파일·스크립트 확인, 공유 범위 선택, 승인, 반려(사유 필수), 대기 건수 표시 |
-| 처리 이력 [6단계] | 사용자·스킬의 처리 내역 최신 순 목록, 대상·처리 종류 필터, 상세 흐름, 이력 삭제(시스템 관리자) |
+| 처리 이력 | 사용자·스킬[6단계]의 처리 내역 최신 순 목록, 대상[6단계]·처리 종류 필터, 상세 흐름, 이력 삭제(시스템 관리자)[6단계] |
 | 사용자 목록 | 상태·부서·이름 검색, 최근 접속, 앱 버전 |
 | 사용자 상세 | 정보 변경, 승인 철회(사유 필수), 재승인, 삭제, 비밀번호 초기화, 잠금 해제, 세션·기기 강제 종료, 상태 이력, 소유 스킬 |
 | 부서 | 추가, 이름 변경, 사용 중지, 사용자 이동 |
@@ -214,7 +214,9 @@ user    = { id, loginId, name, departmentId }
 | 설정 | 가입 항목, 약관, 비밀번호 정책, 허가증 유효 시간, 가입 접수 중지, 자동 삭제 여부와 보존 기간 [6단계] |
 | 감사 로그 | 행위자·대상·기간 검색 (내보내기는 이후 단계, [architecture.md](architecture.md) 8장) |
 
-### 처리 이력 [6단계]
+### 처리 이력
+
+현재 구현은 **사용자 이력 조회**까지다. 스킬 이력, 대상 필터, 이력 삭제는 [6단계]다.
 
 목록은 **처리 1건이 1행**이며 최신 순이다. 행을 선택하면 우측 상세 패널에 그 대상의 전체 흐름을 보여 주고 선택한 처리를 강조한다.
 
@@ -293,7 +295,7 @@ user    = { id, loginId, name, departmentId }
 | 관리자 역할 변경·설정 | O | | | |
 | 스킬·아티팩트 관리 | O | | O | |
 | 스킬 승인·반려 [6단계] | O | | O | |
-| 처리 이력 조회: 사용자 [6단계] | O | O | | O |
+| 처리 이력 조회: 사용자 | O | O | | O |
 | 처리 이력 조회: 스킬 [6단계] | O | | O | O |
 | 처리 이력 삭제 [6단계] | O | | | |
 | 감사 로그 조회 | O | | | O |
@@ -335,12 +337,12 @@ user    = { id, loginId, name, departmentId }
 | POST `/skills/{id}/versions/{versionId}/block` · `/unblock` | 버전 차단·해제 |
 | PATCH `/skills/{id}/owner` · DELETE `/skills/{id}` | 소유자 변경·삭제 |
 | GET `/skill-shares?cursor=` · DELETE `/skill-shares/{shareId}` | 공유 링크 조회·폐기 |
-| GET `/approvals/summary` [6단계] | 대기 건수 `{pendingUsers?, pendingSkills?}`. 권한이 없는 항목은 생략 |
+| GET `/approvals/summary` | 대기 건수 `{pendingUsers?}`. 권한이 없는 항목은 생략. `pendingSkills`는 [6단계] |
 | GET `/approvals/skills?q=&cursor=` [6단계] | 대기 중인 스킬 공유 요청 |
 | POST `/skills/{id}/versions/{versionId}/approve` [6단계] | 승인 `{version, scope?}`. `scope`는 현재 `org`(범위 지정 없음, 기본값)만 허용 |
 | POST `/skills/{id}/versions/{versionId}/reject` [6단계] | 반려 `{version, reason}` |
-| GET `/approvals/history?targetType=&action=&q=&from=&to=&cursor=` [6단계] | 처리 이력 목록 |
-| GET `/approvals/history/{targetType}/{targetId}` [6단계] | 대상 하나의 전체 흐름 |
+| GET `/approvals/history?targetType=&action=&q=&from=&to=&cursor=` | 처리 이력 목록. 현재 `targetType`은 `user`만 받는다 |
+| GET `/approvals/history/{targetType}/{targetId}` | 대상 하나의 전체 흐름(현재 `user`) |
 | DELETE `/approvals/history/{targetType}/{targetId}` [6단계] | 대상의 처리 이력 삭제 `{version, reason}`. 시스템 관리자, 재확인 필요 |
 | GET·PUT `/settings` | 정책. 6단계에서 `autoDeleteEnabled`(기본 `true`), `retentionDays`(기본 `90`) 추가 |
 | GET `/audit-logs?actor=&target=&from=&to=&cursor=` | 감사 로그 |
@@ -348,10 +350,11 @@ user    = { id, loginId, name, departmentId }
 
 상태·정보를 바꾸는 요청은 모두 `version`을, 반려·철회·삭제·버전 차단은 `reason`도 포함한다.
 
-승인 API의 세부 규칙 [6단계]:
+승인 API의 세부 규칙:
 
-- 스킬 대기 목록·승인·반려는 시스템 관리자와 스킬 관리자만 호출한다. 상태와 전이 규칙은 [content-sharing.md](content-sharing.md) 3장.
-- 처리 이력은 역할에 허용된 대상만 반환한다. `targetType`을 생략하면 허용된 대상만 합쳐 반환하고, 허용되지 않은 대상을 지정하면 403이다.
+- [6단계] 스킬 대기 목록·승인·반려는 시스템 관리자와 스킬 관리자만 호출한다. 상태와 전이 규칙은 [content-sharing.md](content-sharing.md) 3장.
+- 처리 이력은 역할에 허용된 대상만 반환한다. `targetType`을 생략하면 허용된 대상만 합쳐 반환하고, 허용되지 않은 대상을 지정하면 403이다. 지금은 대상이 사용자뿐이므로 스킬 관리자는 403이다.
+- `from`·`to`는 저장 형식과 같은 `YYYY-MM-DDTHH:MM:SSZ`만 받는다.
 - `approvals/summary`는 콘솔이 주기적으로(기본 60초) 조회하므로 **유휴 만료를 연장하지 않는다.**
 
 스킬·공유 링크 API의 세부 규칙:

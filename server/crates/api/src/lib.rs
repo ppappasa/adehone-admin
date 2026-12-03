@@ -24,7 +24,7 @@ use tower_http::set_header::SetResponseHeaderLayer;
 
 use crate::dto::{HealthResponse, ReadyzResponse};
 use crate::error::ApiError;
-use crate::handlers::{admin, admin_skills, artifacts, skills, user_auth};
+use crate::handlers::{admin, admin_skills, approvals, artifacts, skills, user_auth};
 pub use crate::state::{bootstrap_system_admin, AppState};
 
 pub const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -215,6 +215,19 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route(
             "/admin/api/skill-shares/:share_id",
             delete(admin_skills::admin_skill_share_revoke),
+        )
+        // Admin Console Approval Inbox API (Stage 6)
+        .route(
+            "/admin/api/approvals/summary",
+            get(approvals::admin_approvals_summary),
+        )
+        .route(
+            "/admin/api/approvals/history",
+            get(approvals::admin_approvals_history),
+        )
+        .route(
+            "/admin/api/approvals/history/:target_type/:target_id",
+            get(approvals::admin_approvals_history_detail),
         )
         .route("/admin/api/audit-logs", get(admin::admin_audit_logs_list))
         .route("/admin/api/system/status", get(admin::admin_system_status))

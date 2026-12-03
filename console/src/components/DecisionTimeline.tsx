@@ -1,0 +1,73 @@
+import type { ApprovalHistoryDetailResponse } from "../lib/api-client";
+import { approvalActionLabel, getMessages, type ConsoleLanguage } from "../lib/i18n";
+import { approvalActionTone } from "./StatusIndicator";
+import { Timestamp } from "./Timestamp";
+
+export interface DecisionTimelineProps {
+  entries: ApprovalHistoryDetailResponse["entries"];
+  /** The entry whose ledger row is selected. */
+  currentId: string;
+  lang?: ConsoleLanguage;
+}
+
+/**
+ * A target's flow as a vertical time line, oldest first. Each dot takes the decision's status
+ * color; the result is always written next to it, so color is never the only cue.
+ */
+export function DecisionTimeline({ entries, currentId, lang = "ko" }: DecisionTimelineProps) {
+  const t = getMessages(lang);
+  return (
+    <ol>
+      {entries.map((entry, index) => {
+        const current = entry.id === currentId;
+        const { tone, dot } = approvalActionTone(entry.action);
+        return (
+          <li
+            key={entry.id}
+            aria-current={current ? "true" : undefined}
+            className="relative pb-3 pl-6 last:pb-0"
+          >
+            {index < entries.length - 1 && (
+              // Runs from this dot's center to the next one's.
+              <span
+                aria-hidden="true"
+                className="absolute -bottom-[13px] left-[5px] top-[13px] w-0.5 bg-[var(--border-default)]"
+              />
+            )}
+            <span
+              data-testid="timeline-dot"
+              aria-hidden="true"
+              className={`absolute left-[3px] top-[10px] h-1.5 w-1.5 rounded-full ring-2 ring-[var(--surface-subtle)] ${dot}`}
+            />
+            <div
+              className={`rounded-[var(--radius-sm)] px-2 py-1 ${
+                current ? "bg-[var(--accent-soft)]" : ""
+              }`}
+            >
+              <div className={`text-[12.5px] font-semibold leading-[18px] ${tone}`}>
+                {approvalActionLabel(entry.action, lang)}
+              </div>
+              {current && <span className="sr-only">{t.history.selectedMarker}</span>}
+              <div className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
+                <div>
+                  <Timestamp value={entry.createdAt} />
+                </div>
+                <div className="break-all">
+                  {t.history.actorLabel}{" "}
+                  <span className="font-mono">
+                    {entry.actorLoginId ?? t.history.deletedAccount}
+                  </span>
+                </div>
+              </div>
+              {entry.reason && (
+                <p className="mt-1 whitespace-pre-wrap break-words text-[12px] text-[var(--text-primary)]">
+                  {entry.reason}
+                </p>
+              )}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}

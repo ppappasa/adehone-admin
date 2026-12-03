@@ -1,10 +1,11 @@
-import { type CSSProperties, useCallback, useEffect, useMemo, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Building2,
   CheckCircle2,
   ClipboardCopy,
   Clock,
   FileClock,
+  History,
   KeyRound,
   Link2,
   LogOut,
@@ -21,6 +22,7 @@ import {
 } from "lucide-react";
 import {
   AdminApiClient,
+  ApiClientError,
   type AdminMeResponse,
   type AdminPasswordResetResponse,
   type AdminSettingsDto,
@@ -32,6 +34,7 @@ import {
   type DepartmentDto,
 } from "./lib/api-client";
 import { errorMessage } from "./lib/admin-errors";
+import { formatDateTime } from "./lib/datetime";
 import {
   auditResultLabel,
   countLabel,
@@ -47,9 +50,11 @@ import {
 } from "./lib/i18n";
 import { isImeComposing } from "./lib/ime";
 import { ActionConfirmModal } from "./components/ActionConfirmModal";
+import { HistoryPanel } from "./components/HistoryPanel";
 import { ResizableSplit } from "./components/ResizableSplit";
 import { ShareLinksPanel } from "./components/ShareLinksPanel";
 import { SkillsPanel } from "./components/SkillsPanel";
+import { Timestamp } from "./components/Timestamp";
 import { ToggleSwitch } from "./components/ToggleSwitch";
 import {
   AuditActionIcon,
@@ -57,20 +62,31 @@ import {
   UserStatusInline,
 } from "./components/StatusIndicator";
 
-type NavTab = "pending" | "users" | "departments" | "skills" | "shares" | "settings" | "audit";
-type NavGroupKey = "access" | "content" | "operations";
+type NavTab =
+  | "pending"
+  | "history"
+  | "users"
+  | "departments"
+  | "skills"
+  | "shares"
+  | "settings"
+  | "audit";
+type NavGroupKey = "inbox" | "content" | "operations";
 
 const USER_ROLES: ApiAdminRole[] = ["SYSTEM_ADMIN", "USER_ADMIN"];
 const SKILL_ROLES: ApiAdminRole[] = ["SYSTEM_ADMIN", "SKILL_ADMIN"];
 const AUDIT_ROLES: ApiAdminRole[] = ["SYSTEM_ADMIN", "AUDITOR"];
+const USER_HISTORY_ROLES: ApiAdminRole[] = ["SYSTEM_ADMIN", "USER_ADMIN", "AUDITOR"];
+const SUMMARY_POLL_MS = 60_000;
 
 // Menu visibility only (docs/user-approval.md §9); the server enforces every permission.
 const NAV_ITEMS = [
-  { id: "pending", group: "access", Icon: UserCheck, roles: USER_ROLES },
-  { id: "users", group: "access", Icon: Users, roles: USER_ROLES },
+  { id: "pending", group: "inbox", Icon: UserCheck, roles: USER_ROLES },
+  { id: "history", group: "inbox", Icon: History, roles: USER_HISTORY_ROLES },
   { id: "skills", group: "content", Icon: Package, roles: SKILL_ROLES },
   { id: "shares", group: "content", Icon: Link2, roles: SKILL_ROLES },
   { id: "audit", group: "content", Icon: FileClock, roles: AUDIT_ROLES },
+  { id: "users", group: "operations", Icon: Users, roles: USER_ROLES },
   { id: "departments", group: "operations", Icon: Building2, roles: USER_ROLES },
 ] as const satisfies readonly {
   id: NavTab;
@@ -79,7 +95,7 @@ const NAV_ITEMS = [
   [key: string]: unknown;
 }[];
 
-const NAV_GROUPS: readonly NavGroupKey[] = ["access", "content", "operations"];
+const NAV_GROUPS: readonly NavGroupKey[] = ["inbox", "content", "operations"];
 
 export interface AppProps {
   client?: AdminApiClient;
@@ -125,6 +141,10 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
   // Data state
   const [systemStatus, setSystemStatus] = useState<AdminSystemStatusResponse | null>(null);
   const [pendingUsers, setPendingUsers] = useState<AdminUserListItemDto[]>([]);
+  const [pendingCursor, setPendingCursor] = useState<string | null>(null);
+  // Exact server count; the pending list itself is paginated.
+  const [pendingCount, setPendingCount] = useState<number | null>(null);
+  const summarySeq = useRef(0);
   const [selectedPendingIds, setSelectedPendingIds] = useState<Set<string>>(new Set());
   const [selectedPendingDetail, setSelectedPendingDetail] =
     useState<AdminUserDetailResponse | null>(null);
@@ -143,6 +163,7 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
   const [busyAction, setBusyAction] = useState(false);
 
   const isSystemAdmin = admin?.roles.includes("SYSTEM_ADMIN") ?? false;
+  const canDecideUsers = admin?.roles.some((r) => USER_ROLES.includes(r)) ?? false;
   const navItems = NAV_ITEMS.filter((item) =>
     item.roles.some((role) => admin?.roles.includes(role))
   );
@@ -223,14 +244,59 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
     };
   }, [admin, api]);
 
+  const refreshSummary = useCallback(async () => {
+    const seq = ++summarySeq.current;
+    if (!canDecideUsers) {
+      setPendingCount(null);
+      return;
+    }
+    try {
+      const res = await api.getApprovalSummary();
+      if (seq === summarySeq.current) setPendingCount(res.pendingUsers ?? null);
+    } catch (e) {
+      // Polling does not keep the session alive, so it is also how an idle expiry shows up.
+      if (seq === summarySeq.current && e instanceof ApiClientError && e.status === 401) {
+        setAdmin(null);
+      }
+      // Other failures leave the last confirmed count; the active screen reports its own errors.
+    }
+  }, [api, canDecideUsers]);
+
+  useEffect(() => {
+    void refreshSummary();
+  }, [refreshSummary, selectedTab]);
+
+  useEffect(() => {
+    if (!canDecideUsers) return;
+    const refresh = () => void refreshSummary();
+    const timer = window.setInterval(refresh, SUMMARY_POLL_MS);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [canDecideUsers, refreshSummary]);
+
   const loadPending = useCallback(async () => {
+    void refreshSummary();
     const res = await api.listUsers({ status: "PENDING" });
     setPendingUsers(res.items);
+    setPendingCursor(res.nextCursor ?? null);
     setSelectedPendingIds(new Set());
     setSelectedPendingDetail((prev) =>
       prev && res.items.some((u) => u.id === prev.id) ? prev : null
     );
-  }, [api]);
+  }, [api, refreshSummary]);
+
+  async function loadMorePending(cursor: string) {
+    try {
+      const res = await api.listUsers({ status: "PENDING", cursor });
+      setPendingUsers((prev) => [...prev, ...res.items]);
+      setPendingCursor(res.nextCursor ?? null);
+    } catch (e) {
+      setErrorBanner(errorMessage(e, t.common.loadingFailed, language));
+    }
+  }
 
   const loadUsers = useCallback(async () => {
     const res = await api.listUsers({
@@ -364,6 +430,7 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
         setModalAction(null);
         setSelectedUser(null);
         await loadUsers();
+        void refreshSummary();
         setNotice(t.users.deleteSuccess(modalAction.user.loginId));
       } else if (modalAction.kind === "roles") {
         await api.reauth(payload.reauthPassword);
@@ -628,13 +695,18 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
                   {groupItems.map(({ id, Icon }) => {
                     const active = tab === id;
                     const label = t.rail.tabs[id];
+                    const waiting = id === "pending" ? (pendingCount ?? 0) : 0;
+                    const description =
+                      waiting > 0 ? `${label}, ${t.rail.pendingBadge(waiting)}` : label;
                     return (
                       <button
                         key={id}
                         type="button"
                         onClick={() => setTab(id)}
-                        title={label}
-                        className={`flex w-full items-center rounded-[var(--radius-md)] py-2 text-[12.5px] ${
+                        title={description}
+                        aria-label={waiting > 0 ? description : undefined}
+                        aria-current={active ? "page" : undefined}
+                        className={`relative flex w-full items-center rounded-[var(--radius-md)] py-2 text-[12.5px] ${
                           railCollapsed ? "justify-center px-2" : "justify-between px-2.5"
                         } ${
                           active
@@ -652,11 +724,22 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
                           />
                           <span className={railCollapsed ? "sr-only" : "truncate"}>{label}</span>
                         </span>
-                        {!railCollapsed && id === "pending" && pendingUsers.length > 0 && (
-                          <span className="tabular-nums rounded-full bg-[var(--accent-soft)] px-1.5 py-0.5 text-[11px] font-bold text-[var(--accent-ink)]">
-                            {pendingUsers.length}
-                          </span>
-                        )}
+                        {waiting > 0 &&
+                          (railCollapsed ? (
+                            <span
+                              data-testid="pending-dot"
+                              aria-hidden="true"
+                              className="absolute right-2 top-1 h-2 w-2 rounded-full bg-[var(--accent-primary)]"
+                            />
+                          ) : (
+                            <span
+                              data-testid="pending-badge"
+                              aria-hidden="true"
+                              className="tabular-nums rounded-full bg-[var(--accent-soft)] px-1.5 py-0.5 text-[11px] font-bold text-[var(--accent-ink)]"
+                            >
+                              {waiting}
+                            </span>
+                          ))}
                       </button>
                     );
                   })}
@@ -750,7 +833,7 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 font-semibold text-[var(--status-info)]">
                       <KeyRound className="h-4 w-4 shrink-0" strokeWidth={2.1} aria-hidden="true" />
-                      <span>{t.banners.tempPasswordHeader(tempPasswordBanner.expiresAt)}</span>
+                      <span>{t.banners.tempPasswordHeader(formatDateTime(tempPasswordBanner.expiresAt))}</span>
                     </div>
                     <button
                       type="button"
@@ -817,7 +900,7 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
                     {t.pending.telemetryPending}
                   </div>
                   <div className="tabular-nums mt-0.5 text-[15px] font-bold text-[var(--status-warn)]">
-                    {countLabel(pendingUsers.length, "건", "pending", language)}
+                    {countLabel(pendingCount ?? pendingUsers.length, "건", "pending", language)}
                   </div>
                 </div>
                 <div className="px-5 py-2.5">
@@ -921,7 +1004,7 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
                                   {u.name}
                                 </td>
                                 <td className="tabular-nums px-4 py-2.5 text-[12px] text-[var(--text-muted)]">
-                                  {u.createdAt}
+                                  <Timestamp value={u.createdAt} />
                                 </td>
                                 <td
                                   className="px-4 py-1.5 text-right"
@@ -955,6 +1038,17 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
                         )}
                       </tbody>
                     </table>
+                    {pendingCursor && (
+                      <div className="flex justify-center py-3">
+                        <button
+                          type="button"
+                          onClick={() => void loadMorePending(pendingCursor)}
+                          className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3 py-1.5 text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
+                        >
+                          {t.common.loadMore}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 }
                 right={
@@ -982,7 +1076,7 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
                         <dl className="grid grid-cols-[88px_minmax(0,1fr)] gap-y-1.5 border-y border-[var(--border-default)] py-3 text-[12px]">
                           <dt className="text-[var(--text-muted)]">{t.pending.requestedAt}</dt>
                           <dd className="tabular-nums text-[var(--text-primary)]">
-                            {selectedPendingDetail.createdAt}
+                            <Timestamp value={selectedPendingDetail.createdAt} />
                           </dd>
                           <dt className="text-[var(--text-muted)]">{t.pending.version}</dt>
                           <dd className="tabular-nums font-mono text-[var(--text-secondary)]">
@@ -1030,6 +1124,28 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
                 }
               />
             </section>
+          )}
+
+          {tab === "history" && (
+            <HistoryPanel
+              api={api}
+              lang={language}
+              onError={setErrorBanner}
+              onOpenUser={
+                canDecideUsers
+                  ? (userId) => {
+                      setSelectedUser(null);
+                      setTab("users");
+                      void api
+                        .getUserDetail(userId)
+                        .then(setSelectedUser)
+                        .catch((e) =>
+                          setErrorBanner(errorMessage(e, t.common.loadingFailed, language))
+                        );
+                    }
+                  : undefined
+              }
+            />
           )}
 
           {tab === "users" && (
@@ -1192,7 +1308,7 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
                                   {u.roles.map((r) => roleLabel(r, language)).join(", ") || "-"}
                                 </td>
                                 <td className="tabular-nums px-4 py-2.5 text-[12px] text-[var(--text-muted)]">
-                                  {u.lastLoginAt ?? "-"}
+                                  <Timestamp value={u.lastLoginAt} />
                                 </td>
                               </tr>
                             );
@@ -1692,7 +1808,7 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
                                 }`}
                               >
                                 <td className="tabular-nums whitespace-nowrap px-4 py-2.5 font-mono text-[var(--text-muted)]">
-                                  {log.createdAt}
+                                  <Timestamp value={log.createdAt} />
                                 </td>
                                 <td className="px-4 py-2.5 font-mono text-[var(--text-primary)]">
                                   <span className="inline-flex items-center gap-1.5">
@@ -1731,7 +1847,7 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
                             <span>{selectedAudit.action}</span>
                           </div>
                           <p className="tabular-nums mt-1 font-mono text-[11.5px] text-[var(--text-muted)]">
-                            {selectedAudit.createdAt}
+                            <Timestamp value={selectedAudit.createdAt} />
                           </p>
                         </div>
                         <dl className="grid grid-cols-[80px_minmax(0,1fr)] gap-y-2 border-y border-[var(--border-default)] py-3 text-[12px]">

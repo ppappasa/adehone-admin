@@ -183,6 +183,25 @@ impl FromRequestParts<Arc<AppState>> for AppAuth {
     }
 }
 
+/// An admin session checked exactly like [`AdminAuth`] but without sliding the idle timeout.
+/// For requests the console sends on its own, which must not keep a session alive.
+#[derive(Debug, Clone)]
+pub struct PassiveAdminAuth(pub AdminAuth);
+
+#[async_trait]
+impl FromRequestParts<Arc<AppState>> for PassiveAdminAuth {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &Arc<AppState>,
+    ) -> Result<Self, Self::Rejection> {
+        authenticate_admin(parts, state, IdleTimeout::Keep)
+            .await
+            .map(Self)
+    }
+}
+
 #[async_trait]
 impl FromRequestParts<Arc<AppState>> for AdminAuth {
     type Rejection = ApiError;
@@ -191,88 +210,100 @@ impl FromRequestParts<Arc<AppState>> for AdminAuth {
         parts: &mut Parts,
         state: &Arc<AppState>,
     ) -> Result<Self, Self::Rejection> {
-        // Explicitly ignore Authorization: Bearer — admin API uses cookie sessions only.
-        let cookie_token = extract_cookie(&parts.headers, ADMIN_COOKIE_NAME).ok_or_else(|| {
-            ApiError::unauthorized("unauthorized", "Admin console login is required")
-        })?;
-        let token_hash = hash_token(cookie_token);
-        let now_unix = state.clock.now_unix();
+        authenticate_admin(parts, state, IdleTimeout::Slide).await
+    }
+}
 
-        let row = sqlx::query_as::<
-            _,
-            (
-                String,
-                String,
-                String,
-                Option<String>,
-                String,
-                String,
-                String,
-                String,
-            ),
-        >(
-            r#"SELECT s.id, s.user_id, s.csrf_hash, s.reauth_at, s.expires_at,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum IdleTimeout {
+    Slide,
+    Keep,
+}
+
+async fn authenticate_admin(
+    parts: &mut Parts,
+    state: &Arc<AppState>,
+    idle_timeout: IdleTimeout,
+) -> Result<AdminAuth, ApiError> {
+    // Explicitly ignore Authorization: Bearer — admin API uses cookie sessions only.
+    let cookie_token = extract_cookie(&parts.headers, ADMIN_COOKIE_NAME)
+        .ok_or_else(|| ApiError::unauthorized("unauthorized", "Admin console login is required"))?;
+    let token_hash = hash_token(cookie_token);
+    let now_unix = state.clock.now_unix();
+
+    let row = sqlx::query_as::<
+        _,
+        (
+            String,
+            String,
+            String,
+            Option<String>,
+            String,
+            String,
+            String,
+            String,
+        ),
+    >(
+        r#"SELECT s.id, s.user_id, s.csrf_hash, s.reauth_at, s.expires_at,
                       u.login_id, COALESCE(u.name, ''), u.status
                FROM admin_sessions s
                JOIN users u ON u.id = s.user_id
                WHERE s.token_hash = ?"#,
-        )
-        .bind(&token_hash)
-        .fetch_optional(&state.db)
-        .await
-        .map_err(|_| ApiError::internal("admin auth lookup"))?;
+    )
+    .bind(&token_hash)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("admin auth lookup"))?;
 
-        let Some((session_id, user_id, csrf_hash, reauth_at, expires_at, login_id, name, status)) =
-            row
-        else {
-            return Err(ApiError::unauthorized(
-                "unauthorized",
-                "Admin session is invalid or expired",
+    let Some((session_id, user_id, csrf_hash, reauth_at, expires_at, login_id, name, status)) = row
+    else {
+        return Err(ApiError::unauthorized(
+            "unauthorized",
+            "Admin session is invalid or expired",
+        ));
+    };
+
+    let expires_unix = expires_at.parse::<i64>().unwrap_or(0);
+    if status != "ACTIVE" || expires_unix <= now_unix {
+        return Err(ApiError::unauthorized(
+            "unauthorized",
+            "Admin session has expired",
+        ));
+    }
+
+    // Enforce CSRF token header on all mutating requests.
+    if !matches!(parts.method, Method::GET | Method::HEAD | Method::OPTIONS) {
+        let provided_csrf = parts
+            .headers
+            .get(CSRF_HEADER_NAME)
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| ApiError::forbidden("csrf_invalid", "Missing X-CSRF-Token header"))?;
+        if hash_token(provided_csrf) != csrf_hash {
+            return Err(ApiError::forbidden(
+                "csrf_invalid",
+                "Invalid X-CSRF-Token header",
             ));
-        };
-
-        let expires_unix = expires_at.parse::<i64>().unwrap_or(0);
-        if status != "ACTIVE" || expires_unix <= now_unix {
-            return Err(ApiError::unauthorized(
-                "unauthorized",
-                "Admin session has expired",
-            ));
         }
+    }
 
-        // Enforce CSRF token header on all mutating requests.
-        if !matches!(parts.method, Method::GET | Method::HEAD | Method::OPTIONS) {
-            let provided_csrf = parts
-                .headers
-                .get(CSRF_HEADER_NAME)
-                .and_then(|v| v.to_str().ok())
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| {
-                    ApiError::forbidden("csrf_invalid", "Missing X-CSRF-Token header")
-                })?;
-            if hash_token(provided_csrf) != csrf_hash {
-                return Err(ApiError::forbidden(
-                    "csrf_invalid",
-                    "Invalid X-CSRF-Token header",
-                ));
-            }
-        }
+    let role_rows =
+        sqlx::query_as::<_, (String,)>("SELECT role FROM admin_roles WHERE user_id = ?")
+            .bind(&user_id)
+            .fetch_all(&state.db)
+            .await
+            .map_err(|_| ApiError::internal("admin role lookup"))?;
 
-        let role_rows =
-            sqlx::query_as::<_, (String,)>("SELECT role FROM admin_roles WHERE user_id = ?")
-                .bind(&user_id)
-                .fetch_all(&state.db)
-                .await
-                .map_err(|_| ApiError::internal("admin role lookup"))?;
+    let roles: HashSet<AdminRole> = role_rows
+        .into_iter()
+        .filter_map(|(r,)| AdminRole::from_db_str(&r))
+        .collect();
+    if roles.is_empty() {
+        return Err(ApiError::forbidden("forbidden", "No admin role assigned"));
+    }
 
-        let roles: HashSet<AdminRole> = role_rows
-            .into_iter()
-            .filter_map(|(r,)| AdminRole::from_db_str(&r))
-            .collect();
-        if roles.is_empty() {
-            return Err(ApiError::forbidden("forbidden", "No admin role assigned"));
-        }
-
+    if idle_timeout == IdleTimeout::Slide {
         // Slide 30-minute idle timeout forward.
         let new_expires = (now_unix + ADMIN_SESSION_IDLE_SECONDS).to_string();
         let _ = sqlx::query("UPDATE admin_sessions SET expires_at = ? WHERE id = ?")
@@ -280,19 +311,19 @@ impl FromRequestParts<Arc<AppState>> for AdminAuth {
             .bind(&session_id)
             .execute(&state.db)
             .await;
-
-        let reauth_at_unix = reauth_at.and_then(|s| s.parse::<i64>().ok());
-
-        Ok(Self {
-            session_id,
-            user_id,
-            login_id,
-            name,
-            roles,
-            reauth_at_unix,
-            csrf_token_hash: csrf_hash,
-        })
     }
+
+    let reauth_at_unix = reauth_at.and_then(|s| s.parse::<i64>().ok());
+
+    Ok(AdminAuth {
+        session_id,
+        user_id,
+        login_id,
+        name,
+        roles,
+        reauth_at_unix,
+        csrf_token_hash: csrf_hash,
+    })
 }
 
 /// Inserts an immutable audit log entry inside an active database transaction.
