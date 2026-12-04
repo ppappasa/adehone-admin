@@ -8,7 +8,7 @@ import {
   type ApprovalHistoryDetailResponse,
   type ApprovalHistoryItemDto,
 } from "../lib/api-client";
-import { errorMessage } from "../lib/admin-errors";
+import { describeFailure, errorMessage, type Failure } from "../lib/admin-errors";
 import { localDayBoundary } from "../lib/datetime";
 import { approvalActionLabel, getMessages, type ConsoleLanguage } from "../lib/i18n";
 import { isImeComposing } from "../lib/ime";
@@ -34,8 +34,7 @@ export interface HistoryPanelProps {
   onOpenSkill?: (skillId: string) => void;
   /** Present only for system administrators; the ID of the signed-in administrator. */
   deletableBy?: string;
-  onNotice: (message: string | null) => void;
-  onError: (message: string | null) => void;
+  onError: (failure: Failure) => void;
 }
 
 const DECISIONS: Record<ApiApprovalTargetType, ApiApprovalAction[]> = {
@@ -62,7 +61,6 @@ export function HistoryPanel({
   onOpenUser,
   onOpenSkill,
   deletableBy,
-  onNotice,
   onError,
 }: HistoryPanelProps) {
   const [search, setSearch] = useState("");
@@ -107,7 +105,7 @@ export function HistoryPanel({
           setItems([]);
           setNextCursor(null);
         }
-        onError(errorMessage(e, t.history.loadFailed, lang));
+        onError(describeFailure(e, t.history.loadFailed, lang));
       }
     },
     [api, filters, lang, onError, t.history.loadFailed]
@@ -125,12 +123,11 @@ export function HistoryPanel({
     } catch (e) {
       if (seq !== detailSeq.current) return;
       setDetail(null);
-      onError(errorMessage(e, t.history.detailLoadFailed, lang));
+      onError(describeFailure(e, t.history.detailLoadFailed, lang));
     }
   }
 
   function select(item: ApprovalHistoryItemDto) {
-    onError(null);
     setSelected(item);
     setDetail(null);
     void loadDetail(item);
@@ -165,8 +162,6 @@ export function HistoryPanel({
     if (!deleting) return;
     setBusy(true);
     setDeleteError(null);
-    onNotice(null);
-    onError(null);
     try {
       await api.reauth(payload.reauthPassword);
       await api.deleteApprovalHistory(deleting.targetType, deleting.targetId, {
@@ -175,14 +170,13 @@ export function HistoryPanel({
       });
       setDeleting(null);
       clearSelection();
-      onNotice(t.history.deleteSuccess(displayName(deleting)));
       await loadList();
     } catch (e) {
       // A conflict or a missing target means the screen is stale: reload before any retry.
       if (e instanceof ApiClientError && (e.status === 409 || e.status === 404)) {
         setDeleting(null);
         clearSelection();
-        onError(errorMessage(e, t.common.requestFailed, lang));
+        onError(describeFailure(e, t.history.deleteFailed(displayName(deleting)), lang));
         await loadList();
       } else {
         setDeleteError(errorMessage(e, t.common.requestFailed, lang));
@@ -193,7 +187,6 @@ export function HistoryPanel({
   }
 
   function applyFilters(patch: Partial<typeof filters>) {
-    onError(null);
     setFilters((prev) => ({ ...prev, ...patch }));
   }
 
@@ -342,7 +335,6 @@ export function HistoryPanel({
         <button
           type="button"
           onClick={() => {
-            onError(null);
             void loadList();
             if (selected) void loadDetail(selected);
           }}

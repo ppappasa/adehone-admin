@@ -2,14 +2,11 @@ import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState }
 import {
   Building2,
   CheckCircle2,
-  ClipboardCopy,
   Clock,
   FileClock,
   History,
-  KeyRound,
   Link2,
   LogOut,
-  OctagonAlert,
   Package,
   PackageCheck,
   PanelLeftClose,
@@ -24,6 +21,7 @@ import {
 import {
   AdminApiClient,
   ApiClientError,
+  type BulkApproveResponse,
   type AdminMeResponse,
   type AdminPasswordResetResponse,
   type AdminSystemStatusResponse,
@@ -34,8 +32,7 @@ import {
   type AuditLogListResponse,
   type DepartmentDto,
 } from "./lib/api-client";
-import { errorMessage } from "./lib/admin-errors";
-import { formatDateTime } from "./lib/datetime";
+import { describeFailure, errorMessage, type Failure } from "./lib/admin-errors";
 import {
   auditResultLabel,
   countLabel,
@@ -52,13 +49,16 @@ import {
 } from "./lib/i18n";
 import { isImeComposing } from "./lib/ime";
 import { ActionConfirmModal } from "./components/ActionConfirmModal";
+import { BusyButton } from "./components/BusyButton";
 import { DelegateSettings } from "./components/DelegateSettings";
+import { FailureBanner } from "./components/FailureBanner";
 import { HistoryPanel } from "./components/HistoryPanel";
 import { ResizableSplit } from "./components/ResizableSplit";
 import { PolicySettings } from "./components/PolicySettings";
 import { ShareLinksPanel } from "./components/ShareLinksPanel";
 import { SkillReviewPanel } from "./components/SkillReviewPanel";
 import { SkillsPanel } from "./components/SkillsPanel";
+import { TempPasswordDialog } from "./components/TempPasswordDialog";
 import { Timestamp } from "./components/Timestamp";
 import {
   AuditActionIcon,
@@ -164,8 +164,8 @@ function Console({
   const [loggingIn, setLoggingIn] = useState(false);
 
   const [selectedTab, setTab] = useState<NavTab>("pending");
-  const [notice, setNotice] = useState<string | null>(null);
-  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  // Only failures are announced; the newest one replaces the last and stays until closed.
+  const [failure, setFailure] = useState<Failure | null>(null);
 
   // Data state
   const [systemStatus, setSystemStatus] = useState<AdminSystemStatusResponse | null>(null);
@@ -188,10 +188,13 @@ function Console({
   const [newDeptName, setNewDeptName] = useState("");
   const [auditLogs, setAuditLogs] = useState<AuditItem[]>([]);
   const [selectedAudit, setSelectedAudit] = useState<AuditItem | null>(null);
-  const [tempPasswordBanner, setTempPasswordBanner] = useState<AdminPasswordResetResponse | null>(
-    null
-  );
-  const [busyAction, setBusyAction] = useState(false);
+  const [tempPassword, setTempPassword] = useState<{
+    loginId: string;
+    issued: AdminPasswordResetResponse;
+  } | null>(null);
+  /** The one-click change on its way, if any. The other one-click buttons wait for it. */
+  const [running, setRunning] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const isSystemAdmin = admin?.roles.includes("SYSTEM_ADMIN") ?? false;
   const holds = (roles: readonly ApiAdminRole[]) =>
@@ -290,6 +293,11 @@ function Console({
     };
   }, [admin, api]);
 
+  const fail = useCallback(
+    (e: unknown, title: string) => setFailure(describeFailure(e, title, language)),
+    [language]
+  );
+
   const refreshSummary = useCallback(async () => {
     const seq = ++summarySeq.current;
     if (!canDecide) {
@@ -357,7 +365,7 @@ function Console({
       setPendingUsers((prev) => [...prev, ...res.items]);
       setPendingCursor(res.nextCursor ?? null);
     } catch (e) {
-      setErrorBanner(errorMessage(e, t.common.loadingFailed, language));
+      fail(e, t.common.screenLoadFailed(t.rail.tabs.pending));
     }
   }
 
@@ -381,25 +389,15 @@ function Console({
 
   const refreshActiveTab = useCallback(async () => {
     if (!admin) return;
-    setErrorBanner(null);
     try {
       if (tab === "pending") await loadPending();
       if (tab === "users") await Promise.all([loadUsers(), loadDepartments()]);
       if (tab === "departments") await loadDepartments();
       if (tab === "audit") await loadAudits();
     } catch (e) {
-      setErrorBanner(errorMessage(e, t.common.loadingFailed, language));
+      fail(e, t.common.screenLoadFailed(t.rail.tabs[tab]));
     }
-  }, [
-    admin,
-    tab,
-    loadPending,
-    loadUsers,
-    loadDepartments,
-    loadAudits,
-    language,
-    t.common.loadingFailed,
-  ]);
+  }, [admin, tab, loadPending, loadUsers, loadDepartments, loadAudits, t, fail]);
 
   useEffect(() => {
     if (admin) {
@@ -422,59 +420,133 @@ function Console({
     }
   }
 
-  async function handleApprove(user: Pick<AdminUserListItemDto, "id" | "loginId" | "version">) {
-    setBusyAction(true);
-    setErrorBanner(null);
-    setNotice(null);
+  /** Reloads after a confirmed change. A failure here must not read as the change failing. */
+  async function reload(work: () => Promise<unknown>) {
     try {
-      await api.approveUser(user.id, user.version);
-      await loadPending();
-      setNotice(t.pending.approveSuccess(user.loginId));
+      await work();
     } catch (e) {
-      setErrorBanner(errorMessage(e, t.pending.approveFailed, language));
-    } finally {
-      setBusyAction(false);
+      const { title, details } = describeFailure(e, t.common.reloadFailed, language);
+      setFailure({ title, details: [t.common.changeApplied, ...details].slice(0, 3) });
     }
   }
 
-  async function handleBulkApprove() {
-    const items = pendingUsers
-      .filter((u) => selectedPendingIds.has(u.id))
-      .map((u) => ({ userId: u.id, version: u.version }));
-    if (items.length === 0) return;
-    setBusyAction(true);
-    setErrorBanner(null);
-    setNotice(null);
+  /** Runs a change made with one click; only its failure is announced. */
+  async function applyChange(
+    change: () => Promise<unknown>,
+    failed: string,
+    refresh?: () => Promise<unknown>
+  ) {
     try {
-      const res = await api.bulkApprove({ items });
-      const okCount = res.results.filter((r) => r.ok).length;
-      const failCount = res.results.length - okCount;
-      await loadPending();
-      setNotice(t.pending.bulkApproveResult(okCount, failCount));
+      await change();
     } catch (e) {
-      setErrorBanner(errorMessage(e, t.pending.bulkApproveFailed, language));
-    } finally {
-      setBusyAction(false);
+      fail(e, failed);
+      return;
     }
+    if (refresh) await reload(refresh);
+  }
+
+  async function refreshUser(userId: string) {
+    const detail = await api.getUserDetail(userId);
+    // The administrator may have chosen somebody else while this was on its way.
+    setSelectedUser((prev) => (prev && prev.id !== userId ? prev : detail));
+    await loadUsers();
+  }
+
+  async function run(key: string, work: () => Promise<unknown>) {
+    setRunning(key);
+    try {
+      await work();
+    } finally {
+      setRunning(null);
+    }
+  }
+
+  /** How a one-click button looks and locks while the change named `key`, or another, runs. */
+  const whileRunning = (key: string) => ({
+    busy: running === key,
+    busyText: t.common.processing,
+    disabled: running !== null,
+  });
+
+  async function resetPassword(userId: string, loginId: string) {
+    try {
+      setTempPassword({ loginId, issued: await api.resetPassword(userId) });
+    } catch (e) {
+      fail(e, t.users.resetPasswordFailed(loginId));
+      return;
+    }
+    // The reset ended the sessions and moved the row version on.
+    await reload(() => refreshUser(userId));
+  }
+
+  function openUserDetail(
+    userId: string,
+    failed: string,
+    show: (detail: AdminUserDetailResponse) => void
+  ) {
+    void api
+      .getUserDetail(userId)
+      .then(show)
+      .catch((e) => fail(e, failed));
+  }
+
+  async function handleApprove(user: Pick<AdminUserListItemDto, "id" | "loginId" | "version">) {
+    await run(`approve:${user.id}`, () =>
+      applyChange(
+        () => api.approveUser(user.id, user.version),
+        t.pending.approveFailed(user.loginId),
+        loadPending
+      )
+    );
+  }
+
+  function bulkRefusal(
+    results: BulkApproveResponse["results"],
+    chosen: AdminUserListItemDto[]
+  ): Failure | null {
+    const refused = results.filter((r) => !r.ok);
+    if (refused.length === 0) return null;
+    const title = t.pending.bulkRefused(refused.length, results.length);
+    const codes = new Set(refused.map((r) => r.errorCode ?? ""));
+    const [code] = codes;
+    const cause =
+      codes.size === 1 && code
+        ? describeFailure(new ApiClientError(400, { code, message: "" }), title, language).details
+        : [t.pending.bulkMixedReason, t.pending.bulkAction];
+    const loginIds = refused.map((r) => chosen.find((u) => u.id === r.userId)?.loginId ?? r.userId);
+    return { title, details: [...cause.slice(0, 2), t.pending.bulkRefusedList(loginIds)] };
+  }
+
+  async function handleBulkApprove() {
+    const chosen = pendingUsers.filter((u) => selectedPendingIds.has(u.id));
+    if (chosen.length === 0) return;
+    await run("bulk-approve", async () => {
+      try {
+        const res = await api.bulkApprove({
+          items: chosen.map((u) => ({ userId: u.id, version: u.version })),
+        });
+        await reload(loadPending);
+        const refusal = bulkRefusal(res.results, chosen);
+        if (refusal) setFailure(refusal);
+      } catch (e) {
+        fail(e, t.pending.bulkApproveFailed(chosen.length));
+      }
+    });
   }
 
   async function handleModalConfirm(payload: { reason: string; reauthPassword: string }) {
     if (!modalAction) return;
-    setBusyAction(true);
+    setSubmitting(true);
     setModalError(null);
     try {
       if (modalAction.kind === "reject") {
         await api.rejectUser(modalAction.user.id, modalAction.user.version, payload.reason);
         setModalAction(null);
-        await loadPending();
-        setNotice(t.pending.rejectSuccess(modalAction.user.loginId));
+        await reload(loadPending);
       } else if (modalAction.kind === "revoke") {
         await api.revokeUser(modalAction.user.id, modalAction.user.version, payload.reason);
         setModalAction(null);
-        const detail = await api.getUserDetail(modalAction.user.id);
-        setSelectedUser(detail);
-        await loadUsers();
-        setNotice(t.users.revokeSuccess(modalAction.user.loginId));
+        await reload(() => refreshUser(modalAction.user.id));
       } else if (modalAction.kind === "delete") {
         await api.reauth(payload.reauthPassword);
         await api.deleteUser(modalAction.user.id, {
@@ -484,39 +556,34 @@ function Console({
         });
         setModalAction(null);
         setSelectedUser(null);
-        await loadUsers();
+        await reload(loadUsers);
         void refreshSummary();
-        setNotice(t.users.deleteSuccess(modalAction.user.loginId));
       } else if (modalAction.kind === "roles") {
         await api.reauth(payload.reauthPassword);
         await api.updateRoles(modalAction.user.id, modalAction.user.version, modalAction.nextRoles);
         setModalAction(null);
-        const detail = await api.getUserDetail(modalAction.user.id);
-        setSelectedUser(detail);
-        await loadUsers();
-        setNotice(t.users.rolesSuccess(modalAction.user.loginId));
+        await reload(() => refreshUser(modalAction.user.id));
       }
     } catch (e) {
       setModalError(errorMessage(e, t.common.requestFailed, language));
     } finally {
-      setBusyAction(false);
+      setSubmitting(false);
     }
   }
 
   async function handleCreateDepartment() {
-    if (!newDeptName.trim() || busyAction) return;
-    setBusyAction(true);
-    setErrorBanner(null);
-    try {
-      const created = await api.createDepartment(newDeptName.trim());
-      setNewDeptName("");
-      await loadDepartments();
-      setNotice(t.departments.addSuccess(created.name));
-    } catch (e) {
-      setErrorBanner(errorMessage(e, t.departments.addFailed, language));
-    } finally {
-      setBusyAction(false);
-    }
+    const name = newDeptName.trim();
+    if (!name || running !== null) return;
+    await run("department:add", () =>
+      applyChange(
+        async () => {
+          await api.createDepartment(name);
+          setNewDeptName("");
+        },
+        t.departments.addFailed(name),
+        loadDepartments
+      )
+    );
   }
 
   if (untrustedPreviewText !== undefined && !admin) {
@@ -602,14 +669,15 @@ function Console({
               </p>
             )}
 
-            <button
-              type="button"
+            <BusyButton
               onClick={() => void handleLoginSubmit()}
               disabled={loggingIn || !loginId.trim() || !loginPassword}
+              busy={loggingIn}
+              busyText={t.login.submitting}
               className="w-full rounded-[var(--radius-md)] bg-[var(--accent-primary)] px-4 py-2 text-[13px] font-semibold text-[var(--accent-primary-fg)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
             >
-              {loggingIn ? t.login.submitting : t.login.submit}
-            </button>
+              {t.login.submit}
+            </BusyButton>
           </div>
         </div>
       </main>
@@ -851,58 +919,9 @@ function Console({
 
       <div className="flex h-full min-h-0 min-w-0 flex-col p-3">
         <main className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--surface-sheet)]">
-          {(notice || errorBanner || tempPasswordBanner) && (
-            <div className="space-y-2 border-b border-[var(--border-default)] bg-[var(--surface-subtle)] px-6 py-3">
-              {notice && (
-                <div
-                  role="status"
-                  className="flex items-center gap-2 rounded-[var(--radius-md)] border border-[var(--status-ok)] bg-[var(--status-ok-soft)] px-3.5 py-2 text-[12.5px] font-medium text-[var(--status-ok)]"
-                >
-                  <CheckCircle2 className="h-4 w-4 shrink-0" strokeWidth={2.1} aria-hidden="true" />
-                  <span>{notice}</span>
-                </div>
-              )}
-              {errorBanner && (
-                <div
-                  role="alert"
-                  className="flex items-center gap-2 rounded-[var(--radius-md)] border border-[var(--status-danger)] bg-[var(--status-danger-soft)] px-3.5 py-2 text-[12.5px] font-medium text-[var(--status-danger)]"
-                >
-                  <OctagonAlert className="h-4 w-4 shrink-0" strokeWidth={2.1} aria-hidden="true" />
-                  <span>{errorBanner}</span>
-                </div>
-              )}
-              {tempPasswordBanner && (
-                <div className="rounded-[var(--radius-md)] border border-[var(--status-info)] bg-[var(--status-info-soft)] p-3.5 text-[12.5px]">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 font-semibold text-[var(--status-info)]">
-                      <KeyRound className="h-4 w-4 shrink-0" strokeWidth={2.1} aria-hidden="true" />
-                      <span>{t.banners.tempPasswordHeader(formatDateTime(tempPasswordBanner.expiresAt))}</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setTempPasswordBanner(null)}
-                      className="text-[12px] text-[var(--text-muted)] hover:underline"
-                    >
-                      {t.common.close}
-                    </button>
-                  </div>
-                  <div className="mt-2 flex items-center gap-2">
-                    <code className="rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-2.5 py-1 font-mono text-[12px] text-[var(--text-primary)]">
-                      {tempPasswordBanner.temporaryPassword}
-                    </code>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void navigator.clipboard?.writeText(tempPasswordBanner.temporaryPassword)
-                      }
-                      className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-2.5 py-1 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
-                    >
-                      <ClipboardCopy className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>{t.common.copy}</span>
-                    </button>
-                  </div>
-                </div>
-              )}
+          {failure && (
+            <div className="shrink-0 border-b border-[var(--border-default)] bg-[var(--surface-subtle)] px-6 py-3">
+              <FailureBanner failure={failure} lang={language} onClose={() => setFailure(null)} />
             </div>
           )}
 
@@ -926,14 +945,14 @@ function Console({
                     <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>{t.common.refresh}</span>
                   </button>
-                  <button
-                    type="button"
-                    disabled={selectedPendingIds.size === 0 || busyAction}
+                  <BusyButton
+                    {...whileRunning("bulk-approve")}
                     onClick={() => void handleBulkApprove()}
                     className="rounded-[var(--radius-md)] bg-[var(--accent-primary)] px-3.5 py-1.5 text-[12px] font-semibold text-[var(--accent-primary-fg)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
+                    disabled={selectedPendingIds.size === 0 || running !== null}
                   >
                     {t.pending.bulkApprove(selectedPendingIds.size)}
-                  </button>
+                  </BusyButton>
                 </div>
               </div>
 
@@ -1007,14 +1026,7 @@ function Console({
                               <tr
                                 key={u.id}
                                 onClick={() =>
-                                  void api
-                                    .getUserDetail(u.id)
-                                    .then(setSelectedPendingDetail)
-                                    .catch((e) =>
-                                      setErrorBanner(
-                                        errorMessage(e, t.common.loadingFailed, language)
-                                      )
-                                    )
+                                  openUserDetail(u.id, t.common.detailLoadFailed(u.loginId), setSelectedPendingDetail)
                                 }
                                 className={`h-[44px] cursor-pointer border-b border-[var(--border-soft)] ${
                                   selected ? "ledger-row-selected" : "hover:bg-[var(--surface-hover)]"
@@ -1054,17 +1066,16 @@ function Console({
                                   onClick={(e) => e.stopPropagation()}
                                 >
                                   <div className="inline-flex gap-1.5">
-                                    <button
-                                      type="button"
-                                      disabled={busyAction}
+                                    <BusyButton
+                                      {...whileRunning(`approve:${u.id}`)}
                                       onClick={() => void handleApprove(u)}
                                       className="rounded-[var(--radius-sm)] bg-[var(--accent-primary)] px-2.5 py-1 text-[11.5px] font-semibold text-[var(--accent-primary-fg)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
                                     >
                                       {t.pending.approve}
-                                    </button>
+                                    </BusyButton>
                                     <button
                                       type="button"
-                                      disabled={busyAction}
+                                      disabled={running !== null}
                                       onClick={() => {
                                         setModalError(null);
                                         setModalAction({ kind: "reject", user: u });
@@ -1137,17 +1148,16 @@ function Console({
                         </div>
 
                         <div className="flex flex-col gap-2 border-t border-[var(--border-default)] pt-4">
-                          <button
-                            type="button"
-                            disabled={busyAction}
+                          <BusyButton
+                            {...whileRunning(`approve:${selectedPendingDetail.id}`)}
                             onClick={() => void handleApprove(selectedPendingDetail)}
                             className="w-full rounded-[var(--radius-md)] bg-[var(--accent-primary)] px-3.5 py-2 text-[12.5px] font-semibold text-[var(--accent-primary-fg)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
                           >
                             {t.pending.approveConfirm}
-                          </button>
+                          </BusyButton>
                           <button
                             type="button"
-                            disabled={busyAction}
+                            disabled={running !== null}
                             onClick={() => {
                               const matched = pendingUsers.find(
                                 (item) => item.id === selectedPendingDetail.id
@@ -1174,8 +1184,7 @@ function Console({
               api={api}
               lang={language}
               onDecided={() => void refreshSummary()}
-              onNotice={setNotice}
-              onError={setErrorBanner}
+              onError={setFailure}
             />
           )}
 
@@ -1192,20 +1201,18 @@ function Console({
                     }
                   : undefined
               }
-              onNotice={setNotice}
-              onError={setErrorBanner}
+              onError={setFailure}
               deletableBy={isSystemAdmin ? admin.id : undefined}
               onOpenUser={
                 canManageUsers
                   ? (userId) => {
                       setSelectedUser(null);
                       setTab("users");
-                      void api
-                        .getUserDetail(userId)
-                        .then(setSelectedUser)
-                        .catch((e) =>
-                          setErrorBanner(errorMessage(e, t.common.loadingFailed, language))
-                        );
+                      openUserDetail(
+                        userId,
+                        t.common.screenLoadFailed(t.rail.tabs.users),
+                        setSelectedUser
+                      );
                     }
                   : undefined
               }
@@ -1339,14 +1346,7 @@ function Console({
                               <tr
                                 key={u.id}
                                 onClick={() =>
-                                  void api
-                                    .getUserDetail(u.id)
-                                    .then(setSelectedUser)
-                                    .catch((e) =>
-                                      setErrorBanner(
-                                        errorMessage(e, t.common.loadingFailed, language)
-                                      )
-                                    )
+                                  openUserDetail(u.id, t.common.detailLoadFailed(u.loginId), setSelectedUser)
                                 }
                                 className={`h-[44px] cursor-pointer border-b border-[var(--border-soft)] ${
                                   selected ? "ledger-row-selected" : "hover:bg-[var(--surface-hover)]"
@@ -1431,89 +1431,66 @@ function Console({
 
                         <div className="space-y-2 border-t border-[var(--border-default)] pt-3">
                           {selectedUser.status === "REVOKED" && (
-                            <button
-                              type="button"
+                            <BusyButton
+                              {...whileRunning(`reinstate:${selectedUser.id}`)}
                               onClick={() =>
-                                void api
-                                  .reinstateUser(selectedUser.id, selectedUser.version)
-                                  .then(() => api.getUserDetail(selectedUser.id))
-                                  .then((d) => {
-                                    setSelectedUser(d);
-                                    setNotice(t.users.reinstateSuccess(d.loginId));
-                                    return loadUsers();
-                                  })
-                                  .catch((e) =>
-                                    setErrorBanner(
-                                      errorMessage(e, t.common.requestFailed, language)
-                                    )
+                                void run(`reinstate:${selectedUser.id}`, () =>
+                                  applyChange(
+                                    () => api.reinstateUser(selectedUser.id, selectedUser.version),
+                                    t.users.reinstateFailed(selectedUser.loginId),
+                                    () => refreshUser(selectedUser.id)
                                   )
+                                )
                               }
-                              className="w-full rounded-[var(--radius-md)] bg-[var(--accent-primary)] px-3 py-1.5 text-[12px] font-semibold text-[var(--accent-primary-fg)] hover:bg-[var(--accent-primary-hover)]"
+                              className="w-full rounded-[var(--radius-md)] bg-[var(--accent-primary)] px-3 py-1.5 text-[12px] font-semibold text-[var(--accent-primary-fg)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
                             >
                               {t.users.reinstate}
-                            </button>
+                            </BusyButton>
                           )}
                           <div className="grid grid-cols-2 gap-2">
-                            <button
-                              type="button"
+                            <BusyButton
+                              {...whileRunning(`reset:${selectedUser.id}`)}
                               onClick={() =>
-                                void api
-                                  .resetPassword(selectedUser.id)
-                                  .then((res) => {
-                                    setTempPasswordBanner(res);
-                                    setNotice(t.users.resetPasswordSuccess(selectedUser.loginId));
-                                  })
-                                  .catch((e) =>
-                                    setErrorBanner(
-                                      errorMessage(e, t.common.requestFailed, language)
-                                    )
-                                  )
+                                void run(`reset:${selectedUser.id}`, () =>
+                                  resetPassword(selectedUser.id, selectedUser.loginId)
+                                )
                               }
-                              className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
+                              className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] disabled:opacity-40"
                             >
                               {t.users.resetPassword}
-                            </button>
-                            <button
-                              type="button"
+                            </BusyButton>
+                            <BusyButton
+                              {...whileRunning(`sessions:${selectedUser.id}`)}
                               onClick={() =>
-                                void api
-                                  .revokeAllSessions(selectedUser.id)
-                                  .then(() => {
-                                    setNotice(t.users.revokeSessionsSuccess(selectedUser.loginId));
-                                  })
-                                  .catch((e) =>
-                                    setErrorBanner(
-                                      errorMessage(e, t.common.requestFailed, language)
-                                    )
+                                void run(`sessions:${selectedUser.id}`, () =>
+                                  applyChange(
+                                    () => api.revokeAllSessions(selectedUser.id),
+                                    t.users.revokeSessionsFailed(selectedUser.loginId),
+                                    () => refreshUser(selectedUser.id)
                                   )
+                                )
                               }
-                              className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
+                              className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] disabled:opacity-40"
                             >
                               {t.users.revokeSessions}
-                            </button>
+                            </BusyButton>
                           </div>
                           {isDetailLocked(selectedUser) && (
-                            <button
-                              type="button"
+                            <BusyButton
+                              {...whileRunning(`unlock:${selectedUser.id}`)}
                               onClick={() =>
-                                void api
-                                  .unlockUser(selectedUser.id)
-                                  .then(() => api.getUserDetail(selectedUser.id))
-                                  .then((d) => {
-                                    setSelectedUser(d);
-                                    setNotice(t.users.unlockSuccess(d.loginId));
-                                    return loadUsers();
-                                  })
-                                  .catch((e) =>
-                                    setErrorBanner(
-                                      errorMessage(e, t.common.requestFailed, language)
-                                    )
+                                void run(`unlock:${selectedUser.id}`, () =>
+                                  applyChange(
+                                    () => api.unlockUser(selectedUser.id),
+                                    t.users.unlockFailed(selectedUser.loginId),
+                                    () => refreshUser(selectedUser.id)
                                   )
+                                )
                               }
-                              className="w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
+                              className="w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)] disabled:opacity-40"
                             >
                               {t.users.unlock}
-                            </button>
+                            </BusyButton>
                           )}
                           <div className="flex gap-2 pt-1">
                             {selectedUser.status === "ACTIVE" && (
@@ -1603,14 +1580,14 @@ function Console({
                     placeholder={t.departments.newPlaceholder}
                     className="flex-1 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3 py-2 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
                   />
-                  <button
-                    type="button"
-                    disabled={!newDeptName.trim() || busyAction}
+                  <BusyButton
+                    {...whileRunning("department:add")}
                     onClick={() => void handleCreateDepartment()}
                     className="rounded-[var(--radius-md)] bg-[var(--accent-primary)] px-4 py-2 text-[12.5px] font-semibold text-[var(--accent-primary-fg)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
+                    disabled={!newDeptName.trim() || running !== null}
                   >
                     {t.departments.add}
-                  </button>
+                  </BusyButton>
                 </div>
 
                 <div className="divide-y divide-[var(--border-soft)] rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)]">
@@ -1623,20 +1600,23 @@ function Console({
                         <UserStatusIcon status={d.active ? "ACTIVE" : "REVOKED"} />
                         <span>{d.name}</span>
                       </span>
-                      <button
-                        type="button"
+                      <BusyButton
+                        {...whileRunning(`department:${d.id}`)}
                         onClick={() =>
-                          void api
-                            .updateDepartment(d.id, { active: !d.active })
-                            .then(() => loadDepartments())
-                            .catch((e) =>
-                              setErrorBanner(errorMessage(e, t.common.requestFailed, language))
+                          void run(`department:${d.id}`, () =>
+                            applyChange(
+                              () => api.updateDepartment(d.id, { active: !d.active }),
+                              d.active
+                                ? t.departments.deactivateFailed(d.name)
+                                : t.departments.reactivateFailed(d.name),
+                              loadDepartments
                             )
+                          )
                         }
-                        className="rounded-[var(--radius-sm)] border border-[var(--border-default)] px-2.5 py-1 text-[12px] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
+                        className="rounded-[var(--radius-sm)] border border-[var(--border-default)] px-2.5 py-1 text-[12px] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] disabled:opacity-40"
                       >
                         {d.active ? t.departments.deactivate : t.departments.reactivate}
-                      </button>
+                      </BusyButton>
                     </div>
                   ))}
                 </div>
@@ -1650,8 +1630,7 @@ function Console({
               api={api}
               lang={language}
               initialSkillId={linkedSkillId}
-              onNotice={setNotice}
-              onError={setErrorBanner}
+              onError={setFailure}
             />
           )}
 
@@ -1659,8 +1638,7 @@ function Console({
             <ShareLinksPanel
               api={api}
               lang={language}
-              onNotice={setNotice}
-              onError={setErrorBanner}
+              onError={setFailure}
             />
           )}
 
@@ -1739,8 +1717,7 @@ function Console({
                   <PolicySettings
                     api={api}
                     lang={language}
-                    onNotice={setNotice}
-                    onError={setErrorBanner}
+                    onError={setFailure}
                   />
                 )}
 
@@ -1749,8 +1726,7 @@ function Console({
                     api={api}
                     adminId={admin.id}
                     lang={language}
-                    onNotice={setNotice}
-                    onError={setErrorBanner}
+                    onError={setFailure}
                   />
                 )}
               </div>
@@ -1926,11 +1902,21 @@ function Console({
           destructive={modalAction.kind !== "roles"}
           requireReason={modalAction.kind !== "roles"}
           requireReauth={modalAction.kind === "delete" || modalAction.kind === "roles"}
-          submitting={busyAction}
+          submitting={submitting}
           errorMessage={modalError}
           lang={language}
           onCancel={() => setModalAction(null)}
           onConfirm={handleModalConfirm}
+        />
+      )}
+
+      {tempPassword && (
+        <TempPasswordDialog
+          key={tempPassword.issued.temporaryPassword}
+          loginId={tempPassword.loginId}
+          issued={tempPassword.issued}
+          lang={language}
+          onClose={() => setTempPassword(null)}
         />
       )}
     </div>

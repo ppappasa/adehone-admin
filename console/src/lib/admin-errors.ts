@@ -129,6 +129,95 @@ function formatValidationError(
   return "입력값이 올바르지 않습니다. 내용을 확인한 뒤 다시 시도해 주세요.";
 }
 
+/** A failure as the banner shows it: a title and one to three lines of detail. */
+export interface Failure {
+  title: string;
+  details: string[];
+}
+
+const MAX_DETAIL_LINES = 3;
+
+/** What to do next, for the reasons above that do not already say it. */
+const KO_ACTION_BY_CODE: Record<string, string> = {
+  account_inactive: "시스템 관리자에게 계정 상태를 확인해 주세요.",
+  forbidden: "필요한 권한이 있는지 시스템 관리자에게 확인해 주세요.",
+  reauth_required: "비밀번호를 다시 입력해 시도해 주세요.",
+  invalid_status_transition: "새로고침해 현재 상태를 확인해 주세요.",
+  self_action_forbidden: "다른 관리자에게 요청해 주세요.",
+  privilege_escalation_forbidden: "시스템 관리자에게 요청해 주세요.",
+  invalid_delegate_target: "대상의 상태를 확인한 뒤 다시 지정해 주세요.",
+  last_system_admin_protected: "다른 시스템 관리자를 먼저 지정해 주세요.",
+  department_exists: "다른 이름을 입력해 주세요.",
+  invalid_department: "부서 목록을 새로고침한 뒤 다시 선택해 주세요.",
+  not_found: "새로고침해 현재 목록을 확인해 주세요.",
+  payload_too_large: "요청 크기를 줄여 다시 시도해 주세요.",
+  validation_error: "입력값을 확인한 뒤 다시 시도해 주세요.",
+};
+
+const EN_ACTION_BY_CODE: Record<string, string> = {
+  account_inactive: "Ask a system administrator to check the account.",
+  forbidden: "Ask a system administrator whether you have the required role.",
+  reauth_required: "Enter your password again and retry.",
+  invalid_status_transition: "Refresh and check the current state.",
+  self_action_forbidden: "Ask another administrator to do it.",
+  privilege_escalation_forbidden: "Ask a system administrator to do it.",
+  invalid_delegate_target: "Check the user's status, then appoint again.",
+  last_system_admin_protected: "Appoint another system administrator first.",
+  department_exists: "Enter a different name.",
+  invalid_department: "Refresh the department list and choose again.",
+  not_found: "Refresh and check the current list.",
+  payload_too_large: "Make the request smaller and retry.",
+  validation_error: "Check the input and retry.",
+};
+
+const KO_FAILURE_WORDS = {
+  actions: KO_ACTION_BY_CODE,
+  noAnswer: [
+    "서버의 응답을 확인하지 못했습니다.",
+    "네트워크 연결을 확인하고 새로고침해 현재 상태를 확인해 주세요.",
+  ],
+  refused: "서버가 요청을 처리하지 않았습니다.",
+  retry: "잠시 후 다시 시도해 주세요.",
+};
+
+const EN_FAILURE_WORDS: typeof KO_FAILURE_WORDS = {
+  actions: EN_ACTION_BY_CODE,
+  noAnswer: [
+    "No answer from the server could be confirmed.",
+    "Check the network, then refresh to see the current state.",
+  ],
+  refused: "The server did not process the request.",
+  retry: "Please retry later.",
+};
+
+const sentences = (text: string) => text.split(/(?<=\.)\s+/).filter(Boolean);
+
+/** A failure the console explains in its own words, one sentence to a line. */
+export function explainFailure(title: string, explanation: string): Failure {
+  return { title, details: sentences(explanation).slice(0, MAX_DETAIL_LINES) };
+}
+
+/** A failed request: why it failed, what to do about it, and anything else worth knowing. */
+export function describeFailure(
+  error: unknown,
+  title: string,
+  lang: ConsoleLanguage = "ko",
+  note?: string
+): Failure {
+  const words = lang === "en" ? EN_FAILURE_WORDS : KO_FAILURE_WORDS;
+  let lines: string[];
+  if (error instanceof ApiClientError) {
+    const fallback = error.status === 409 ? conflictMessage(lang) : "";
+    const [reason = words.refused, ...rest] = sentences(errorMessage(error, fallback, lang));
+    lines = [reason, rest.join(" ") || words.actions[error.body.code] || words.retry];
+  } else {
+    // Without an answer the change may or may not have happened, so the advice is to look.
+    lines = [...words.noAnswer];
+  }
+  if (note) lines.push(note);
+  return { title, details: lines.slice(0, MAX_DETAIL_LINES) };
+}
+
 export function errorMessage(
   error: unknown,
   fallback: string,

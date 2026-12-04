@@ -179,7 +179,7 @@ describe("Deputy appointment settings", () => {
     expect(screen.queryByRole("switch", { name: /대리/ })).toBeNull();
   });
 
-  it("appoints until the end of the chosen local day, after the password, then reports it", async () => {
+  it("appoints until the end of the chosen local day, after the password", async () => {
     let resolve: (r: Response) => void = () => {};
     const { until, appoint, pick, writes } = await open(
       fakeApi({ change: () => new Promise<Response>((r) => (resolve = r)) })
@@ -202,9 +202,10 @@ describe("Deputy appointment settings", () => {
       loginId: "bob.lee",
       expiresAt: "2099-12-20T14:59:59Z",
     });
-    expect(screen.queryByText(/지정을 완료했습니다/)).toBeNull();
+    expect(screen.getByRole("dialog")).toBeTruthy();
     resolve(json(BOB, 201));
-    expect(await screen.findByText("bob.lee 대리자 지정을 완료했습니다.")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("omits the end when no date is chosen, and keeps the dialog on a refused target", async () => {
@@ -277,7 +278,7 @@ describe("Deputy appointment settings", () => {
     confirmWithPassword("해제 확정");
     expect(await screen.findByText("요청한 대상을 찾을 수 없습니다.")).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.queryByText(/해제를 완료했습니다/)).toBeNull();
+    expect(screen.getByText("bob.lee 계정의 대리자 지정을 해제하지 못했습니다.")).toBeTruthy();
     await waitFor(() => expect(lists()).toBe(before + 1));
     expect(api.writes()[0]?.url).toBe("/admin/api/delegates/dlg_1");
   });
@@ -330,8 +331,9 @@ describe("Deputy console", () => {
   });
 
   it("shows nothing of the previous sign-in to the next person", async () => {
-    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+    const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
       const url = String(input);
+      if (init?.method === "PUT") return json({ code: "internal_error", message: "x" }, 500);
       if (url.includes("/auth/logout")) return new Response(null, { status: 204 });
       if (url.includes("/auth/login")) return json(signedIn([], ["user"]));
       if (url.includes("/approvals/summary")) return json({ pendingUsers: 0 });
@@ -353,7 +355,7 @@ describe("Deputy console", () => {
     openSettings();
     await screen.findByText("데이터 보존");
     fireEvent.click(screen.getByRole("switch", { name: "신규 가입 접수" }));
-    await screen.findByRole("status");
+    await screen.findByRole("alert");
 
     fireEvent.click(screen.getByRole("button", { name: "로그아웃" }));
     fireEvent.change(await screen.findByLabelText("아이디"), { target: { value: "me.user" } });
@@ -362,7 +364,7 @@ describe("Deputy console", () => {
 
     // The next person starts on their own first screen, with no leftover message or policy.
     expect(await screen.findByRole("heading", { name: "사용자 승인" })).toBeTruthy();
-    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
     openSettings();
     await screen.findByText("언어 설정");
     expect(screen.queryByText("데이터 보존")).toBeNull();

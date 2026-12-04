@@ -89,7 +89,7 @@ describe("Console security and Stage 1 UX invariants", () => {
     expect(submitBtn.disabled).toBe(false);
   });
 
-  it("never shows premature completion copy before server confirms approval", async () => {
+  it("announces nothing for an approval, either before or after the server confirms", async () => {
     let resolveApprove: (() => void) | null = null;
     const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
       const url = String(input);
@@ -132,10 +132,13 @@ describe("Console security and Stage 1 UX invariants", () => {
     // Before server resolves, confirmed notice MUST NOT appear
     expect(screen.queryByText(/승인했습니다/)).toBeNull();
 
+    const lists = () => fetchMock.mock.calls.filter((c) => String(c[0]).includes("status=PENDING")).length;
+    const before = lists();
     resolveApprove!();
-    await waitFor(() => {
-      expect(screen.getByText(/alice\.kim 사용자를 승인했습니다/)).toBeTruthy();
-    });
+    await waitFor(() => expect(lists()).toBe(before + 1));
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(/승인했습니다/)).toBeNull();
   });
 
   it("toggles desktop rail collapse and respects narrow desktop auto-collapse", async () => {

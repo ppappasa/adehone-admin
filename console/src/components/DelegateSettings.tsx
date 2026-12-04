@@ -8,7 +8,7 @@ import {
   type DelegateDto,
   type DepartmentDto,
 } from "../lib/api-client";
-import { errorMessage } from "../lib/admin-errors";
+import { describeFailure, errorMessage, type Failure } from "../lib/admin-errors";
 import { localDayBoundary, localToday } from "../lib/datetime";
 import { getMessages, type ConsoleLanguage } from "../lib/i18n";
 import { ActionConfirmModal } from "./ActionConfirmModal";
@@ -20,8 +20,7 @@ export interface DelegateSettingsProps {
   /** The signed-in administrator, who cannot appoint themselves. */
   adminId: string;
   lang?: ConsoleLanguage;
-  onNotice: (message: string | null) => void;
-  onError: (message: string | null) => void;
+  onError: (failure: Failure) => void;
 }
 
 const KINDS: ApiApprovalTargetType[] = ["user", "skill"];
@@ -48,7 +47,6 @@ export function DelegateSettings({
   api,
   adminId,
   lang = "ko",
-  onNotice,
   onError,
 }: DelegateSettingsProps) {
   const [items, setItems] = useState<DelegateDto[]>([]);
@@ -70,7 +68,7 @@ export function DelegateSettings({
     try {
       setItems((await api.listDelegates()).items);
     } catch (e) {
-      onError(errorMessage(e, t.delegates.loadFailed, lang));
+      onError(describeFailure(e, t.delegates.loadFailed, lang));
     }
   }, [api, lang, onError, t.delegates.loadFailed]);
 
@@ -103,8 +101,6 @@ export function DelegateSettings({
     draft.user !== null && (draft.until === "" || draft.until >= today);
 
   function choose(next: Pending) {
-    onNotice(null);
-    onError(null);
     setModalError(null);
     setPending(next);
   }
@@ -135,10 +131,8 @@ export function DelegateSettings({
           expiresAt: localDayBoundary(pending.draft.until, "end"),
         });
         setDraft(pending.kind, EMPTY);
-        onNotice(t.delegates.appointSuccess(loginId));
       } else {
         await api.releaseDelegate(pending.delegate.id);
-        onNotice(t.delegates.releaseSuccess(pending.delegate.loginId));
       }
       setPending(null);
       await load();
@@ -146,7 +140,11 @@ export function DelegateSettings({
       // The list on screen is stale: somebody else appointed or released first.
       if (e instanceof ApiClientError && (e.status === 409 || e.status === 404)) {
         setPending(null);
-        onError(errorMessage(e, t.common.requestFailed, lang));
+        const title =
+          pending.type === "appoint"
+            ? t.delegates.appointFailed(pending.draft.user!.loginId)
+            : t.delegates.releaseFailed(pending.delegate.loginId);
+        onError(describeFailure(e, title, lang));
         await load();
       } else {
         setModalError(errorMessage(e, t.common.requestFailed, lang));
