@@ -1,7 +1,7 @@
 # ADR-0009: Let system administrators appoint deputy approvers with approval-only permission
 
 **Date**: 2026-12-04
-**Status**: proposed
+**Status**: accepted
 **Deciders**: adehone-admin project owner and design (`docs/user-approval.md` §9)
 
 ## Context

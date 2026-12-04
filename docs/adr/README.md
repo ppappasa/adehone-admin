@@ -10,4 +10,4 @@
 | [0006](0006-single-binary-packaging-and-key-separated-backup.md) | Ship one binary with the console embedded, and back up data without the master key | accepted | 2026-12-02 |
 | [0007](0007-skill-share-approval-and-scope.md) | Require administrator approval before a published skill version is shared | accepted | 2026-12-03 |
 | [0008](0008-retention-and-decision-history-deletion.md) | Delete rejected and unprocessed requests after a configurable retention period, and let system administrators delete decision history | accepted | 2026-12-03 |
-| [0009](0009-deputy-approvers.md) | Let system administrators appoint deputy approvers with approval-only permission | proposed | 2026-12-04 |
+| [0009](0009-deputy-approvers.md) | Let system administrators appoint deputy approvers with approval-only permission | accepted | 2026-12-04 |
