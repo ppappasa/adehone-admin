@@ -218,7 +218,11 @@ export interface ConsoleMessages {
     navAriaLabel: string;
     dragToResizeTitle: string;
     defaultInspectorResizeLabel: string;
-    loadingFailed: string;
+    dismissNotice: string;
+    screenLoadFailed: (screen: string) => string;
+    detailLoadFailed: (name: string) => string;
+    reloadFailed: string;
+    changeApplied: string;
     requestFailed: string;
     conflictBanner: string;
   };
@@ -290,7 +294,7 @@ export interface ConsoleMessages {
     deleteHistoryDesc: (name: string) => string;
     deleteDeletedDesc: string;
     deleteConfirm: string;
-    deleteSuccess: (name: string) => string;
+    deleteFailed: (name: string) => string;
     targetFilterAria: string;
     allTargets: string;
     targetUsers: string;
@@ -336,15 +340,15 @@ export interface ConsoleMessages {
     approve: string;
     reject: string;
     ownerInactive: (statusText: string) => string;
-    approveSuccess: (name: string) => string;
     rejectTitle: string;
     rejectDesc: (name: string) => string;
     rejectConfirm: string;
-    rejectSuccess: (name: string) => string;
+    rejectFailed: (name: string) => string;
+    openFailed: (name: string) => string;
     alreadyDecided: string;
     loadFailed: string;
     detailLoadFailed: string;
-    approveFailed: string;
+    approveFailed: (name: string) => string;
   };
   userSearch: {
     placeholder: string;
@@ -373,13 +377,13 @@ export interface ConsoleMessages {
     appointAria: (kind: string) => string;
     appointDesc: (loginId: string, kind: string, until: string) => string;
     appointConfirm: string;
-    appointSuccess: (loginId: string) => string;
+    appointFailed: (loginId: string) => string;
     release: string;
     releaseAria: (loginId: string, kind: string) => string;
     releaseTitle: string;
     releaseDesc: (loginId: string, kind: string) => string;
     releaseConfirm: string;
-    releaseSuccess: (loginId: string) => string;
+    releaseFailed: (loginId: string) => string;
     loadFailed: string;
   };
   retention: {
@@ -392,8 +396,12 @@ export interface ConsoleMessages {
     confirmDesc: (days: number) => string;
     confirmButton: string;
   };
-  banners: {
-    tempPasswordHeader: (expiresAt: string) => string;
+  tempPassword: {
+    title: string;
+    description: (loginId: string) => string;
+    onceOnly: (expiresAt: string) => string;
+    copied: string;
+    copyFailed: string;
   };
   modal: {
     reasonLabel: string;
@@ -427,11 +435,12 @@ export interface ConsoleMessages {
     purposeLabel: string;
     approveConfirm: string;
     rejectReasonBtn: string;
-    approveSuccess: (loginId: string) => string;
-    approveFailed: string;
-    bulkApproveResult: (okCount: number, failCount: number) => string;
-    bulkApproveFailed: string;
-    rejectSuccess: (loginId: string) => string;
+    approveFailed: (loginId: string) => string;
+    bulkRefused: (refused: number, total: number) => string;
+    bulkRefusedList: (loginIds: string[]) => string;
+    bulkMixedReason: string;
+    bulkAction: string;
+    bulkApproveFailed: (count: number) => string;
     rejectModalTitle: string;
     rejectModalDesc: (loginId: string) => string;
     rejectModalConfirm: string;
@@ -459,19 +468,16 @@ export interface ConsoleMessages {
     devicesLabel: string;
     purposeLabel: string;
     reinstate: string;
-    reinstateSuccess: (loginId: string) => string;
+    reinstateFailed: (loginId: string) => string;
     resetPassword: string;
-    resetPasswordSuccess: (loginId: string) => string;
+    resetPasswordFailed: (loginId: string) => string;
     revokeSessions: string;
-    revokeSessionsSuccess: (loginId: string) => string;
+    revokeSessionsFailed: (loginId: string) => string;
     unlock: string;
-    unlockSuccess: (loginId: string) => string;
+    unlockFailed: (loginId: string) => string;
     revoke: string;
     delete: string;
     adminRolesHeading: string;
-    revokeSuccess: (loginId: string) => string;
-    deleteSuccess: (loginId: string) => string;
-    rolesSuccess: (loginId: string) => string;
     revokeModalTitle: string;
     revokeModalDesc: (loginId: string) => string;
     revokeModalConfirm: string;
@@ -530,11 +536,11 @@ export interface ConsoleMessages {
     listLoadFailed: string;
     detailLoadFailed: string;
     fileLoadFailed: string;
-    blockSuccess: (name: string) => string;
-    unblockSuccess: (name: string) => string;
-    ownerSuccess: (name: string) => string;
-    deleteSuccess: (name: string) => string;
-    revokeShareSuccess: (name: string) => string;
+    blockFailed: (name: string, versionId: string) => string;
+    unblockFailed: (name: string, versionId: string) => string;
+    ownerFailed: (name: string) => string;
+    deleteFailed: (name: string) => string;
+    revokeShareFailed: (name: string) => string;
     modalBlockTitle: string;
     modalBlockDesc: (name: string, versionId: string) => string;
     modalBlockConfirm: string;
@@ -579,8 +585,7 @@ export interface ConsoleMessages {
     versionLabel: string;
     revokeButton: string;
     loadFailed: string;
-    revokeFailed: string;
-    revokeSuccess: (skillName: string) => string;
+    revokeFailed: (skillName: string) => string;
     modalTitle: string;
     modalDesc: (skillName: string, shareId: string) => string;
     modalConfirm: string;
@@ -609,8 +614,9 @@ export interface ConsoleMessages {
     add: string;
     deactivate: string;
     reactivate: string;
-    addSuccess: (name: string) => string;
-    addFailed: string;
+    addFailed: (name: string) => string;
+    deactivateFailed: (name: string) => string;
+    reactivateFailed: (name: string) => string;
   };
   settings: {
     title: string;
@@ -639,8 +645,13 @@ export interface ConsoleMessages {
     invalidRetention: string;
     invalidTerms: string;
     saving: string;
-    saveSuccess: string;
-    saveFailed: string;
+    loadFailed: string;
+    unsentNote: (count: number) => string;
+    signupFailed: string;
+    leaseFailed: string;
+    termsFailed: string;
+    autoDeleteFailed: string;
+    retentionFailed: string;
   };
 }
 
@@ -664,7 +675,11 @@ const KO_MESSAGES: ConsoleMessages = {
     navAriaLabel: "관리 메뉴",
     dragToResizeTitle: "드래그하여 너비 조절 (더블클릭 시 기본값 복원)",
     defaultInspectorResizeLabel: "상세 패널 너비 조절",
-    loadingFailed: "데이터 조회에 실패했습니다.",
+    dismissNotice: "알림 닫기",
+    screenLoadFailed: (screen) => `${screen} 화면을 불러오지 못했습니다.`,
+    detailLoadFailed: (name) => `${name}의 상세 정보를 불러오지 못했습니다.`,
+    reloadFailed: "처리한 뒤 화면을 다시 불러오지 못했습니다.",
+    changeApplied: "요청한 변경은 서버에 적용되었습니다.",
     requestFailed: "요청 처리에 실패했습니다.",
     conflictBanner:
       "다른 곳에서 먼저 변경되어 처리하지 않았습니다. 다시 불러온 내용을 확인해 주세요.",
@@ -739,7 +754,7 @@ const KO_MESSAGES: ConsoleMessages = {
       `${name}의 처리 이력만 삭제합니다. 계정은 그대로 유지됩니다. 삭제하면 되돌릴 수 없습니다.`,
     deleteDeletedDesc: "삭제된 사용자의 남은 처리 이력을 삭제합니다. 삭제하면 되돌릴 수 없습니다.",
     deleteConfirm: "삭제 확정",
-    deleteSuccess: (name) => `${name}의 처리 이력 삭제를 완료했습니다.`,
+    deleteFailed: (name) => `${name}의 처리 이력을 삭제하지 못했습니다.`,
     targetFilterAria: "대상 필터",
     allTargets: "전체 대상",
     targetUsers: "사용자",
@@ -788,15 +803,15 @@ const KO_MESSAGES: ConsoleMessages = {
     reject: "반려 사유 입력",
     ownerInactive: (statusText) =>
       `게시자가 활성 상태가 아니어서 승인할 수 없습니다 (${statusText}). 반려하거나 소유자를 변경하세요.`,
-    approveSuccess: (name) => `${name} 승인 완료`,
     rejectTitle: "공유 요청 반려",
     rejectDesc: (name) => `${name}의 공유 요청을 반려합니다. 입력한 사유는 게시자에게 보입니다.`,
     rejectConfirm: "반려 확정",
-    rejectSuccess: (name) => `${name} 반려 완료`,
+    rejectFailed: (name) => `${name} 공유 요청을 반려하지 못했습니다.`,
+    openFailed: (name) => `${name} 공유 요청을 열지 못했습니다.`,
     alreadyDecided: "이미 처리되었거나 취소된 요청입니다. 목록을 다시 불러왔습니다.",
     loadFailed: "대기 중인 공유 요청을 불러오지 못했습니다.",
     detailLoadFailed: "공유 요청 상세를 불러오지 못했습니다.",
-    approveFailed: "승인하지 못했습니다.",
+    approveFailed: (name) => `${name} 공유 요청을 승인하지 못했습니다.`,
   },
   userSearch: {
     placeholder: "이름 또는 아이디로 검색",
@@ -828,14 +843,14 @@ const KO_MESSAGES: ConsoleMessages = {
         until ? `${until} 23:59까지 유효합니다.` : "해제할 때까지 유지됩니다."
       } 대리자는 자기 계정으로 콘솔에 로그인해 대기 중인 요청을 승인하거나 반려할 수 있습니다.`,
     appointConfirm: "지정 확정",
-    appointSuccess: (loginId) => `${loginId} 대리자 지정을 완료했습니다.`,
+    appointFailed: (loginId) => `${loginId} 계정을 대리자로 지정하지 못했습니다.`,
     release: "해제",
     releaseAria: (loginId, kind) => `${loginId} ${kind} 해제`,
     releaseTitle: "대리자 해제",
     releaseDesc: (loginId, kind) =>
       `${loginId}의 ${kind} 지정을 해제합니다. 다음 요청부터 권한이 없습니다.`,
     releaseConfirm: "해제 확정",
-    releaseSuccess: (loginId) => `${loginId} 대리자 해제를 완료했습니다.`,
+    releaseFailed: (loginId) => `${loginId} 계정의 대리자 지정을 해제하지 못했습니다.`,
     loadFailed: "대리자 목록을 불러오지 못했습니다.",
   },
   retention: {
@@ -850,8 +865,13 @@ const KO_MESSAGES: ConsoleMessages = {
       `저장하면 ${days}일이 지난 반려·미처리 가입 신청과 반려·취소된 스킬 요청이 다음 정리 때 삭제됩니다. 삭제한 데이터는 되돌릴 수 없습니다.`,
     confirmButton: "저장 확정",
   },
-  banners: {
-    tempPasswordHeader: (expiresAt) => `임시 비밀번호 (1회만 표시, 만료 ${expiresAt})`,
+  tempPassword: {
+    title: "임시 비밀번호",
+    description: (loginId) =>
+      `${loginId} 계정의 비밀번호를 초기화하고 모든 세션을 종료했습니다. 다음 로그인 때 비밀번호를 바꿔야 합니다.`,
+    onceOnly: (expiresAt) => `이 창을 닫으면 다시 볼 수 없습니다. 만료 ${expiresAt}`,
+    copied: "복사했습니다.",
+    copyFailed: "복사하지 못했습니다. 비밀번호를 선택해 직접 복사해 주세요.",
   },
   modal: {
     reasonLabel: "사유 (필수)",
@@ -885,11 +905,13 @@ const KO_MESSAGES: ConsoleMessages = {
     purposeLabel: "신청 목적 (일반 텍스트)",
     approveConfirm: "승인 확정",
     rejectReasonBtn: "반려 사유 입력",
-    approveSuccess: (loginId) => `${loginId} 사용자를 승인했습니다.`,
-    approveFailed: "승인 처리에 실패했습니다.",
-    bulkApproveResult: (okCount, failCount) => `일괄 승인 결과: 성공 ${okCount}건, 실패 ${failCount}건`,
-    bulkApproveFailed: "일괄 승인에 실패했습니다.",
-    rejectSuccess: (loginId) => `${loginId} 신청을 반려했습니다.`,
+    approveFailed: (loginId) => `${loginId} 가입 신청을 승인하지 못했습니다.`,
+    bulkRefused: (refused, total) => `가입 신청 ${total}건 중 ${refused}건을 승인하지 못했습니다.`,
+    bulkRefusedList: (ids) =>
+      `대상: ${ids.slice(0, 3).join(", ")}${ids.length > 3 ? ` 외 ${ids.length - 3}건` : ""}`,
+    bulkMixedReason: "신청마다 승인하지 못한 이유가 다릅니다.",
+    bulkAction: "목록을 확인한 뒤 다시 시도해 주세요.",
+    bulkApproveFailed: (count) => `선택한 가입 신청 ${count}건을 일괄 승인하지 못했습니다.`,
     rejectModalTitle: "가입 신청 반려",
     rejectModalDesc: (loginId) => `${loginId} 신청을 반려합니다.`,
     rejectModalConfirm: "반려 확정",
@@ -917,19 +939,16 @@ const KO_MESSAGES: ConsoleMessages = {
     devicesLabel: "등록 기기",
     purposeLabel: "가입 목적",
     reinstate: "재승인",
-    reinstateSuccess: (loginId) => `${loginId} 사용자를 재승인했습니다.`,
+    reinstateFailed: (loginId) => `${loginId} 계정을 재승인하지 못했습니다.`,
     resetPassword: "비밀번호 초기화",
-    resetPasswordSuccess: (loginId) => `${loginId} 임시 비밀번호를 발급했습니다.`,
+    resetPasswordFailed: (loginId) => `${loginId} 계정의 비밀번호를 초기화하지 못했습니다.`,
     revokeSessions: "세션 강제 종료",
-    revokeSessionsSuccess: (loginId) => `${loginId} 세션을 모두 종료했습니다.`,
+    revokeSessionsFailed: (loginId) => `${loginId} 계정의 세션을 종료하지 못했습니다.`,
     unlock: "잠금 해제",
-    unlockSuccess: (loginId) => `${loginId} 계정 잠금을 해제했습니다.`,
+    unlockFailed: (loginId) => `${loginId} 계정의 잠금을 해제하지 못했습니다.`,
     revoke: "승인 철회",
     delete: "삭제",
     adminRolesHeading: "관리자 역할",
-    revokeSuccess: (loginId) => `${loginId} 승인을 철회했습니다.`,
-    deleteSuccess: (loginId) => `${loginId} 사용자를 삭제했습니다.`,
-    rolesSuccess: (loginId) => `${loginId} 관리자 역할을 변경했습니다.`,
     revokeModalTitle: "사용자 승인 철회",
     revokeModalDesc: (loginId) => `${loginId}의 모든 세션이 즉시 종료됩니다.`,
     revokeModalConfirm: "철회 확정",
@@ -992,11 +1011,11 @@ const KO_MESSAGES: ConsoleMessages = {
     listLoadFailed: "스킬 목록 조회에 실패했습니다.",
     detailLoadFailed: "스킬 상세 조회에 실패했습니다.",
     fileLoadFailed: "파일을 열람하지 못했습니다.",
-    blockSuccess: (name) => `${name} 버전을 차단했습니다.`,
-    unblockSuccess: (name) => `${name} 버전 차단을 해제했습니다.`,
-    ownerSuccess: (name) => `${name} 소유자를 변경했습니다.`,
-    deleteSuccess: (name) => `${name} 스킬을 삭제했습니다.`,
-    revokeShareSuccess: (name) => `${name} 공유 링크를 폐기했습니다.`,
+    blockFailed: (name, versionId) => `${name} ${versionId} 버전을 차단하지 못했습니다.`,
+    unblockFailed: (name, versionId) => `${name} ${versionId} 버전의 차단을 해제하지 못했습니다.`,
+    ownerFailed: (name) => `${name}의 소유자를 변경하지 못했습니다.`,
+    deleteFailed: (name) => `${name} 스킬을 삭제하지 못했습니다.`,
+    revokeShareFailed: (name) => `${name}의 공유 링크를 폐기하지 못했습니다.`,
     modalBlockTitle: "버전 차단",
     modalBlockDesc: (name, versionId) =>
       `${name} ${versionId}의 신규 다운로드와 키 발급을 즉시 차단합니다. 이미 복사된 평문은 회수되지 않습니다.`,
@@ -1045,8 +1064,7 @@ const KO_MESSAGES: ConsoleMessages = {
     versionLabel: "버전",
     revokeButton: "공유 링크 폐기",
     loadFailed: "공유 링크 조회에 실패했습니다.",
-    revokeFailed: "공유 링크 폐기에 실패했습니다.",
-    revokeSuccess: (skillName) => `${skillName} 공유 링크를 폐기했습니다.`,
+    revokeFailed: (skillName) => `${skillName}의 공유 링크를 폐기하지 못했습니다.`,
     modalTitle: "공유 링크 폐기",
     modalDesc: (skillName, shareId) =>
       `${skillName}의 링크 ${shareId}를 폐기합니다. 폐기한 링크는 되살릴 수 없습니다.`,
@@ -1077,8 +1095,9 @@ const KO_MESSAGES: ConsoleMessages = {
     add: "추가",
     deactivate: "사용 중지",
     reactivate: "다시 활성화",
-    addSuccess: (name) => `부서 '${name}'을(를) 추가했습니다.`,
-    addFailed: "부서 추가에 실패했습니다.",
+    addFailed: (name) => `부서 '${name}'을(를) 추가하지 못했습니다.`,
+    deactivateFailed: (name) => `부서 '${name}'을(를) 사용 중지하지 못했습니다.`,
+    reactivateFailed: (name) => `부서 '${name}'을(를) 다시 활성화하지 못했습니다.`,
   },
   settings: {
     title: "운영 정책 설정",
@@ -1107,8 +1126,13 @@ const KO_MESSAGES: ConsoleMessages = {
     invalidRetention: "보존 기간은 1부터 3650까지의 정수로 입력하세요. 저장하지 않았습니다.",
     invalidTerms: "약관 버전과 문구는 비워 둘 수 없습니다. 저장하지 않았습니다.",
     saving: "저장 중...",
-    saveSuccess: "설정을 저장했습니다.",
-    saveFailed: "설정 저장에 실패했습니다.",
+    loadFailed: "운영 정책 설정을 불러오지 못했습니다.",
+    unsentNote: (count) => `이어서 바꾼 설정 ${count}건도 보내지 않았습니다.`,
+    signupFailed: "신규 가입 접수 설정을 바꾸지 못했습니다.",
+    leaseFailed: "오프라인 허가증 유효 시간을 바꾸지 못했습니다.",
+    termsFailed: "약관을 바꾸지 못했습니다.",
+    autoDeleteFailed: "자동 삭제 설정을 바꾸지 못했습니다.",
+    retentionFailed: "보존 기간을 바꾸지 못했습니다.",
   },
 };
 
@@ -1132,7 +1156,11 @@ const EN_MESSAGES: ConsoleMessages = {
     navAriaLabel: "Admin navigation",
     dragToResizeTitle: "Drag to resize (double-click to reset)",
     defaultInspectorResizeLabel: "Resize detail panel",
-    loadingFailed: "Failed to load data.",
+    dismissNotice: "Dismiss notice",
+    screenLoadFailed: (screen) => `Could not load ${screen}.`,
+    detailLoadFailed: (name) => `Could not load the details of ${name}.`,
+    reloadFailed: "The screen could not be reloaded afterwards.",
+    changeApplied: "The change itself was applied on the server.",
     requestFailed: "Failed to process request.",
     conflictBanner:
       "The item was updated elsewhere. Please review the reloaded state and try again.",
@@ -1207,7 +1235,7 @@ const EN_MESSAGES: ConsoleMessages = {
       `Deletes only the decision history of ${name}. The account is kept. This cannot be undone.`,
     deleteDeletedDesc: "Deletes the remaining decision history of a deleted user. This cannot be undone.",
     deleteConfirm: "Confirm Deletion",
-    deleteSuccess: (name) => `Deleted the decision history of ${name}.`,
+    deleteFailed: (name) => `Could not delete the decision history of ${name}.`,
     targetFilterAria: "Target filter",
     allTargets: "All targets",
     targetUsers: "Users",
@@ -1257,15 +1285,15 @@ const EN_MESSAGES: ConsoleMessages = {
     reject: "Enter Rejection Reason",
     ownerInactive: (statusText) =>
       `The publisher is not active (${statusText}), so this cannot be approved. Reject it or change the owner.`,
-    approveSuccess: (name) => `Approved ${name}.`,
     rejectTitle: "Reject Share Request",
     rejectDesc: (name) => `Rejects the share request for ${name}. The publisher can read the reason.`,
     rejectConfirm: "Confirm Rejection",
-    rejectSuccess: (name) => `Rejected ${name}.`,
+    rejectFailed: (name) => `Could not reject the share request for ${name}.`,
+    openFailed: (name) => `Could not open the share request for ${name}.`,
     alreadyDecided: "This request was already decided or withdrawn. The list has been reloaded.",
     loadFailed: "Failed to load pending share requests.",
     detailLoadFailed: "Failed to load the share request.",
-    approveFailed: "Could not approve.",
+    approveFailed: (name) => `Could not approve the share request for ${name}.`,
   },
   userSearch: {
     placeholder: "Search by name or login ID",
@@ -1297,14 +1325,14 @@ const EN_MESSAGES: ConsoleMessages = {
         until ? `Valid until ${until} 23:59.` : "It lasts until released."
       } The deputy signs in to the console with their own account and can approve or reject pending requests.`,
     appointConfirm: "Confirm Appointment",
-    appointSuccess: (loginId) => `Appointed ${loginId}.`,
+    appointFailed: (loginId) => `Could not appoint ${loginId} as a deputy.`,
     release: "Release",
     releaseAria: (loginId, kind) => `Release ${loginId} from ${kind}`,
     releaseTitle: "Release Deputy",
     releaseDesc: (loginId, kind) =>
       `Releases ${loginId} from ${kind}. The permission ends with the next request.`,
     releaseConfirm: "Confirm Release",
-    releaseSuccess: (loginId) => `Released ${loginId}.`,
+    releaseFailed: (loginId) => `Could not release ${loginId} as a deputy.`,
     loadFailed: "Failed to load deputies.",
   },
   retention: {
@@ -1319,8 +1347,13 @@ const EN_MESSAGES: ConsoleMessages = {
       `Saving deletes rejected or unprocessed signups, and rejected or withdrawn skill requests, older than ${days} days on the next pass. Deleted data cannot be recovered.`,
     confirmButton: "Confirm Save",
   },
-  banners: {
-    tempPasswordHeader: (expiresAt) => `Temporary Password (shown once, expires ${expiresAt})`,
+  tempPassword: {
+    title: "Temporary Password",
+    description: (loginId) =>
+      `Reset the password of ${loginId} and ended every session. It must be changed at the next sign-in.`,
+    onceOnly: (expiresAt) => `It cannot be shown again once this is closed. Expires ${expiresAt}`,
+    copied: "Copied.",
+    copyFailed: "Could not copy. Select the password and copy it yourself.",
   },
   modal: {
     reasonLabel: "Reason (Required)",
@@ -1354,12 +1387,13 @@ const EN_MESSAGES: ConsoleMessages = {
     purposeLabel: "Purpose (Plain Text)",
     approveConfirm: "Confirm Approval",
     rejectReasonBtn: "Enter Rejection Reason",
-    approveSuccess: (loginId) => `Approved user ${loginId}.`,
-    approveFailed: "Approval failed.",
-    bulkApproveResult: (okCount, failCount) =>
-      `Bulk approval result: ${okCount} succeeded, ${failCount} failed`,
-    bulkApproveFailed: "Bulk approval failed.",
-    rejectSuccess: (loginId) => `Rejected application for ${loginId}.`,
+    approveFailed: (loginId) => `Could not approve the signup of ${loginId}.`,
+    bulkRefused: (refused, total) => `Could not approve ${refused} of ${total} signups.`,
+    bulkRefusedList: (ids) =>
+      `Affected: ${ids.slice(0, 3).join(", ")}${ids.length > 3 ? ` and ${ids.length - 3} more` : ""}`,
+    bulkMixedReason: "The signups were refused for different reasons.",
+    bulkAction: "Check the list and retry.",
+    bulkApproveFailed: (count) => `Could not bulk approve the ${count} selected signups.`,
     rejectModalTitle: "Reject Signup Request",
     rejectModalDesc: (loginId) => `Reject signup request from ${loginId}.`,
     rejectModalConfirm: "Confirm Rejection",
@@ -1387,19 +1421,16 @@ const EN_MESSAGES: ConsoleMessages = {
     devicesLabel: "Devices",
     purposeLabel: "Signup Purpose",
     reinstate: "Reinstate",
-    reinstateSuccess: (loginId) => `Reinstated user ${loginId}.`,
+    reinstateFailed: (loginId) => `Could not reinstate ${loginId}.`,
     resetPassword: "Reset Password",
-    resetPasswordSuccess: (loginId) => `Issued temporary password for ${loginId}.`,
+    resetPasswordFailed: (loginId) => `Could not reset the password of ${loginId}.`,
     revokeSessions: "Terminate Sessions",
-    revokeSessionsSuccess: (loginId) => `Terminated all sessions for ${loginId}.`,
+    revokeSessionsFailed: (loginId) => `Could not terminate the sessions of ${loginId}.`,
     unlock: "Unlock",
-    unlockSuccess: (loginId) => `Unlocked account ${loginId}.`,
+    unlockFailed: (loginId) => `Could not unlock ${loginId}.`,
     revoke: "Revoke",
     delete: "Delete",
     adminRolesHeading: "Admin Roles",
-    revokeSuccess: (loginId) => `Revoked approval for ${loginId}.`,
-    deleteSuccess: (loginId) => `Deleted user ${loginId}.`,
-    rolesSuccess: (loginId) => `Updated admin roles for ${loginId}.`,
     revokeModalTitle: "Revoke User Approval",
     revokeModalDesc: (loginId) => `All active sessions for ${loginId} will be terminated immediately.`,
     revokeModalConfirm: "Confirm Revocation",
@@ -1462,11 +1493,11 @@ const EN_MESSAGES: ConsoleMessages = {
     listLoadFailed: "Failed to load skills.",
     detailLoadFailed: "Failed to load skill details.",
     fileLoadFailed: "Failed to inspect file.",
-    blockSuccess: (name) => `Blocked version of ${name}.`,
-    unblockSuccess: (name) => `Unblocked version of ${name}.`,
-    ownerSuccess: (name) => `Transferred ownership of ${name}.`,
-    deleteSuccess: (name) => `Deleted skill ${name}.`,
-    revokeShareSuccess: (name) => `Revoked share link for ${name}.`,
+    blockFailed: (name, versionId) => `Could not block version ${versionId} of ${name}.`,
+    unblockFailed: (name, versionId) => `Could not unblock version ${versionId} of ${name}.`,
+    ownerFailed: (name) => `Could not transfer ownership of ${name}.`,
+    deleteFailed: (name) => `Could not delete skill ${name}.`,
+    revokeShareFailed: (name) => `Could not revoke the share link of ${name}.`,
     modalBlockTitle: "Block Version",
     modalBlockDesc: (name, versionId) =>
       `Immediately blocks new downloads and key issuance for ${name} ${versionId}. Already copied plaintext cannot be recalled.`,
@@ -1515,8 +1546,7 @@ const EN_MESSAGES: ConsoleMessages = {
     versionLabel: "Version",
     revokeButton: "Revoke Share Link",
     loadFailed: "Failed to load share links.",
-    revokeFailed: "Failed to revoke share link.",
-    revokeSuccess: (skillName) => `Revoked share link for ${skillName}.`,
+    revokeFailed: (skillName) => `Could not revoke the share link of ${skillName}.`,
     modalTitle: "Revoke Share Link",
     modalDesc: (skillName, shareId) =>
       `Revokes link ${shareId} for ${skillName}. Revoked links cannot be restored.`,
@@ -1547,8 +1577,9 @@ const EN_MESSAGES: ConsoleMessages = {
     add: "Add",
     deactivate: "Deactivate",
     reactivate: "Reactivate",
-    addSuccess: (name) => `Added department '${name}'.`,
-    addFailed: "Failed to add department.",
+    addFailed: (name) => `Could not add department '${name}'.`,
+    deactivateFailed: (name) => `Could not deactivate department '${name}'.`,
+    reactivateFailed: (name) => `Could not reactivate department '${name}'.`,
   },
   settings: {
     title: "System & Policy Settings",
@@ -1577,8 +1608,13 @@ const EN_MESSAGES: ConsoleMessages = {
     invalidRetention: "Enter a whole number of days from 1 to 3650. Not saved.",
     invalidTerms: "The terms version and text cannot be empty. Not saved.",
     saving: "Saving...",
-    saveSuccess: "Settings saved.",
-    saveFailed: "Failed to save settings.",
+    loadFailed: "Could not load the policy settings.",
+    unsentNote: (count) => `${count} later change(s) were not sent either.`,
+    signupFailed: "Could not change new signups.",
+    leaseFailed: "Could not change the offline lease TTL.",
+    termsFailed: "Could not change the terms.",
+    autoDeleteFailed: "Could not change automatic deletion.",
+    retentionFailed: "Could not change the retention period.",
   },
 };
 

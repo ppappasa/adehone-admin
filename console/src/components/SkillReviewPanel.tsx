@@ -8,7 +8,7 @@ import {
   type AdminSkillReviewItemDto,
   type AdminSkillVersionDto,
 } from "../lib/api-client";
-import { conflictMessage, errorMessage } from "../lib/admin-errors";
+import { describeFailure, errorMessage, explainFailure, type Failure } from "../lib/admin-errors";
 import {
   getMessages,
   skillRequestKindLabel,
@@ -18,6 +18,7 @@ import {
 import { isImeComposing } from "../lib/ime";
 import { diffAgainstApproved, type FileChange } from "../lib/skill-diff";
 import { ActionConfirmModal } from "./ActionConfirmModal";
+import { BusyButton } from "./BusyButton";
 import { DANGER_CHIP, MUTED_CHIP, OK_CHIP, WARN_CHIP } from "./chips";
 import { PlaintextViewer } from "./PlaintextViewer";
 import { ResizableSplit } from "./ResizableSplit";
@@ -29,8 +30,7 @@ export interface SkillReviewPanelProps {
   lang?: ConsoleLanguage;
   /** Called after the server confirms a decision, so counts can be refreshed. */
   onDecided?: () => void;
-  onNotice: (message: string | null) => void;
-  onError: (message: string | null) => void;
+  onError: (failure: Failure) => void;
 }
 
 /** A request and the skill exactly as the administrator saw them when choosing to act. */
@@ -48,7 +48,6 @@ export function SkillReviewPanel({
   api,
   lang = "ko",
   onDecided,
-  onNotice,
   onError,
 }: SkillReviewPanelProps) {
   const [search, setSearch] = useState("");
@@ -61,6 +60,8 @@ export function SkillReviewPanel({
   const [rejecting, setRejecting] = useState<Review | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** The version being approved, so that another request opened meanwhile shows no circle. */
+  const [approving, setApproving] = useState<string | null>(null);
   // Late responses for an earlier search or selection must not overwrite the current one.
   const listSeq = useRef(0);
   const detailSeq = useRef(0);
@@ -81,7 +82,7 @@ export function SkillReviewPanel({
           setItems([]);
           setNextCursor(null);
         }
-        onError(errorMessage(e, t.reviews.loadFailed, lang));
+        onError(describeFailure(e, t.reviews.loadFailed, lang));
       }
     },
     [api, query, lang, onError, t.reviews.loadFailed]
@@ -111,7 +112,7 @@ export function SkillReviewPanel({
       const target = detail.versions.find((v) => v.id === item.versionId);
       if (!target || target.status !== "PENDING" || detail.skill.status !== "ACTIVE") {
         clearSelection();
-        onError(t.reviews.alreadyDecided);
+        onError(explainFailure(t.reviews.openFailed(detail.skill.name), t.reviews.alreadyDecided));
         onDecided?.();
         await loadList();
         return;
@@ -120,13 +121,11 @@ export function SkillReviewPanel({
     } catch (e) {
       if (seq !== detailSeq.current) return;
       setReview(null);
-      onError(errorMessage(e, t.reviews.detailLoadFailed, lang));
+      onError(describeFailure(e, t.reviews.detailLoadFailed, lang));
     }
   }
 
   function select(item: AdminSkillReviewItemDto) {
-    onError(null);
-    onNotice(null);
     closeFile();
     setSelected(item);
     setReview(null);
@@ -136,7 +135,6 @@ export function SkillReviewPanel({
   async function openFile(current: Review, skillName: string, path: string) {
     const seq = ++fileSeq.current;
     setFile(null);
-    onError(null);
     try {
       const data = await api.viewSkillFile(
         current.detail.skill.id,
@@ -146,41 +144,41 @@ export function SkillReviewPanel({
       );
       if (seq === fileSeq.current) setFile(data);
     } catch (e) {
-      if (seq === fileSeq.current) onError(errorMessage(e, t.skills.fileLoadFailed, lang));
+      if (seq === fileSeq.current) onError(describeFailure(e, t.skills.fileLoadFailed, lang));
     }
   }
 
-  async function finish(message: string) {
+  async function finish() {
     setRejecting(null);
     clearSelection();
-    onNotice(message);
     onDecided?.();
     await loadList();
   }
 
-  async function recoverFromStale(error: ApiClientError) {
+  async function recoverFromStale(error: ApiClientError, title: string) {
     setRejecting(null);
     clearSelection();
-    onError(errorMessage(error, conflictMessage(lang), lang));
+    onError(describeFailure(error, title, lang));
     onDecided?.();
     await loadList();
   }
 
   async function approve(current: Review) {
     setBusy(true);
-    onNotice(null);
-    onError(null);
+    setApproving(current.target.id);
     try {
       await api.approveSkillVersion(
         current.detail.skill.id,
         current.target.id,
         current.target.version
       );
-      await finish(t.reviews.approveSuccess(current.detail.skill.name));
+      await finish();
     } catch (e) {
-      if (isStale(e)) await recoverFromStale(e);
-      else onError(errorMessage(e, t.reviews.approveFailed, lang));
+      const title = t.reviews.approveFailed(current.detail.skill.name);
+      if (isStale(e)) await recoverFromStale(e, title);
+      else onError(describeFailure(e, title, lang));
     } finally {
+      setApproving(null);
       setBusy(false);
     }
   }
@@ -189,8 +187,6 @@ export function SkillReviewPanel({
     if (!rejecting) return;
     setBusy(true);
     setModalError(null);
-    onNotice(null);
-    onError(null);
     try {
       await api.rejectSkillVersion(
         rejecting.detail.skill.id,
@@ -198,9 +194,9 @@ export function SkillReviewPanel({
         rejecting.target.version,
         payload.reason
       );
-      await finish(t.reviews.rejectSuccess(rejecting.detail.skill.name));
+      await finish();
     } catch (e) {
-      if (isStale(e)) await recoverFromStale(e);
+      if (isStale(e)) await recoverFromStale(e, t.reviews.rejectFailed(rejecting.detail.skill.name));
       else setModalError(errorMessage(e, t.common.requestFailed, lang));
     } finally {
       setBusy(false);
@@ -215,6 +211,7 @@ export function SkillReviewPanel({
 
   function renderReview(current: Review) {
     const { detail, target } = current;
+    const approvingThis = approving === target.id;
     const diff = diffAgainstApproved(detail.versions, target);
     const ownerActive = detail.skill.ownerStatus === "ACTIVE";
     return (
@@ -354,14 +351,15 @@ export function SkillReviewPanel({
               {t.reviews.ownerInactive(userStatusLabel(detail.skill.ownerStatus, false, lang))}
             </p>
           )}
-          <button
-            type="button"
+          <BusyButton
             disabled={busy || !ownerActive}
+            busy={approvingThis}
+            busyText={t.common.processing}
             onClick={() => void approve(current)}
             className="w-full rounded-[var(--radius-md)] bg-[var(--accent-primary)] px-3.5 py-2 text-[12.5px] font-semibold text-[var(--accent-primary-fg)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
           >
-            {busy && !rejecting ? t.common.processing : t.reviews.approve}
-          </button>
+            {t.reviews.approve}
+          </BusyButton>
           <button
             type="button"
             disabled={busy}
@@ -392,7 +390,6 @@ export function SkillReviewPanel({
         <button
           type="button"
           onClick={() => {
-            onError(null);
             clearSelection();
             onDecided?.();
             void loadList();

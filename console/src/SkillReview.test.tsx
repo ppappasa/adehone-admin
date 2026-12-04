@@ -198,23 +198,25 @@ describe("Skill approval screen", () => {
     expect(calls.at(-1)?.url).toContain("/versions/ver_new/files?");
   });
 
-  it("approves the version the administrator saw and claims success only after the server", async () => {
+  it("approves the version the administrator saw and moves on only after the server", async () => {
     let resolve: (r: Response) => void = () => {};
     const { calls } = await openRequest(
       fakeApi({ decision: () => new Promise<Response>((r) => (resolve = r)) })
     );
     fireEvent.click(await approveButton());
 
-    expect(screen.queryByText(/승인 완료/)).toBeNull();
-    const busy = screen.getByRole("button", { name: "처리 중..." }) as HTMLButtonElement;
+    // The label stays; a circle marks the button that is waiting.
+    const busy = screen.getByRole("button", { name: /^승인 확정/ }) as HTMLButtonElement;
     expect(busy.disabled).toBe(true);
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+    expect(within(busy).getByTestId("busy-circle")).toBeTruthy();
     const post = calls.find((c) => c.method === "POST");
     expect(post?.url).toBe("/admin/api/skills/pkg_1/versions/ver_new/approve");
     expect(post?.body).toEqual({ version: 7, scope: "org" });
 
     resolve(json(detail()));
-    expect(await screen.findByText("corp.guard 승인 완료")).toBeTruthy();
     expect(await screen.findByText("대기 중인 공유 요청이 없습니다.")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
     await waitFor(() => expect(screen.queryByTestId("pending-badge")).toBeNull());
   });
 
@@ -230,7 +232,8 @@ describe("Skill approval screen", () => {
       target: { value: "설명 부족" },
     });
     fireEvent.click(confirm);
-    expect(await screen.findByText("corp.guard 반려 완료")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(calls.find((c) => c.method === "POST")?.body).toEqual({ version: 7, reason: "설명 부족" });
   });
 
@@ -244,7 +247,7 @@ describe("Skill approval screen", () => {
     fireEvent.click(approve);
 
     expect(await screen.findByText(/다른 곳에서 먼저 변경되어/)).toBeTruthy();
-    expect(screen.queryByText(/승인 완료/)).toBeNull();
+    expect(screen.getByText("corp.guard 공유 요청을 승인하지 못했습니다.")).toBeTruthy();
     await waitFor(() => expect(lists()).toBe(before + 1));
     expect(screen.queryByRole("button", { name: "승인 확정" })).toBeNull();
   });

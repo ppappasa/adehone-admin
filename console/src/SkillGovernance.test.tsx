@@ -164,20 +164,21 @@ describe("Stage 3 console skill governance", () => {
     expect(screen.queryByTestId("skill-file-content")).toBeNull();
   });
 
-  it("sends the row version and reason, and reports blocking only after the server confirms", async () => {
+  it("sends the row version and reason, and closes only after the server confirms", async () => {
     let resolve: (r: Response) => void = () => {};
     const { calls } = setup(() => new Promise<Response>((r) => (resolve = r)));
     await openSkill();
     confirmBlock();
 
-    expect(screen.queryByText(/차단했습니다/)).toBeNull();
+    expect(screen.getByRole("dialog")).toBeTruthy();
     expect(calls.find((c) => c.url.endsWith("/block"))?.body).toEqual({
       version: 5,
       reason: "악성 스크립트",
     });
 
     resolve(json(detail));
-    await waitFor(() => expect(screen.getByText(/corp\.guard 버전을 차단했습니다/)).toBeTruthy());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("closes the dialog and reloads when the server reports a version conflict", async () => {
@@ -189,7 +190,7 @@ describe("Stage 3 console skill governance", () => {
 
     await screen.findByText(/다른 곳에서 먼저 변경되어/);
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.queryByText(/차단했습니다/)).toBeNull();
+    expect(screen.getByText("corp.guard ver_1 버전을 차단하지 못했습니다.")).toBeTruthy();
     await waitFor(() => expect(detailLoads()).toBe(before + 1));
   });
 

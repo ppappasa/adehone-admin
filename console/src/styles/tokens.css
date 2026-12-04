@@ -172,6 +172,12 @@ pre,
   grid-template-columns: minmax(0, 1.15fr) minmax(340px, 1fr);
 }
 
+/* The button whose request is on its way stays legible; those merely waiting are dimmed more. */
+button[aria-busy="true"]:disabled {
+  opacity: 0.8;
+  cursor: progress;
+}
+
 .ledger-row-selected {
   background-color: var(--accent-soft);
   box-shadow: inset 3px 0 0 0 var(--accent-primary);

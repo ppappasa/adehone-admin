@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FocusEvent } from "react";
 import type { AdminApiClient, AdminSettingsDto } from "../lib/api-client";
-import { errorMessage } from "../lib/admin-errors";
+import { describeFailure, explainFailure, type Failure } from "../lib/admin-errors";
 import { getMessages, type ConsoleLanguage } from "../lib/i18n";
 import { isImeComposing } from "../lib/ime";
 import { isValidRetentionDays, widensDeletion } from "../lib/retention";
@@ -11,8 +11,7 @@ import { ToggleSwitch } from "./ToggleSwitch";
 export interface PolicySettingsProps {
   api: AdminApiClient;
   lang?: ConsoleLanguage;
-  onNotice: (message: string | null) => void;
-  onError: (message: string | null) => void;
+  onError: (failure: Failure) => void;
 }
 
 type Patch = Partial<Omit<AdminSettingsDto, "version">>;
@@ -35,9 +34,9 @@ const keysOf = (patch: Patch) => Object.keys(patch) as (keyof Patch)[];
 
 /**
  * Server policy and retention settings. There is no save button: each change is applied once it is
- * finished, and only what the server confirmed is reported as saved.
+ * finished, the screen shows what the server confirmed, and only failures are announced.
  */
-export function PolicySettings({ api, lang = "ko", onNotice, onError }: PolicySettingsProps) {
+export function PolicySettings({ api, lang = "ko", onError }: PolicySettingsProps) {
   const [draft, setDraft] = useState<AdminSettingsDto | null>(null);
   const [saving, setSaving] = useState(0);
   // A change that widens automatic deletion, waiting to be confirmed.
@@ -49,7 +48,17 @@ export function PolicySettings({ api, lang = "ko", onNotice, onError }: PolicySe
   // Changes are sent one at a time, each on the version the previous one returned.
   const queue = useRef<Promise<void>>(Promise.resolve());
   const generation = useRef(0);
+  /** Changes queued behind the one being sent. */
+  const waiting = useRef(0);
   const t = getMessages(lang);
+
+  function failedTitle(patch: Patch): string {
+    if ("signupEnabled" in patch) return t.settings.signupFailed;
+    if ("leaseTtlHours" in patch) return t.settings.leaseFailed;
+    if ("autoDeleteEnabled" in patch) return t.settings.autoDeleteFailed;
+    if ("retentionDays" in patch) return t.settings.retentionFailed;
+    return t.settings.termsFailed;
+  }
 
   const load = useCallback(async () => {
     const res = await api.getSettings();
@@ -59,8 +68,8 @@ export function PolicySettings({ api, lang = "ko", onNotice, onError }: PolicySe
   }, [api]);
 
   useEffect(() => {
-    load().catch((e) => onError(errorMessage(e, t.common.loadingFailed, lang)));
-  }, [load, lang, onError, t.common.loadingFailed]);
+    load().catch((e) => onError(describeFailure(e, t.settings.loadFailed, lang)));
+  }, [load, lang, onError, t.settings.loadFailed]);
 
   function revert(patch: Patch) {
     const current = intended.current;
@@ -88,8 +97,7 @@ export function PolicySettings({ api, lang = "ko", onNotice, onError }: PolicySe
     const problem = problemWith(patch);
     if (problem) {
       revert(patch);
-      onNotice(null);
-      onError(problem);
+      onError(explainFailure(failedTitle(patch), problem));
       return;
     }
     if (widensDeletion(current, { ...current, ...patch })) {
@@ -104,9 +112,9 @@ export function PolicySettings({ api, lang = "ko", onNotice, onError }: PolicySe
     intended.current = { ...intended.current, ...patch };
     const mine = generation.current;
     setSaving((n) => n + 1);
-    onNotice(null);
-    onError(null);
+    waiting.current += 1;
     queue.current = queue.current.then(async () => {
+      waiting.current -= 1;
       try {
         const base = saved.current;
         // An earlier failure reloaded the screen, so later changes no longer apply to it.
@@ -121,10 +129,12 @@ export function PolicySettings({ api, lang = "ko", onNotice, onError }: PolicySe
           );
           return { ...updated, ...Object.fromEntries(unfinished.map((k) => [k, d[k]])) };
         });
-        onNotice(t.settings.saveSuccess);
       } catch (e) {
         generation.current += 1;
-        onError(errorMessage(e, t.settings.saveFailed, lang));
+        // The changes queued behind this one are dropped, which the failure has to say.
+        const unsent = waiting.current;
+        const note = unsent > 0 ? t.settings.unsentNote(unsent) : undefined;
+        onError(describeFailure(e, failedTitle(patch), lang, note));
         // Show what the server actually holds; fall back to the last confirmed values.
         await load().catch(() => {
           intended.current = saved.current;

@@ -666,14 +666,14 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: rule protection, specialized protection
 - Source: `docs/design-console.md` §7, §8
 - Representative input: Switches; typed, composing and unfinished numbers; window switch; empty, zero, oversized and fractional periods; empty lease; shorter and longer periods, cancel and confirm; terms edited across two fields; quick successive changes; delayed and refused responses; deletion as UserAdmin and SystemAdmin; pending and own targets
-- Observable expectation: There is no save button; a change is applied only once finished; invalid input is not sent and is restored; widening deletion asks for confirmation; terms are sent together; changes are serialized on the returned version and dropped after a refusal; deletion needs reason and password; no completion copy before the server confirms
+- Observable expectation: There is no save button; a change is applied only once finished; invalid input is not sent and is restored; widening deletion asks for confirmation; terms are sent together; changes are serialized on the returned version and dropped after a refusal, whose notice counts the unsent ones; success is not announced; deletion needs reason and password; no completion copy before the server confirms
 - Level: unit
 - Execution group: Consumer contract tests
 - Boundary: Vitest jsdom with a fake `fetch`. A manual headless Chrome pass against a debug build changed switches, numbers and terms and confirmed a shorter period with no console errors (2026-12-04)
 - Test file: `console/src/Retention.test.tsx`
 - Test node: `Server policy settings apply without a save button`, `Decision history deletion`
 - Command: `npm --prefix console test`
-- Evidence: Exit 0 — 61 passed across the console suite (2026-12-04)
+- Evidence: Exit 0 — 75 passed across the console suite (2026-12-04)
 
 ### TEST-APR-004 — Unapproved Skill Versions Are Unreachable
 
@@ -928,7 +928,37 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test file: `console/src/Deputy.test.tsx`
 - Test node: `Deputy appointment settings`, `Deputy console`
 - Command: `npm --prefix console test`
-- Evidence: Exit 0 — passed (2026-12-04)
+- Evidence: Exit 0 — 75 passed across the console suite (2026-12-04)
+
+### TEST-UI-008 — Console Failure-Only Notices and the Temporary Password Dialog
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: `docs/design-console.md` §7 item 9
+- Representative input: Known, unknown and unanswered failures in both languages; refused approvals followed by row and screen changes and another failure; approval whose list reload then fails; partly refused bulk approval; password reset answered, refused, with and without a clipboard
+- Observable expectation: Nothing is announced on success; a failure shows a title and one to three detail lines at the top of the sheet, stays until its close button is used and is replaced by a newer one; a confirmed change is never reported as failed and no outcome is claimed without an answer; the temporary password is shown only in a dialog, is not stored, and copying is claimed only after it succeeded
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: Vitest jsdom with a fake `fetch` and a stubbed clipboard
+- Test file: `console/src/Failure.test.tsx`
+- Test node: `Failure wording`, `Failure banner`, `Temporary password dialog`
+- Command: `npm --prefix console test`
+- Evidence: Exit 0 — 75 passed across the console suite (2026-12-04)
+
+### TEST-UI-009 — Console Busy Buttons and One-Click User Actions
+
+- State: covered
+- Purpose: rule protection, regression protection
+- Source: `docs/design-console.md` §7 item 3
+- Representative input: Reinstate pressed twice before the answer; session termination and password reset with the detail reloaded; another user chosen while a request is on its way; confirmation dialog while submitting; skill approval while pending
+- Observable expectation: One request is sent; the four user actions lock together and only the pressed one shows a circle beside its unchanged label with `aria-busy`; the session count follows the server after the change; a late answer does not move the selection back
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: Vitest jsdom with a fake `fetch` whose changes are answered by the test
+- Test file: `console/src/BusyButtons.test.tsx`
+- Test node: `One-click actions on a user`, `Confirmation dialog while submitting`
+- Command: `npm --prefix console test`
+- Evidence: Exit 0 — 75 passed across the console suite (2026-12-04)
 
 ## 5. Manual Verification Exits
 

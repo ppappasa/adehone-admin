@@ -8,7 +8,7 @@ import type {
   AdminSkillSummaryDto,
   AdminSkillVersionDto,
 } from "../lib/api-client";
-import { conflictMessage, errorMessage, isConflict } from "../lib/admin-errors";
+import { describeFailure, errorMessage, isConflict, type Failure } from "../lib/admin-errors";
 import { formatDateTime } from "../lib/datetime";
 import {
   countLabel,
@@ -31,8 +31,7 @@ export interface SkillsPanelProps {
   lang?: ConsoleLanguage;
   /** A skill to show on arrival, for links from other screens. */
   initialSkillId?: string;
-  onNotice: (message: string | null) => void;
-  onError: (message: string | null) => void;
+  onError: (failure: Failure) => void;
 }
 
 // Each action keeps the row version the admin was looking at when they chose it.
@@ -87,11 +86,26 @@ function modalCopy(action: SkillAction, t: ConsoleMessages) {
   }
 }
 
+function failedTitle(action: SkillAction, t: ConsoleMessages): string {
+  const name = action.skill.name;
+  switch (action.kind) {
+    case "block":
+      return t.skills.blockFailed(name, action.target.id);
+    case "unblock":
+      return t.skills.unblockFailed(name, action.target.id);
+    case "owner":
+      return t.skills.ownerFailed(name);
+    case "delete":
+      return t.skills.deleteFailed(name);
+    case "revokeShare":
+      return t.skills.revokeShareFailed(name);
+  }
+}
+
 export function SkillsPanel({
   api,
   lang = "ko",
   initialSkillId,
-  onNotice,
   onError,
 }: SkillsPanelProps) {
   const [search, setSearch] = useState("");
@@ -126,7 +140,7 @@ export function SkillsPanel({
         setSkills((prev) => (cursor ? [...prev, ...res.items] : res.items));
         setNextCursor(res.nextCursor ?? null);
       } catch (e) {
-        if (seq === listSeq.current) onError(errorMessage(e, t.skills.listLoadFailed, lang));
+        if (seq === listSeq.current) onError(describeFailure(e, t.skills.listLoadFailed, lang));
       }
     },
     [api, filters, lang, onError, t.skills.listLoadFailed]
@@ -154,13 +168,11 @@ export function SkillsPanel({
     } catch (e) {
       if (seq !== detailSeq.current) return;
       setDetail(null);
-      onError(errorMessage(e, t.skills.detailLoadFailed, lang));
+      onError(describeFailure(e, t.skills.detailLoadFailed, lang));
     }
   }
 
   function selectSkill(skillId: string) {
-    onError(null);
-    onNotice(null);
     closeFile();
     setDetail(null);
     setOwnerInput("");
@@ -171,12 +183,11 @@ export function SkillsPanel({
     if (!detail) return;
     const seq = ++fileSeq.current;
     setFile(null);
-    onError(null);
     try {
       const data = await api.viewSkillFile(detail.skill.id, versionId, skillName, path);
       if (seq === fileSeq.current) setFile({ versionId, data });
     } catch (e) {
-      if (seq === fileSeq.current) onError(errorMessage(e, t.skills.fileLoadFailed, lang));
+      if (seq === fileSeq.current) onError(describeFailure(e, t.skills.fileLoadFailed, lang));
     }
   }
 
@@ -191,39 +202,37 @@ export function SkillsPanel({
     choose({ kind: "owner", skill: detail.skill, ownerLoginId });
   }
 
-  /** Runs the mutation and returns the notice to show once the server has confirmed it. */
+  /** Runs the mutation and shows what the server returned. */
   async function perform(current: SkillAction, reason: string, reauthPassword: string) {
-    const { id, name } = current.skill;
+    const { id } = current.skill;
     switch (current.kind) {
       case "block":
-      case "unblock": {
-        const blocked = current.kind === "block";
+      case "unblock":
         setDetail(
           await api.setSkillVersionBlocked(
             id,
             current.target.id,
-            blocked,
+            current.kind === "block",
             current.target.version,
             reason
           )
         );
-        return blocked ? t.skills.blockSuccess(name) : t.skills.unblockSuccess(name);
-      }
+        return;
       case "owner":
         setDetail(await api.changeSkillOwner(id, current.skill.version, current.ownerLoginId));
         setOwnerInput("");
-        return t.skills.ownerSuccess(name);
+        return;
       case "delete":
         await api.reauth(reauthPassword);
         await api.deleteSkill(id, current.skill.version, reason);
         closeFile();
         detailSeq.current += 1;
         setDetail(null);
-        return t.skills.deleteSuccess(name);
+        return;
       case "revokeShare":
         await api.revokeSkillShare(current.share.id, current.share.version, reason);
         await loadDetail(id);
-        return t.skills.revokeShareSuccess(name);
+        return;
     }
   }
 
@@ -231,17 +240,14 @@ export function SkillsPanel({
     if (!action) return;
     setBusy(true);
     setModalError(null);
-    onNotice(null);
-    onError(null);
     try {
-      const message = await perform(action, payload.reason, payload.reauthPassword);
+      await perform(action, payload.reason, payload.reauthPassword);
       setAction(null);
-      onNotice(message);
       await loadList();
     } catch (e) {
       if (isConflict(e)) {
         setAction(null);
-        onError(conflictMessage(lang));
+        onError(describeFailure(e, failedTitle(action, t), lang));
         await Promise.all([loadList(), loadDetail(action.skill.id)]);
       } else {
         setModalError(errorMessage(e, t.common.requestFailed, lang));

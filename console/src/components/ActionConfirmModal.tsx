@@ -2,6 +2,7 @@ import { useState } from "react";
 import { OctagonAlert, X } from "lucide-react";
 import { getMessages, type ConsoleLanguage } from "../lib/i18n";
 import { isImeComposing } from "../lib/ime";
+import { BusyButton } from "./BusyButton";
 
 export interface ActionConfirmModalProps {
   title: string;
@@ -148,18 +149,19 @@ export function ActionConfirmModal({
           >
             {t.common.cancel}
           </button>
-          <button
-            type="button"
+          <BusyButton
             onClick={() => void handleSubmit()}
             disabled={!canSubmit}
+            busy={submitting}
+            busyText={t.common.processing}
             className={
               destructive
                 ? "rounded-[var(--radius-md)] border border-[var(--status-danger)] bg-[var(--status-danger-soft)] px-3.5 py-1.5 text-[12.5px] font-semibold text-[var(--status-danger)] disabled:opacity-40"
                 : "rounded-[var(--radius-md)] bg-[var(--accent-primary)] px-3.5 py-1.5 text-[12.5px] font-semibold text-[var(--accent-primary-fg)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
             }
           >
-            {submitting ? t.common.processing : confirmLabel}
-          </button>
+            {confirmLabel}
+          </BusyButton>
         </div>
       </div>
     </div>

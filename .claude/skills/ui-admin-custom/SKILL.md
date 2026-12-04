@@ -50,10 +50,11 @@ The admin console (`/console`) is an embedded static React SPA served directly b
   - Main sheet: page header (`h1` + one-line description + optional secondary bulk action), unified 4-column telemetry ribbon (no shadowed KPI cards), toolbar (search with IME guard + status filter), and split ledger + right inspector.
 - **Copy & motion discipline**:
   - No ALL-CAPS eyebrow labels, no decorative em-dashes (`—`), no trailing `→` arrows on buttons, no `01/02/03` numbering for non-sequential items.
-  - Plain active Korean verbs consistent across button and confirmed notice.
+  - Plain active Korean verbs consistent across button, dialog, and failure notice.
+  - Notices appear only for failures (`FailureBanner` at the top of the sheet, closed by its X): a title saying what was not done, then one to three lines with the reason and what to do (`describeFailure`). Success is never announced; the reloaded screen shows it.
   - No page-load reveal animations or card hover lift; only minimal interactive transitions (`160ms` rail toggle, row selection) respecting `prefers-reduced-motion: reduce`.
 - **Destructive actions** (reject, revoke, delete, block version, revoke link): visually distinct (`--status-danger` / `--status-danger-soft`), mandatory reason before confirm is enabled, dismissal is the quietest control.
-- **No premature optimistic copy**: Never display "승인했습니다", "삭제했습니다", "철회했습니다", "차단했습니다" before the server confirms the result. Lock buttons in `처리 중...` while pending, then render confirmed server state or explicit error.
+- **No premature optimistic copy**: Never display "승인했습니다", "삭제했습니다", "철회했습니다", "차단했습니다" before the server confirms the result. Lock buttons while pending and show `BusyButton` (a turning circle in front of the unchanged label, still under reduced motion), then render confirmed server state or explicit error.
 - **Exclude desktop-app-only rules**: Do not replicate Electron titlebars, shortcut badges, SSH latency indicators, or worktree sidebars.
 
 ## 3. Components & Korean IME
@@ -76,7 +77,7 @@ The admin console (`/console`) is an embedded static React SPA served directly b
   - Send `version` on all mutating user/skill/settings requests and handle `409` conflict cleanly by reloading and notifying the admin.
   - Prompt password re-authentication (`POST /admin/api/auth/reauth`) before `DELETE /users/{id}`, `PUT /users/{id}/roles`, and `DELETE /skills/{id}`.
   - Enforce mandatory `reason` input before enabling submit on reject, revoke, delete, version block, and share revoke dialogs.
-  - Handle temporary password display (`password-reset`) as a **one-time reveal** with explicit copy button and no client-side persistence.
+  - Handle temporary password display (`password-reset`) as a **one-time reveal** in a dialog closed by hand (`TempPasswordDialog`), with explicit copy button and no client-side persistence.
 
 ## 5. Verification Checklist
 

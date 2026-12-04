@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Lock, RefreshCw } from "lucide-react";
 import type { AdminApiClient, AdminSkillShareDto } from "../lib/api-client";
-import { conflictMessage, errorMessage, isConflict } from "../lib/admin-errors";
+import { describeFailure, errorMessage, isConflict, type Failure } from "../lib/admin-errors";
 import { countLabel, getMessages, type ConsoleLanguage } from "../lib/i18n";
 import { ActionConfirmModal } from "./ActionConfirmModal";
 import { ResizableSplit } from "./ResizableSplit";
@@ -12,14 +12,12 @@ import { Timestamp } from "./Timestamp";
 export interface ShareLinksPanelProps {
   api: AdminApiClient;
   lang?: ConsoleLanguage;
-  onNotice: (message: string | null) => void;
-  onError: (message: string | null) => void;
+  onError: (failure: Failure) => void;
 }
 
 export function ShareLinksPanel({
   api,
   lang = "ko",
-  onNotice,
   onError,
 }: ShareLinksPanelProps) {
   const [shares, setShares] = useState<AdminSkillShareDto[]>([]);
@@ -44,7 +42,7 @@ export function ShareLinksPanel({
         });
         setNextCursor(res.nextCursor ?? null);
       } catch (e) {
-        if (seq === requestSeq.current) onError(errorMessage(e, t.shares.loadFailed, lang));
+        if (seq === requestSeq.current) onError(describeFailure(e, t.shares.loadFailed, lang));
       }
     },
     [api, lang, onError, t.shares.loadFailed]
@@ -58,20 +56,17 @@ export function ShareLinksPanel({
     if (!target) return;
     setBusy(true);
     setModalError(null);
-    onNotice(null);
-    onError(null);
     try {
       await api.revokeSkillShare(target.id, target.version, reason);
       setTarget(null);
-      onNotice(t.shares.revokeSuccess(target.skillName));
       await load();
     } catch (e) {
       if (isConflict(e)) {
         setTarget(null);
-        onError(conflictMessage(lang));
+        onError(describeFailure(e, t.shares.revokeFailed(target.skillName), lang));
         await load();
       } else {
-        setModalError(errorMessage(e, t.shares.revokeFailed, lang));
+        setModalError(errorMessage(e, t.shares.revokeFailed(target.skillName), lang));
       }
     } finally {
       setBusy(false);

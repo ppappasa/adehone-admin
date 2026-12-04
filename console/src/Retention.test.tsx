@@ -122,7 +122,7 @@ describe("Server policy settings apply without a save button", () => {
     return { ...api, days, toggle, signup, lease, focus, leave, finish };
   }
 
-  it("applies a switch at once and reports it only after the server confirms", async () => {
+  it("applies a switch at once, shows that it is saving, and announces no success", async () => {
     let resolve: (r: Response) => void = () => {};
     const { days, toggle, saves } = await openSettings({
       saveResponse: () => new Promise<Response>((r) => (resolve = r)),
@@ -137,10 +137,11 @@ describe("Server policy settings apply without a save button", () => {
     expect(days.disabled).toBe(true);
     expect(days.value).toBe("90");
     expect(screen.getByText("저장 중...")).toBeTruthy();
-    expect(screen.queryByText("설정을 저장했습니다.")).toBeNull();
 
     resolve(json({ ...SETTINGS, autoDeleteEnabled: false, version: 4 }));
-    expect(await screen.findByText("설정을 저장했습니다.")).toBeTruthy();
+    expect(await screen.findByText("변경하면 바로 적용됩니다.")).toBeTruthy();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("applies a number only once it is finished, and never an invalid or half-typed one", async () => {
@@ -193,7 +194,7 @@ describe("Server policy settings apply without a save button", () => {
     expect(saves()[0]?.body).toMatchObject({ retentionDays: 30, version: 3 });
 
     // Lengthening relative to the newly confirmed value needs no confirmation.
-    await screen.findByText("설정을 저장했습니다.");
+    await screen.findByText("변경하면 바로 적용됩니다.");
     finish(days, "60");
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => expect(saves()).toHaveLength(2));
@@ -233,7 +234,7 @@ describe("Server policy settings apply without a save button", () => {
       autoDeleteEnabled: false,
     });
     waiting[1]!();
-    await screen.findByText("설정을 저장했습니다.");
+    await screen.findByText("변경하면 바로 적용됩니다.");
   });
 
   it("shows the server values again when a change is refused, and drops the queued ones", async () => {
@@ -242,11 +243,16 @@ describe("Server policy settings apply without a save button", () => {
     });
     fireEvent.click(signup);
     fireEvent.click(toggle);
-    expect(await screen.findByText(/다른 곳에서 먼저 변경되어/)).toBeTruthy();
+    const alert = await screen.findByRole("alert");
+    expect([...alert.querySelectorAll("p")].map((p) => p.textContent)).toEqual([
+      "신규 가입 접수 설정을 바꾸지 못했습니다.",
+      "다른 곳에서 먼저 변경되어 처리하지 않았습니다.",
+      "다시 불러온 내용을 확인해 주세요.",
+      "이어서 바꾼 설정 1건도 보내지 않았습니다.",
+    ]);
     await waitFor(() => expect(signup.getAttribute("aria-checked")).toBe("true"));
     expect(toggle.getAttribute("aria-checked")).toBe("true");
     expect(saves()).toHaveLength(1);
-    expect(screen.queryByText("설정을 저장했습니다.")).toBeNull();
   });
 
   it("treats enabling and shortening as widening deletion", () => {
@@ -287,7 +293,7 @@ describe("Decision history deletion", () => {
     expect(deleteButton()?.disabled).toBe(true);
   });
 
-  it("states what is removed and claims success only after the server confirms", async () => {
+  it("states what is removed and closes only after the server confirms", async () => {
     let finish: (response: Response) => void = () => {};
     const api = await select(
       "spam.user",
@@ -305,9 +311,10 @@ describe("Decision history deletion", () => {
     fireEvent.click(confirm);
 
     await waitFor(() => expect(api.calls.some((c) => c.method === "DELETE")).toBe(true));
-    expect(screen.queryByText(/삭제를 완료했습니다/)).toBeNull();
+    expect(screen.getByRole("dialog")).toBeTruthy();
     finish(new Response(null, { status: 204 }));
-    expect(await screen.findByText("spam.user의 처리 이력 삭제를 완료했습니다.")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("alert")).toBeNull();
 
     const mutations = api.calls.filter((c) => c.method !== "GET");
     expect(mutations.map((c) => c.method)).toEqual(["POST", "DELETE"]);
@@ -336,6 +343,6 @@ describe("Decision history deletion", () => {
     expect(await screen.findByText(/다른 곳에서 먼저 변경되어/)).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => expect(listCalls()).toBeGreaterThan(before));
-    expect(screen.queryByText(/삭제를 완료했습니다/)).toBeNull();
+    expect(screen.getByText("real.user의 처리 이력을 삭제하지 못했습니다.")).toBeTruthy();
   });
 });
