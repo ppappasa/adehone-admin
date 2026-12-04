@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use adehone_crypto::{generate_prefixed_id, hash_token};
-use adehone_domain::{format_unix_utc, AdminRole};
+use adehone_domain::{format_unix_utc, AdminRole, DelegateKind};
 use axum::async_trait;
 use axum::extract::FromRequestParts;
 use axum::http::header::{AUTHORIZATION, COOKIE};
@@ -11,6 +11,7 @@ use axum::http::{HeaderMap, Method};
 use serde_json::Value;
 use sqlx::{Sqlite, SqlitePool, Transaction};
 
+use crate::delegation::active_delegations;
 use crate::dto::AdminSettingsDto;
 use crate::error::ApiError;
 use crate::state::AppState;
@@ -44,6 +45,8 @@ pub struct AdminAuth {
     pub login_id: String,
     pub name: String,
     pub roles: HashSet<AdminRole>,
+    /// Deputy appointments in effect. They grant nothing through [`AdminAuth::require_role`].
+    pub delegations: HashSet<DelegateKind>,
     pub reauth_at_unix: Option<i64>,
     pub csrf_token_hash: String,
 }
@@ -55,6 +58,26 @@ impl AdminAuth {
 
     pub fn require_role(&self, allowed: &[AdminRole]) -> Result<(), ApiError> {
         if self.has_any_role(allowed) {
+            Ok(())
+        } else {
+            Err(ApiError::forbidden("forbidden", "Insufficient admin role"))
+        }
+    }
+
+    /// Whether the roles decide this kind in their own right, with the management that goes
+    /// with it.
+    pub fn manages(&self, kind: DelegateKind) -> bool {
+        self.has_any_role(&kind.deciding_roles())
+    }
+
+    /// Whether pending requests of this kind may be decided, by role or as a deputy.
+    pub fn decides(&self, kind: DelegateKind) -> bool {
+        self.manages(kind) || self.delegations.contains(&kind)
+    }
+
+    /// Admits deputies. Endpoints that do not call this stay closed to them.
+    pub fn require_decider(&self, kind: DelegateKind) -> Result<(), ApiError> {
+        if self.decides(kind) {
             Ok(())
         } else {
             Err(ApiError::forbidden("forbidden", "Insufficient admin role"))
@@ -301,7 +324,8 @@ async fn authenticate_admin(
         .into_iter()
         .filter_map(|(r,)| AdminRole::from_db_str(&r))
         .collect();
-    if roles.is_empty() {
+    let delegations = active_delegations(&state.db, &user_id, now_unix).await?;
+    if roles.is_empty() && delegations.is_empty() {
         return Err(ApiError::forbidden("forbidden", "No admin role assigned"));
     }
 
@@ -323,6 +347,7 @@ async fn authenticate_admin(
         login_id,
         name,
         roles,
+        delegations,
         reauth_at_unix,
         csrf_token_hash: csrf_hash,
     })

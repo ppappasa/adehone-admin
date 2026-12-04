@@ -211,7 +211,7 @@ user    = { id, loginId, name, departmentId }
 | 사용자 상세 | 정보 변경, 승인 철회(사유 필수), 재승인, 삭제, 비밀번호 초기화, 잠금 해제, 세션·기기 강제 종료, 상태 이력, 소유 스킬 |
 | 부서 | 추가, 이름 변경, 사용 중지, 사용자 이동 |
 | 관리자 | 역할 부여·회수 |
-| 설정 | 가입 항목, 약관, 비밀번호 정책, 허가증 유효 시간, 가입 접수 중지, 자동 삭제 여부와 보존 기간 |
+| 설정 | 가입 항목, 약관, 비밀번호 정책, 허가증 유효 시간, 가입 접수 중지, 자동 삭제 여부와 보존 기간, 대리 승인자 지정 |
 | 감사 로그 | 행위자·대상·기간 검색 (내보내기는 이후 단계, [architecture.md](architecture.md) 8장) |
 
 ### 처리 이력
@@ -233,7 +233,7 @@ user    = { id, loginId, name, departmentId }
 
 결정 배경은 [ADR-0008](adr/0008-retention-and-decision-history-deletion.md).
 
-**자동 삭제 설정** (`설정` 화면, 시스템 관리자)
+**자동 삭제 설정** (`설정` 화면, 시스템 관리자. 저장 버튼 없이 변경을 마치면 적용한다. [design-console.md](design-console.md))
 
 | 항목 | 기본값 | 규칙 |
 |---|---|---|
@@ -250,7 +250,7 @@ user    = { id, loginId, name, departmentId }
 - 자동 삭제로 스킬에 남은 버전이 없으면 스킬과 남은 이력도 지우고 이름을 풀어 준다. 그 스킬에 열려 있던 업로드 예약은 닫는다.
 - 정리는 서버 시작 때와 1시간마다 실행한다. 대상마다 하나의 트랜잭션에서 상태와 기간을 다시 확인한 뒤 삭제하고 감사 로그를 남긴다.
 - 보존 기간 설정이 없는 이전 버전의 저장값에는 기본값(켜짐, 90일)이 적용된다. 따라서 업그레이드 후 첫 시작 때 90일이 지난 반려·미처리 신청이 삭제된다.
-- 설정을 켜거나 보존 기간을 줄이면 이미 기간이 지난 데이터가 다음 정리에서 삭제된다. 콘솔은 저장 전에 이를 확인받는다.
+- 설정을 켜거나 보존 기간을 줄이면 이미 기간이 지난 데이터가 다음 정리에서 삭제된다. 콘솔은 적용하기 전에 이를 확인받는다.
 
 **이력 삭제** (처리 이력 상세 패널, 시스템 관리자)
 
@@ -311,6 +311,43 @@ user    = { id, loginId, name, departmentId }
 - 콘솔 로그인은 앱 토큰과 분리한 쿠키 세션(`HttpOnly`, `Secure`, `SameSite=Strict`, CSRF 토큰, 유휴 30분)을 사용한다. 앱 토큰으로 관리 API를 호출할 수 없다.
 - 삭제(처리 이력 삭제 포함)와 역할 변경은 비밀번호를 다시 확인한다.
 
+### 대리 승인
+
+결정 배경은 [ADR-0009](adr/0009-deputy-approvers.md). 관리자가 오래 자리를 비울 때 다른 사용자가 **승인과 반려만** 대신한다. 요청을 사람 확인 없이 자동 승인하는 기능은 두지 않는다.
+
+**지정** (`설정 > 대리 승인`, 시스템 관리자)
+- 대상은 `ACTIVE` 사용자이며 이름이나 아이디로 검색해 선택한다(사용자 목록 API의 `status=ACTIVE`, `q`). 본인과 이미 같은 종류로 지정된 사용자는 선택할 수 없다. 종류는 `사용자 승인`과 `스킬 승인`이고, 한 사람이 둘 다 맡을 수 있다. 종류마다 여러 명을 지정할 수 있다.
+- 지정이 있으면 켜진 것이며 별도의 토글은 없다.
+- 종료일은 선택 입력이다. 비우면 해제할 때까지 유지한다. 입력하면 관리자 현지 시각으로 그 날 23:59:59까지 유효하고, 지나면 별도 작업 없이 효력이 없어진다. 지난 시각은 지정할 수 없다.
+- 지정과 해제는 최근 비밀번호 재확인이 필요하며 감사 로그(`approval_delegate.grant`, `approval_delegate.revoke`)와 같은 트랜잭션으로 저장한다.
+- 자기 자신은 지정할 수 없다(`403 self_action_forbidden`). 같은 사람에게 같은 종류의 유효한 지정이 있으면 `409 delegate_exists`다. 기간을 바꾸려면 해제하고 다시 지정한다.
+- 계정을 철회하거나 삭제하면 지정도 해제하고 감사 로그를 남긴다. 재승인해도 되살아나지 않는다.
+
+**대리자가 할 수 있는 일**
+
+| 기능 | 사용자 승인 대리 | 스킬 승인 대리 |
+|---|:-:|:-:|
+| 콘솔 로그인(자기 계정) | O | O |
+| 대기 건수 | 사용자 | 스킬 |
+| 승인 대기(`PENDING`) 가입 신청의 목록·상세, 승인·일괄 승인·반려 | O | |
+| 대기 중인 스킬 요청의 목록·상세·평문 열람(감사 기록), 승인·반려 | | O |
+| 처리 이력 조회 | 사용자 | 스킬 |
+
+- 그 밖의 관리 API는 모두 `403`이다. 정보 변경, 철회, 재승인, 비밀번호 초기화, 세션 종료, 삭제, 부서, 스킬 목록·차단·소유자 변경·삭제, 공유 링크, 감사 로그, 설정, 처리 이력 삭제는 할 수 없다.
+- 대기 상태가 아닌 가입 신청의 상세, 대기 버전이 없는 스킬의 상세, 대기 중이 아닌 버전의 평문 열람도 `403`이다. 대리자의 스킬 상세에는 공유 링크를 담지 않는다.
+- 스킬 승인 대리자도 자기가 게시한 버전을 승인할 수 있다([ADR-0007](adr/0007-skill-share-approval-and-scope.md)).
+- 유효한 대리 지정이 있는 계정은 관리자 역할이 있는 계정과 같이 보호한다. 사용자 관리자는 그 계정을 변경할 수 없다(`403 privilege_escalation_forbidden`).
+- 대리 지정은 관리자 역할(`admin_roles`)이 아니다. 역할과 지정이 모두 없으면 콘솔에 로그인할 수 없고, 열려 있던 콘솔 세션의 요청은 `403`이 된다.
+
+**인수 기준** (시험 클라이언트로 확인)
+1. 시스템 관리자만 지정·해제할 수 있고, 재확인이 필요하다.
+2. 대리자는 위 표의 API만 쓸 수 있고 나머지 관리 API는 모두 거부된다.
+3. 대리자는 대기 중이 아닌 대상을 승인 처리하거나 내용을 볼 수 없다.
+4. 종료 시각이 지나거나 해제하면 다음 요청부터 권한이 없다.
+5. 사용자 관리자는 대리자 계정을 변경할 수 없다.
+6. 계정을 철회·삭제하면 지정이 해제되고 재승인해도 돌아오지 않는다.
+7. 지정·해제와 감사 로그 중 하나라도 저장하지 못하면 모두 반영하지 않는다.
+
 ### 관리 API
 
 모든 상태 변경 요청은 쿠키 세션 + CSRF 헤더(`X-CSRF-Token`)가 필요하다. 삭제와 역할 변경은 최근 비밀번호 재확인(`POST /auth/reauth`, 유효 5분)을 요구한다.
@@ -318,7 +355,7 @@ user    = { id, loginId, name, departmentId }
 | 메서드 · 경로 (`/admin/api`) | 기능 |
 |---|---|
 | POST `/auth/login` · `/auth/logout` | 콘솔 쿠키 세션 발급·종료 (관리자 역할 필수) |
-| GET `/auth/me` | 현재 관리자 정보, 역할, CSRF 토큰 |
+| GET `/auth/me` | 현재 관리자 정보, 역할, 대리 승인 종류, CSRF 토큰 |
 | POST `/auth/reauth` | 민감 작업(삭제·역할 변경) 전 비밀번호 재확인 |
 | GET `/users?status=&departmentId=&q=&cursor=` | 사용자 목록 |
 | GET `/users/{id}` | 상세, 상태 이력, 기기·세션 |
@@ -332,6 +369,9 @@ user    = { id, loginId, name, departmentId }
 | DELETE `/users/{id}/devices/{deviceId}` | 기기 폐기 및 해당 기기 세션 종료 |
 | GET·POST·PATCH `/departments` | 부서 |
 | PUT `/users/{id}/roles` | 관리자 역할 |
+| GET `/delegates` | 유효한 대리 지정 목록. 시스템 관리자 |
+| POST `/delegates` | 대리자 지정 `{kind: user\|skill, loginId, expiresAt?}`. 시스템 관리자, 재확인 필요 |
+| DELETE `/delegates/{delegateId}` | 대리 해제. 시스템 관리자, 재확인 필요 |
 | GET `/skills?q=&status=&cursor=` · GET `/skills/{id}` | 스킬 목록·상세 |
 | GET `/skills/{id}/versions/{versionId}/files` | 스킬 파일·스크립트 평문 열람 (감사 로그 기록) |
 | POST `/skills/{id}/versions/{versionId}/block` · `/unblock` | 버전 차단·해제 |
@@ -378,6 +418,7 @@ user    = { id, loginId, name, departmentId }
 | `user_consents` | user_id, terms_version, agreed_at |
 | `departments` | id, name, active |
 | `admin_roles` | user_id, role, granted_by, granted_at |
+| `approval_delegates` | id, user_id, kind(`user`·`skill`), expires_at?, granted_by, granted_at. 사용자·종류마다 하나 |
 | `devices` | id, user_id, name, os, app_version, public_key, last_seen_at, revoked_at |
 | `app_sessions` | id, user_id, device_id, access_hash, refresh_hash, family_id, expires_at, revoked_at, revoke_reason |
 | `password_change_tokens` | id, user_id, token_hash, pending_device_json, expires_at, used_at |
@@ -401,6 +442,7 @@ user    = { id, loginId, name, departmentId }
 | 감사 로그의 비밀 노출 | 비밀번호·토큰·임시 비밀번호는 기록 금지 |
 | 서버 위장 | TLS 인증서 검증, 허가증 공개키 사전 배포 |
 | 장기 보관 | 반려·미처리 신청과 반려·취소된 스킬 버전은 기본 90일 뒤 삭제(설정에서 끄거나 기간 변경, 9장) |
+| 대리 권한의 남용·확대 | 승인 전용 API만 허용, 지정·해제는 시스템 관리자와 재확인, 대리자 계정은 사용자 관리자가 변경 불가, 모든 처리를 처리자와 함께 기록([ADR-0009](adr/0009-deputy-approvers.md)) |
 
 ## 12. 인수 기준
 

@@ -202,6 +202,7 @@ upstream Orca가 형식을 바꾸면 병합할 때 `schemaVersion`과 기준 데
 | `skills` | id(=packageId, 서버 발급), owner_id, name(=bundleName), visibility(공유 범위. `org` = 범위 지정 없음), status, deleted_at |
 | `skill_versions` | id(=versionId), skill_id, bundle_digest, archive_sha256, blob_sha256, size, manifest, wrapped_key, release_notes, status(`PENDING`·`ACTIVE`·`REJECTED`·`WITHDRAWN`·`BLOCKED`), published_by, reject_reason, closed_at, created_at |
 | `skill_review_history` | skill_id, version_id?, action, scope?, reason, actor_id, created_at (추가만 가능. 보존 기간 삭제와 이력 삭제만 예외) |
+| `approval_delegates` | user_id, kind, expires_at?, granted_by, granted_at ([user-approval.md](user-approval.md) 9장 "대리 승인") |
 | `skill_uploads` | id, user_id, skill_id, version_id, name, temp_blob_sha256, temp_wrapped_key, 상태, 만료 |
 | `skill_shares` | id, skill_id, pinned_version_id?, created_by, expires_at?, revoked_at? |
 | `artifacts` | id, owner_id, title, content_type, revision, blob_sha256, wrapped_key, expires_at, deleted_at |
@@ -326,5 +327,5 @@ upstream Orca가 형식을 바꾸면 병합할 때 `schemaVersion`과 기준 데
 | D17 | 한 PC에 로컬 버전과 연계 버전을 함께 설치하는가 | 가능. 앱 식별자·데이터 폴더·URL 스킴·보안 저장소 항목을 분리 |
 | D18 | 승인된 일반 사용자 사이에 세부 권한 차이(게시 가능 여부, 그룹별 공유 등)가 필요한가 | 1차는 모두 같은 권한. 그룹별 공유 범위는 이후(D20) |
 | D19 | 승인·철회와 무관하게 로컬 버전은 누구나 쓸 수 있어도 되는가 | 허용. 통제 대상은 연계 버전과 서버의 공유 자원 |
-| D20 | 사용자 그룹·부서를 어떻게 정의하고, 공유 범위·승인 후 범위 변경·사용자별 권한 부여에 어떻게 연결하는가 | 추후 논의. 그 전에는 공유 범위가 `지정 없음` 하나이며, 관리자 권한은 기존 4개 역할 |
+| D20 | 사용자 그룹·부서를 어떻게 정의하고, 공유 범위·승인 후 범위 변경·사용자별 권한 부여에 어떻게 연결하는가 | 추후 논의. 그 전에는 공유 범위가 `지정 없음` 하나이며, 관리자 권한은 기존 4개 역할. 승인만 대신하는 대리 지정은 [ADR-0009](adr/0009-deputy-approvers.md) |
 | D21 | 처리 이력과 반려된 데이터(가입 신청, 스킬 버전 암호문)를 얼마나 보관하는가 | 반려·미처리 가입 신청과 반려·취소된 스킬 버전은 이력까지 기본 90일 뒤 자동 삭제(설정 가능). 승인된 대상의 이력은 계속 보관하며 시스템 관리자가 수동 삭제할 수 있다. 감사 로그는 삭제하지 않는다. [ADR-0008](adr/0008-retention-and-decision-history-deletion.md) |

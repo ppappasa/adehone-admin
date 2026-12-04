@@ -17,6 +17,7 @@ const skillAdmin: AdminMeResponse = {
   loginId: "skilladmin",
   name: "Skill Admin",
   roles: ["SKILL_ADMIN"],
+  delegations: [],
   csrfToken: "csrf-token-abc",
 };
 

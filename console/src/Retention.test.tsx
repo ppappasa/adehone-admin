@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { AdminApiClient, type AdminMeResponse, type ApiAdminRole } from "./lib/api-client";
@@ -10,7 +10,7 @@ afterEach(() => {
 });
 
 function adminWith(...roles: ApiAdminRole[]): AdminMeResponse {
-  return { id: "usr_admin", loginId: "console.admin", name: "Console Admin", roles, csrfToken: "t" };
+  return { id: "usr_admin", loginId: "console.admin", name: "Console Admin", roles, delegations: [], csrfToken: "t" };
 }
 
 function json(body: unknown, status = 200) {
@@ -69,7 +69,12 @@ interface Call {
   body: unknown;
 }
 
-function fakeApi(options: { deleteResponse?: () => Promise<Response> } = {}) {
+function fakeApi(
+  options: {
+    deleteResponse?: () => Promise<Response>;
+    saveResponse?: (body: { version: number }) => Promise<Response>;
+  } = {}
+) {
   const calls: Call[] = [];
   const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
     const url = String(input);
@@ -77,7 +82,8 @@ function fakeApi(options: { deleteResponse?: () => Promise<Response> } = {}) {
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     calls.push({ method, url, body });
     if (url.includes("/admin/api/settings")) {
-      return json(method === "PUT" ? { ...body, version: body.version + 1 } : SETTINGS);
+      if (method !== "PUT") return json(SETTINGS);
+      return options.saveResponse?.(body) ?? json({ ...body, version: body.version + 1 });
     }
     if (url.includes("/auth/reauth")) return new Response(null, { status: 204 });
     if (method === "DELETE") {
@@ -95,55 +101,152 @@ function fakeApi(options: { deleteResponse?: () => Promise<Response> } = {}) {
   return { calls, saves, client: new AdminApiClient({ fetchImpl }) };
 }
 
-describe("Data retention settings", () => {
-  async function openSettings() {
-    const api = fakeApi();
+describe("Server policy settings apply without a save button", () => {
+  async function openSettings(options: Parameters<typeof fakeApi>[0] = {}) {
+    const api = fakeApi(options);
     render(<App client={api.client} initialAdmin={adminWith("SYSTEM_ADMIN")} />);
     fireEvent.click(screen.getByRole("button", { name: "설정" }));
     const days = (await screen.findByLabelText("보존 기간 (일)")) as HTMLInputElement;
     const toggle = screen.getByRole("switch", { name: "자동 삭제" });
-    const save = () => screen.getByRole("button", { name: "설정 저장" }) as HTMLButtonElement;
-    return { ...api, days, toggle, save };
+    const signup = screen.getByRole("switch", { name: "신규 가입 접수" });
+    const lease = screen.getByLabelText(/오프라인 허가증 유효 시간/) as HTMLInputElement;
+    /** Real focus moves, flushed like any other user action. */
+    const focus = (field: HTMLElement) => act(() => field.focus());
+    const leave = (field: HTMLElement) => act(() => field.blur());
+    /** Types a value and moves on, as finishing a field does. */
+    const finish = (field: HTMLInputElement, value: string) => {
+      focus(field);
+      fireEvent.change(field, { target: { value } });
+      leave(field);
+    };
+    return { ...api, days, toggle, signup, lease, focus, leave, finish };
   }
 
-  it("shows the server values and keeps the period while deletion is off", async () => {
-    const { days, toggle, save, saves } = await openSettings();
+  it("applies a switch at once and reports it only after the server confirms", async () => {
+    let resolve: (r: Response) => void = () => {};
+    const { days, toggle, saves } = await openSettings({
+      saveResponse: () => new Promise<Response>((r) => (resolve = r)),
+    });
+    expect(screen.queryByRole("button", { name: "설정 저장" })).toBeNull();
     expect(toggle.getAttribute("aria-checked")).toBe("true");
-    expect(days.value).toBe("90");
 
+    // Turning deletion off cannot delete anything, so it needs no confirmation.
     fireEvent.click(toggle);
+    await waitFor(() => expect(saves()).toHaveLength(1));
+    expect(saves()[0]?.body).toMatchObject({ autoDeleteEnabled: false, retentionDays: 90, version: 3 });
     expect(days.disabled).toBe(true);
     expect(days.value).toBe("90");
+    expect(screen.getByText("저장 중...")).toBeTruthy();
+    expect(screen.queryByText("설정을 저장했습니다.")).toBeNull();
 
-    // Turning deletion off cannot delete anything, so it saves without a second confirmation.
-    fireEvent.click(save());
-    await waitFor(() => expect(saves()).toHaveLength(1));
-    expect(saves()[0]?.body).toMatchObject({ autoDeleteEnabled: false, retentionDays: 90 });
+    resolve(json({ ...SETTINGS, autoDeleteEnabled: false, version: 4 }));
+    expect(await screen.findByText("설정을 저장했습니다.")).toBeTruthy();
   });
 
-  it("asks for confirmation before a shorter period is saved, and blocks invalid input", async () => {
-    const { days, save, saves } = await openSettings();
-    for (const invalid of ["", "0", "3651", "1.5"]) {
-      fireEvent.change(days, { target: { value: invalid } });
-      expect(save().disabled).toBe(true);
-    }
+  it("applies a number only once it is finished, and never an invalid or half-typed one", async () => {
+    const { days, lease, focus, leave, finish, saves } = await openSettings();
+    focus(days);
+    fireEvent.change(days, { target: { value: "9" } });
+    expect(saves()).toHaveLength(0);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // Switching to another window blurs the field but leaves it focused.
+    fireEvent.blur(days);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.change(days, { target: { value: "90" } });
+    leave(days);
 
-    fireEvent.change(days, { target: { value: "30" } });
-    fireEvent.click(save());
-    const dialog = screen.getByRole("dialog");
-    expect(dialog.textContent).toContain("30일");
+    for (const invalid of ["", "0", "3651", "1.5"]) {
+      finish(days, invalid);
+      expect(await screen.findByText(/보존 기간은 1부터 3650까지/)).toBeTruthy();
+      expect(days.value).toBe("90");
+    }
+    // An emptied lease field must not become zero hours.
+    finish(lease, "");
+    expect(await screen.findByText(/허가증 유효 시간은 0부터 168까지/)).toBeTruthy();
+    expect(lease.value).toBe("24");
     expect(saves()).toHaveLength(0);
 
+    focus(lease);
+    fireEvent.change(lease, { target: { value: "48" } });
+    fireEvent.keyDown(lease, { key: "Enter", isComposing: true });
+    expect(saves()).toHaveLength(0);
+    fireEvent.keyDown(lease, { key: "Enter" });
+    leave(lease);
+    await waitFor(() => expect(saves()).toHaveLength(1));
+    expect(saves()[0]?.body).toMatchObject({ leaseTtlHours: 48 });
+  });
+
+  it("asks before widening deletion, and restores the value when cancelled", async () => {
+    const { days, finish, saves } = await openSettings();
+    finish(days, "30");
+    let dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).toContain("30일");
+    expect(saves()).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole("button", { name: "취소" }));
+    expect(days.value).toBe("90");
+    expect(saves()).toHaveLength(0);
+
+    finish(days, "30");
+    dialog = screen.getByRole("dialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "저장 확정" }));
     await waitFor(() => expect(saves()).toHaveLength(1));
     expect(saves()[0]?.body).toMatchObject({ retentionDays: 30, version: 3 });
 
     // Lengthening relative to the newly confirmed value needs no confirmation.
     await screen.findByText("설정을 저장했습니다.");
-    fireEvent.change(days, { target: { value: "60" } });
-    fireEvent.click(save());
+    finish(days, "60");
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => expect(saves()).toHaveLength(2));
+    expect(saves()[1]?.body).toMatchObject({ retentionDays: 60, version: 4 });
+  });
+
+  it("applies the terms version and text together, after both are left", async () => {
+    const { lease, focus, saves } = await openSettings();
+    const version = screen.getByLabelText("약관 버전") as HTMLInputElement;
+    const text = screen.getByLabelText("약관 문구") as HTMLTextAreaElement;
+    focus(version);
+    fireEvent.change(version, { target: { value: "v2" } });
+    focus(text);
+    fireEvent.change(text, { target: { value: "새 약관" } });
+    expect(saves()).toHaveLength(0);
+    focus(lease);
+    await waitFor(() => expect(saves()).toHaveLength(1));
+    expect(saves()[0]?.body).toMatchObject({ termsVersion: "v2", termsText: "새 약관" });
+  });
+
+  it("sends quick changes one after another, each on the version just returned", async () => {
+    const waiting: (() => void)[] = [];
+    const { signup, toggle, saves } = await openSettings({
+      saveResponse: (body) =>
+        new Promise<Response>((r) =>
+          waiting.push(() => r(json({ ...body, version: body.version + 1 })))
+        ),
+    });
+    fireEvent.click(signup);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(saves()).toHaveLength(1));
+    waiting[0]!();
+    await waitFor(() => expect(saves()).toHaveLength(2));
+    expect(saves()[1]?.body).toMatchObject({
+      version: 4,
+      signupEnabled: false,
+      autoDeleteEnabled: false,
+    });
+    waiting[1]!();
+    await screen.findByText("설정을 저장했습니다.");
+  });
+
+  it("shows the server values again when a change is refused, and drops the queued ones", async () => {
+    const { signup, toggle, saves } = await openSettings({
+      saveResponse: async () => json({ code: "version_conflict", message: "x" }, 409),
+    });
+    fireEvent.click(signup);
+    fireEvent.click(toggle);
+    expect(await screen.findByText(/다른 곳에서 먼저 변경되어/)).toBeTruthy();
+    await waitFor(() => expect(signup.getAttribute("aria-checked")).toBe("true"));
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(saves()).toHaveLength(1);
+    expect(screen.queryByText("설정을 저장했습니다.")).toBeNull();
   });
 
   it("treats enabling and shortening as widening deletion", () => {

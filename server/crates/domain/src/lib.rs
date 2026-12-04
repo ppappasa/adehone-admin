@@ -79,6 +79,68 @@ pub fn format_unix_utc(unix_secs: i64) -> String {
     format!("{year:04}-{m:02}-{d:02}T{hour:02}:{minute:02}:{second:02}Z")
 }
 
+/// The timestamp format of [`format_unix_utc`], read back. Anything that is not exactly a real
+/// date and time in that format is rejected.
+pub fn parse_utc_timestamp(raw: &str) -> Option<i64> {
+    const SHAPE: &[u8] = b"0000-00-00T00:00:00Z";
+    let matches_shape = raw.len() == SHAPE.len()
+        && raw.bytes().zip(SHAPE).all(|(c, &s)| match s {
+            b'0' => c.is_ascii_digit(),
+            literal => c == literal,
+        });
+    if !matches_shape {
+        return None;
+    }
+    let number = |range: std::ops::Range<usize>| raw[range].parse::<i64>().ok();
+    let (year, month, day) = (number(0..4)?, number(5..7)?, number(8..10)?);
+    let (hour, minute, second) = (number(11..13)?, number(14..16)?, number(17..19)?);
+
+    // Howard Hinnant's days_from_civil algorithm (Gregorian calendar).
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (month + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    let unix = days * 86_400 + hour * 3_600 + minute * 60 + second;
+
+    // Out-of-range fields would roll over into a different date.
+    (format_unix_utc(unix) == raw).then_some(unix)
+}
+
+/// What a deputy approver may decide (`docs/user-approval.md` §9, ADR-0009).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DelegateKind {
+    User,
+    Skill,
+}
+
+impl DelegateKind {
+    pub fn as_db_str(self) -> &'static str {
+        match self {
+            Self::User => "user",
+            Self::Skill => "skill",
+        }
+    }
+
+    pub fn from_db_str(s: &str) -> Option<Self> {
+        match s {
+            "user" => Some(Self::User),
+            "skill" => Some(Self::Skill),
+            _ => None,
+        }
+    }
+
+    /// Roles that decide this kind in their own right.
+    pub fn deciding_roles(self) -> [AdminRole; 2] {
+        match self {
+            Self::User => [AdminRole::SystemAdmin, AdminRole::UserAdmin],
+            Self::Skill => [AdminRole::SystemAdmin, AdminRole::SkillAdmin],
+        }
+    }
+}
+
 /// Account approval lifecycle (`docs/user-approval.md` §3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -397,6 +459,23 @@ pub fn validate_artifact_size(content_len: usize) -> Result<(), DomainError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn utc_timestamps_round_trip_and_reject_impossible_dates() {
+        for unix in [0, 951_782_399, 1_796_000_000, 4_102_444_800] {
+            assert_eq!(parse_utc_timestamp(&format_unix_utc(unix)), Some(unix));
+        }
+        for bad in [
+            "2026-02-29T00:00:00Z",
+            "2026-13-01T00:00:00Z",
+            "2026-12-20T24:00:00Z",
+            "2026-12-20T00:00:00+09:00",
+            "2026-12-20",
+            "",
+        ] {
+            assert_eq!(parse_utc_timestamp(bad), None, "{bad}");
+        }
+    }
 
     #[test]
     fn artifact_input_rules() {

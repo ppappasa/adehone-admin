@@ -30,6 +30,9 @@ export type AdminSkillReviewItemDto = components["schemas"]["AdminSkillReviewIte
 export type AdminSkillReviewListResponse = components["schemas"]["AdminSkillReviewListResponse"];
 export type ApiSkillVersionStatus = components["schemas"]["ApiSkillVersionStatus"];
 export type ApiSkillRequestKind = components["schemas"]["ApiSkillRequestKind"];
+export type DelegateDto = components["schemas"]["DelegateDto"];
+export type DelegateListResponse = components["schemas"]["DelegateListResponse"];
+export type DelegateCreateRequest = components["schemas"]["DelegateCreateRequest"];
 export type ApiSkillShareState = components["schemas"]["ApiSkillShareState"];
 export type ApprovalSummaryResponse = components["schemas"]["ApprovalSummaryResponse"];
 export type ApiApprovalAction = components["schemas"]["ApiApprovalAction"];
@@ -132,6 +135,18 @@ export class AdminApiClient {
 
   async reauth(password: string): Promise<void> {
     await this.request<void>("POST", "/admin/api/auth/reauth", { password });
+  }
+
+  async listDelegates(): Promise<DelegateListResponse> {
+    return this.request<DelegateListResponse>("GET", "/admin/api/delegates");
+  }
+
+  async appointDelegate(body: DelegateCreateRequest): Promise<DelegateDto> {
+    return this.request<DelegateDto>("POST", "/admin/api/delegates", body);
+  }
+
+  async releaseDelegate(delegateId: string): Promise<void> {
+    await this.request<void>("DELETE", `/admin/api/delegates/${encodeURIComponent(delegateId)}`);
   }
 
   async listUsers(params: {

@@ -6,7 +6,9 @@
 use std::sync::Arc;
 
 use adehone_crypto::{decrypt_content, skill_aad, WrappedKey};
-use adehone_domain::{format_unix_utc, validate_mandatory_reason, AdminRole, UserStatus};
+use adehone_domain::{
+    format_unix_utc, validate_mandatory_reason, AdminRole, DelegateKind, UserStatus,
+};
 use adehone_skill_package::limits::SKILLS_PREFIX;
 use adehone_skill_package::tar_ustar::parse_gzip_ustar;
 use adehone_skill_package::{classify_bytes, sha256_hex, BundleManifest, FileClassification};
@@ -553,7 +555,8 @@ async fn decide_version(
         .await
         .map_err(|_| ApiError::internal("commit skill decision"))?;
 
-    load_skill_detail(state, skill_id).await.map(Json)
+    let detail = load_skill_detail(state, skill_id).await?;
+    Ok(Json(for_viewer(admin, detail)))
 }
 
 #[derive(Debug, Deserialize)]
@@ -661,8 +664,30 @@ pub async fn admin_skill_detail(
     admin: AdminAuth,
     Path(skill_id): Path<String>,
 ) -> Result<Json<AdminSkillDetailResponse>, ApiError> {
-    require_skill_admin(&admin)?;
-    load_skill_detail(&state, &skill_id).await.map(Json)
+    admin.require_decider(DelegateKind::Skill)?;
+    let detail = load_skill_detail(&state, &skill_id).await?;
+    if !admin.manages(DelegateKind::Skill)
+        && (detail.skill.status != ApiSkillStatus::Active
+            || detail.skill.pending_version_count == 0)
+    {
+        return Err(deputy_pending_only());
+    }
+    Ok(Json(for_viewer(&admin, detail)))
+}
+
+fn deputy_pending_only() -> ApiError {
+    ApiError::forbidden(
+        "forbidden",
+        "A deputy approver sees pending share requests only",
+    )
+}
+
+/// Share links are not part of a share request, so deputies do not see them.
+fn for_viewer(admin: &AdminAuth, mut detail: AdminSkillDetailResponse) -> AdminSkillDetailResponse {
+    if !admin.manages(DelegateKind::Skill) {
+        detail.shares.clear();
+    }
+    detail
 }
 
 /// Decrypts one bundled file in memory and returns its plaintext. The view is audit logged
@@ -691,7 +716,7 @@ pub async fn admin_skill_version_file(
     Path((skill_id, version_id)): Path<(String, String)>,
     Query(query): Query<AdminSkillFileQuery>,
 ) -> Result<impl IntoResponse, ApiError> {
-    require_skill_admin(&admin)?;
+    admin.require_decider(DelegateKind::Skill)?;
     let (Some(skill_name), Some(path)) = (query.skill, query.path) else {
         return Err(ApiError::bad_request(
             "validation_error",
@@ -699,8 +724,8 @@ pub async fn admin_skill_version_file(
         ));
     };
 
-    let row = sqlx::query_as::<_, (String, String)>(
-        r#"SELECT v.blob_sha256, v.wrapped_key_json
+    let row = sqlx::query_as::<_, (String, String, String)>(
+        r#"SELECT v.blob_sha256, v.wrapped_key_json, v.status
            FROM skill_versions v
            JOIN skills s ON s.id = v.skill_id
            WHERE v.skill_id = ? AND v.id = ? AND s.deleted_at IS NULL"#,
@@ -710,9 +735,12 @@ pub async fn admin_skill_version_file(
     .fetch_optional(&state.db)
     .await
     .map_err(|_| ApiError::internal("admin skill file lookup"))?;
-    let Some((blob_sha256, wrapped_key_json)) = row else {
+    let Some((blob_sha256, wrapped_key_json, status)) = row else {
         return Err(ApiError::not_found());
     };
+    if !admin.manages(DelegateKind::Skill) && status != "PENDING" {
+        return Err(deputy_pending_only());
+    }
 
     // Same bound as upload validation: each permit holds one decrypted archive in memory.
     let permit = state
@@ -821,7 +849,7 @@ pub async fn admin_skill_version_approve(
     Path((skill_id, version_id)): Path<(String, String)>,
     Json(req): Json<AdminSkillApproveRequest>,
 ) -> Result<Json<AdminSkillDetailResponse>, ApiError> {
-    require_skill_admin(&admin)?;
+    admin.require_decider(DelegateKind::Skill)?;
     let scope = match req.scope.as_deref() {
         None | Some("org") => ApiSkillScope::Org,
         Some(_) => {
@@ -867,7 +895,7 @@ pub async fn admin_skill_version_reject(
     Path((skill_id, version_id)): Path<(String, String)>,
     Json(req): Json<AdminStateTransitionRequest>,
 ) -> Result<Json<AdminSkillDetailResponse>, ApiError> {
-    require_skill_admin(&admin)?;
+    admin.require_decider(DelegateKind::Skill)?;
     let reason = validate_mandatory_reason(req.reason.as_deref())?;
     decide_version(
         &state,

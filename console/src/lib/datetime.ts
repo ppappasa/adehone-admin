@@ -33,6 +33,11 @@ export function formatDateTimeDetail(value: string): string | undefined {
   return `${minutes(date)}:${pad(date.getSeconds())} (UTC${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)})`;
 }
 
+/** Today as a local calendar day (`YYYY-MM-DD`), for date inputs. */
+export function localToday(now: Date = new Date()): string {
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
 /** The first or last second of a local calendar day (`YYYY-MM-DD`), as a server timestamp. */
 export function localDayBoundary(day: string, edge: "start" | "end"): string | undefined {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);

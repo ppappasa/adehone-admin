@@ -158,6 +158,12 @@ export function skillVersionStatusLabel(
   return (lang === "en" ? en : ko)[status];
 }
 
+/** What a deputy approver is shown as, in place of an administrator role. */
+export function deputyLabel(kind: ApiApprovalTargetType, lang: ConsoleLanguage): string {
+  if (kind === "user") return lang === "en" ? "User Approval Deputy" : "사용자 승인 대리";
+  return lang === "en" ? "Skill Approval Deputy" : "스킬 승인 대리";
+}
+
 export function skillRequestKindLabel(kind: ApiSkillRequestKind, lang: ConsoleLanguage): string {
   if (kind === "NEW_SKILL") return lang === "en" ? "New skill" : "신규";
   return lang === "en" ? "New version" : "새 버전";
@@ -339,6 +345,42 @@ export interface ConsoleMessages {
     loadFailed: string;
     detailLoadFailed: string;
     approveFailed: string;
+  };
+  userSearch: {
+    placeholder: string;
+    listAria: (label: string) => string;
+    clearAria: (label: string) => string;
+    searching: string;
+    empty: string;
+    more: string;
+    failed: string;
+  };
+  delegates: {
+    sectionTitle: string;
+    help: string;
+    userTitle: string;
+    skillTitle: string;
+    empty: string;
+    untilPrefix: string;
+    untilSuffix: string;
+    untilReleased: string;
+    untilLabel: string;
+    untilAria: (kind: string) => string;
+    searchAria: (kind: string) => string;
+    oneself: string;
+    alreadyAppointed: string;
+    appoint: string;
+    appointAria: (kind: string) => string;
+    appointDesc: (loginId: string, kind: string, until: string) => string;
+    appointConfirm: string;
+    appointSuccess: (loginId: string) => string;
+    release: string;
+    releaseAria: (loginId: string, kind: string) => string;
+    releaseTitle: string;
+    releaseDesc: (loginId: string, kind: string) => string;
+    releaseConfirm: string;
+    releaseSuccess: (loginId: string) => string;
+    loadFailed: string;
   };
   retention: {
     sectionTitle: string;
@@ -591,7 +633,11 @@ export interface ConsoleMessages {
     leaseTtlHelp: string;
     termsVersionLabel: string;
     termsTextLabel: string;
-    save: string;
+    autoApplyHint: string;
+    termsApplyHint: string;
+    invalidLease: string;
+    invalidRetention: string;
+    invalidTerms: string;
     saving: string;
     saveSuccess: string;
     saveFailed: string;
@@ -751,6 +797,46 @@ const KO_MESSAGES: ConsoleMessages = {
     loadFailed: "대기 중인 공유 요청을 불러오지 못했습니다.",
     detailLoadFailed: "공유 요청 상세를 불러오지 못했습니다.",
     approveFailed: "승인하지 못했습니다.",
+  },
+  userSearch: {
+    placeholder: "이름 또는 아이디로 검색",
+    listAria: (label) => `${label} 결과`,
+    clearAria: (label) => `${label} 선택 해제`,
+    searching: "검색 중...",
+    empty: "일치하는 사용 승인 사용자가 없습니다.",
+    more: "더 있습니다. 검색어를 더 입력하세요.",
+    failed: "사용자를 검색하지 못했습니다. 다시 입력해 주세요.",
+  },
+  delegates: {
+    sectionTitle: "대리 승인",
+    help: "자리를 비울 때 대신할 사용자를 지정합니다. 대리자는 대기 중인 요청의 승인과 반려만 할 수 있습니다.",
+    userTitle: "사용자 승인 대리자",
+    skillTitle: "스킬 승인 대리자",
+    empty: "지정한 대리자가 없습니다.",
+    untilPrefix: "",
+    untilSuffix: "까지",
+    untilReleased: "해제할 때까지",
+    untilLabel: "종료일(선택)",
+    untilAria: (kind) => `${kind} 종료일`,
+    searchAria: (kind) => `${kind} 검색`,
+    oneself: "본인",
+    alreadyAppointed: "이미 지정됨",
+    appoint: "대리자 지정",
+    appointAria: (kind) => `${kind} 지정`,
+    appointDesc: (loginId, kind, until) =>
+      `${loginId}를 ${kind}로 지정합니다. ${
+        until ? `${until} 23:59까지 유효합니다.` : "해제할 때까지 유지됩니다."
+      } 대리자는 자기 계정으로 콘솔에 로그인해 대기 중인 요청을 승인하거나 반려할 수 있습니다.`,
+    appointConfirm: "지정 확정",
+    appointSuccess: (loginId) => `${loginId} 대리자 지정을 완료했습니다.`,
+    release: "해제",
+    releaseAria: (loginId, kind) => `${loginId} ${kind} 해제`,
+    releaseTitle: "대리자 해제",
+    releaseDesc: (loginId, kind) =>
+      `${loginId}의 ${kind} 지정을 해제합니다. 다음 요청부터 권한이 없습니다.`,
+    releaseConfirm: "해제 확정",
+    releaseSuccess: (loginId) => `${loginId} 대리자 해제를 완료했습니다.`,
+    loadFailed: "대리자 목록을 불러오지 못했습니다.",
   },
   retention: {
     sectionTitle: "데이터 보존",
@@ -1015,7 +1101,11 @@ const KO_MESSAGES: ConsoleMessages = {
     leaseTtlHelp: "0이면 항상 온라인 확인이 필요합니다.",
     termsVersionLabel: "약관 버전",
     termsTextLabel: "약관 문구",
-    save: "설정 저장",
+    autoApplyHint: "변경하면 바로 적용됩니다.",
+    termsApplyHint: "약관 버전과 문구는 두 입력란을 모두 벗어나면 함께 적용됩니다.",
+    invalidLease: "허가증 유효 시간은 0부터 168까지의 정수로 입력하세요. 저장하지 않았습니다.",
+    invalidRetention: "보존 기간은 1부터 3650까지의 정수로 입력하세요. 저장하지 않았습니다.",
+    invalidTerms: "약관 버전과 문구는 비워 둘 수 없습니다. 저장하지 않았습니다.",
     saving: "저장 중...",
     saveSuccess: "설정을 저장했습니다.",
     saveFailed: "설정 저장에 실패했습니다.",
@@ -1176,6 +1266,46 @@ const EN_MESSAGES: ConsoleMessages = {
     loadFailed: "Failed to load pending share requests.",
     detailLoadFailed: "Failed to load the share request.",
     approveFailed: "Could not approve.",
+  },
+  userSearch: {
+    placeholder: "Search by name or login ID",
+    listAria: (label) => `${label} results`,
+    clearAria: (label) => `Clear ${label}`,
+    searching: "Searching...",
+    empty: "No active user matches.",
+    more: "There are more. Type more to narrow the list.",
+    failed: "Could not search users. Type again.",
+  },
+  delegates: {
+    sectionTitle: "Deputy Approval",
+    help: "Appoint users to stand in while you are away. A deputy can only approve or reject pending requests.",
+    userTitle: "User Approval Deputies",
+    skillTitle: "Skill Approval Deputies",
+    empty: "No deputy appointed.",
+    untilPrefix: "Until ",
+    untilSuffix: "",
+    untilReleased: "Until released",
+    untilLabel: "End date (optional)",
+    untilAria: (kind) => `${kind} end date`,
+    searchAria: (kind) => `Search ${kind}`,
+    oneself: "You",
+    alreadyAppointed: "Already appointed",
+    appoint: "Appoint Deputy",
+    appointAria: (kind) => `Appoint to ${kind}`,
+    appointDesc: (loginId, kind, until) =>
+      `Appoints ${loginId} to ${kind}. ${
+        until ? `Valid until ${until} 23:59.` : "It lasts until released."
+      } The deputy signs in to the console with their own account and can approve or reject pending requests.`,
+    appointConfirm: "Confirm Appointment",
+    appointSuccess: (loginId) => `Appointed ${loginId}.`,
+    release: "Release",
+    releaseAria: (loginId, kind) => `Release ${loginId} from ${kind}`,
+    releaseTitle: "Release Deputy",
+    releaseDesc: (loginId, kind) =>
+      `Releases ${loginId} from ${kind}. The permission ends with the next request.`,
+    releaseConfirm: "Confirm Release",
+    releaseSuccess: (loginId) => `Released ${loginId}.`,
+    loadFailed: "Failed to load deputies.",
   },
   retention: {
     sectionTitle: "Data Retention",
@@ -1441,7 +1571,11 @@ const EN_MESSAGES: ConsoleMessages = {
     leaseTtlHelp: "0 requires online verification on every launch.",
     termsVersionLabel: "Terms Version",
     termsTextLabel: "Terms Text",
-    save: "Save Settings",
+    autoApplyHint: "Changes apply as you make them.",
+    termsApplyHint: "The terms version and text are applied together once you leave both fields.",
+    invalidLease: "Enter a whole number of lease hours from 0 to 168. Not saved.",
+    invalidRetention: "Enter a whole number of days from 1 to 3650. Not saved.",
+    invalidTerms: "The terms version and text cannot be empty. Not saved.",
     saving: "Saving...",
     saveSuccess: "Settings saved.",
     saveFailed: "Failed to save settings.",

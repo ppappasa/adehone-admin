@@ -460,6 +460,8 @@ pub struct AdminMeResponse {
     pub login_id: String,
     pub name: String,
     pub roles: Vec<ApiAdminRole>,
+    /// Deputy approver appointments in effect; they are not roles.
+    pub delegations: Vec<ApiApprovalTargetType>,
     pub csrf_token: String,
 }
 
@@ -937,6 +939,54 @@ pub struct AdminSkillOwnerUpdateRequest {
     pub version: i64,
     /// Login ID of the new owner, who must be an `ACTIVE` user.
     pub owner_login_id: String,
+}
+
+// ---------------------------------------------------------------------------
+// Deputy approvers (ADR-0009)
+
+impl From<adehone_domain::DelegateKind> for ApiApprovalTargetType {
+    fn from(kind: adehone_domain::DelegateKind) -> Self {
+        match kind {
+            adehone_domain::DelegateKind::User => Self::User,
+            adehone_domain::DelegateKind::Skill => Self::Skill,
+        }
+    }
+}
+
+/// One deputy appointment in effect.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DelegateDto {
+    pub id: String,
+    pub kind: ApiApprovalTargetType,
+    pub user_id: String,
+    pub login_id: String,
+    pub name: String,
+    pub user_status: ApiUserStatus,
+    /// Absent when the appointment lasts until released.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub granted_by_login_id: Option<String>,
+    pub granted_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DelegateListResponse {
+    pub items: Vec<DelegateDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DelegateCreateRequest {
+    #[schema(value_type = ApiApprovalTargetType)]
+    pub kind: String,
+    /// Login ID of an `ACTIVE` user.
+    pub login_id: String,
+    /// End time as `YYYY-MM-DDTHH:MM:SSZ`; omitted lasts until released.
+    #[serde(default)]
+    pub expires_at: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
