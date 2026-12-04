@@ -194,19 +194,19 @@ user    = { id, loginId, name, departmentId }
 
 ## 9. 관리 기능
 
-**[6단계]** 표시는 설계에 반영했으나 아직 구현하지 않은 것이다([architecture.md](architecture.md) 9장). 6단계 중 `결재함` 메뉴(사용자 승인, 처리 이력), 사용자 대기 건수, 사용자 처리 이력의 조회·삭제, 가입 신청의 보존 설정과 자동 삭제는 구현했다.
+`결재함`(사용자 승인, 스킬 승인, 처리 이력)과 보존 기간 설정까지 구현했다([architecture.md](architecture.md) 9장 6단계).
 
 | 메뉴 그룹 | 메뉴 |
 |---|---|
-| 결재함 | 사용자 승인(대기 건수), 스킬 승인(대기 건수) [6단계], 처리 이력 |
+| 결재함 | 사용자 승인(대기 건수), 스킬 승인(대기 건수), 처리 이력 |
 | 콘텐츠 통제 | 스킬, 공유 링크, 감사 로그 |
 | 운영 | 사용자, 부서 |
 
 | 화면 | 기능 |
 |---|---|
 | 사용자 승인 | 신청 정보 열람, 승인, 반려(사유 필수), 일괄 승인, 대기 건수 표시 |
-| 스킬 승인 [6단계] | 대기 중인 공유 요청 열람, 파일·스크립트 확인, 공유 범위 선택, 승인, 반려(사유 필수), 대기 건수 표시 |
-| 처리 이력 | 사용자·스킬[6단계]의 처리 내역 최신 순 목록, 대상[6단계]·처리 종류 필터, 상세 흐름, 이력 삭제(시스템 관리자) |
+| 스킬 승인 | 대기 중인 공유 요청 열람, 파일·스크립트 확인, 가장 최근 `ACTIVE` 버전 대비 추가·변경·삭제 파일, 공유 범위 선택, 승인, 반려(사유 필수), 대기 건수 표시 |
+| 처리 이력 | 사용자·스킬의 처리 내역 최신 순 목록, 대상·처리 종류 필터, 상세 흐름, 이력 삭제(시스템 관리자) |
 | 사용자 목록 | 상태·부서·이름 검색, 최근 접속, 앱 버전 |
 | 사용자 상세 | 정보 변경, 승인 철회(사유 필수), 재승인, 삭제, 비밀번호 초기화, 잠금 해제, 세션·기기 강제 종료, 상태 이력, 소유 스킬 |
 | 부서 | 추가, 이름 변경, 사용 중지, 사용자 이동 |
@@ -215,8 +215,6 @@ user    = { id, loginId, name, departmentId }
 | 감사 로그 | 행위자·대상·기간 검색 (내보내기는 이후 단계, [architecture.md](architecture.md) 8장) |
 
 ### 처리 이력
-
-현재 구현은 **사용자 이력**(조회·삭제)까지다. 스킬 이력과 대상 필터는 [6단계]다.
 
 목록은 **처리 1건이 1행**이며 최신 순이다. 행을 선택하면 우측 상세 패널에 그 대상의 전체 흐름을 보여 주고 선택한 처리를 강조한다.
 
@@ -227,13 +225,13 @@ user    = { id, loginId, name, departmentId }
 
 - 사용자 처리 종류는 상태 전이로 판단한다: `PENDING→ACTIVE` 승인, `REVOKED→ACTIVE` 재승인, `→REJECTED` 반려, `→REVOKED` 철회, `→DELETED` 삭제. 일괄 승인은 승인으로 표시한다.
 - 비밀번호 초기화, 잠금 해제, 세션 종료, 소유자 변경은 승인 처리가 아니므로 감사 로그에만 남긴다.
-- 목록 위에 대상 필터(전체·사용자·스킬)와 처리 종류 필터를 둔다. 대상·기간 검색도 제공한다 **[제안]**. 필터는 서버에서 적용하고 `(시각, ID)` 복합 커서로 나눠 받는다.
-- 상세 패널에서는 승인·반려 같은 처리를 하지 않는다. 변경 동작은 아래의 이력 삭제(시스템 관리자)뿐이다. 아이디, 이름(스킬은 번들 이름과 버전), 부서, 현재 상태, 처리별 처리자·시각·사유를 보여 준다. 사용 목적, 연락처, 기기·세션은 보여 주지 않는다. 해당 대상을 관리할 권한이 있으면 사용자·스킬 화면으로 이동하는 링크를 둔다. **[제안]**
+- 목록 위에 대상 필터(전체·사용자·스킬)와 처리 종류 필터를 둔다. 대상·기간 검색도 제공한다. 필터는 서버에서 적용하고 `(시각, ID)` 복합 커서로 나눠 받는다.
+- 상세 패널에서는 승인·반려 같은 처리를 하지 않는다. 변경 동작은 아래의 이력 삭제(시스템 관리자)뿐이다. 아이디, 이름(스킬은 번들 이름과 버전), 부서, 현재 상태, 처리별 처리자·시각·사유를 보여 준다. 사용 목적, 연락처, 기기·세션은 보여 주지 않는다. 해당 대상을 관리할 권한이 있으면 사용자·스킬 화면으로 이동하는 링크를 둔다.
 - 삭제된 사용자는 개인정보가 지워졌으므로 `삭제된 사용자`로 표시한다.
 
 ### 보존 기간과 이력 삭제
 
-결정 배경은 [ADR-0008](adr/0008-retention-and-decision-history-deletion.md). **가입 신청(사용자)에 대한 규칙은 구현했고, 스킬에 대한 규칙은 [6단계]다.**
+결정 배경은 [ADR-0008](adr/0008-retention-and-decision-history-deletion.md).
 
 **자동 삭제 설정** (`설정` 화면, 시스템 관리자)
 
@@ -246,10 +244,10 @@ user    = { id, loginId, name, departmentId }
 |---|---|---|
 | 반려된 가입 신청(`REJECTED`) | 반려 시각 | 신청 정보(계정 행, 개인정보, 약관 동의)와 사용자 이력 |
 | 처리하지 않은 가입 신청(`PENDING`) | 마지막 신청·재신청 시각 | 위와 같음 |
-| 반려·취소된 스킬 버전(`REJECTED`, `WITHDRAWN`) [6단계] | 반려·취소 시각 | 버전 정보, 감싼 키, 암호문 파일, 그 버전의 이력 |
+| 반려·취소된 스킬 버전(`REJECTED`, `WITHDRAWN`) | 반려·취소 시각 | 버전 정보, 감싼 키, 암호문 파일, 그 버전의 이력 |
 
 - 대기 중인 스킬 요청, 승인된 사용자(이후 철회·삭제 포함), 승인되었거나 차단된 스킬 버전과 그 이력은 자동으로 지우지 않는다.
-- 자동 삭제로 스킬에 남은 버전이 없으면 스킬과 남은 이력도 지우고 이름을 풀어 준다. **[제안]**
+- 자동 삭제로 스킬에 남은 버전이 없으면 스킬과 남은 이력도 지우고 이름을 풀어 준다. 그 스킬에 열려 있던 업로드 예약은 닫는다.
 - 정리는 서버 시작 때와 1시간마다 실행한다. 대상마다 하나의 트랜잭션에서 상태와 기간을 다시 확인한 뒤 삭제하고 감사 로그를 남긴다.
 - 보존 기간 설정이 없는 이전 버전의 저장값에는 기본값(켜짐, 90일)이 적용된다. 따라서 업그레이드 후 첫 시작 때 90일이 지난 반려·미처리 신청이 삭제된다.
 - 설정을 켜거나 보존 기간을 줄이면 이미 기간이 지난 데이터가 다음 정리에서 삭제된다. 콘솔은 저장 전에 이를 확인받는다.
@@ -262,8 +260,8 @@ user    = { id, loginId, name, departmentId }
 |---|---|---|
 | 반려된 가입 신청 | 신청 정보와 이력 | 감사 로그 |
 | 승인·철회·삭제된 사용자 | 처리 이력 | 계정(삭제된 사용자는 지워진 상태 그대로) |
-| 승인된 버전이 있는 스킬 | 처리 이력, 반려·취소된 버전의 데이터 **[제안]** | 스킬, 승인·차단된 버전, 공유 링크 |
-| 승인된 적 없이 반려·취소된 버전만 있는 스킬 | 스킬, 버전 데이터, 이력 **[제안]** | 감사 로그 |
+| 승인된 버전이 있는 스킬 | 처리 이력, 반려·취소된 버전의 데이터 | 스킬, 승인·차단된 버전, 공유 링크 |
+| 승인된 적 없이 반려·취소된 버전만 있는 스킬 | 스킬, 버전 데이터, 이력 | 감사 로그 |
 | 대기 중인 요청이 있는 사용자·스킬 | 삭제 불가(`409 pending_review_exists`). 먼저 승인하거나 반려한다 | 전부 |
 
 - 사유 입력과 최근 비밀번호 재확인이 필요하며, 대상의 `version`을 포함한다. 되돌릴 수 없다.
@@ -296,9 +294,9 @@ user    = { id, loginId, name, departmentId }
 | 사용자 삭제 | O | | | |
 | 관리자 역할 변경·설정 | O | | | |
 | 스킬·아티팩트 관리 | O | | O | |
-| 스킬 승인·반려 [6단계] | O | | O | |
+| 스킬 승인·반려 | O | | O | |
 | 처리 이력 조회: 사용자 | O | O | | O |
-| 처리 이력 조회: 스킬 [6단계] | O | | O | O |
+| 처리 이력 조회: 스킬 | O | | O | O |
 | 처리 이력 삭제 | O | | | |
 | 감사 로그 조회 | O | | | O |
 
@@ -339,13 +337,13 @@ user    = { id, loginId, name, departmentId }
 | POST `/skills/{id}/versions/{versionId}/block` · `/unblock` | 버전 차단·해제 |
 | PATCH `/skills/{id}/owner` · DELETE `/skills/{id}` | 소유자 변경·삭제 |
 | GET `/skill-shares?cursor=` · DELETE `/skill-shares/{shareId}` | 공유 링크 조회·폐기 |
-| GET `/approvals/summary` | 대기 건수 `{pendingUsers?}`. 권한이 없는 항목은 생략. `pendingSkills`는 [6단계] |
-| GET `/approvals/skills?q=&cursor=` [6단계] | 대기 중인 스킬 공유 요청 |
-| POST `/skills/{id}/versions/{versionId}/approve` [6단계] | 승인 `{version, scope?}`. `scope`는 현재 `org`(범위 지정 없음, 기본값)만 허용 |
-| POST `/skills/{id}/versions/{versionId}/reject` [6단계] | 반려 `{version, reason}` |
-| GET `/approvals/history?targetType=&action=&q=&from=&to=&cursor=` | 처리 이력 목록. 현재 `targetType`은 `user`만 받는다 |
-| GET `/approvals/history/{targetType}/{targetId}` | 대상 하나의 전체 흐름(현재 `user`) |
-| DELETE `/approvals/history/{targetType}/{targetId}` | 대상의 처리 이력 삭제 `{version, reason}`(사유 1~500자). 시스템 관리자, 재확인 필요. 현재 `user`만 받는다. `version`은 상세 응답의 값 |
+| GET `/approvals/summary` | 대기 건수 `{pendingUsers?, pendingSkills?}`. 권한이 없는 항목은 생략 |
+| GET `/approvals/skills?q=&cursor=` | 대기 중인 스킬 공유 요청(최신 순). `q`는 번들 이름 또는 소유자 아이디 |
+| POST `/skills/{id}/versions/{versionId}/approve` | 승인 `{version, scope?}`. `scope`는 현재 `org`(범위 지정 없음, 기본값)만 허용 |
+| POST `/skills/{id}/versions/{versionId}/reject` | 반려 `{version, reason}` |
+| GET `/approvals/history?targetType=&action=&q=&from=&to=&cursor=` | 처리 이력 목록. `targetType`은 `user`, `skill` |
+| GET `/approvals/history/{targetType}/{targetId}` | 대상 하나의 전체 흐름. 공통 필드에 `user` 또는 `skill` 정보를 담는다 |
+| DELETE `/approvals/history/{targetType}/{targetId}` | 대상의 처리 이력 삭제 `{version, reason}`(사유 1~500자). 시스템 관리자, 재확인 필요. `version`은 상세 응답의 값 |
 | GET·PUT `/settings` | 정책. `autoDeleteEnabled`(기본 `true`), `retentionDays`(기본 `90`, 1~3650) 포함. PUT은 모든 필드가 필요하다 |
 | GET `/audit-logs?actor=&target=&from=&to=&cursor=` | 감사 로그 |
 | GET `/system/status` | 용량, 서버 버전, 백업 상태, 마스터 키 상태 |
@@ -354,8 +352,9 @@ user    = { id, loginId, name, departmentId }
 
 승인 API의 세부 규칙:
 
-- [6단계] 스킬 대기 목록·승인·반려는 시스템 관리자와 스킬 관리자만 호출한다. 상태와 전이 규칙은 [content-sharing.md](content-sharing.md) 3장.
-- 처리 이력은 역할에 허용된 대상만 반환한다. `targetType`을 생략하면 허용된 대상만 합쳐 반환하고, 허용되지 않은 대상을 지정하면 403이다. 지금은 대상이 사용자뿐이므로 스킬 관리자는 403이다.
+- 스킬 대기 목록·승인·반려는 시스템 관리자와 스킬 관리자만 호출한다. 상태와 전이 규칙은 [content-sharing.md](content-sharing.md) 3장.
+- 처리 이력은 역할에 허용된 대상만 반환한다. `targetType`을 생략하면 허용된 대상만 합쳐 반환하고, 허용되지 않은 대상을 지정하면 403이다.
+- 목록의 `action` 필터는 관리자 처리만 받는다. 가입 신청·재신청, 요청 취소, 게시자 삭제는 상세 흐름에만 나온다.
 - `from`·`to`는 저장 형식과 같은 `YYYY-MM-DDTHH:MM:SSZ`만 받는다.
 - `approvals/summary`는 콘솔이 주기적으로(기본 60초) 조회하므로 **유휴 만료를 연장하지 않는다.**
 
@@ -375,7 +374,7 @@ user    = { id, loginId, name, departmentId }
 | 테이블 | 주요 컬럼 |
 |---|---|
 | `users` | id, login_id(유일), password_hash, name, department_id, purpose, extra, status, version, must_change_password, temp_password_expires_at, failed_count, locked_until, approved_by, approved_at, last_login_at, created_at, deleted_at |
-| `user_status_history` | user_id, from, to, reason, actor_id, at (추가만 가능. 6단계의 보존 기간 삭제와 이력 삭제만 예외) |
+| `user_status_history` | user_id, from, to, reason, actor_id, at (추가만 가능. 보존 기간 삭제와 이력 삭제만 예외) |
 | `user_consents` | user_id, terms_version, agreed_at |
 | `departments` | id, name, active |
 | `admin_roles` | user_id, role, granted_by, granted_at |
@@ -401,7 +400,7 @@ user    = { id, loginId, name, departmentId }
 | 토큰 탈취 | 액세스 10분, refresh 회전, 재사용 감지 시 해당 family 폐기. 저장은 해시만 |
 | 감사 로그의 비밀 노출 | 비밀번호·토큰·임시 비밀번호는 기록 금지 |
 | 서버 위장 | TLS 인증서 검증, 허가증 공개키 사전 배포 |
-| 장기 보관 | 반려·미처리 신청과 반려·취소된 스킬 버전[6단계]은 기본 90일 뒤 삭제(설정에서 끄거나 기간 변경, 9장) |
+| 장기 보관 | 반려·미처리 신청과 반려·취소된 스킬 버전은 기본 90일 뒤 삭제(설정에서 끄거나 기간 변경, 9장) |
 
 ## 12. 인수 기준
 

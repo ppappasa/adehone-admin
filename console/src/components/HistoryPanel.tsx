@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { RefreshCw, Search } from "lucide-react";
+import { Lock, RefreshCw, Search } from "lucide-react";
 import {
   ApiClientError,
   type AdminApiClient,
   type ApiApprovalAction,
+  type ApiApprovalTargetType,
   type ApprovalHistoryDetailResponse,
   type ApprovalHistoryItemDto,
 } from "../lib/api-client";
@@ -12,27 +13,42 @@ import { localDayBoundary } from "../lib/datetime";
 import { approvalActionLabel, getMessages, type ConsoleLanguage } from "../lib/i18n";
 import { isImeComposing } from "../lib/ime";
 import { ActionConfirmModal } from "./ActionConfirmModal";
+import { MUTED_CHIP } from "./chips";
 import { DecisionTimeline } from "./DecisionTimeline";
 import { ResizableSplit } from "./ResizableSplit";
-import { ApprovalActionInline, UserStatusInline } from "./StatusIndicator";
+import {
+  ApprovalActionInline,
+  SkillVersionStatusInline,
+  UserStatusInline,
+} from "./StatusIndicator";
 import { Timestamp } from "./Timestamp";
 
 export interface HistoryPanelProps {
   api: AdminApiClient;
   lang?: ConsoleLanguage;
+  /** Target types the signed-in roles may read. */
+  targets: ApiApprovalTargetType[];
   /** Offered only to roles that may manage user accounts. */
   onOpenUser?: (userId: string) => void;
+  /** Offered only to roles that may manage skills. */
+  onOpenSkill?: (skillId: string) => void;
   /** Present only for system administrators; the ID of the signed-in administrator. */
   deletableBy?: string;
   onNotice: (message: string | null) => void;
   onError: (message: string | null) => void;
 }
 
-const DECISIONS: ApiApprovalAction[] = [
+const DECISIONS: Record<ApiApprovalTargetType, ApiApprovalAction[]> = {
+  user: ["APPROVED", "REJECTED", "REVOKED", "REINSTATED", "DELETED"],
+  skill: ["APPROVED", "REJECTED", "BLOCKED", "UNBLOCKED", "DELETED"],
+};
+const ALL_DECISIONS: ApiApprovalAction[] = [
   "APPROVED",
   "REJECTED",
   "REVOKED",
   "REINSTATED",
+  "BLOCKED",
+  "UNBLOCKED",
   "DELETED",
 ];
 
@@ -42,18 +58,21 @@ const INPUT =
 export function HistoryPanel({
   api,
   lang = "ko",
+  targets,
   onOpenUser,
+  onOpenSkill,
   deletableBy,
   onNotice,
   onError,
 }: HistoryPanelProps) {
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<{
+    targetType: ApiApprovalTargetType | "";
     action: ApiApprovalAction | "";
     q: string;
     from: string;
     to: string;
-  }>({ action: "", q: "", from: "", to: "" });
+  }>({ targetType: "", action: "", q: "", from: "", to: "" });
   const [items, setItems] = useState<ApprovalHistoryItemDto[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [selected, setSelected] = useState<ApprovalHistoryItemDto | null>(null);
@@ -72,6 +91,7 @@ export function HistoryPanel({
       const seq = ++listSeq.current;
       try {
         const res = await api.listApprovalHistory({
+          targetType: filters.targetType || undefined,
           action: filters.action || undefined,
           q: filters.q || undefined,
           from: localDayBoundary(filters.from, "start"),
@@ -123,11 +143,20 @@ export function HistoryPanel({
   }
 
   const displayName = (target: ApprovalHistoryDetailResponse) =>
-    target.loginId ?? t.history.deletedAccount;
+    (target.targetType === "skill" ? target.name : target.user?.loginId) ??
+    t.history.deletedAccount;
 
   function deleteDescription(target: ApprovalHistoryDetailResponse) {
+    if (target.skill) {
+      const approved = target.skill.versions.some(
+        (v) => v.status === "ACTIVE" || v.status === "BLOCKED"
+      );
+      return approved
+        ? t.history.deleteSkillHistoryDesc(displayName(target))
+        : t.history.deleteSkillDesc(displayName(target));
+    }
     if (target.targetDeleted) return t.history.deleteDeletedDesc;
-    return target.userStatus === "REJECTED"
+    return target.user?.status === "REJECTED"
       ? t.history.deleteSignupDesc(displayName(target))
       : t.history.deleteHistoryDesc(displayName(target));
   }
@@ -170,14 +199,134 @@ export function HistoryPanel({
 
   const actorName = (actorLoginId: string | undefined | null) =>
     actorLoginId ?? t.history.deletedAccount;
-  const targetName = (item: ApprovalHistoryItemDto) =>
-    item.targetDeleted ? t.history.deletedAccount : (item.targetLoginId ?? item.targetId);
 
   function deleteBlocker(target: ApprovalHistoryDetailResponse): string | null {
-    if (target.userStatus === "PENDING") return t.history.deleteBlockedPending;
-    if (target.targetId === deletableBy) return t.history.deleteBlockedSelf;
+    const pending =
+      target.user?.status === "PENDING" ||
+      target.skill?.versions.some((v) => v.status === "PENDING");
+    if (pending) return t.history.deleteBlockedPending;
+    if (target.targetType === "user" && target.targetId === deletableBy) {
+      return t.history.deleteBlockedSelf;
+    }
     return null;
   }
+
+  const shownTarget = filters.targetType || (targets.length === 1 ? targets[0] : "");
+  const actions = shownTarget ? DECISIONS[shownTarget] : ALL_DECISIONS;
+
+  function targetCell(item: ApprovalHistoryItemDto) {
+    if (item.targetType === "skill") {
+      return (
+        <span className="inline-flex items-center gap-2">
+          <Lock
+            className="h-3.5 w-3.5 shrink-0 text-[var(--status-info)]"
+            strokeWidth={2.1}
+            aria-hidden="true"
+          />
+          <span className="font-mono text-[12px] text-[var(--text-primary)]">
+            {item.targetName}
+          </span>
+          {item.targetDeleted && <span className={MUTED_CHIP}>{t.skills.deletedBadge}</span>}
+          {item.publisherLoginId && (
+            <span className="text-[11.5px] text-[var(--text-muted)]">
+              {t.history.publisherPrefix(item.publisherLoginId)}
+            </span>
+          )}
+        </span>
+      );
+    }
+    return (
+      <>
+        <span
+          className={
+            item.targetDeleted
+              ? "text-[var(--text-muted)]"
+              : "font-mono text-[12px] text-[var(--text-primary)]"
+          }
+        >
+          {item.targetDeleted ? t.history.deletedAccount : (item.targetLoginId ?? item.targetId)}
+        </span>
+        {item.targetName && (
+          <span className="ml-2 text-[var(--text-secondary)]">{item.targetName}</span>
+        )}
+      </>
+    );
+  }
+
+  function inspectorHeader(target: ApprovalHistoryDetailResponse, item: ApprovalHistoryItemDto) {
+    const title = (text: string | null | undefined) => (
+      <h2 className="mt-1.5 break-words text-[15.5px] font-bold tracking-[-0.015em] text-[var(--text-primary)]">
+        {text}
+      </h2>
+    );
+    const facts =
+      "grid grid-cols-[88px_minmax(0,1fr)] gap-y-1.5 border-y border-[var(--border-default)] py-3 text-[12px]";
+    const label = "text-[var(--text-muted)]";
+    const mono = "break-all font-mono text-[var(--text-primary)]";
+    if (target.skill) {
+      const versionId = item.versionId ?? target.skill.versions[0]?.versionId;
+      const version = target.skill.versions.find((v) => v.versionId === versionId);
+      return (
+        <>
+          <div>
+            {target.targetDeleted ? (
+              <span className="font-medium text-[var(--text-muted)]">{t.history.skillDeleted}</span>
+            ) : (
+              version && <SkillVersionStatusInline status={version.status} lang={lang} />
+            )}
+            {title(target.name)}
+          </div>
+          <dl className={facts}>
+            <dt className={label}>{t.history.versionLabel}</dt>
+            <dd className={mono}>{versionId ?? "-"}</dd>
+            <dt className={label}>{t.history.publisherLabel}</dt>
+            <dd className={mono}>{item.publisherLoginId ?? "-"}</dd>
+            <dt className={label}>{t.skills.ownerLabel}</dt>
+            <dd className={mono}>{target.skill.ownerLoginId ?? t.history.deletedAccount}</dd>
+            <dt className={label}>{t.history.departmentLabel}</dt>
+            <dd className="text-[var(--text-secondary)]">{target.skill.departmentName ?? "-"}</dd>
+          </dl>
+        </>
+      );
+    }
+    return (
+      <>
+        <div>
+          {target.user && <UserStatusInline status={target.user.status} lang={lang} />}
+          {title(target.targetDeleted ? t.history.deletedAccount : target.name)}
+        </div>
+        {!target.targetDeleted && (
+          <dl className={facts}>
+            <dt className={label}>{t.history.loginIdLabel}</dt>
+            <dd className={mono}>{target.user?.loginId}</dd>
+            <dt className={label}>{t.history.departmentLabel}</dt>
+            <dd className="text-[var(--text-secondary)]">{target.user?.departmentName ?? "-"}</dd>
+          </dl>
+        )}
+      </>
+    );
+  }
+
+  function openTarget(target: ApprovalHistoryDetailResponse) {
+    const open = target.targetType === "skill" ? onOpenSkill : onOpenUser;
+    if (!open || target.targetDeleted) return null;
+    return (
+      <button
+        type="button"
+        onClick={() => open(target.targetId)}
+        className="w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3.5 py-2 text-[12.5px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
+      >
+        {target.targetType === "skill" ? t.history.openSkill : t.history.openUser}
+      </button>
+    );
+  }
+
+  const chip = (active: boolean) =>
+    `rounded-[var(--radius-sm)] border px-2.5 py-1 text-[12px] ${
+      active
+        ? "border-[var(--border-strong)] bg-[var(--surface-hover)] font-semibold text-[var(--text-primary)]"
+        : "border-[var(--border-default)] bg-[var(--surface-sheet)] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
+    }`;
 
   return (
     <section className="flex min-h-0 flex-1 flex-col">
@@ -249,29 +398,50 @@ export function HistoryPanel({
             />
           </label>
         </div>
+        {targets.length > 1 && (
+          <div
+            role="group"
+            aria-label={t.history.targetFilterAria}
+            className="flex flex-wrap items-center gap-1.5"
+          >
+            {(["", ...targets] as const).map((target) => (
+              <button
+                key={target || "ALL"}
+                type="button"
+                aria-pressed={filters.targetType === target}
+                onClick={() => {
+                  // A decision that the chosen target type never has would empty the list.
+                  const keep =
+                    !target || !filters.action || DECISIONS[target].includes(filters.action);
+                  applyFilters({ targetType: target, action: keep ? filters.action : "" });
+                }}
+                className={chip(filters.targetType === target)}
+              >
+                {target === "user"
+                  ? t.history.targetUsers
+                  : target === "skill"
+                    ? t.history.targetSkills
+                    : t.history.allTargets}
+              </button>
+            ))}
+          </div>
+        )}
         <div
           role="group"
           aria-label={t.history.actionFilterAria}
           className="flex flex-wrap items-center gap-1.5"
         >
-          {(["", ...DECISIONS] as const).map((action) => {
-            const active = filters.action === action;
-            return (
-              <button
-                key={action || "ALL"}
-                type="button"
-                aria-pressed={active}
-                onClick={() => applyFilters({ action })}
-                className={`rounded-[var(--radius-sm)] border px-2.5 py-1 text-[12px] ${
-                  active
-                    ? "border-[var(--border-strong)] bg-[var(--surface-hover)] font-semibold text-[var(--text-primary)]"
-                    : "border-[var(--border-default)] bg-[var(--surface-sheet)] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
-                }`}
-              >
-                {action ? approvalActionLabel(action, lang) : t.history.allActions}
-              </button>
-            );
-          })}
+          {(["", ...actions] as const).map((action) => (
+            <button
+              key={action || "ALL"}
+              type="button"
+              aria-pressed={filters.action === action}
+              onClick={() => applyFilters({ action })}
+              className={chip(filters.action === action)}
+            >
+              {action ? approvalActionLabel(action, lang) : t.history.allActions}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -317,24 +487,13 @@ export function HistoryPanel({
                         <Timestamp value={item.createdAt} />
                       </td>
                       <td className="px-4 py-2.5">
-                        <ApprovalActionInline action={item.action} lang={lang} />
+                        <ApprovalActionInline
+                          action={item.action}
+                          targetType={item.targetType}
+                          lang={lang}
+                        />
                       </td>
-                      <td className="whitespace-nowrap px-4 py-2.5">
-                        <span
-                          className={
-                            item.targetDeleted
-                              ? "text-[var(--text-muted)]"
-                              : "font-mono text-[12px] text-[var(--text-primary)]"
-                          }
-                        >
-                          {targetName(item)}
-                        </span>
-                        {item.targetName && (
-                          <span className="ml-2 text-[var(--text-secondary)]">
-                            {item.targetName}
-                          </span>
-                        )}
-                      </td>
+                      <td className="whitespace-nowrap px-4 py-2.5">{targetCell(item)}</td>
                       <td className="px-4 py-2.5 font-mono text-[12px] text-[var(--text-secondary)]">
                         {actorName(item.actorLoginId)}
                       </td>
@@ -367,42 +526,23 @@ export function HistoryPanel({
               </div>
             ) : (
               <div className="space-y-4">
-                <div>
-                  <UserStatusInline status={detail.userStatus} lang={lang} />
-                  <h2 className="mt-1.5 text-[15.5px] font-bold tracking-[-0.015em] text-[var(--text-primary)]">
-                    {detail.targetDeleted ? t.history.deletedAccount : detail.name}
-                  </h2>
-                </div>
-
-                {!detail.targetDeleted && (
-                  <dl className="grid grid-cols-[88px_minmax(0,1fr)] gap-y-1.5 border-y border-[var(--border-default)] py-3 text-[12px]">
-                    <dt className="text-[var(--text-muted)]">{t.history.loginIdLabel}</dt>
-                    <dd className="break-all font-mono text-[var(--text-primary)]">
-                      {detail.loginId}
-                    </dd>
-                    <dt className="text-[var(--text-muted)]">{t.history.departmentLabel}</dt>
-                    <dd className="text-[var(--text-secondary)]">{detail.departmentName ?? "-"}</dd>
-                  </dl>
-                )}
+                {inspectorHeader(detail, selected)}
 
                 <div>
                   <div className="text-[11.5px] font-semibold text-[var(--text-muted)]">
                     {t.history.timelineTitle}
                   </div>
                   <div className="mt-2">
-                    <DecisionTimeline entries={detail.entries} currentId={selected.id} lang={lang} />
+                    <DecisionTimeline
+                      entries={detail.entries}
+                      currentId={selected.id}
+                      targetType={detail.targetType}
+                      lang={lang}
+                    />
                   </div>
                 </div>
 
-                {onOpenUser && !detail.targetDeleted && (
-                  <button
-                    type="button"
-                    onClick={() => onOpenUser(detail.targetId)}
-                    className="w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3.5 py-2 text-[12.5px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
-                  >
-                    {t.history.openUser}
-                  </button>
-                )}
+                {openTarget(detail)}
 
                 {deletableBy !== undefined && (
                   <div className="border-t border-[var(--border-default)] pt-4">

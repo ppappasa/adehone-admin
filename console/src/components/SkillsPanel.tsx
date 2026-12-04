@@ -1,13 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  CheckCircle2,
-  Eye,
-  OctagonAlert,
-  RefreshCw,
-  Search,
-  Terminal,
-  X,
-} from "lucide-react";
+import { Clock, Eye, OctagonAlert, RefreshCw, Search, Terminal } from "lucide-react";
 import type {
   AdminApiClient,
   AdminSkillDetailResponse,
@@ -27,14 +19,18 @@ import {
 } from "../lib/i18n";
 import { isImeComposing } from "../lib/ime";
 import { ActionConfirmModal } from "./ActionConfirmModal";
+import { DANGER_CHIP, MUTED_CHIP, WARN_CHIP } from "./chips";
+import { PlaintextViewer } from "./PlaintextViewer";
 import { ResizableSplit } from "./ResizableSplit";
 import { ShareTable } from "./ShareTable";
-import { SkillBundleIcon } from "./StatusIndicator";
+import { SkillBundleIcon, SkillVersionStatusInline } from "./StatusIndicator";
 import { Timestamp } from "./Timestamp";
 
 export interface SkillsPanelProps {
   api: AdminApiClient;
   lang?: ConsoleLanguage;
+  /** A skill to show on arrival, for links from other screens. */
+  initialSkillId?: string;
   onNotice: (message: string | null) => void;
   onError: (message: string | null) => void;
 }
@@ -50,14 +46,6 @@ const OUTLINE_BUTTON =
   "rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-2.5 py-1 text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] disabled:opacity-40";
 const DANGER_BUTTON =
   "rounded-[var(--radius-sm)] border border-[var(--status-danger)] bg-[var(--status-danger-soft)] px-2.5 py-1 text-[12px] font-semibold text-[var(--status-danger)] disabled:opacity-40";
-const MUTED_CHIP =
-  "inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--surface-subtle)] px-1.5 py-0.5 text-[11px] text-[var(--text-secondary)]";
-const WARN_CHIP =
-  "inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--status-warn)] bg-[var(--status-warn-soft)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--status-warn)]";
-const DANGER_CHIP =
-  "inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--status-danger)] bg-[var(--status-danger-soft)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--status-danger)]";
-const OK_CHIP =
-  "inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--status-ok)] bg-[var(--status-ok-soft)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--status-ok)]";
 
 function modalCopy(action: SkillAction, t: ConsoleMessages) {
   const name = action.skill.name;
@@ -102,6 +90,7 @@ function modalCopy(action: SkillAction, t: ConsoleMessages) {
 export function SkillsPanel({
   api,
   lang = "ko",
+  initialSkillId,
   onNotice,
   onError,
 }: SkillsPanelProps) {
@@ -146,6 +135,11 @@ export function SkillsPanel({
   useEffect(() => {
     void loadList();
   }, [loadList]);
+
+  useEffect(() => {
+    if (initialSkillId) void loadDetail(initialSkillId);
+    // Only the arrival matters; later reloads follow the selection on screen.
+  }, [initialSkillId]);
 
   function closeFile() {
     fileSeq.current += 1;
@@ -258,7 +252,9 @@ export function SkillsPanel({
   }
 
   const live = detail?.skill.status === "ACTIVE";
-  const activeSkillsCount = skills.filter((s) => s.status === "ACTIVE").length;
+  const activeSkillsCount = skills.filter(
+    (s) => s.status === "ACTIVE" && s.approvedVersionCount > 0
+  ).length;
   const totalVersionCount = skills.reduce((sum, s) => sum + s.versionCount, 0);
   const blockedVersionTotal = skills.reduce((sum, s) => sum + s.blockedVersionCount, 0);
 
@@ -414,6 +410,15 @@ export function SkillsPanel({
                           {s.status === "DELETED" && (
                             <span className={MUTED_CHIP}>{t.skills.deletedBadge}</span>
                           )}
+                          {s.status === "ACTIVE" && s.approvedVersionCount === 0 && (
+                            <span className={MUTED_CHIP}>{t.skills.unapprovedChip}</span>
+                          )}
+                          {s.pendingVersionCount > 0 && (
+                            <span className={WARN_CHIP}>
+                              <Clock className="h-3 w-3" strokeWidth={2.1} aria-hidden="true" />
+                              <span>{t.skills.pendingChip}</span>
+                            </span>
+                          )}
                         </div>
                       </td>
                       <td className="px-4 py-2.5 font-mono text-[12px] text-[var(--text-secondary)]">
@@ -541,24 +546,15 @@ export function SkillsPanel({
                           <h3 className="break-all font-mono text-[12.5px] font-semibold text-[var(--text-primary)]">
                             {v.id}
                           </h3>
-                          <span className={v.status === "BLOCKED" ? DANGER_CHIP : OK_CHIP}>
-                            {v.status === "BLOCKED" ? (
-                              <OctagonAlert className="h-3 w-3" strokeWidth={2.1} aria-hidden="true" />
-                            ) : (
-                              <CheckCircle2 className="h-3 w-3" strokeWidth={2.1} aria-hidden="true" />
-                            )}
-                            <span>
-                              {v.status === "BLOCKED"
-                                ? t.skills.versionBlocked
-                                : t.skills.versionActive}
-                            </span>
+                          <span className="text-[11.5px]">
+                            <SkillVersionStatusInline status={v.status} lang={lang} />
                           </span>
                         </div>
                         <p className="tabular-nums mt-0.5 text-[11.5px] text-[var(--text-muted)]">
                           <Timestamp value={v.createdAt} />
                         </p>
                       </div>
-                      {live && (
+                      {live && (v.status === "ACTIVE" || v.status === "BLOCKED") && (
                         <button
                           type="button"
                           disabled={busy}
@@ -577,6 +573,18 @@ export function SkillsPanel({
                         </button>
                       )}
                     </div>
+
+                    {live && v.status === "PENDING" && (
+                      <p className="mt-2 text-[12px] text-[var(--text-muted)]">
+                        {t.skills.pendingNotice}
+                      </p>
+                    )}
+
+                    {v.rejectionReason && (
+                      <p className="mt-2.5 whitespace-pre-wrap break-words rounded-[var(--radius-sm)] bg-[var(--status-danger-soft)] px-2.5 py-1.5 text-[12px] text-[var(--status-danger)]">
+                        {t.skills.rejectionReasonPrefix(v.rejectionReason)}
+                      </p>
+                    )}
 
                     {v.blockReason && (
                       <p className="mt-2.5 rounded-[var(--radius-sm)] bg-[var(--status-danger-soft)] px-2.5 py-1.5 whitespace-pre-wrap text-[12px] text-[var(--status-danger)]">
@@ -640,46 +648,7 @@ export function SkillsPanel({
                     ))}
 
                     {file?.versionId === v.id && (
-                      <div className="mt-3 overflow-hidden rounded-[var(--radius-md)] border border-[var(--monolith-border)] bg-[var(--monolith-bg)] text-[var(--monolith-text)]">
-                        <div className="flex items-start justify-between gap-2 border-b border-[var(--monolith-border)] px-3 py-2">
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 font-mono text-[12px] font-semibold">
-                              <Terminal
-                                className="h-3.5 w-3.5 shrink-0 text-[var(--status-warn)]"
-                                strokeWidth={2.1}
-                                aria-hidden="true"
-                              />
-                              <span className="break-all">
-                                {file.data.skillName}/{file.data.path}
-                              </span>
-                            </div>
-                            <div className="mt-0.5 flex flex-wrap gap-x-3 text-[11px] text-[var(--monolith-muted)]">
-                              <span className="break-all font-mono">SHA-256 {file.data.sha256}</span>
-                              <span>{t.skills.fileViewAuditNotice}</span>
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={closeFile}
-                            aria-label={t.skills.closeFileAria}
-                            className="rounded-[var(--radius-sm)] p-1 text-[var(--monolith-muted)] hover:text-[var(--monolith-text)]"
-                          >
-                            <X className="h-4 w-4" aria-hidden="true" />
-                          </button>
-                        </div>
-                        {typeof file.data.content === "string" ? (
-                          <pre
-                            data-testid="skill-file-content"
-                            className="max-h-96 overflow-auto p-3 font-mono text-[12px] leading-relaxed text-[var(--monolith-text)]"
-                          >
-                            {file.data.content}
-                          </pre>
-                        ) : (
-                          <p className="p-3 text-[12px] text-[var(--monolith-muted)]">
-                            {t.skills.binaryHidden}
-                          </p>
-                        )}
-                      </div>
+                      <PlaintextViewer file={file.data} lang={lang} onClose={closeFile} />
                     )}
                   </article>
                 ))}

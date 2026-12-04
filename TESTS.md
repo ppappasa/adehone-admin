@@ -2,7 +2,7 @@
 
 > This registry answers: What tests exist? Which rules require protection? Where is the evidence?
 > Aggregate assets by module or workflow rather than mirroring every test function. Test code is executable truth; this document stores only indexes, assessments, and evidence.
-> Status: **Stage 5 in progress, Stage 6 partly implemented** (approval inbox menu, user pending count, user decision history with deletion, signup retention). Stage 0–4 + embedded console, `backup` / `verify-backup` / `restore` CLI, installer and container files. Installer, systemd unit and container image are written but have not been run on a Linux host yet; see §5 and §6.
+> Status: **Stage 5 in progress, Stage 6 implemented** (approval inbox, skill share approval, decision history with deletion, retention). Stage 0–4 + embedded console, `backup` / `verify-backup` / `restore` CLI, installer and container files. Installer, systemd unit and container image are written but have not been run on a Linux host yet; see §5 and §6.
 
 ## 1. Test Entry Points
 
@@ -43,14 +43,17 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Stage 6: Console inbox navigation, pending badge, decision history screen | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/ApprovalInbox.test.tsx` | required |
 | Stage 6: Retention settings, automatic signup cleanup, manual history deletion | integration, contract, E2E | rule protection, specialized protection | Provider contract tests, Default server tests | SQLite tempdir | `tests/contract/tests/stage6_retention.rs`, `server/crates/api/tests/e2e.rs` | required |
 | Stage 6: Console retention settings and history deletion | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/Retention.test.tsx` | required |
+| Stage 6: Skill share approval, skill history, skill retention and deletion | integration, contract | rule protection, critical path, specialized protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage6_skill_approval.rs` | required |
+| Stage 6: Upgrade of an installation that already holds skills | integration | critical path, regression protection | Default server tests | SQLite tempdir | `server/crates/storage/tests/upgrade_skill_approval.rs` | required |
+| Stage 6: Console skill approval queue and skill history | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillReview.test.tsx` | required |
 | Stage 5: `install.sh`, systemd unit, `Dockerfile` | smoke | critical path | none automated | Linux host with systemd; Docker | `TODO: clean-host rehearsal` | missing |
 
 ## 3. Cross-Boundary Contract Evidence
 
 | Interface or message boundary | Single contract source | Contract validation | Consumer evidence | Provider evidence | Integration evidence | Assessment |
 |---|---|---|---|---|---|---|
-| Linked-edition HTTP API (`/v1/adehone/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `tests/contract/` test client (`cargo test -p adehone-contract-tests`, exit 0, 20 passed) | `tests/contract/tests/stage1_user_approval.rs` + `stage2_skill_sharing.rs` + `stage3_skill_governance.rs` + `stage4_artifacts.rs` + `contract_suite.rs` (exit 0) | Stage 1–4 full flows covered | in progress |
-| Admin console HTTP API (`/admin/api/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `npm --prefix console run generate:api-types && typecheck && test` (exit 0, 36 passed, 2026-12-03) | `stage1_user_approval.rs` + `stage3_skill_governance.rs` + `stage6_approval_inbox.rs` + `stage6_retention.rs` + `list_pagination.rs` (exit 0) | Stage 1, Stage 3 skill/link, and Stage 6 summary/history endpoints covered | covered |
+| Linked-edition HTTP API (`/v1/adehone/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `tests/contract/` test client (`cargo test -p adehone-contract-tests`, exit 0, 39 passed, 2026-12-03) | `tests/contract/tests/stage1_user_approval.rs` + `stage2_skill_sharing.rs` + `stage3_skill_governance.rs` + `stage4_artifacts.rs` + `contract_suite.rs` (exit 0) | Stage 1–4 full flows covered | in progress |
+| Admin console HTTP API (`/admin/api/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `npm --prefix console run generate:api-types && typecheck && test` (exit 0, 46 passed, 2026-12-03) | `stage1_user_approval.rs` + `stage3_skill_governance.rs` + `stage6_approval_inbox.rs` + `stage6_retention.rs` + `stage6_skill_approval.rs` + `list_pagination.rs` (exit 0) | Stage 1, Stage 3 skill/link, and Stage 6 summary/queue/decision/history endpoints covered | covered |
 | Orca skill bundle v1 archive contract | `contract/fixtures/skill-package/expected.json` (`contract/generate-fixtures.mjs`) | `node contract/generate-fixtures.mjs` (exit 0, 13 fixtures) | Node.js fixture generator + Rust test client builder | `cargo test -p adehone-skill-package` (exit 0, 33 passed) | `stage2_skill_sharing.rs` live upload-finalize E2E (exit 0) | covered |
 
 ## 4. Required Test Points
@@ -240,7 +243,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: critical path, rule protection
 - Source: `docs/architecture.md` §9 Stage 2, `docs/content-sharing.md` §3–§4
 - Representative input: Reserve upload (`Idempotency-Key`), upload zip-bomb & mismatched reservation IDs & valid bundle, finalize (`Idempotency-Key`); retry with same key + same body vs different body; inspect server blob storage directory; test non-owner new-version attempt
-- Observable expectation: Same key + same body replays identical response; same key + different body returns `409`; stored blob is non-plaintext ciphertext; temporary upload blob is removed after finalize; `packageId`/`versionId`/`bundleName` mismatch and zip-bomb are rejected (`400`); non-owner rejected (`403`)
+- Observable expectation: Same key + same body replays identical response; same key + different body returns `409`; stored blob is non-plaintext ciphertext; temporary upload blob is removed after finalize; the finalized version is `PENDING`; `packageId`/`versionId`/`bundleName` mismatch and zip-bomb are rejected (`400`); a non-owner gets `404` before approval and `403` after
 - Level: integration, contract
 - Execution group: Provider contract tests
 - Boundary: Real upload/finalize handlers, `skill-package`, `crypto`, SQLite, and tempdir blob store
@@ -254,7 +257,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - State: covered
 - Purpose: rule protection, critical path
 - Source: `docs/architecture.md` §9 Stage 2–3, `docs/content-sharing.md` §3–§4
-- Representative input: Request ciphertext + HPKE key as `ACTIVE` User B, decrypt and assert byte-for-byte parity; verify User A cannot open User B's sealed key; verify `audit_logs` records `skill.publish` & `skill.key_issue`; block version through the admin API (`403`), unblock, stale `version`, repeated block, revoke User B (`401`), test authenticated share link creation/resolve/revoke and unauthenticated `401` denial, delete skill
+- Representative input: Approve the published version; request ciphertext + HPKE key as `ACTIVE` User B, decrypt and assert byte-for-byte parity; verify User A cannot open User B's sealed key; verify `audit_logs` records `skill.publish` & `skill.key_issue`; block version through the admin API (`403`), unblock, stale `version`, repeated block, revoke User B (`401`), test authenticated share link creation/resolve/revoke and unauthenticated `401` denial, delete skill
 - Observable expectation: Key delivery succeeds only for `ACTIVE` user + non-revoked device + non-blocked version and writes `audit_logs`; blocked version and revoked user/link are denied immediately; block/unblock require the current `version` (block also a reason) and are audited
 - Level: integration, contract
 - Execution group: Provider contract tests
@@ -526,7 +529,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: rule protection, specialized protection
 - Source: `docs/user-approval.md` §9
 - Representative input: 60 pending accounts (more than one list page); SystemAdmin, UserAdmin, SkillAdmin, Auditor, anonymous; poll just before the 30-minute idle limit and again after it
-- Observable expectation: Exact count for roles that decide signups, an empty object for others, `401` anonymously; polling never slides the idle timeout while an ordinary request still does
+- Observable expectation: Exact count for roles that decide signups, only `pendingSkills` for SkillAdmin, an empty object for Auditor, `401` anonymously; polling never slides the idle timeout while an ordinary request still does
 - Level: integration, contract
 - Execution group: Provider contract tests
 - Boundary: Real handlers, cookie extractor, manual clock, SQLite tempdir
@@ -541,7 +544,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: rule protection, critical path
 - Source: `docs/user-approval.md` §9, `docs/adr/0007-skill-share-approval-and-scope.md`
 - Representative input: Reject, resubmit, approve, revoke, reinstate, and an undecided signup; action, text, and date filters; invalid filters and cursor; each admin role; 121 decisions with shared timestamps
-- Observable expectation: Only administrator decisions, newest first; filters apply; invalid input is `400`; SystemAdmin, UserAdmin, and Auditor read, SkillAdmin is `403`; pages visit every row once
+- Observable expectation: Only administrator decisions, newest first; filters apply; invalid input is `400`; SystemAdmin, UserAdmin, and Auditor read, SkillAdmin sees no user rows and is `403` for `targetType=user`; pages visit every row once
 - Level: integration, contract
 - Execution group: Provider contract tests
 - Boundary: Real handlers over HTTP on SQLite tempdir
@@ -670,6 +673,156 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `npm --prefix console test`
 - Evidence: Exit 0 — 36 passed across the console suite (2026-12-03)
 
+### TEST-APR-004 — Unapproved Skill Versions Are Unreachable
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: `docs/content-sharing.md` §3 (criterion 1), ADR-0007
+- Representative input: Pending version requested by another user through catalog, detail, content, key, share, new-version, withdraw and delete; the owner's own requests; an administrator on the app API; console plaintext view
+- Observable expectation: Others get `404` everywhere; the owner sees the state but gets `403 version_not_approved` and `409 skill_not_approved`; no key is issued; the console view is audited
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
+- Test file: `tests/contract/tests/stage6_skill_approval.rs`
+- Test node: `test_apr_004_unapproved_version_is_unreachable`
+- Command: `cargo test -p adehone-contract-tests --test stage6_skill_approval`
+- Evidence: Exit 0 — passed (2026-12-03)
+
+### TEST-APR-005 — Skill Decisions and Request Lifecycle
+
+- State: covered
+- Purpose: critical path, rule protection
+- Source: `docs/content-sharing.md` §3 (criteria 2, 3, 5, 6)
+- Representative input: Approve with default and unsupported scope; reject with and without reason; withdraw; second pending request; several pending skills; revoked owner; administrator approving their own request
+- Observable expectation: Approval shares with every approved user; the owner alone reads the rejection reason; one pending version per skill and no per-user cap; earlier approved versions stay usable; self-approval records publisher and approver
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
+- Test file: `tests/contract/tests/stage6_skill_approval.rs`
+- Test node: `test_apr_005_decisions_and_request_lifecycle`
+- Command: `cargo test -p adehone-contract-tests --test stage6_skill_approval`
+- Evidence: Exit 0 — passed (2026-12-03)
+
+### TEST-APR-006 — Concurrent Decisions and Atomic Records
+
+- State: covered
+- Purpose: specialized protection, rule protection
+- Source: `docs/content-sharing.md` §3 (criteria 4, 7)
+- Representative input: Simultaneous approve and reject; audit and history inserts forced to fail during finalize, approve, reject and withdraw
+- Observable expectation: Exactly one decision succeeds; a failed record leaves state, lock values and ciphertext unchanged
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
+- Test file: `tests/contract/tests/stage6_skill_approval.rs`
+- Test node: `test_apr_006_concurrent_decisions_and_atomic_records`
+- Command: `cargo test -p adehone-contract-tests --test stage6_skill_approval`
+- Evidence: Exit 0 — passed (2026-12-03)
+
+### TEST-APR-007 — Skill Queue, Counts, History and Roles
+
+- State: covered
+- Purpose: rule protection, critical path
+- Source: `docs/user-approval.md` §9, `docs/content-sharing.md` §3 (criteria 8, 9)
+- Representative input: 62 pending requests with shared timestamps; block and unblock; SystemAdmin, SkillAdmin, Auditor, UserAdmin, app token; polling at the idle limit
+- Observable expectation: Exact count and every request once across pages; history limited to readable target types; auditors cannot decide; polling does not extend the session
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
+- Test file: `tests/contract/tests/stage6_skill_approval.rs`
+- Test node: `test_apr_007_queue_counts_history_and_roles`
+- Command: `cargo test -p adehone-contract-tests --test stage6_skill_approval`
+- Evidence: Exit 0 — passed (2026-12-03)
+
+### TEST-APR-008 — Deleting or Transferring a Skill With a Pending Request
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/content-sharing.md` §3
+- Representative input: Owner delete, administrator delete, owner change, and account disposal while a request is pending
+- Observable expectation: Deletion withdraws the request and records it; after a transfer the new owner handles the request and history keeps the original publisher
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
+- Test file: `tests/contract/tests/stage6_skill_approval.rs`
+- Test node: `test_apr_008_deletion_and_transfer_of_pending_requests`
+- Command: `cargo test -p adehone-contract-tests --test stage6_skill_approval`
+- Evidence: Exit 0 — passed (2026-12-03)
+
+### TEST-APR-009 — Versions Without History Keep Working
+
+- State: covered
+- Purpose: regression protection
+- Source: `docs/content-sharing.md` §3 (criterion 10)
+- Representative input: An approved, pinned and shared version reduced to the state an upgraded installation holds
+- Observable expectation: Key issue, share resolution and blocking work; no publisher is invented
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
+- Test file: `tests/contract/tests/stage6_skill_approval.rs`
+- Test node: `test_apr_009_versions_without_history_keep_working`
+- Command: `cargo test -p adehone-contract-tests --test stage6_skill_approval`
+- Evidence: Exit 0 — passed (2026-12-03)
+
+### TEST-MIG-001 — Upgrade Keeps Existing Skills and Pinned Shares
+
+- State: covered
+- Purpose: critical path, regression protection
+- Source: `docs/content-sharing.md` §3
+- Representative input: Database migrated to 0004 holding active and blocked versions and a pinned share link, then opened by the current server
+- Observable expectation: Versions, locks, block reason and pin survive; publisher recovered from the upload record; no history; foreign keys and the one-pending constraint hold
+- Level: integration
+- Execution group: Default server tests
+- Boundary: Real sqlx migrator on a SQLite file
+- Test file: `server/crates/storage/tests/upgrade_skill_approval.rs`
+- Test node: `test_mig_001_upgrade_keeps_existing_skills_and_pinned_shares`
+- Command: `cargo test -p adehone-storage`
+- Evidence: Exit 0 — passed (2026-12-03)
+
+### TEST-RET-005 — Automatic Cleanup of Rejected and Withdrawn Skill Versions
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: `docs/user-approval.md` §9, ADR-0008
+- Representative input: Rejected, withdrawn, pending, approved and blocked versions before and after the period; deletion disabled; forced audit failure; open upload reservation
+- Observable expectation: Only expired rejected or withdrawn versions go, with key, ciphertext and history; an emptied skill frees its name and cannot be revived by the old reservation
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
+- Test file: `tests/contract/tests/stage6_skill_approval.rs`
+- Test node: `test_ret_005_expired_skill_requests_are_deleted`
+- Command: `cargo test -p adehone-contract-tests --test stage6_skill_approval`
+- Evidence: Exit 0 — passed (2026-12-03)
+
+### TEST-RET-006 — Manual Skill History Deletion
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: `docs/user-approval.md` §9, ADR-0008
+- Representative input: Lapsed reauthentication; SkillAdmin and Auditor; blank reason; stale version; pending request; unknown skill; forced audit failure; approved and never-approved skills
+- Observable expectation: Guards refuse with the documented codes; approved skills keep approved versions and links; never-approved skills disappear; audit failure deletes nothing
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
+- Test file: `tests/contract/tests/stage6_skill_approval.rs`
+- Test node: `test_ret_006_manual_skill_history_deletion`
+- Command: `cargo test -p adehone-contract-tests --test stage6_skill_approval`
+- Evidence: Exit 0 — passed (2026-12-03)
+
+### TEST-UI-006 — Console Skill Approval and Skill History
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: `docs/design-console.md` §6, §8
+- Representative input: Queue with a newer blocked version; hostile release notes and script; delayed and conflicting decisions; inactive publisher; stale request; skill history as SystemAdmin, SkillAdmin and Auditor
+- Observable expectation: Changes compare with the newest active version; content is inert and fetched on demand; no completion copy before confirmation; reason required to reject; roles see only permitted filters, links and deletion
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: Vitest jsdom with a fake `fetch`. A manual headless Chrome pass against a debug build opened the queue, history, skill list and settings and approved and rejected one request each with no console errors (2026-12-03)
+- Test file: `console/src/SkillReview.test.tsx`
+- Test node: `Skill approval screen`, `Skill decision history`
+- Command: `npm --prefix console test`
+- Evidence: Exit 0 — passed (2026-12-03)
+
 ## 5. Manual Verification Exits
 
 Use only when automation is genuinely unavailable.
@@ -691,7 +844,7 @@ Use only when automation is genuinely unavailable.
 | P1 | `packaging/install.sh`, `adehone-admin.service`, `packaging/Dockerfile` | Written and syntax-checked only; never executed (no Linux/systemd or Docker on the development machine) | Run the clean-host rehearsal in §5 and record the log | missing |
 | P2 | `TEST-UI-001` | Server-side embedding, CSP header and cache headers are tested; only the sign-in, user approval and decision history screens have been loaded in headless Chrome against a debug build (2026-12-03, no console errors), not the packaged binary or the other screens | Open `/console/` from the packaged binary in a browser and confirm no CSP violations in the console log | in progress |
 | P2 | Client IP behind the proxy | `X-Forwarded-For` is not read, so audit logs have no client IP; the packaged nginx example sets the header already | Implement trusted-proxy handling from `docs/architecture.md` §5 | missing |
-| P2 | Background cleanup (GC) | Only rejected and unprocessed signups are cleaned up (`TEST-RET-002`). Expired uploads, idempotency keys, tokens, and unreferenced ciphertext are never removed; backups skip ciphertext already gone only for deleted records | Implement the jobs listed in `docs/architecture.md` §5 | missing |
+| P2 | Background cleanup (GC) | Only rejected and unprocessed signups and rejected or withdrawn skill versions are cleaned up (`TEST-RET-002`, `TEST-RET-005`). Expired uploads, idempotency keys, tokens, and unreferenced ciphertext are never removed; backups skip ciphertext already gone only for deleted records | Implement the jobs listed in `docs/architecture.md` §5 | missing |
 | P2 | Admin console system menu | `docs/architecture.md` §8 lists backup status; `/admin/api/system/status` has none | Record the last backup in the database and expose it through the contract | missing |
 
 ## 7. Maintenance Triggers

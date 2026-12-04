@@ -212,6 +212,18 @@ async fn test_list_001_app_skill_catalog_serves_every_row_once() {
             .execute(&server.db)
             .await
             .unwrap();
+        // The catalog lists skills with an approved version only.
+        sqlx::query(
+            r#"INSERT INTO skill_versions
+               (id, skill_id, bundle_digest, archive_sha256, blob_sha256, compressed_bytes,
+                manifest_json, wrapped_key_json, status, created_at)
+               VALUES (?, ?, 'd', 'a', 'b', 1, '{}', '{}', 'ACTIVE', '2026-11-01T00:00:00Z')"#,
+        )
+        .bind(format!("ver_{id}"))
+        .bind(&id)
+        .execute(&server.db)
+        .await
+        .unwrap();
         expected.insert(id);
     }
 

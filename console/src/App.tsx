@@ -11,6 +11,7 @@ import {
   LogOut,
   OctagonAlert,
   Package,
+  PackageCheck,
   PanelLeftClose,
   PanelLeftOpen,
   RefreshCw,
@@ -30,6 +31,7 @@ import {
   type AdminUserDetailResponse,
   type AdminUserListItemDto,
   type ApiAdminRole,
+  type ApiApprovalTargetType,
   type AuditLogListResponse,
   type DepartmentDto,
 } from "./lib/api-client";
@@ -55,6 +57,7 @@ import { HistoryPanel } from "./components/HistoryPanel";
 import { ResizableSplit } from "./components/ResizableSplit";
 import { RetentionSettings } from "./components/RetentionSettings";
 import { ShareLinksPanel } from "./components/ShareLinksPanel";
+import { SkillReviewPanel } from "./components/SkillReviewPanel";
 import { SkillsPanel } from "./components/SkillsPanel";
 import { Timestamp } from "./components/Timestamp";
 import { ToggleSwitch } from "./components/ToggleSwitch";
@@ -66,6 +69,7 @@ import {
 
 type NavTab =
   | "pending"
+  | "reviews"
   | "history"
   | "users"
   | "departments"
@@ -79,12 +83,15 @@ const USER_ROLES: ApiAdminRole[] = ["SYSTEM_ADMIN", "USER_ADMIN"];
 const SKILL_ROLES: ApiAdminRole[] = ["SYSTEM_ADMIN", "SKILL_ADMIN"];
 const AUDIT_ROLES: ApiAdminRole[] = ["SYSTEM_ADMIN", "AUDITOR"];
 const USER_HISTORY_ROLES: ApiAdminRole[] = ["SYSTEM_ADMIN", "USER_ADMIN", "AUDITOR"];
+const SKILL_HISTORY_ROLES: ApiAdminRole[] = ["SYSTEM_ADMIN", "SKILL_ADMIN", "AUDITOR"];
+const HISTORY_ROLES: ApiAdminRole[] = ["SYSTEM_ADMIN", "USER_ADMIN", "SKILL_ADMIN", "AUDITOR"];
 const SUMMARY_POLL_MS = 60_000;
 
 // Menu visibility only (docs/user-approval.md §9); the server enforces every permission.
 const NAV_ITEMS = [
   { id: "pending", group: "inbox", Icon: UserCheck, roles: USER_ROLES },
-  { id: "history", group: "inbox", Icon: History, roles: USER_HISTORY_ROLES },
+  { id: "reviews", group: "inbox", Icon: PackageCheck, roles: SKILL_ROLES },
+  { id: "history", group: "inbox", Icon: History, roles: HISTORY_ROLES },
   { id: "skills", group: "content", Icon: Package, roles: SKILL_ROLES },
   { id: "shares", group: "content", Icon: Link2, roles: SKILL_ROLES },
   { id: "audit", group: "content", Icon: FileClock, roles: AUDIT_ROLES },
@@ -146,6 +153,9 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
   const [pendingCursor, setPendingCursor] = useState<string | null>(null);
   // Exact server count; the pending list itself is paginated.
   const [pendingCount, setPendingCount] = useState<number | null>(null);
+  const [pendingSkillCount, setPendingSkillCount] = useState<number | null>(null);
+  // The skill to show when another screen links to the skill list.
+  const [linkedSkillId, setLinkedSkillId] = useState<string | undefined>(undefined);
   const summarySeq = useRef(0);
   const [selectedPendingIds, setSelectedPendingIds] = useState<Set<string>>(new Set());
   const [selectedPendingDetail, setSelectedPendingDetail] =
@@ -169,6 +179,12 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
 
   const isSystemAdmin = admin?.roles.includes("SYSTEM_ADMIN") ?? false;
   const canDecideUsers = admin?.roles.some((r) => USER_ROLES.includes(r)) ?? false;
+  const canDecideSkills = admin?.roles.some((r) => SKILL_ROLES.includes(r)) ?? false;
+  const canDecide = canDecideUsers || canDecideSkills;
+  const historyTargets: ApiApprovalTargetType[] = [
+    ...(admin?.roles.some((r) => USER_HISTORY_ROLES.includes(r)) ? (["user"] as const) : []),
+    ...(admin?.roles.some((r) => SKILL_HISTORY_ROLES.includes(r)) ? (["skill"] as const) : []),
+  ];
   const navItems = NAV_ITEMS.filter((item) =>
     item.roles.some((role) => admin?.roles.includes(role))
   );
@@ -251,13 +267,17 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
 
   const refreshSummary = useCallback(async () => {
     const seq = ++summarySeq.current;
-    if (!canDecideUsers) {
+    if (!canDecide) {
       setPendingCount(null);
+      setPendingSkillCount(null);
       return;
     }
     try {
       const res = await api.getApprovalSummary();
-      if (seq === summarySeq.current) setPendingCount(res.pendingUsers ?? null);
+      if (seq === summarySeq.current) {
+        setPendingCount(res.pendingUsers ?? null);
+        setPendingSkillCount(res.pendingSkills ?? null);
+      }
     } catch (e) {
       // Polling does not keep the session alive, so it is also how an idle expiry shows up.
       if (seq === summarySeq.current && e instanceof ApiClientError && e.status === 401) {
@@ -265,14 +285,14 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
       }
       // Other failures leave the last confirmed count; the active screen reports its own errors.
     }
-  }, [api, canDecideUsers]);
+  }, [api, canDecide]);
 
   useEffect(() => {
     void refreshSummary();
   }, [refreshSummary, selectedTab]);
 
   useEffect(() => {
-    if (!canDecideUsers) return;
+    if (!canDecide) return;
     const refresh = () => void refreshSummary();
     const timer = window.setInterval(refresh, SUMMARY_POLL_MS);
     window.addEventListener("focus", refresh);
@@ -280,7 +300,7 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
       window.clearInterval(timer);
       window.removeEventListener("focus", refresh);
     };
-  }, [canDecideUsers, refreshSummary]);
+  }, [canDecide, refreshSummary]);
 
   const loadPending = useCallback(async () => {
     void refreshSummary();
@@ -709,14 +729,22 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
                   {groupItems.map(({ id, Icon }) => {
                     const active = tab === id;
                     const label = t.rail.tabs[id];
-                    const waiting = id === "pending" ? (pendingCount ?? 0) : 0;
+                    const waiting =
+                      id === "pending"
+                        ? (pendingCount ?? 0)
+                        : id === "reviews"
+                          ? (pendingSkillCount ?? 0)
+                          : 0;
                     const description =
                       waiting > 0 ? `${label}, ${t.rail.pendingBadge(waiting)}` : label;
                     return (
                       <button
                         key={id}
                         type="button"
-                        onClick={() => setTab(id)}
+                        onClick={() => {
+                          setLinkedSkillId(undefined);
+                          setTab(id);
+                        }}
                         title={description}
                         aria-label={waiting > 0 ? description : undefined}
                         aria-current={active ? "page" : undefined}
@@ -1140,10 +1168,29 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
             </section>
           )}
 
+          {tab === "reviews" && (
+            <SkillReviewPanel
+              api={api}
+              lang={language}
+              onDecided={() => void refreshSummary()}
+              onNotice={setNotice}
+              onError={setErrorBanner}
+            />
+          )}
+
           {tab === "history" && (
             <HistoryPanel
               api={api}
               lang={language}
+              targets={historyTargets}
+              onOpenSkill={
+                canDecideSkills
+                  ? (skillId) => {
+                      setLinkedSkillId(skillId);
+                      setTab("skills");
+                    }
+                  : undefined
+              }
               onNotice={setNotice}
               onError={setErrorBanner}
               deletableBy={isSystemAdmin ? admin.id : undefined}
@@ -1598,7 +1645,13 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
           )}
 
           {tab === "skills" && (
-            <SkillsPanel api={api} lang={language} onNotice={setNotice} onError={setErrorBanner} />
+            <SkillsPanel
+              api={api}
+              lang={language}
+              initialSkillId={linkedSkillId}
+              onNotice={setNotice}
+              onError={setErrorBanner}
+            />
           )}
 
           {tab === "shares" && (

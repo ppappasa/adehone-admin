@@ -133,6 +133,11 @@ impl TestServer {
             .expect("retention pass")
     }
 
+    /// One retention pass whose failure the caller wants to observe.
+    pub async fn try_retention(&self) -> Result<RetentionReport, adehone_api::error::ApiError> {
+        adehone_api::retention::run_once(&self.state).await
+    }
+
     pub async fn bootstrap_admin(
         &self,
         login_id: &str,

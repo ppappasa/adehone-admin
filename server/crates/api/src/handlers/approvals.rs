@@ -1,35 +1,77 @@
-//! Approval inbox: pending counts and the decision history (`docs/user-approval.md` §9).
+//! Approval inbox: pending counts, the skill share queue and the decision history of users and
+//! skills (`docs/user-approval.md` §9).
 
 use std::sync::Arc;
 
 use adehone_domain::{validate_mandatory_reason, AdminRole, DomainError, UserStatus};
+use adehone_skill_package::BundleManifest;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
 use serde::Deserialize;
-use serde_json::json;
-use sqlx::FromRow;
+use serde_json::{json, Value};
+use sqlx::{FromRow, Sqlite, Transaction};
 
 use crate::auth_extractors::{record_audit_tx, AdminAuth, PassiveAdminAuth};
 use crate::dto::*;
 use crate::error::ApiError;
 use crate::pagination::{decode_cursor, encode_cursor, PAGE_SIZE};
-use crate::retention::purge_signup_tx;
+use crate::retention::{purge_signup_tx, purge_skill_tx, purge_skill_version_tx, remove_blobs};
+use crate::skill_review::{has_approved_version, has_pending_version};
 use crate::state::AppState;
 
 /// Roles that may decide user signups, and therefore see the user queue.
 const USER_QUEUE_ROLES: [AdminRole; 2] = [AdminRole::SystemAdmin, AdminRole::UserAdmin];
+/// Roles that may decide skill share requests.
+const SKILL_QUEUE_ROLES: [AdminRole; 2] = [AdminRole::SystemAdmin, AdminRole::SkillAdmin];
 /// Roles that may read user decision history. Auditors read but never decide.
 const USER_HISTORY_ROLES: [AdminRole; 3] = [
     AdminRole::SystemAdmin,
     AdminRole::UserAdmin,
     AdminRole::Auditor,
 ];
+const SKILL_HISTORY_ROLES: [AdminRole; 3] = [
+    AdminRole::SystemAdmin,
+    AdminRole::SkillAdmin,
+    AdminRole::Auditor,
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Target {
+    User,
+    Skill,
+}
+
+impl Target {
+    fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "user" => Some(Self::User),
+            "skill" => Some(Self::Skill),
+            _ => None,
+        }
+    }
+
+    fn history_roles(self) -> &'static [AdminRole] {
+        match self {
+            Self::User => &USER_HISTORY_ROLES,
+            Self::Skill => &SKILL_HISTORY_ROLES,
+        }
+    }
+
+    fn history_source(self) -> &'static str {
+        match self {
+            Self::User => USER_HISTORY_SOURCE,
+            Self::Skill => SKILL_HISTORY_SOURCE,
+        }
+    }
+}
 
 /// `user_status_history` records transitions; the decision is derived from them in one place so
-/// that filtering and display cannot disagree.
-const HISTORY_SOURCE: &str = r#"
-    SELECT h.id, h.user_id AS target_id, h.reason, h.actor_id, h.created_at,
+/// that filtering and display cannot disagree. A deleted account keeps only a tombstone login ID,
+/// which is never shown as an identity.
+const USER_HISTORY_SOURCE: &str = r#"
+    SELECT h.id, 'user' AS target_type, h.user_id AS target_id, NULL AS version_id, h.reason,
+           h.actor_id, h.created_at,
            CASE
              WHEN h.to_status = 'REJECTED' THEN 'REJECTED'
              WHEN h.to_status = 'REVOKED' THEN 'REVOKED'
@@ -39,35 +81,87 @@ const HISTORY_SOURCE: &str = r#"
              WHEN h.from_status = 'REJECTED' THEN 'RESUBMITTED'
              ELSE 'REQUESTED'
            END AS action,
-           u.status AS target_status, u.login_id AS target_login_id, u.name AS target_name,
-           a.status AS actor_status, a.login_id AS actor_login_id
+           (u.status = 'DELETED') AS target_deleted,
+           CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.login_id END AS target_login_id,
+           CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.name END AS target_name,
+           NULL AS publisher_login_id,
+           CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.login_id END AS actor_login_id,
+           h.rowid AS seq
     FROM user_status_history h
     JOIN users u ON u.id = h.user_id
+    LEFT JOIN users a ON a.id = h.actor_id
+"#;
+
+/// The publisher of a version is whoever asked for it to be shared; steps on the whole skill are
+/// attributed to its owner.
+const SKILL_HISTORY_SOURCE: &str = r#"
+    SELECT h.id, 'skill' AS target_type, h.skill_id AS target_id, h.version_id, h.reason,
+           h.actor_id, h.created_at, h.action,
+           (s.deleted_at IS NOT NULL) AS target_deleted,
+           NULL AS target_login_id,
+           s.name AS target_name,
+           CASE WHEN p.status = 'DELETED' THEN NULL ELSE p.login_id END AS publisher_login_id,
+           CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.login_id END AS actor_login_id,
+           h.rowid AS seq
+    FROM skill_review_history h
+    JOIN skills s ON s.id = h.skill_id
+    LEFT JOIN skill_versions v ON v.id = h.version_id
+    LEFT JOIN users p
+      ON p.id = CASE WHEN h.version_id IS NULL THEN s.owner_id ELSE v.published_by END
     LEFT JOIN users a ON a.id = h.actor_id
 "#;
 
 #[derive(Debug, FromRow)]
 struct HistoryRow {
     id: String,
+    target_type: String,
     target_id: String,
+    version_id: Option<String>,
     reason: Option<String>,
     actor_id: Option<String>,
     created_at: String,
     action: String,
-    target_status: String,
-    target_login_id: String,
+    target_deleted: bool,
+    target_login_id: Option<String>,
     target_name: Option<String>,
-    actor_status: Option<String>,
+    publisher_login_id: Option<String>,
     actor_login_id: Option<String>,
 }
 
 impl HistoryRow {
-    /// A deleted account keeps only a tombstone login ID, which is not shown as an identity.
-    fn actor_login(&self) -> Option<String> {
-        match self.actor_status.as_deref() {
-            Some("DELETED") | None => None,
-            Some(_) => self.actor_login_id.clone(),
-        }
+    fn into_item(self) -> Result<ApprovalHistoryItemDto, ApiError> {
+        let target_type = match Target::parse(&self.target_type) {
+            Some(Target::User) => ApiApprovalTargetType::User,
+            Some(Target::Skill) => ApiApprovalTargetType::Skill,
+            None => return Err(ApiError::internal("unknown history target type")),
+        };
+        Ok(ApprovalHistoryItemDto {
+            action: row_action(&self.action)?,
+            id: self.id,
+            target_type,
+            target_id: self.target_id,
+            target_deleted: self.target_deleted,
+            target_login_id: self.target_login_id,
+            target_name: self.target_name,
+            version_id: self.version_id,
+            publisher_login_id: self.publisher_login_id,
+            actor_id: self.actor_id,
+            actor_login_id: self.actor_login_id,
+            reason: self.reason,
+            created_at: self.created_at,
+        })
+    }
+
+    fn into_entry(self) -> Result<ApprovalHistoryEntryDto, ApiError> {
+        Ok(ApprovalHistoryEntryDto {
+            action: row_action(&self.action)?,
+            id: self.id,
+            version_id: self.version_id,
+            actor_id: self.actor_id,
+            actor_login_id: self.actor_login_id,
+            reason: self.reason,
+            created_at: self.created_at,
+        })
     }
 }
 
@@ -80,12 +174,16 @@ fn parse_action(raw: &str) -> Option<ApiApprovalAction> {
         "REVOKED" => ApiApprovalAction::Revoked,
         "REINSTATED" => ApiApprovalAction::Reinstated,
         "DELETED" => ApiApprovalAction::Deleted,
+        "BLOCKED" => ApiApprovalAction::Blocked,
+        "UNBLOCKED" => ApiApprovalAction::Unblocked,
+        "WITHDRAWN" => ApiApprovalAction::Withdrawn,
+        "OWNER_DELETED" => ApiApprovalAction::OwnerDeleted,
         _ => return None,
     })
 }
 
-fn row_action(row: &HistoryRow) -> Result<ApiApprovalAction, ApiError> {
-    parse_action(&row.action).ok_or_else(|| ApiError::internal("unknown history action"))
+fn row_action(raw: &str) -> Result<ApiApprovalAction, ApiError> {
+    parse_action(raw).ok_or_else(|| ApiError::internal("unknown history action"))
 }
 
 fn invalid(message: &str) -> ApiError {
@@ -138,7 +236,128 @@ pub async fn admin_approvals_summary(
                 .map_err(|_| ApiError::internal("count pending users"))?;
         summary.pending_users = Some(pending.max(0) as u64);
     }
+    if admin.has_any_role(&SKILL_QUEUE_ROLES) {
+        let (pending,): (i64,) = sqlx::query_as(
+            r#"SELECT COUNT(*) FROM skill_versions v
+               JOIN skills s ON s.id = v.skill_id
+               WHERE v.status = 'PENDING' AND s.deleted_at IS NULL"#,
+        )
+        .fetch_one(&state.db)
+        .await
+        .map_err(|_| ApiError::internal("count pending skills"))?;
+        summary.pending_skills = Some(pending.max(0) as u64);
+    }
     Ok(Json(summary))
+}
+
+#[derive(Debug, FromRow)]
+struct ReviewRow {
+    skill_id: String,
+    skill_name: String,
+    version_id: String,
+    version: i64,
+    owner_id: String,
+    owner_login_id: String,
+    owner_name: String,
+    owner_status: String,
+    approved_before: bool,
+    manifest_json: String,
+    release_notes: Option<String>,
+    created_at: String,
+}
+
+impl ReviewRow {
+    fn into_item(self) -> Result<AdminSkillReviewItemDto, ApiError> {
+        let manifest: BundleManifest = serde_json::from_str(&self.manifest_json)
+            .map_err(|_| ApiError::internal("parse stored manifest"))?;
+        Ok(AdminSkillReviewItemDto {
+            has_scripts: manifest
+                .skills
+                .iter()
+                .any(|skill| skill.files.iter().any(|file| file.executable)),
+            request_kind: if self.approved_before {
+                ApiSkillRequestKind::NewVersion
+            } else {
+                ApiSkillRequestKind::NewSkill
+            },
+            owner_status: UserStatus::from_db_str(&self.owner_status)
+                .unwrap_or(UserStatus::Deleted)
+                .into(),
+            skill_id: self.skill_id,
+            skill_name: self.skill_name,
+            version_id: self.version_id,
+            version: self.version,
+            owner_id: self.owner_id,
+            owner_login_id: self.owner_login_id,
+            owner_name: self.owner_name,
+            release_notes: self.release_notes,
+            requested_at: self.created_at,
+        })
+    }
+}
+
+/// Lists share requests waiting for a decision, newest first.
+#[utoipa::path(
+    get,
+    path = "/admin/api/approvals/skills",
+    tag = "admin-approvals",
+    params(
+        ("q" = Option<String>, Query, description = "Bundle name or owner login ID contains this text"),
+        ("cursor" = Option<String>, Query, description = "`nextCursor` of the previous page")
+    ),
+    responses(
+        (status = 200, description = "Pending share requests", body = AdminSkillReviewListResponse),
+        (status = 400, description = "Invalid cursor", body = ErrorBody),
+        (status = 401, description = "Admin login required", body = ErrorBody),
+        (status = 403, description = "Requires SystemAdmin or SkillAdmin", body = ErrorBody)
+    )
+)]
+pub async fn admin_approvals_skills(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+    Query(query): Query<SkillQueueQuery>,
+) -> Result<Json<AdminSkillReviewListResponse>, ApiError> {
+    admin.require_role(&SKILL_QUEUE_ROLES)?;
+    let q_like = non_empty(query.q.as_deref()).map(|s| format!("%{}%", s.to_ascii_lowercase()));
+    let (cursor_created_at, cursor_id) = decode_cursor(query.cursor.as_deref())?;
+
+    let mut rows = sqlx::query_as::<_, ReviewRow>(
+        r#"SELECT s.id AS skill_id, s.name AS skill_name, v.id AS version_id, v.version,
+                  s.owner_id, u.login_id AS owner_login_id, COALESCE(u.name, '') AS owner_name,
+                  u.status AS owner_status,
+                  EXISTS(SELECT 1 FROM skill_versions a
+                         WHERE a.skill_id = s.id AND a.status IN ('ACTIVE', 'BLOCKED'))
+                    AS approved_before,
+                  v.manifest_json, v.release_notes, v.created_at
+           FROM skill_versions v
+           JOIN skills s ON s.id = v.skill_id
+           JOIN users u ON u.id = s.owner_id
+           WHERE v.status = 'PENDING' AND s.deleted_at IS NULL
+             AND (?1 IS NULL OR LOWER(s.name) LIKE ?1 OR LOWER(u.login_id) LIKE ?1)
+             AND (?2 IS NULL OR v.created_at < ?2 OR (v.created_at = ?2 AND v.id < ?3))
+           ORDER BY v.created_at DESC, v.id DESC
+           LIMIT ?4"#,
+    )
+    .bind(&q_like)
+    .bind(&cursor_created_at)
+    .bind(&cursor_id)
+    .bind(PAGE_SIZE as i64 + 1)
+    .fetch_all(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("list pending skills"))?;
+
+    let has_more = rows.len() > PAGE_SIZE;
+    rows.truncate(PAGE_SIZE);
+    let next_cursor = rows
+        .last()
+        .filter(|_| has_more)
+        .map(|r| encode_cursor(&r.created_at, &r.version_id));
+    let items = rows
+        .into_iter()
+        .map(ReviewRow::into_item)
+        .collect::<Result<Vec<_>, _>>()?;
+
+    Ok(Json(AdminSkillReviewListResponse { items, next_cursor }))
 }
 
 /// Lists administrator decisions, newest first.
@@ -147,9 +366,9 @@ pub async fn admin_approvals_summary(
     path = "/admin/api/approvals/history",
     tag = "admin-approvals",
     params(
-        ("targetType" = Option<ApiApprovalTargetType>, Query, description = "Limit to one target type"),
-        ("action" = Option<ApiApprovalAction>, Query, description = "Limit to one decision; REQUESTED and RESUBMITTED are rejected"),
-        ("q" = Option<String>, Query, description = "Target login ID or name contains this text"),
+        ("targetType" = Option<ApiApprovalTargetType>, Query, description = "Limit to one target type; all readable types when omitted"),
+        ("action" = Option<ApiApprovalAction>, Query, description = "Limit to one decision; applicants' and publishers' own steps are rejected"),
+        ("q" = Option<String>, Query, description = "User login ID or name, or skill bundle name, contains this text"),
         ("from" = Option<String>, Query, description = "Earliest decision time, `YYYY-MM-DDTHH:MM:SSZ`"),
         ("to" = Option<String>, Query, description = "Latest decision time, `YYYY-MM-DDTHH:MM:SSZ`"),
         ("cursor" = Option<String>, Query, description = "`nextCursor` of the previous page")
@@ -165,16 +384,33 @@ pub async fn admin_approvals_history(
     admin: AdminAuth,
     Query(query): Query<ApprovalHistoryQuery>,
 ) -> Result<Json<ApprovalHistoryListResponse>, ApiError> {
-    admin.require_role(&USER_HISTORY_ROLES)?;
-    if !matches!(non_empty(query.target_type.as_deref()), None | Some("user")) {
-        return Err(invalid("Unknown targetType"));
-    }
+    let targets = match non_empty(query.target_type.as_deref()) {
+        Some(raw) => {
+            let target = Target::parse(raw).ok_or_else(|| invalid("Unknown targetType"))?;
+            admin.require_role(target.history_roles())?;
+            vec![target]
+        }
+        None => {
+            let readable: Vec<Target> = [Target::User, Target::Skill]
+                .into_iter()
+                .filter(|t| admin.has_any_role(t.history_roles()))
+                .collect();
+            if readable.is_empty() {
+                admin.require_role(&[])?;
+            }
+            readable
+        }
+    };
     let action = non_empty(query.action.as_deref());
     if let Some(raw) = action {
         match parse_action(raw) {
-            Some(ApiApprovalAction::Requested | ApiApprovalAction::Resubmitted) | None => {
-                return Err(invalid("action must name an administrator decision"))
-            }
+            Some(
+                ApiApprovalAction::Requested
+                | ApiApprovalAction::Resubmitted
+                | ApiApprovalAction::Withdrawn
+                | ApiApprovalAction::OwnerDeleted,
+            )
+            | None => return Err(invalid("action must name an administrator decision")),
             Some(_) => {}
         }
     }
@@ -183,11 +419,16 @@ pub async fn admin_approvals_history(
     let to = parse_timestamp(query.to.as_deref())?;
     let (cursor_created_at, cursor_id) = decode_cursor(query.cursor.as_deref())?;
 
+    let source = targets
+        .iter()
+        .map(|t| t.history_source())
+        .collect::<Vec<_>>()
+        .join(" UNION ALL ");
     let sql = format!(
-        r#"SELECT * FROM ({HISTORY_SOURCE}) AS d
-           WHERE d.action NOT IN ('REQUESTED', 'RESUBMITTED')
+        r#"SELECT * FROM ({source}) AS d
+           WHERE d.action NOT IN ('REQUESTED', 'RESUBMITTED', 'WITHDRAWN', 'OWNER_DELETED')
              AND (?1 IS NULL OR d.action = ?1)
-             AND (?2 IS NULL OR LOWER(d.target_login_id) LIKE ?2
+             AND (?2 IS NULL OR LOWER(COALESCE(d.target_login_id, '')) LIKE ?2
                   OR LOWER(COALESCE(d.target_name, '')) LIKE ?2)
              AND (?3 IS NULL OR d.created_at >= ?3)
              AND (?4 IS NULL OR d.created_at <= ?4)
@@ -213,28 +454,34 @@ pub async fn admin_approvals_history(
         .last()
         .filter(|_| has_more)
         .map(|r| encode_cursor(&r.created_at, &r.id));
-
     let items = rows
         .into_iter()
-        .map(|row| {
-            let deleted = row.target_status == "DELETED";
-            Ok(ApprovalHistoryItemDto {
-                action: row_action(&row)?,
-                actor_login_id: row.actor_login(),
-                id: row.id,
-                target_type: ApiApprovalTargetType::User,
-                target_id: row.target_id,
-                target_deleted: deleted,
-                target_login_id: (!deleted).then_some(row.target_login_id),
-                target_name: row.target_name.filter(|_| !deleted),
-                actor_id: row.actor_id,
-                reason: row.reason,
-                created_at: row.created_at,
-            })
-        })
+        .map(HistoryRow::into_item)
         .collect::<Result<Vec<_>, ApiError>>()?;
 
     Ok(Json(ApprovalHistoryListResponse { items, next_cursor }))
+}
+
+async fn load_entries(
+    state: &AppState,
+    target: Target,
+    target_id: &str,
+) -> Result<Vec<ApprovalHistoryEntryDto>, ApiError> {
+    // Steps recorded within one second keep their insertion order.
+    let sql = format!(
+        r#"SELECT * FROM ({}) AS d
+           WHERE d.target_id = ?
+           ORDER BY d.created_at ASC, d.seq ASC"#,
+        target.history_source()
+    );
+    sqlx::query_as::<_, HistoryRow>(&sql)
+        .bind(target_id)
+        .fetch_all(&state.db)
+        .await
+        .map_err(|_| ApiError::internal("load target history"))?
+        .into_iter()
+        .map(HistoryRow::into_entry)
+        .collect()
 }
 
 /// Returns one target's whole flow, oldest first.
@@ -257,11 +504,19 @@ pub async fn admin_approvals_history_detail(
     admin: AdminAuth,
     Path((target_type, target_id)): Path<(String, String)>,
 ) -> Result<Json<ApprovalHistoryDetailResponse>, ApiError> {
-    if target_type != "user" {
-        return Err(ApiError::not_found());
+    let target = Target::parse(&target_type).ok_or_else(ApiError::not_found)?;
+    admin.require_role(target.history_roles())?;
+    match target {
+        Target::User => user_history_detail(&state, target_id).await,
+        Target::Skill => skill_history_detail(&state, target_id).await,
     }
-    admin.require_role(&USER_HISTORY_ROLES)?;
+    .map(Json)
+}
 
+async fn user_history_detail(
+    state: &AppState,
+    target_id: String,
+) -> Result<ApprovalHistoryDetailResponse, ApiError> {
     let target = sqlx::query_as::<_, (String, Option<String>, String, Option<String>, i64)>(
         r#"SELECT u.login_id, u.name, u.status, d.name, u.version
            FROM users u
@@ -276,49 +531,95 @@ pub async fn admin_approvals_history_detail(
         return Err(ApiError::not_found());
     };
     let deleted = status == "DELETED";
+    let entries = load_entries(state, Target::User, &target_id).await?;
 
-    // Steps recorded within one second keep their insertion order.
-    let sql = format!(
-        r#"SELECT d.* FROM ({HISTORY_SOURCE}) AS d
-           JOIN user_status_history o ON o.id = d.id
-           WHERE d.target_id = ?
-           ORDER BY d.created_at ASC, o.rowid ASC"#
-    );
-    let entries = sqlx::query_as::<_, HistoryRow>(&sql)
-        .bind(&target_id)
-        .fetch_all(&state.db)
-        .await
-        .map_err(|_| ApiError::internal("load target history"))?
-        .into_iter()
-        .map(|row| {
-            Ok(ApprovalHistoryEntryDto {
-                action: row_action(&row)?,
-                actor_login_id: row.actor_login(),
-                id: row.id,
-                actor_id: row.actor_id,
-                reason: row.reason,
-                created_at: row.created_at,
-            })
-        })
-        .collect::<Result<Vec<_>, ApiError>>()?;
-
-    Ok(Json(ApprovalHistoryDetailResponse {
+    Ok(ApprovalHistoryDetailResponse {
         target_type: ApiApprovalTargetType::User,
         target_id,
         target_deleted: deleted,
-        login_id: (!deleted).then_some(login_id),
         name: name.filter(|_| !deleted),
-        department_name: department_name.filter(|_| !deleted),
-        user_status: UserStatus::from_db_str(&status)
-            .unwrap_or(UserStatus::Deleted)
-            .into(),
         version,
+        user: Some(ApprovalUserTargetDto {
+            login_id: (!deleted).then_some(login_id),
+            department_name: department_name.filter(|_| !deleted),
+            status: UserStatus::from_db_str(&status)
+                .unwrap_or(UserStatus::Deleted)
+                .into(),
+        }),
+        skill: None,
         entries,
-    }))
+    })
 }
 
-/// Deletes one target's whole decision history. A rejected signup is removed together with its
-/// application data. Irreversible; `audit_logs` is kept.
+async fn skill_history_detail(
+    state: &AppState,
+    target_id: String,
+) -> Result<ApprovalHistoryDetailResponse, ApiError> {
+    let target = sqlx::query_as::<_, (String, i64, bool, String, String, Option<String>)>(
+        r#"SELECT s.name, s.version, s.deleted_at IS NOT NULL, u.login_id, u.status, d.name
+               FROM skills s
+               JOIN users u ON u.id = s.owner_id
+               LEFT JOIN departments d ON d.id = u.department_id
+               WHERE s.id = ?"#,
+    )
+    .bind(&target_id)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("load skill history target"))?;
+    let Some((name, version, deleted, owner_login_id, owner_status, department_name)) = target
+    else {
+        return Err(ApiError::not_found());
+    };
+    let owner_deleted = owner_status == "DELETED";
+    let versions = sqlx::query_as::<_, (String, String)>(
+        "SELECT id, status FROM skill_versions WHERE skill_id = ? ORDER BY created_at DESC, rowid DESC",
+    )
+    .bind(&target_id)
+    .fetch_all(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("load skill history versions"))?
+    .into_iter()
+    .map(|(version_id, status)| {
+        Ok(ApprovalSkillVersionDto {
+            version_id,
+            status: ApiSkillVersionStatus::from_db_str(&status)
+                .ok_or_else(|| ApiError::internal("unknown skill version status"))?,
+        })
+    })
+    .collect::<Result<Vec<_>, ApiError>>()?;
+    let entries = load_entries(state, Target::Skill, &target_id).await?;
+
+    Ok(ApprovalHistoryDetailResponse {
+        target_type: ApiApprovalTargetType::Skill,
+        target_id,
+        target_deleted: deleted,
+        name: Some(name),
+        version,
+        user: None,
+        skill: Some(ApprovalSkillTargetDto {
+            status: if deleted {
+                ApiSkillStatus::Deleted
+            } else {
+                ApiSkillStatus::Active
+            },
+            owner_login_id: (!owner_deleted).then_some(owner_login_id),
+            department_name: department_name.filter(|_| !owner_deleted),
+            versions,
+        }),
+        entries,
+    })
+}
+
+fn pending_review_exists() -> ApiError {
+    ApiError::conflict(
+        "pending_review_exists",
+        "Decide the pending request before deleting its history",
+    )
+}
+
+/// Deletes one target's whole decision history. A rejected signup, and a skill that never had an
+/// approved version, are removed together with their data; rejected and withdrawn versions of
+/// other skills are removed too. Irreversible; `audit_logs` is kept.
 #[utoipa::path(
     delete,
     path = "/admin/api/approvals/history/{target_type}/{target_id}",
@@ -342,9 +643,7 @@ pub async fn admin_approvals_history_delete(
     Path((target_type, target_id)): Path<(String, String)>,
     Json(req): Json<ApprovalHistoryDeleteRequest>,
 ) -> Result<StatusCode, ApiError> {
-    if target_type != "user" {
-        return Err(ApiError::not_found());
-    }
+    let target = Target::parse(&target_type).ok_or_else(ApiError::not_found)?;
     admin.require_role(&[AdminRole::SystemAdmin])?;
     let now_unix = state.clock.now_unix();
     admin.require_recent_reauth(now_unix)?;
@@ -355,10 +654,44 @@ pub async fn admin_approvals_history_delete(
         .begin()
         .await
         .map_err(|_| ApiError::internal("begin history delete tx"))?;
+    let (metadata, blobs) = match target {
+        Target::User => (
+            delete_user_history_tx(&mut tx, &admin, &target_id, req.version).await?,
+            Vec::new(),
+        ),
+        Target::Skill => delete_skill_history_tx(&mut tx, &target_id, req.version).await?,
+    };
+    let mut metadata = metadata;
+    metadata["reason"] = Value::String(reason);
+    record_audit_tx(
+        &mut tx,
+        now_unix,
+        Some(&admin.user_id),
+        "approval_history.delete",
+        &target_type,
+        Some(&target_id),
+        None,
+        "SUCCESS",
+        Some(&metadata),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("commit history delete"))?;
+    remove_blobs(&state, blobs).await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn delete_user_history_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    admin: &AdminAuth,
+    target_id: &str,
+    expected_version: i64,
+) -> Result<Value, ApiError> {
     // Writing first takes the write lock, so the checks below hold until commit.
     let locked = sqlx::query("UPDATE users SET version = version WHERE id = ?")
-        .bind(&target_id)
-        .execute(&mut *tx)
+        .bind(target_id)
+        .execute(&mut **tx)
         .await
         .map_err(|_| ApiError::internal("lock history target"))?;
     if locked.rows_affected() == 0 {
@@ -369,63 +702,113 @@ pub async fn admin_approvals_history_delete(
     }
     let (status, version, approved_at): (String, i64, Option<String>) =
         sqlx::query_as("SELECT status, version, approved_at FROM users WHERE id = ?")
-            .bind(&target_id)
-            .fetch_one(&mut *tx)
+            .bind(target_id)
+            .fetch_one(&mut **tx)
             .await
             .map_err(|_| ApiError::internal("read history target"))?;
     if status == "PENDING" {
-        return Err(ApiError::conflict(
-            "pending_review_exists",
-            "Decide the pending request before deleting its history",
-        ));
+        return Err(pending_review_exists());
     }
-    if version != req.version {
+    if version != expected_version {
         return Err(DomainError::VersionConflict.into());
     }
     let (entries,): (i64,) =
         sqlx::query_as("SELECT COUNT(*) FROM user_status_history WHERE user_id = ?")
-            .bind(&target_id)
-            .fetch_one(&mut *tx)
+            .bind(target_id)
+            .fetch_one(&mut **tx)
             .await
             .map_err(|_| ApiError::internal("count history entries"))?;
 
     // A rejected signup that was never approved is nothing but its application, so it goes too.
     let scope = if status == "REJECTED" && approved_at.is_none() {
-        purge_signup_tx(&mut tx, &target_id).await?;
+        purge_signup_tx(tx, target_id).await?;
         "signup"
     } else {
         if entries == 0 {
             return Err(ApiError::not_found());
         }
         sqlx::query("DELETE FROM user_status_history WHERE user_id = ?")
-            .bind(&target_id)
-            .execute(&mut *tx)
+            .bind(target_id)
+            .execute(&mut **tx)
             .await
             .map_err(|_| ApiError::internal("delete status history"))?;
         "history"
     };
+    Ok(json!({ "scope": scope, "status": status, "entries": entries }))
+}
 
-    record_audit_tx(
-        &mut tx,
-        now_unix,
-        Some(&admin.user_id),
-        "approval_history.delete",
-        "user",
-        Some(&target_id),
-        None,
-        "SUCCESS",
-        Some(&json!({
-            "scope": scope,
-            "status": status,
-            "entries": entries,
-            "reason": reason,
-        })),
-    )
-    .await?;
-    tx.commit()
+/// Returns the audit metadata and the ciphertext to remove once the deletion commits. Own skills
+/// are not excluded: the self-action ban covers accounts only (ADR-0007).
+async fn delete_skill_history_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    skill_id: &str,
+    expected_version: i64,
+) -> Result<(Value, Vec<String>), ApiError> {
+    let locked = sqlx::query("UPDATE skills SET version = version WHERE id = ?")
+        .bind(skill_id)
+        .execute(&mut **tx)
         .await
-        .map_err(|_| ApiError::internal("commit history delete"))?;
-    Ok(StatusCode::NO_CONTENT)
+        .map_err(|_| ApiError::internal("lock skill history target"))?;
+    if locked.rows_affected() == 0 {
+        return Err(ApiError::not_found());
+    }
+    if has_pending_version(&mut **tx, skill_id).await? {
+        return Err(pending_review_exists());
+    }
+    let (version,): (i64,) = sqlx::query_as("SELECT version FROM skills WHERE id = ?")
+        .bind(skill_id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(|_| ApiError::internal("read skill history target"))?;
+    if version != expected_version {
+        return Err(DomainError::VersionConflict.into());
+    }
+    let (entries,): (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM skill_review_history WHERE skill_id = ?")
+            .bind(skill_id)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(|_| ApiError::internal("count skill history entries"))?;
+
+    // A skill that was never approved is nothing but its requests, so it goes as a whole.
+    if !has_approved_version(&mut **tx, skill_id).await? {
+        let blobs = purge_skill_tx(tx, skill_id).await?;
+        return Ok((json!({ "scope": "skill", "entries": entries }), blobs));
+    }
+    if entries == 0 {
+        return Err(ApiError::not_found());
+    }
+    let closed = sqlx::query_as::<_, (String,)>(
+        "SELECT id FROM skill_versions WHERE skill_id = ? AND status IN ('REJECTED', 'WITHDRAWN')",
+    )
+    .bind(skill_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(|_| ApiError::internal("list closed versions"))?;
+    let mut blobs = Vec::new();
+    for (version_id,) in &closed {
+        blobs.extend(purge_skill_version_tx(tx, version_id).await?);
+    }
+    sqlx::query("DELETE FROM skill_review_history WHERE skill_id = ?")
+        .bind(skill_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| ApiError::internal("delete skill history"))?;
+    sqlx::query("UPDATE skills SET version = version + 1 WHERE id = ?")
+        .bind(skill_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| ApiError::internal("bump skill version"))?;
+    Ok((
+        json!({ "scope": "history", "entries": entries, "removedVersions": closed.len() }),
+        blobs,
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SkillQueueQuery {
+    pub q: Option<String>,
+    pub cursor: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

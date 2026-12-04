@@ -1,0 +1,411 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { App } from "./App";
+import {
+  AdminApiClient,
+  type AdminMeResponse,
+  type AdminSkillDetailResponse,
+  type AdminSkillReviewItemDto,
+  type AdminSkillVersionDto,
+  type ApiAdminRole,
+  type ApprovalHistoryDetailResponse,
+  type ApprovalHistoryItemDto,
+} from "./lib/api-client";
+import { diffAgainstApproved } from "./lib/skill-diff";
+
+afterEach(() => {
+  cleanup();
+  window.localStorage.clear();
+});
+
+function adminWith(...roles: ApiAdminRole[]): AdminMeResponse {
+  return { id: "usr_admin", loginId: "console.admin", name: "Console Admin", roles, csrfToken: "t" };
+}
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+const HOSTILE = `<img src=x onerror=alert(1)> 설명`;
+
+function version(
+  id: string,
+  status: AdminSkillVersionDto["status"],
+  files: Record<string, string>,
+  lock = 1
+): AdminSkillVersionDto {
+  return {
+    id,
+    status,
+    version: lock,
+    bundleDigest: "d",
+    archiveSha256: "a",
+    compressedBytes: 10,
+    description: "Guard bundle",
+    releaseNotes: status === "PENDING" ? HOSTILE : undefined,
+    createdAt: "2026-12-02T00:00:00Z",
+    skills: [
+      {
+        name: "guard",
+        description: "Guard skill",
+        files: Object.entries(files).map(([path, sha256]) => ({
+          path,
+          size: 5,
+          executable: path.endsWith(".sh"),
+          classification: "text",
+          sha256,
+        })),
+      },
+    ],
+  };
+}
+
+const PENDING = version(
+  "ver_new",
+  "PENDING",
+  { "SKILL.md": "same", "scripts/run.sh": "v3", "scripts/extra.sh": "x" },
+  7
+);
+// A blocked version is newer than the active one and must not be the baseline.
+const BLOCKED = version("ver_blocked", "BLOCKED", { "SKILL.md": "same", "scripts/extra.sh": "x" });
+const ACTIVE = version("ver_active", "ACTIVE", {
+  "SKILL.md": "same",
+  "scripts/run.sh": "v1",
+  "old.txt": "o",
+});
+
+function detail(ownerStatus: "ACTIVE" | "REVOKED" = "ACTIVE", target = PENDING) {
+  return {
+    skill: {
+      id: "pkg_1",
+      name: "corp.guard",
+      ownerId: "usr_alice",
+      ownerLoginId: "alice.dev",
+      ownerName: "Alice",
+      ownerStatus,
+      status: "ACTIVE",
+      version: 3,
+      versionCount: 3,
+      pendingVersionCount: 1,
+      approvedVersionCount: 2,
+      blockedVersionCount: 1,
+      createdAt: "2026-12-01T00:00:00Z",
+    },
+    versions: [target, BLOCKED, ACTIVE],
+    shares: [],
+  } satisfies AdminSkillDetailResponse;
+}
+
+const REQUEST: AdminSkillReviewItemDto = {
+  skillId: "pkg_1",
+  skillName: "corp.guard",
+  versionId: "ver_new",
+  version: 7,
+  ownerId: "usr_alice",
+  ownerLoginId: "alice.dev",
+  ownerName: "Alice",
+  ownerStatus: "ACTIVE",
+  requestKind: "NEW_VERSION",
+  hasScripts: true,
+  requestedAt: "2026-12-02T00:00:00Z",
+};
+
+interface Call {
+  method: string;
+  url: string;
+  body: unknown;
+}
+
+function fakeApi(
+  options: {
+    detail?: AdminSkillDetailResponse;
+    decision?: () => Promise<Response>;
+  } = {}
+) {
+  const calls: Call[] = [];
+  let decided = false;
+  const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
+    const url = String(input);
+    const method = init?.method ?? "GET";
+    calls.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    if (url.includes("/approvals/summary")) return json({ pendingSkills: decided ? 0 : 4 });
+    if (url.startsWith("/admin/api/approvals/skills")) return json({ items: decided ? [] : [REQUEST] });
+    if (url.includes("/files?")) {
+      return json({
+        skillName: "guard",
+        path: "scripts/run.sh",
+        size: 5,
+        executable: true,
+        classification: "text",
+        sha256: "v3",
+        content: HOSTILE,
+      });
+    }
+    if (method === "POST") {
+      const response = await (options.decision?.() ?? Promise.resolve(json(detail())));
+      if (response.ok) decided = true;
+      return response;
+    }
+    if (url === "/admin/api/skills/pkg_1") return json(options.detail ?? detail());
+    return json({ items: [] });
+  });
+  return { calls, client: new AdminApiClient({ fetchImpl }) };
+}
+
+async function openRequest(api = fakeApi()) {
+  const view = render(<App client={api.client} initialAdmin={adminWith("SKILL_ADMIN")} />);
+  fireEvent.click(await screen.findByRole("button", { name: "corp.guard" }));
+  return { ...api, ...view };
+}
+
+const approveButton = () =>
+  screen.findByRole("button", { name: "승인 확정" }) as Promise<HTMLButtonElement>;
+
+describe("Skill approval screen", () => {
+  it("compares with the newest active version, never a blocked one", () => {
+    const diff = diffAgainstApproved(detail().versions, PENDING);
+    expect(diff.baseline?.id).toBe("ver_active");
+    expect(diff.counts).toEqual({ added: 1, changed: 1, removed: 1 });
+    expect(diff.changeOf("guard", "SKILL.md")).toBe("same");
+    expect(diff.changeOf("guard", "scripts/run.sh")).toBe("changed");
+    expect(diff.changeOf("guard", "scripts/extra.sh")).toBe("added");
+    expect(diff.removed).toEqual([{ skillName: "guard", path: "old.txt" }]);
+
+    const first = diffAgainstApproved([PENDING], PENDING);
+    expect(first.baseline).toBeUndefined();
+    expect(first.counts).toEqual({ added: 3, changed: 0, removed: 0 });
+  });
+
+  it("shows the count, the changes, the scope, and content as inert text on demand", async () => {
+    const { container, calls } = await openRequest();
+    await approveButton();
+    expect(screen.getByTestId("pending-badge").textContent).toBe("4");
+    expect(screen.getByText("비교 기준 ver_active")).toBeTruthy();
+    expect(screen.getByText("추가 1, 변경 1, 삭제 1")).toBeTruthy();
+    expect(screen.getByText("guard/old.txt")).toBeTruthy();
+    expect((screen.getByRole("radio") as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByText("없음 (모든 승인 사용자에게 공유)")).toBeTruthy();
+    expect(screen.getByText(HOSTILE)).toBeTruthy();
+
+    expect(calls.some((c) => c.url.includes("/files?"))).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "guard/scripts/run.sh 열람" }));
+    const viewer = await screen.findByTestId("skill-file-content");
+    expect(viewer.textContent).toBe(HOSTILE);
+    expect(container.querySelector("img")).toBeNull();
+    expect(calls.at(-1)?.url).toContain("/versions/ver_new/files?");
+  });
+
+  it("approves the version the administrator saw and claims success only after the server", async () => {
+    let resolve: (r: Response) => void = () => {};
+    const { calls } = await openRequest(
+      fakeApi({ decision: () => new Promise<Response>((r) => (resolve = r)) })
+    );
+    fireEvent.click(await approveButton());
+
+    expect(screen.queryByText(/승인 완료/)).toBeNull();
+    const busy = screen.getByRole("button", { name: "처리 중..." }) as HTMLButtonElement;
+    expect(busy.disabled).toBe(true);
+    const post = calls.find((c) => c.method === "POST");
+    expect(post?.url).toBe("/admin/api/skills/pkg_1/versions/ver_new/approve");
+    expect(post?.body).toEqual({ version: 7, scope: "org" });
+
+    resolve(json(detail()));
+    expect(await screen.findByText("corp.guard 승인 완료")).toBeTruthy();
+    expect(await screen.findByText("대기 중인 공유 요청이 없습니다.")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByTestId("pending-badge")).toBeNull());
+  });
+
+  it("requires a reason to reject", async () => {
+    const { calls } = await openRequest();
+    await approveButton();
+    fireEvent.click(screen.getByRole("button", { name: "반려 사유 입력" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).toContain("사유는 게시자에게 보입니다");
+    const confirm = within(dialog).getByRole("button", { name: "반려 확정" }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText("사유 (필수)"), {
+      target: { value: "설명 부족" },
+    });
+    fireEvent.click(confirm);
+    expect(await screen.findByText("corp.guard 반려 완료")).toBeTruthy();
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ version: 7, reason: "설명 부족" });
+  });
+
+  it("reloads without claiming success when someone else acted first", async () => {
+    const { calls } = await openRequest(
+      fakeApi({ decision: async () => json({ code: "version_conflict", message: "x" }, 409) })
+    );
+    const lists = () => calls.filter((c) => c.url.startsWith("/admin/api/approvals/skills")).length;
+    const approve = await approveButton();
+    const before = lists();
+    fireEvent.click(approve);
+
+    expect(await screen.findByText(/다른 곳에서 먼저 변경되어/)).toBeTruthy();
+    expect(screen.queryByText(/승인 완료/)).toBeNull();
+    await waitFor(() => expect(lists()).toBe(before + 1));
+    expect(screen.queryByRole("button", { name: "승인 확정" })).toBeNull();
+  });
+
+  it("says why an inactive publisher cannot be approved while rejection stays possible", async () => {
+    await openRequest(fakeApi({ detail: detail("REVOKED") }));
+    expect((await approveButton()).disabled).toBe(true);
+    expect(screen.getByText(/게시자가 활성 상태가 아니어서 승인할 수 없습니다/)).toBeTruthy();
+    expect(
+      (screen.getByRole("button", { name: "반려 사유 입력" }) as HTMLButtonElement).disabled
+    ).toBe(false);
+  });
+
+  it("does not offer a decision on a request that is no longer pending", async () => {
+    await openRequest(fakeApi({ detail: detail("ACTIVE", { ...PENDING, status: "WITHDRAWN" }) }));
+    expect(await screen.findByText(/이미 처리되었거나 취소된 요청입니다/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "승인 확정" })).toBeNull();
+  });
+});
+
+const DECISION: ApprovalHistoryItemDto = {
+  id: "srh_1",
+  targetType: "skill",
+  targetId: "pkg_1",
+  targetDeleted: false,
+  targetName: "corp.guard",
+  versionId: "ver_rejected",
+  publisherLoginId: "alice.dev",
+  action: "REJECTED",
+  actorLoginId: "console.admin",
+  reason: "설명 부족",
+  createdAt: "2026-12-02T09:00:00Z",
+};
+
+function flow(...statuses: AdminSkillVersionDto["status"][]): ApprovalHistoryDetailResponse {
+  return {
+    targetType: "skill",
+    targetId: "pkg_1",
+    targetDeleted: false,
+    name: "corp.guard",
+    version: 5,
+    skill: {
+      status: "ACTIVE",
+      ownerLoginId: "alice.dev",
+      departmentName: "Engineering",
+      versions: statuses.map((status, i) => ({
+        versionId: i === 0 ? "ver_rejected" : `ver_${i}`,
+        status,
+      })),
+    },
+    entries: [
+      {
+        id: "srh_0",
+        action: "REQUESTED",
+        versionId: "ver_rejected",
+        actorLoginId: "alice.dev",
+        createdAt: "2026-12-02T08:00:00Z",
+      },
+      {
+        id: "srh_1",
+        action: "REJECTED",
+        versionId: "ver_rejected",
+        actorLoginId: "console.admin",
+        reason: "설명 부족",
+        createdAt: "2026-12-02T09:00:00Z",
+      },
+    ],
+  };
+}
+
+describe("Skill decision history", () => {
+  async function openHistory(roles: ApiAdminRole[], target = flow("REJECTED")) {
+    const calls: Call[] = [];
+    const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      calls.push({ method: init?.method ?? "GET", url, body: undefined });
+      if (url.includes("/approvals/history/skill/")) return json(target);
+      if (url.includes("/approvals/history")) return json({ items: [DECISION] });
+      if (url === "/admin/api/skills/pkg_1") return json(detail());
+      if (url.includes("/approvals/summary")) return json({});
+      return json({ items: [] });
+    });
+    render(<App client={new AdminApiClient({ fetchImpl })} initialAdmin={adminWith(...roles)} />);
+    fireEvent.click(screen.getByRole("button", { name: "처리 이력" }));
+    await screen.findByText("corp.guard");
+    return { calls };
+  }
+
+  const chips = (group: string) =>
+    within(screen.getByRole("group", { name: group }))
+      .getAllByRole("button")
+      .map((b) => b.textContent);
+
+  it("filters by target and offers only the decisions that target can have", async () => {
+    const { calls } = await openHistory(["SYSTEM_ADMIN"]);
+    expect(chips("대상 필터")).toEqual(["전체 대상", "사용자", "스킬"]);
+    expect(chips("처리 종류 필터")).toContain("차단 해제");
+
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "처리 종류 필터" })).getByRole("button", {
+        name: "차단",
+      })
+    );
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "대상 필터" })).getByRole("button", {
+        name: "사용자",
+      })
+    );
+    expect(chips("처리 종류 필터")).toEqual(["전체", "승인", "반려", "철회", "재승인", "삭제"]);
+    // A block filter cannot survive switching to users.
+    await waitFor(() =>
+      expect(calls.at(-1)?.url).toBe("/admin/api/approvals/history?targetType=user")
+    );
+  });
+
+  it("shows the publisher, version and flow, and links skill managers to the skill", async () => {
+    await openHistory(["SKILL_ADMIN"]);
+    expect(screen.queryByRole("group", { name: "대상 필터" })).toBeNull();
+    expect(screen.getByText("게시자 alice.dev")).toBeTruthy();
+    fireEvent.click(screen.getByText("corp.guard"));
+
+    expect(await screen.findByRole("heading", { name: "corp.guard" })).toBeTruthy();
+    const steps = within(screen.getByRole("list")).getAllByRole("listitem");
+    expect(steps[0]?.textContent).toContain("게시 요청");
+    expect(steps[1]?.textContent).toContain("ver_rejected");
+    expect(screen.getByText("Engineering")).toBeTruthy();
+    // Only system administrators delete history.
+    expect(screen.queryByRole("button", { name: "처리 이력 삭제" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "스킬 상세로 이동" }));
+    expect(await screen.findByRole("heading", { name: "스킬" })).toBeTruthy();
+    expect(await screen.findByRole("article", { name: "버전 ver_new" })).toBeTruthy();
+  });
+
+  it("lets auditors read without links, and states what deletion removes", async () => {
+    await openHistory(["AUDITOR"]);
+    fireEvent.click(screen.getByText("corp.guard"));
+    await screen.findByRole("heading", { name: "corp.guard" });
+    expect(screen.queryByRole("button", { name: "스킬 상세로 이동" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "처리 이력 삭제" })).toBeNull();
+    cleanup();
+
+    await openHistory(["SYSTEM_ADMIN"]);
+    fireEvent.click(screen.getByText("corp.guard"));
+    fireEvent.click(await screen.findByRole("button", { name: "처리 이력 삭제" }));
+    expect(screen.getByRole("dialog").textContent).toContain(
+      "승인된 버전이 없어 스킬, 버전 데이터, 처리 이력을 모두 삭제합니다"
+    );
+    cleanup();
+
+    await openHistory(["SYSTEM_ADMIN"], flow("REJECTED", "ACTIVE"));
+    fireEvent.click(screen.getByText("corp.guard"));
+    fireEvent.click(await screen.findByRole("button", { name: "처리 이력 삭제" }));
+    expect(screen.getByRole("dialog").textContent).toContain("공유 링크는 유지됩니다");
+    cleanup();
+
+    await openHistory(["SYSTEM_ADMIN"], flow("REJECTED", "PENDING"));
+    fireEvent.click(screen.getByText("corp.guard"));
+    const blocked = (await screen.findByRole("button", {
+      name: "처리 이력 삭제",
+    })) as HTMLButtonElement;
+    expect(blocked.disabled).toBe(true);
+  });
+});

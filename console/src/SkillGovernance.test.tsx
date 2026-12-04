@@ -30,6 +30,8 @@ const summary: AdminSkillSummaryDto = {
   status: "ACTIVE",
   version: 3,
   versionCount: 1,
+  pendingVersionCount: 0,
+  approvedVersionCount: 1,
   blockedVersionCount: 0,
   createdAt: "2026-12-01T00:00:00Z",
 };
@@ -50,7 +52,15 @@ const detail: AdminSkillDetailResponse = {
         {
           name: "corp-review",
           description: "Review helper",
-          files: [{ path: "scripts/check.sh", size: 20, executable: true, classification: "text" }],
+          files: [
+            {
+              path: "scripts/check.sh",
+              size: 20,
+              executable: true,
+              classification: "text",
+              sha256: "f1",
+            },
+          ],
         },
       ],
     },
@@ -93,11 +103,14 @@ function setup(onBlock: () => Promise<Response> = async () => json(detail)) {
     if (url.endsWith("/block")) return onBlock();
     if (url.startsWith("/admin/api/skills/pkg_1")) return json(detail);
     if (url.startsWith("/admin/api/skills")) return json({ items: [summary] });
+    if (url.startsWith("/admin/api/approvals/summary")) return json({ pendingSkills: 0 });
+    if (url.startsWith("/admin/api/approvals/skills")) return json({ items: [] });
     return json({ code: "forbidden", message: "Insufficient admin role" }, 403);
   });
   const client = new AdminApiClient({ fetchImpl: fetchMock });
   client.setCsrfToken(skillAdmin.csrfToken);
   render(<App client={client} initialAdmin={skillAdmin} />);
+  fireEvent.click(screen.getByRole("button", { name: "스킬" }));
   return { calls };
 }
 
@@ -118,15 +131,19 @@ function confirmBlock() {
 }
 
 describe("Stage 3 console skill governance", () => {
-  it("shows a SkillAdmin only the skill menus and lands on the skill list", async () => {
+  it("shows a SkillAdmin only skill menus and calls only skill endpoints", async () => {
     const { calls } = setup();
     await screen.findByRole("button", { name: "corp.guard" });
     const nav = screen.getByRole("navigation", { name: "관리 메뉴" });
     expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "스킬 승인",
+      "처리 이력",
       "스킬",
       "공유 링크",
     ]);
-    expect(calls.every((c) => c.url.startsWith("/admin/api/skills"))).toBe(true);
+    expect(calls.every((c) => /^\/admin\/api\/(skills|approvals\/(skills|summary))/.test(c.url))).toBe(
+      true
+    );
   });
 
   it("requests plaintext only on demand and renders it as inert text", async () => {
@@ -213,6 +230,7 @@ describe("Stage 3 console skill governance", () => {
       const url = String(input);
       if (url.startsWith("/admin/api/skill-shares")) return json({ items: [share] });
       if (url.startsWith("/admin/api/skills")) return json({ items: [summary] });
+      if (url.startsWith("/admin/api/approvals/")) return json({ items: [] });
       return json({ code: "forbidden", message: "Forbidden" }, 403);
     });
     const client = new AdminApiClient({ fetchImpl: fetchMock });

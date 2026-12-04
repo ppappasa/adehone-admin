@@ -56,10 +56,9 @@ const ALICE_FLOW = {
   targetType: "user",
   targetId: "usr_alice",
   targetDeleted: false,
-  loginId: "alice.kim",
   name: "Alice Kim",
-  departmentName: "Engineering",
-  userStatus: "REJECTED",
+  version: 4,
+  user: { loginId: "alice.kim", departmentName: "Engineering", status: "REJECTED" },
   entries: [
     { id: "ush_1", action: "REQUESTED", actorLoginId: "alice.kim", createdAt: "2026-12-01T08:00:00Z" },
     {
@@ -107,6 +106,7 @@ describe("Approval inbox navigation", () => {
 
     expect(menuLabels()).toEqual([
       "사용자 승인",
+      "스킬 승인",
       "처리 이력",
       "스킬",
       "공유 링크",
@@ -154,10 +154,11 @@ describe("Approval inbox navigation", () => {
     expect(calls.some((u) => u.includes("/approvals/summary"))).toBe(false);
   });
 
-  it("does not offer the inbox to skill administrators yet", () => {
+  it("offers skill administrators the skill queue and history, never the user queue", () => {
     const { client } = fakeApi();
     render(<App client={client} initialAdmin={adminWith("SKILL_ADMIN")} />);
-    expect(menuLabels()).toEqual(["스킬", "공유 링크"]);
+    expect(menuLabels()).toEqual(["스킬 승인", "처리 이력", "스킬", "공유 링크"]);
+    expect(screen.getByRole("heading", { name: "스킬 승인" })).toBeTruthy();
   });
 });
 

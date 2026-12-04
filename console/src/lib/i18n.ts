@@ -1,4 +1,11 @@
-import type { ApiAdminRole, ApiApprovalAction, ApiSkillShareState } from "./api-client";
+import type {
+  ApiAdminRole,
+  ApiApprovalAction,
+  ApiApprovalTargetType,
+  ApiSkillRequestKind,
+  ApiSkillShareState,
+  ApiSkillVersionStatus,
+} from "./api-client";
 
 export type ConsoleLanguage = "ko" | "en";
 
@@ -96,26 +103,64 @@ export function shareStateLabel(state: ApiSkillShareState, lang: ConsoleLanguage
   return (lang === "en" ? en : ko)[state];
 }
 
-export function approvalActionLabel(action: ApiApprovalAction, lang: ConsoleLanguage): string {
+export function approvalActionLabel(
+  action: ApiApprovalAction,
+  lang: ConsoleLanguage,
+  targetType: ApiApprovalTargetType = "user"
+): string {
   const ko: Record<ApiApprovalAction, string> = {
-    REQUESTED: "가입 신청",
+    REQUESTED: targetType === "skill" ? "게시 요청" : "가입 신청",
     RESUBMITTED: "재신청",
     APPROVED: "승인",
     REJECTED: "반려",
     REVOKED: "철회",
     REINSTATED: "재승인",
     DELETED: "삭제",
+    BLOCKED: "차단",
+    UNBLOCKED: "차단 해제",
+    WITHDRAWN: "요청 취소",
+    OWNER_DELETED: "게시자 삭제",
   };
   const en: Record<ApiApprovalAction, string> = {
-    REQUESTED: "Signup requested",
+    REQUESTED: targetType === "skill" ? "Share requested" : "Signup requested",
     RESUBMITTED: "Resubmitted",
     APPROVED: "Approved",
     REJECTED: "Rejected",
     REVOKED: "Revoked",
     REINSTATED: "Reinstated",
     DELETED: "Deleted",
+    BLOCKED: "Blocked",
+    UNBLOCKED: "Unblocked",
+    WITHDRAWN: "Withdrawn",
+    OWNER_DELETED: "Deleted by publisher",
   };
   return (lang === "en" ? en : ko)[action] ?? action;
+}
+
+export function skillVersionStatusLabel(
+  status: ApiSkillVersionStatus,
+  lang: ConsoleLanguage
+): string {
+  const ko: Record<ApiSkillVersionStatus, string> = {
+    PENDING: "승인 대기",
+    ACTIVE: "승인",
+    REJECTED: "반려",
+    WITHDRAWN: "요청 취소",
+    BLOCKED: "차단",
+  };
+  const en: Record<ApiSkillVersionStatus, string> = {
+    PENDING: "Pending",
+    ACTIVE: "Approved",
+    REJECTED: "Rejected",
+    WITHDRAWN: "Withdrawn",
+    BLOCKED: "Blocked",
+  };
+  return (lang === "en" ? en : ko)[status];
+}
+
+export function skillRequestKindLabel(kind: ApiSkillRequestKind, lang: ConsoleLanguage): string {
+  if (kind === "NEW_SKILL") return lang === "en" ? "New skill" : "신규";
+  return lang === "en" ? "New version" : "새 버전";
 }
 
 export function auditResultLabel(result: string, lang: ConsoleLanguage): string {
@@ -188,6 +233,7 @@ export interface ConsoleMessages {
     };
     tabs: {
       pending: string;
+      reviews: string;
       history: string;
       users: string;
       skills: string;
@@ -239,6 +285,60 @@ export interface ConsoleMessages {
     deleteDeletedDesc: string;
     deleteConfirm: string;
     deleteSuccess: (name: string) => string;
+    targetFilterAria: string;
+    allTargets: string;
+    targetUsers: string;
+    targetSkills: string;
+    publisherPrefix: (loginId: string) => string;
+    publisherLabel: string;
+    versionLabel: string;
+    openSkill: string;
+    skillDeleted: string;
+    deleteSkillDesc: (name: string) => string;
+    deleteSkillHistoryDesc: (name: string) => string;
+  };
+  reviews: {
+    title: string;
+    subtitle: string;
+    inspectorResizeLabel: string;
+    searchAria: string;
+    searchPlaceholder: string;
+    colName: string;
+    colPublisher: string;
+    colKind: string;
+    colScripts: string;
+    colRequestedAt: string;
+    empty: string;
+    inspectorEmpty: string;
+    scriptsBadge: string;
+    publisherLabel: string;
+    kindLabel: string;
+    versionLabel: string;
+    requestedAtLabel: string;
+    releaseNotesLabel: string;
+    descriptionLabel: string;
+    changesLabel: string;
+    comparedWith: (versionId: string) => string;
+    noBaseline: string;
+    changeSummary: (added: number, changed: number, removed: number) => string;
+    added: string;
+    changed: string;
+    removed: string;
+    scopeLabel: string;
+    scopeNone: string;
+    scopeHelp: string;
+    approve: string;
+    reject: string;
+    ownerInactive: (statusText: string) => string;
+    approveSuccess: (name: string) => string;
+    rejectTitle: string;
+    rejectDesc: (name: string) => string;
+    rejectConfirm: string;
+    rejectSuccess: (name: string) => string;
+    alreadyDecided: string;
+    loadFailed: string;
+    detailLoadFailed: string;
+    approveFailed: string;
   };
   retention: {
     sectionTitle: string;
@@ -370,8 +470,10 @@ export interface ConsoleMessages {
     deleteSkill: string;
     deletedSkillNotice: (deletedAt: string) => string;
     versionAria: (id: string) => string;
-    versionBlocked: string;
-    versionActive: string;
+    pendingChip: string;
+    pendingNotice: string;
+    unapprovedChip: string;
+    rejectionReasonPrefix: (reason: string) => string;
     unblockVersion: string;
     blockVersion: string;
     blockReasonPrefix: (reason: string) => string;
@@ -538,6 +640,7 @@ const KO_MESSAGES: ConsoleMessages = {
     },
     tabs: {
       pending: "사용자 승인",
+      reviews: "스킬 승인",
       history: "처리 이력",
       users: "사용자",
       skills: "스킬",
@@ -556,10 +659,10 @@ const KO_MESSAGES: ConsoleMessages = {
   },
   history: {
     title: "처리 이력",
-    subtitle: "사용자의 승인, 반려, 철회, 재승인, 삭제 내역을 확인합니다.",
+    subtitle: "사용자와 스킬의 승인, 반려, 철회, 차단, 삭제 내역을 확인합니다.",
     inspectorResizeLabel: "처리 이력 상세 패널 너비 조절",
     searchAria: "대상 아이디 또는 이름 검색",
-    searchPlaceholder: "대상 아이디 또는 이름 검색 (Enter)",
+    searchPlaceholder: "아이디, 이름, 스킬 이름 검색 (Enter)",
     fromLabel: "시작일",
     toLabel: "종료일",
     actionFilterAria: "처리 종류 필터",
@@ -591,17 +694,74 @@ const KO_MESSAGES: ConsoleMessages = {
     deleteDeletedDesc: "삭제된 사용자의 남은 처리 이력을 삭제합니다. 삭제하면 되돌릴 수 없습니다.",
     deleteConfirm: "삭제 확정",
     deleteSuccess: (name) => `${name}의 처리 이력 삭제를 완료했습니다.`,
+    targetFilterAria: "대상 필터",
+    allTargets: "전체 대상",
+    targetUsers: "사용자",
+    targetSkills: "스킬",
+    publisherPrefix: (loginId) => `게시자 ${loginId}`,
+    publisherLabel: "게시자",
+    versionLabel: "버전",
+    openSkill: "스킬 상세로 이동",
+    skillDeleted: "삭제된 스킬",
+    deleteSkillDesc: (name) =>
+      `${name}은(는) 승인된 버전이 없어 스킬, 버전 데이터, 처리 이력을 모두 삭제합니다. 같은 이름으로 다시 게시할 수 있게 됩니다. 삭제하면 되돌릴 수 없습니다.`,
+    deleteSkillHistoryDesc: (name) =>
+      `${name}의 처리 이력과 반려되었거나 취소된 버전의 데이터를 삭제합니다. 스킬, 승인되었거나 차단된 버전, 공유 링크는 유지됩니다. 삭제하면 되돌릴 수 없습니다.`,
+  },
+  reviews: {
+    title: "스킬 승인",
+    subtitle: "게시자가 공유를 요청한 스킬 버전을 확인하고 승인하거나 반려합니다.",
+    inspectorResizeLabel: "스킬 승인 상세 패널 너비 조절",
+    searchAria: "스킬 이름 또는 게시자 검색",
+    searchPlaceholder: "스킬 이름 또는 게시자 아이디 검색 (Enter)",
+    colName: "스킬",
+    colPublisher: "게시자",
+    colKind: "요청 구분",
+    colScripts: "실행 파일",
+    colRequestedAt: "요청 시각",
+    empty: "대기 중인 공유 요청이 없습니다.",
+    inspectorEmpty: "요청을 선택하면 파일과 변경 내용을 확인하고 승인하거나 반려할 수 있습니다.",
+    scriptsBadge: "스크립트 포함",
+    publisherLabel: "게시자",
+    kindLabel: "요청 구분",
+    versionLabel: "버전",
+    requestedAtLabel: "요청 시각",
+    releaseNotesLabel: "릴리스 노트",
+    descriptionLabel: "설명",
+    changesLabel: "직전 승인 버전 대비",
+    comparedWith: (versionId) => `비교 기준 ${versionId}`,
+    noBaseline: "비교할 승인 버전이 없어 모든 파일이 새 파일입니다.",
+    changeSummary: (added, changed, removed) => `추가 ${added}, 변경 ${changed}, 삭제 ${removed}`,
+    added: "추가",
+    changed: "변경",
+    removed: "삭제",
+    scopeLabel: "공유 범위",
+    scopeNone: "없음 (모든 승인 사용자에게 공유)",
+    scopeHelp: "그룹 지정은 그룹 기능이 추가되면 선택할 수 있습니다.",
+    approve: "승인 확정",
+    reject: "반려 사유 입력",
+    ownerInactive: (statusText) =>
+      `게시자가 활성 상태가 아니어서 승인할 수 없습니다 (${statusText}). 반려하거나 소유자를 변경하세요.`,
+    approveSuccess: (name) => `${name} 승인 완료`,
+    rejectTitle: "공유 요청 반려",
+    rejectDesc: (name) => `${name}의 공유 요청을 반려합니다. 입력한 사유는 게시자에게 보입니다.`,
+    rejectConfirm: "반려 확정",
+    rejectSuccess: (name) => `${name} 반려 완료`,
+    alreadyDecided: "이미 처리되었거나 취소된 요청입니다. 목록을 다시 불러왔습니다.",
+    loadFailed: "대기 중인 공유 요청을 불러오지 못했습니다.",
+    detailLoadFailed: "공유 요청 상세를 불러오지 못했습니다.",
+    approveFailed: "승인하지 못했습니다.",
   },
   retention: {
     sectionTitle: "데이터 보존",
     autoDeleteLabel: "자동 삭제",
     autoDeleteHelp:
-      "반려되었거나 처리되지 않은 가입 신청을 보존 기간이 지난 뒤 삭제합니다. 승인된 사용자와 감사 로그는 삭제하지 않습니다.",
+      "반려되었거나 처리되지 않은 가입 신청과 반려되었거나 취소된 스킬 요청을 보존 기간이 지난 뒤 삭제합니다. 대기 중인 스킬 요청, 승인된 사용자와 스킬 버전, 감사 로그는 삭제하지 않습니다.",
     daysLabel: "보존 기간 (일)",
     daysHelp: "1일부터 3650일까지 입력합니다.",
     confirmTitle: "자동 삭제 범위 확대",
     confirmDesc: (days) =>
-      `저장하면 반려되었거나 처리되지 않은 지 ${days}일이 지난 가입 신청이 다음 정리 때 삭제됩니다. 삭제한 데이터는 되돌릴 수 없습니다.`,
+      `저장하면 ${days}일이 지난 반려·미처리 가입 신청과 반려·취소된 스킬 요청이 다음 정리 때 삭제됩니다. 삭제한 데이터는 되돌릴 수 없습니다.`,
     confirmButton: "저장 확정",
   },
   banners: {
@@ -728,8 +888,10 @@ const KO_MESSAGES: ConsoleMessages = {
     deletedSkillNotice: (deletedAt) =>
       `${deletedAt}에 삭제된 스킬입니다. 파일 열람과 변경을 할 수 없습니다.`,
     versionAria: (id) => `버전 ${id}`,
-    versionBlocked: "차단",
-    versionActive: "배포 중",
+    pendingChip: "승인 대기",
+    pendingNotice: "결재함의 스킬 승인에서 처리합니다.",
+    unapprovedChip: "미승인",
+    rejectionReasonPrefix: (reason) => `반려 사유: ${reason}`,
     unblockVersion: "차단 해제",
     blockVersion: "버전 차단",
     blockReasonPrefix: (reason) => `차단 사유: ${reason}`,
@@ -902,6 +1064,7 @@ const EN_MESSAGES: ConsoleMessages = {
     },
     tabs: {
       pending: "User Approvals",
+      reviews: "Skill Approvals",
       history: "Decision History",
       users: "Users",
       skills: "Skills",
@@ -920,10 +1083,10 @@ const EN_MESSAGES: ConsoleMessages = {
   },
   history: {
     title: "Decision History",
-    subtitle: "Review user approvals, rejections, revocations, reinstatements, and deletions.",
+    subtitle: "Review user and skill approvals, rejections, revocations, blocks, and deletions.",
     inspectorResizeLabel: "Resize decision history detail panel",
     searchAria: "Search target login ID or name",
-    searchPlaceholder: "Search target login ID or name (Enter)",
+    searchPlaceholder: "Search login ID, name, or skill (Enter)",
     fromLabel: "From",
     toLabel: "To",
     actionFilterAria: "Decision type filter",
@@ -955,17 +1118,75 @@ const EN_MESSAGES: ConsoleMessages = {
     deleteDeletedDesc: "Deletes the remaining decision history of a deleted user. This cannot be undone.",
     deleteConfirm: "Confirm Deletion",
     deleteSuccess: (name) => `Deleted the decision history of ${name}.`,
+    targetFilterAria: "Target filter",
+    allTargets: "All targets",
+    targetUsers: "Users",
+    targetSkills: "Skills",
+    publisherPrefix: (loginId) => `Published by ${loginId}`,
+    publisherLabel: "Publisher",
+    versionLabel: "Version",
+    openSkill: "Open skill details",
+    skillDeleted: "Deleted skill",
+    deleteSkillDesc: (name) =>
+      `${name} has no approved version, so the skill, its version data, and its decision history are all deleted. The name can be published again. This cannot be undone.`,
+    deleteSkillHistoryDesc: (name) =>
+      `Deletes the decision history of ${name} and the data of its rejected or withdrawn versions. The skill, approved or blocked versions, and share links are kept. This cannot be undone.`,
+  },
+  reviews: {
+    title: "Skill Approvals",
+    subtitle: "Review skill versions publishers asked to share, then approve or reject them.",
+    inspectorResizeLabel: "Resize skill approval detail panel",
+    searchAria: "Search skill name or publisher",
+    searchPlaceholder: "Search skill name or publisher login ID (Enter)",
+    colName: "Skill",
+    colPublisher: "Publisher",
+    colKind: "Request",
+    colScripts: "Executables",
+    colRequestedAt: "Requested At",
+    empty: "No share requests are waiting.",
+    inspectorEmpty: "Select a request to review its files and changes, then approve or reject it.",
+    scriptsBadge: "Has scripts",
+    publisherLabel: "Publisher",
+    kindLabel: "Request",
+    versionLabel: "Version",
+    requestedAtLabel: "Requested At",
+    releaseNotesLabel: "Release Notes",
+    descriptionLabel: "Description",
+    changesLabel: "Changes Since Last Approved Version",
+    comparedWith: (versionId) => `Compared with ${versionId}`,
+    noBaseline: "There is no approved version to compare with, so every file is new.",
+    changeSummary: (added, changed, removed) =>
+      `Added ${added}, changed ${changed}, removed ${removed}`,
+    added: "Added",
+    changed: "Changed",
+    removed: "Removed",
+    scopeLabel: "Sharing Scope",
+    scopeNone: "None (shared with every approved user)",
+    scopeHelp: "Groups can be chosen once the group feature exists.",
+    approve: "Confirm Approval",
+    reject: "Enter Rejection Reason",
+    ownerInactive: (statusText) =>
+      `The publisher is not active (${statusText}), so this cannot be approved. Reject it or change the owner.`,
+    approveSuccess: (name) => `Approved ${name}.`,
+    rejectTitle: "Reject Share Request",
+    rejectDesc: (name) => `Rejects the share request for ${name}. The publisher can read the reason.`,
+    rejectConfirm: "Confirm Rejection",
+    rejectSuccess: (name) => `Rejected ${name}.`,
+    alreadyDecided: "This request was already decided or withdrawn. The list has been reloaded.",
+    loadFailed: "Failed to load pending share requests.",
+    detailLoadFailed: "Failed to load the share request.",
+    approveFailed: "Could not approve.",
   },
   retention: {
     sectionTitle: "Data Retention",
     autoDeleteLabel: "Automatic Deletion",
     autoDeleteHelp:
-      "Deletes rejected and unprocessed signups once the retention period passes. Approved users and audit logs are never deleted.",
+      "Deletes rejected and unprocessed signups, and rejected or withdrawn skill requests, once the retention period passes. Pending skill requests, approved users and skill versions, and audit logs are never deleted.",
     daysLabel: "Retention Period (days)",
     daysHelp: "Enter a value from 1 to 3650.",
     confirmTitle: "Widen Automatic Deletion",
     confirmDesc: (days) =>
-      `Saving deletes signups rejected or left unprocessed for ${days} days or more on the next pass. Deleted data cannot be recovered.`,
+      `Saving deletes rejected or unprocessed signups, and rejected or withdrawn skill requests, older than ${days} days on the next pass. Deleted data cannot be recovered.`,
     confirmButton: "Confirm Save",
   },
   banners: {
@@ -1093,8 +1314,10 @@ const EN_MESSAGES: ConsoleMessages = {
     deletedSkillNotice: (deletedAt) =>
       `Deleted at ${deletedAt}. File viewing and changes are disabled.`,
     versionAria: (id) => `Version ${id}`,
-    versionBlocked: "Blocked",
-    versionActive: "Active",
+    pendingChip: "Pending",
+    pendingNotice: "Decide it under Approvals, Skill Approvals.",
+    unapprovedChip: "Unapproved",
+    rejectionReasonPrefix: (reason) => `Rejection reason: ${reason}`,
     unblockVersion: "Unblock Version",
     blockVersion: "Block Version",
     blockReasonPrefix: (reason) => `Block reason: ${reason}`,

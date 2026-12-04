@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use adehone_api::backup::{create_backup, restore_backup, verify_backup};
 use adehone_api::dto::*;
 use adehone_contract_tests::skill_fixtures::{
-    build_valid_bundle_archive, collect_blob_files, setup_admin_and_users,
+    approve_version, build_valid_bundle_archive, collect_blob_files, setup_admin_and_users,
 };
 use adehone_contract_tests::TestServer;
 use adehone_crypto::{
@@ -30,7 +30,7 @@ fn all_files(dir: &Path) -> Vec<PathBuf> {
 #[tokio::test]
 async fn test_bak_001_backup_and_restore_rehearsal() {
     let server = TestServer::spawn().await;
-    let (_admin, alice, alice_sk, _bob, _) = setup_admin_and_users(&server).await;
+    let (admin, alice, alice_sk, _bob, _) = setup_admin_and_users(&server).await;
     let alice_client = server.client().with_bearer(&alice.session.access_token);
 
     let res: SkillUploadReserveResponse = alice_client
@@ -66,6 +66,7 @@ async fn test_bak_001_backup_and_restore_rehearsal() {
         )
         .await;
     assert_eq!(finalized.status, StatusCode::OK);
+    approve_version(&admin, &res.skill_id, &res.version_id).await;
 
     // Ciphertext nothing refers to is not worth keeping in a backup.
     let orphan = LocalFsBlobStore::new(server.blob_dir.clone())

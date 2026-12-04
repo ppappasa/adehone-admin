@@ -23,6 +23,7 @@ use crate::auth_extractors::{record_audit_tx, AdminAuth};
 use crate::dto::*;
 use crate::error::ApiError;
 use crate::pagination::{decode_cursor, encode_cursor, PAGE_SIZE};
+use crate::skill_review::{record_review_tx, record_skill_deletion_tx, ReviewAction, ReviewEntry};
 use crate::state::AppState;
 
 fn require_skill_admin(admin: &AdminAuth) -> Result<(), ApiError> {
@@ -48,6 +49,8 @@ struct SkillRow {
     created_at: String,
     deleted_at: Option<String>,
     version_count: i64,
+    pending_version_count: i64,
+    approved_version_count: i64,
     blocked_version_count: i64,
 }
 
@@ -69,6 +72,8 @@ impl From<SkillRow> for AdminSkillSummaryDto {
             },
             version: row.version,
             version_count: row.version_count,
+            pending_version_count: row.pending_version_count,
+            approved_version_count: row.approved_version_count,
             blocked_version_count: row.blocked_version_count,
             created_at: row.created_at,
             deleted_at: row.deleted_at,
@@ -81,6 +86,10 @@ SELECT s.id, s.name, s.owner_id, u.login_id AS owner_login_id,
        COALESCE(u.name, '') AS owner_name, u.status AS owner_status,
        s.version, s.created_at, s.deleted_at,
        (SELECT COUNT(*) FROM skill_versions v WHERE v.skill_id = s.id) AS version_count,
+       (SELECT COUNT(*) FROM skill_versions v
+         WHERE v.skill_id = s.id AND v.status = 'PENDING') AS pending_version_count,
+       (SELECT COUNT(*) FROM skill_versions v
+         WHERE v.skill_id = s.id AND v.status IN ('ACTIVE', 'BLOCKED')) AS approved_version_count,
        (SELECT COUNT(*) FROM skill_versions v
          WHERE v.skill_id = s.id AND v.status = 'BLOCKED') AS blocked_version_count
 FROM skills s
@@ -146,6 +155,8 @@ struct VersionRow {
     status: String,
     version: i64,
     block_reason: Option<String>,
+    reject_reason: Option<String>,
+    published_by_login_id: Option<String>,
     bundle_digest: String,
     archive_sha256: String,
     compressed_bytes: i64,
@@ -172,20 +183,19 @@ impl VersionRow {
                         size: file.size,
                         executable: file.executable,
                         classification: file.classification.as_str().to_owned(),
+                        sha256: file.sha256,
                     })
                     .collect(),
             })
             .collect();
         Ok(AdminSkillVersionDto {
             id: self.id,
-            // Anything other than ACTIVE is denied to apps, so report it as blocked.
-            status: if self.status == "ACTIVE" {
-                ApiSkillVersionStatus::Active
-            } else {
-                ApiSkillVersionStatus::Blocked
-            },
+            status: ApiSkillVersionStatus::from_db_str(&self.status)
+                .ok_or_else(|| ApiError::internal("unknown skill version status"))?,
             version: self.version,
             block_reason: self.block_reason,
+            rejection_reason: self.reject_reason,
+            published_by_login_id: self.published_by_login_id,
             bundle_digest: self.bundle_digest,
             archive_sha256: self.archive_sha256,
             compressed_bytes: self.compressed_bytes.max(0) as u64,
@@ -209,11 +219,15 @@ async fn load_skill_detail(
         .ok_or_else(ApiError::not_found)?;
 
     let versions = sqlx::query_as::<_, VersionRow>(
-        r#"SELECT id, status, version, block_reason, bundle_digest, archive_sha256,
-                  compressed_bytes, manifest_json, release_notes, created_at
-           FROM skill_versions
-           WHERE skill_id = ?
-           ORDER BY created_at DESC, id DESC"#,
+        r#"SELECT v.id, v.status, v.version, v.block_reason, v.reject_reason,
+                  CASE WHEN p.status = 'DELETED' THEN NULL ELSE p.login_id END
+                    AS published_by_login_id,
+                  v.bundle_digest, v.archive_sha256, v.compressed_bytes, v.manifest_json,
+                  v.release_notes, v.created_at
+           FROM skill_versions v
+           LEFT JOIN users p ON p.id = v.published_by
+           WHERE v.skill_id = ?
+           ORDER BY v.created_at DESC, v.id DESC"#,
     )
     .bind(skill_id)
     .fetch_all(&state.db)
@@ -287,10 +301,20 @@ async fn set_version_blocked(
         None if !block => None,
         other => Some(validate_mandatory_reason(other)?),
     };
-    let (from, to, action) = if block {
-        ("ACTIVE", "BLOCKED", "skill.version_block")
+    let (from, to, action, step) = if block {
+        (
+            "ACTIVE",
+            "BLOCKED",
+            "skill.version_block",
+            ReviewAction::Blocked,
+        )
     } else {
-        ("BLOCKED", "ACTIVE", "skill.version_unblock")
+        (
+            "BLOCKED",
+            "ACTIVE",
+            "skill.version_unblock",
+            ReviewAction::Unblocked,
+        )
     };
     let now_unix = state.clock.now_unix();
 
@@ -344,6 +368,21 @@ async fn set_version_blocked(
         .execute(&mut *tx)
         .await
         .map_err(|_| ApiError::internal("update skill version status"))?;
+    // The skill's history grew, so a history deletion decided on the older state must not apply.
+    bump_skill_tx(&mut tx, skill_id).await?;
+    record_review_tx(
+        &mut tx,
+        now_unix,
+        ReviewEntry {
+            skill_id,
+            version_id: Some(version_id),
+            action: step,
+            scope: None,
+            reason: reason.as_deref(),
+            actor_id: &admin.user_id,
+        },
+    )
+    .await?;
 
     record_audit_tx(
         &mut tx,
@@ -361,6 +400,158 @@ async fn set_version_blocked(
     tx.commit()
         .await
         .map_err(|_| ApiError::internal("commit version status"))?;
+
+    load_skill_detail(state, skill_id).await.map(Json)
+}
+
+async fn bump_skill_tx(tx: &mut Transaction<'_, Sqlite>, skill_id: &str) -> Result<(), ApiError> {
+    sqlx::query("UPDATE skills SET version = version + 1 WHERE id = ?")
+        .bind(skill_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| ApiError::internal("bump skill version"))?;
+    Ok(())
+}
+
+enum Decision {
+    /// Shares the version with the chosen scope.
+    Approve {
+        scope: ApiSkillScope,
+    },
+    Reject {
+        reason: String,
+    },
+}
+
+/// Decides a pending share request. The state change, history and audit log commit together.
+/// An administrator may decide their own request (ADR-0007).
+async fn decide_version(
+    state: &AppState,
+    admin: &AdminAuth,
+    skill_id: &str,
+    version_id: &str,
+    version: i64,
+    decision: Decision,
+) -> Result<Json<AdminSkillDetailResponse>, ApiError> {
+    let now_unix = state.clock.now_unix();
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("begin skill decision tx"))?;
+
+    let claimed = sqlx::query(
+        r#"UPDATE skill_versions SET version = version + 1
+           WHERE id = ? AND skill_id = ? AND version = ?"#,
+    )
+    .bind(version_id)
+    .bind(skill_id)
+    .bind(version)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("claim pending version"))?;
+    let current = sqlx::query_as::<_, (String, String)>(
+        r#"SELECT v.status, u.status FROM skill_versions v
+           JOIN skills s ON s.id = v.skill_id
+           JOIN users u ON u.id = s.owner_id
+           WHERE v.id = ? AND v.skill_id = ? AND s.deleted_at IS NULL"#,
+    )
+    .bind(version_id)
+    .bind(skill_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("lookup pending version"))?;
+    let Some((status, owner_status)) = current else {
+        return Err(ApiError::not_found());
+    };
+    if claimed.rows_affected() == 0 {
+        return Err(version_conflict());
+    }
+    if status != "PENDING" {
+        return Err(ApiError::conflict(
+            "invalid_status_transition",
+            "Skill version is not PENDING",
+        ));
+    }
+
+    let (step, audit_action, scope, reason) = match &decision {
+        Decision::Approve { scope } => {
+            if owner_status != "ACTIVE" {
+                return Err(ApiError::conflict(
+                    "owner_not_active",
+                    "The skill owner is not an ACTIVE user",
+                ));
+            }
+            let scope = match scope {
+                ApiSkillScope::Org => "org",
+            };
+            sqlx::query("UPDATE skill_versions SET status = 'ACTIVE' WHERE id = ?")
+                .bind(version_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(|_| ApiError::internal("approve version"))?;
+            sqlx::query("UPDATE skills SET visibility = ? WHERE id = ?")
+                .bind(scope)
+                .bind(skill_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(|_| ApiError::internal("set sharing scope"))?;
+            (
+                ReviewAction::Approved,
+                "skill.version_approve",
+                Some(scope),
+                None,
+            )
+        }
+        Decision::Reject { reason } => {
+            sqlx::query(
+                r#"UPDATE skill_versions
+                   SET status = 'REJECTED', reject_reason = ?, closed_at = ?
+                   WHERE id = ?"#,
+            )
+            .bind(reason)
+            .bind(format_unix_utc(now_unix))
+            .bind(version_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal("reject version"))?;
+            (
+                ReviewAction::Rejected,
+                "skill.version_reject",
+                None,
+                Some(reason.as_str()),
+            )
+        }
+    };
+    bump_skill_tx(&mut tx, skill_id).await?;
+    record_review_tx(
+        &mut tx,
+        now_unix,
+        ReviewEntry {
+            skill_id,
+            version_id: Some(version_id),
+            action: step,
+            scope,
+            reason,
+            actor_id: &admin.user_id,
+        },
+    )
+    .await?;
+    record_audit_tx(
+        &mut tx,
+        now_unix,
+        Some(&admin.user_id),
+        audit_action,
+        "skill_version",
+        Some(version_id),
+        None,
+        "SUCCESS",
+        Some(&json!({ "skillId": skill_id, "scope": scope, "reason": reason })),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("commit skill decision"))?;
 
     load_skill_detail(state, skill_id).await.map(Json)
 }
@@ -605,6 +796,90 @@ pub async fn admin_skill_version_file(
     Ok(([(CACHE_CONTROL, "no-store")], Json(body)))
 }
 
+/// Approves a pending share request, which shares the version.
+#[utoipa::path(
+    post,
+    path = "/admin/api/skills/{id}/versions/{version_id}/approve",
+    tag = "admin-skills",
+    params(
+        ("id" = String, Path, description = "Skill package ID"),
+        ("version_id" = String, Path, description = "Skill version ID")
+    ),
+    request_body = AdminSkillApproveRequest,
+    responses(
+        (status = 200, description = "Version approved", body = AdminSkillDetailResponse),
+        (status = 400, description = "Unsupported scope", body = ErrorBody),
+        (status = 401, description = "Admin login required", body = ErrorBody),
+        (status = 403, description = "Forbidden or CSRF failure", body = ErrorBody),
+        (status = 404, description = "Skill or version not found", body = ErrorBody),
+        (status = 409, description = "Version conflict, not pending, or owner not ACTIVE", body = ErrorBody)
+    )
+)]
+pub async fn admin_skill_version_approve(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+    Path((skill_id, version_id)): Path<(String, String)>,
+    Json(req): Json<AdminSkillApproveRequest>,
+) -> Result<Json<AdminSkillDetailResponse>, ApiError> {
+    require_skill_admin(&admin)?;
+    let scope = match req.scope.as_deref() {
+        None | Some("org") => ApiSkillScope::Org,
+        Some(_) => {
+            return Err(ApiError::bad_request(
+                "validation_error",
+                "Unsupported sharing scope",
+            ))
+        }
+    };
+    decide_version(
+        &state,
+        &admin,
+        &skill_id,
+        &version_id,
+        req.version,
+        Decision::Approve { scope },
+    )
+    .await
+}
+
+/// Rejects a pending share request with a reason the owner can read.
+#[utoipa::path(
+    post,
+    path = "/admin/api/skills/{id}/versions/{version_id}/reject",
+    tag = "admin-skills",
+    params(
+        ("id" = String, Path, description = "Skill package ID"),
+        ("version_id" = String, Path, description = "Skill version ID")
+    ),
+    request_body = AdminStateTransitionRequest,
+    responses(
+        (status = 200, description = "Version rejected", body = AdminSkillDetailResponse),
+        (status = 400, description = "Missing reason", body = ErrorBody),
+        (status = 401, description = "Admin login required", body = ErrorBody),
+        (status = 403, description = "Forbidden or CSRF failure", body = ErrorBody),
+        (status = 404, description = "Skill or version not found", body = ErrorBody),
+        (status = 409, description = "Version conflict or not pending", body = ErrorBody)
+    )
+)]
+pub async fn admin_skill_version_reject(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+    Path((skill_id, version_id)): Path<(String, String)>,
+    Json(req): Json<AdminStateTransitionRequest>,
+) -> Result<Json<AdminSkillDetailResponse>, ApiError> {
+    require_skill_admin(&admin)?;
+    let reason = validate_mandatory_reason(req.reason.as_deref())?;
+    decide_version(
+        &state,
+        &admin,
+        &skill_id,
+        &version_id,
+        req.version,
+        Decision::Reject { reason },
+    )
+    .await
+}
+
 /// Blocks a version: new downloads, key issuance, and pinned share resolution are denied.
 #[utoipa::path(
     post,
@@ -792,6 +1067,15 @@ pub async fn admin_skill_delete(
     .execute(&mut *tx)
     .await
     .map_err(|_| ApiError::internal("revoke shares on admin delete"))?;
+    let withdrawn = record_skill_deletion_tx(
+        &mut tx,
+        now_unix,
+        &skill_id,
+        &admin.user_id,
+        ReviewAction::Deleted,
+        Some(&reason),
+    )
+    .await?;
 
     record_audit_tx(
         &mut tx,
@@ -802,7 +1086,7 @@ pub async fn admin_skill_delete(
         Some(&skill_id),
         None,
         "SUCCESS",
-        Some(&json!({ "reason": reason })),
+        Some(&json!({ "reason": reason, "withdrawnVersionId": withdrawn })),
     )
     .await?;
     tx.commit()
