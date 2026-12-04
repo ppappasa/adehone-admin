@@ -26,7 +26,6 @@ import {
   ApiClientError,
   type AdminMeResponse,
   type AdminPasswordResetResponse,
-  type AdminSettingsDto,
   type AdminSystemStatusResponse,
   type AdminUserDetailResponse,
   type AdminUserListItemDto,
@@ -40,6 +39,7 @@ import { formatDateTime } from "./lib/datetime";
 import {
   auditResultLabel,
   countLabel,
+  deputyLabel,
   getMessages,
   readStoredLanguage,
   readStoredTheme,
@@ -51,16 +51,15 @@ import {
   type ConsoleTheme,
 } from "./lib/i18n";
 import { isImeComposing } from "./lib/ime";
-import { isValidRetentionDays, widensDeletion } from "./lib/retention";
 import { ActionConfirmModal } from "./components/ActionConfirmModal";
+import { DelegateSettings } from "./components/DelegateSettings";
 import { HistoryPanel } from "./components/HistoryPanel";
 import { ResizableSplit } from "./components/ResizableSplit";
-import { RetentionSettings } from "./components/RetentionSettings";
+import { PolicySettings } from "./components/PolicySettings";
 import { ShareLinksPanel } from "./components/ShareLinksPanel";
 import { SkillReviewPanel } from "./components/SkillReviewPanel";
 import { SkillsPanel } from "./components/SkillsPanel";
 import { Timestamp } from "./components/Timestamp";
-import { ToggleSwitch } from "./components/ToggleSwitch";
 import {
   AuditActionIcon,
   UserStatusIcon,
@@ -89,9 +88,9 @@ const SUMMARY_POLL_MS = 60_000;
 
 // Menu visibility only (docs/user-approval.md §9); the server enforces every permission.
 const NAV_ITEMS = [
-  { id: "pending", group: "inbox", Icon: UserCheck, roles: USER_ROLES },
-  { id: "reviews", group: "inbox", Icon: PackageCheck, roles: SKILL_ROLES },
-  { id: "history", group: "inbox", Icon: History, roles: HISTORY_ROLES },
+  { id: "pending", group: "inbox", Icon: UserCheck, roles: USER_ROLES, deputies: ["user"] },
+  { id: "reviews", group: "inbox", Icon: PackageCheck, roles: SKILL_ROLES, deputies: ["skill"] },
+  { id: "history", group: "inbox", Icon: History, roles: HISTORY_ROLES, deputies: ["user", "skill"] },
   { id: "skills", group: "content", Icon: Package, roles: SKILL_ROLES },
   { id: "shares", group: "content", Icon: Link2, roles: SKILL_ROLES },
   { id: "audit", group: "content", Icon: FileClock, roles: AUDIT_ROLES },
@@ -101,6 +100,8 @@ const NAV_ITEMS = [
   id: NavTab;
   group: NavGroupKey;
   roles: readonly ApiAdminRole[];
+  /** Deputy appointments that also open the screen. */
+  deputies?: readonly ApiApprovalTargetType[];
   [key: string]: unknown;
 }[];
 
@@ -122,7 +123,26 @@ function isDetailLocked(detail: AdminUserDetailResponse): boolean {
   return Number.isNaN(until) ? true : until > Date.now();
 }
 
-export function App({ client: providedClient, initialAdmin, untrustedPreviewText }: AppProps) {
+/** Everything on screen belongs to one sign-in, so ending it starts the console afresh. */
+export function App(props: AppProps) {
+  const [ended, setEnded] = useState(0);
+  return (
+    <Console
+      key={ended}
+      {...props}
+      initialAdmin={ended === 0 ? props.initialAdmin : null}
+      // A late answer for a sign-in that already ended must not restart the next one.
+      onSessionEnd={() => setEnded((n) => (n === ended ? n + 1 : n))}
+    />
+  );
+}
+
+function Console({
+  client: providedClient,
+  initialAdmin,
+  untrustedPreviewText,
+  onSessionEnd,
+}: AppProps & { onSessionEnd: () => void }) {
   const api = useMemo(() => providedClient ?? new AdminApiClient(), [providedClient]);
 
   const [language, setLanguage] = useState<ConsoleLanguage>(() => readStoredLanguage());
@@ -166,10 +186,6 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
   const [selectedUser, setSelectedUser] = useState<AdminUserDetailResponse | null>(null);
   const [departments, setDepartments] = useState<DepartmentDto[]>([]);
   const [newDeptName, setNewDeptName] = useState("");
-  const [settings, setSettings] = useState<AdminSettingsDto | null>(null);
-  // The last server-confirmed values, to tell whether a save would delete more than before.
-  const [savedSettings, setSavedSettings] = useState<AdminSettingsDto | null>(null);
-  const [confirmingRetention, setConfirmingRetention] = useState(false);
   const [auditLogs, setAuditLogs] = useState<AuditItem[]>([]);
   const [selectedAudit, setSelectedAudit] = useState<AuditItem | null>(null);
   const [tempPasswordBanner, setTempPasswordBanner] = useState<AdminPasswordResetResponse | null>(
@@ -178,15 +194,24 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
   const [busyAction, setBusyAction] = useState(false);
 
   const isSystemAdmin = admin?.roles.includes("SYSTEM_ADMIN") ?? false;
-  const canDecideUsers = admin?.roles.some((r) => USER_ROLES.includes(r)) ?? false;
-  const canDecideSkills = admin?.roles.some((r) => SKILL_ROLES.includes(r)) ?? false;
+  const holds = (roles: readonly ApiAdminRole[]) =>
+    admin?.roles.some((r) => roles.includes(r)) ?? false;
+  const delegations = admin?.delegations ?? [];
+  // Managing goes with a role; deciding pending requests may also come from a deputy appointment.
+  const canManageUsers = holds(USER_ROLES);
+  const canManageSkills = holds(SKILL_ROLES);
+  const canDecideUsers = canManageUsers || delegations.includes("user");
+  const canDecideSkills = canManageSkills || delegations.includes("skill");
   const canDecide = canDecideUsers || canDecideSkills;
+  const isDeputy = delegations.length > 0;
   const historyTargets: ApiApprovalTargetType[] = [
-    ...(admin?.roles.some((r) => USER_HISTORY_ROLES.includes(r)) ? (["user"] as const) : []),
-    ...(admin?.roles.some((r) => SKILL_HISTORY_ROLES.includes(r)) ? (["skill"] as const) : []),
+    ...(holds(USER_HISTORY_ROLES) || delegations.includes("user") ? (["user"] as const) : []),
+    ...(holds(SKILL_HISTORY_ROLES) || delegations.includes("skill") ? (["skill"] as const) : []),
   ];
-  const navItems = NAV_ITEMS.filter((item) =>
-    item.roles.some((role) => admin?.roles.includes(role))
+  const navItems = NAV_ITEMS.filter(
+    (item) =>
+      holds(item.roles) ||
+      ("deputies" in item && item.deputies.some((kind) => delegations.includes(kind)))
   );
   const tab: NavTab =
     selectedTab === "settings" || navItems.some((item) => item.id === selectedTab)
@@ -277,15 +302,28 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
       if (seq === summarySeq.current) {
         setPendingCount(res.pendingUsers ?? null);
         setPendingSkillCount(res.pendingSkills ?? null);
+        // An appointment can lapse or be added while the console is open; the counts show it.
+        if (
+          isDeputy &&
+          ((res.pendingUsers != null) !== canDecideUsers ||
+            (res.pendingSkills != null) !== canDecideSkills)
+        ) {
+          setAdmin(await api.getMe());
+        }
       }
     } catch (e) {
       // Polling does not keep the session alive, so it is also how an idle expiry shows up.
-      if (seq === summarySeq.current && e instanceof ApiClientError && e.status === 401) {
-        setAdmin(null);
+      // The count needs no particular role, so `403` means no permission is left at all.
+      if (
+        seq === summarySeq.current &&
+        e instanceof ApiClientError &&
+        (e.status === 401 || e.status === 403)
+      ) {
+        onSessionEnd();
       }
       // Other failures leave the last confirmed count; the active screen reports its own errors.
     }
-  }, [api, canDecide]);
+  }, [api, canDecide, canDecideUsers, canDecideSkills, isDeputy, onSessionEnd]);
 
   useEffect(() => {
     void refreshSummary();
@@ -336,12 +374,6 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
     setDepartments(res.items);
   }, [api]);
 
-  const loadSettings = useCallback(async () => {
-    const res = await api.getSettings();
-    setSettings(res);
-    setSavedSettings(res);
-  }, [api]);
-
   const loadAudits = useCallback(async () => {
     const res = await api.listAuditLogs();
     setAuditLogs(res.items);
@@ -354,7 +386,6 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
       if (tab === "pending") await loadPending();
       if (tab === "users") await Promise.all([loadUsers(), loadDepartments()]);
       if (tab === "departments") await loadDepartments();
-      if (tab === "settings" && isSystemAdmin) await loadSettings();
       if (tab === "audit") await loadAudits();
     } catch (e) {
       setErrorBanner(errorMessage(e, t.common.loadingFailed, language));
@@ -362,11 +393,9 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
   }, [
     admin,
     tab,
-    isSystemAdmin,
     loadPending,
     loadUsers,
     loadDepartments,
-    loadSettings,
     loadAudits,
     language,
     t.common.loadingFailed,
@@ -485,37 +514,6 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
       setNotice(t.departments.addSuccess(created.name));
     } catch (e) {
       setErrorBanner(errorMessage(e, t.departments.addFailed, language));
-    } finally {
-      setBusyAction(false);
-    }
-  }
-
-  async function handleSaveSettings(retentionConfirmed = false) {
-    if (!settings || busyAction || !isValidRetentionDays(settings.retentionDays)) return;
-    if (!retentionConfirmed && savedSettings && widensDeletion(savedSettings, settings)) {
-      setConfirmingRetention(true);
-      return;
-    }
-    setConfirmingRetention(false);
-    setBusyAction(true);
-    setErrorBanner(null);
-    setNotice(null);
-    try {
-      const updated = await api.updateSettings({
-        version: settings.version,
-        leaseTtlHours: settings.leaseTtlHours,
-        signupEnabled: settings.signupEnabled,
-        maxPendingSignups: settings.maxPendingSignups,
-        termsVersion: settings.termsVersion,
-        termsText: settings.termsText,
-        autoDeleteEnabled: settings.autoDeleteEnabled,
-        retentionDays: settings.retentionDays,
-      });
-      setSettings(updated);
-      setSavedSettings(updated);
-      setNotice(t.settings.saveSuccess);
-    } catch (e) {
-      setErrorBanner(errorMessage(e, t.settings.saveFailed, language));
     } finally {
       setBusyAction(false);
     }
@@ -799,7 +797,10 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
                   {admin.name}
                 </div>
                 <div className="truncate text-[11px] text-[var(--text-muted)]">
-                  {admin.roles[0] ? roleLabel(admin.roles[0], language) : admin.loginId}
+                  {admin.roles[0]
+                    ? roleLabel(admin.roles[0], language)
+                    : delegations.map((kind) => deputyLabel(kind, language)).join(", ") ||
+                      admin.loginId}
                 </div>
               </div>
               <button
@@ -835,7 +836,7 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
             )}
             <button
               type="button"
-              onClick={() => void api.logout().then(() => setAdmin(null))}
+              onClick={() => void api.logout().then(onSessionEnd)}
               title={t.common.logout}
               className={`inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] py-1.5 text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] ${
                 railCollapsed ? "w-full px-1.5" : "flex-1 px-2.5"
@@ -1184,7 +1185,7 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
               lang={language}
               targets={historyTargets}
               onOpenSkill={
-                canDecideSkills
+                canManageSkills
                   ? (skillId) => {
                       setLinkedSkillId(skillId);
                       setTab("skills");
@@ -1195,7 +1196,7 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
               onError={setErrorBanner}
               deletableBy={isSystemAdmin ? admin.id : undefined}
               onOpenUser={
-                canDecideUsers
+                canManageUsers
                   ? (userId) => {
                       setSelectedUser(null);
                       setTab("users");
@@ -1734,92 +1735,23 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
                   </div>
                 </div>
 
-                {settings && (
-                  <div>
-                    <h2 className="mb-2 text-[12px] font-semibold text-[var(--text-muted)]">
-                      {t.settings.policySectionTitle}
-                    </h2>
-                    <div className="divide-y divide-[var(--border-soft)] rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)]">
-                      <div className="flex items-center justify-between gap-4 px-4 py-3.5 text-[13px]">
-                        <div>
-                          <p
-                            id="settings-signup-enabled-label"
-                            className="font-semibold text-[var(--text-primary)]"
-                          >
-                            {t.settings.signupEnabledLabel}
-                          </p>
-                          <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
-                            {t.settings.signupEnabledHelp}
-                          </p>
-                        </div>
-                        <ToggleSwitch
-                          checked={settings.signupEnabled}
-                          labelledBy="settings-signup-enabled-label"
-                          onChange={(next) =>
-                            setSettings({ ...settings, signupEnabled: next })
-                          }
-                        />
-                      </div>
-                      <div className="flex items-center justify-between px-4 py-3.5 text-[13px]">
-                        <div>
-                          <p className="font-semibold text-[var(--text-primary)]">
-                            {t.settings.leaseTtlLabel}
-                          </p>
-                          <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
-                            {t.settings.leaseTtlHelp}
-                          </p>
-                        </div>
-                        <input
-                          type="number"
-                          min={0}
-                          max={168}
-                          value={settings.leaseTtlHours}
-                          onChange={(e) =>
-                            setSettings({ ...settings, leaseTtlHours: Number(e.target.value) })
-                          }
-                          className="tabular-nums w-24 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-2.5 py-1.5 text-right text-[13px] text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
-                        />
-                      </div>
-                      <div className="px-4 py-3.5 text-[13px]">
-                        <label className="block font-semibold text-[var(--text-primary)]">
-                          {t.settings.termsVersionLabel}
-                        </label>
-                        <input
-                          type="text"
-                          value={settings.termsVersion}
-                          onChange={(e) => setSettings({ ...settings, termsVersion: e.target.value })}
-                          className="mt-1.5 w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3 py-1.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
-                        />
-                        <label className="mt-3.5 block font-semibold text-[var(--text-primary)]">
-                          {t.settings.termsTextLabel}
-                        </label>
-                        <textarea
-                          rows={3}
-                          value={settings.termsText}
-                          onChange={(e) => setSettings({ ...settings, termsText: e.target.value })}
-                          className="mt-1.5 w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3 py-1.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
-                        />
-                      </div>
-                    </div>
-                    <div className="mt-6">
-                      <RetentionSettings
-                        enabled={settings.autoDeleteEnabled}
-                        days={settings.retentionDays}
-                        lang={language}
-                        onChange={(next) => setSettings({ ...settings, ...next })}
-                      />
-                    </div>
-                    <div className="mt-4 flex justify-end">
-                      <button
-                        type="button"
-                        disabled={busyAction || !isValidRetentionDays(settings.retentionDays)}
-                        onClick={() => void handleSaveSettings()}
-                        className="rounded-[var(--radius-md)] bg-[var(--accent-primary)] px-4 py-2 text-[12.5px] font-semibold text-[var(--accent-primary-fg)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
-                      >
-                        {busyAction ? t.settings.saving : t.settings.save}
-                      </button>
-                    </div>
-                  </div>
+                {isSystemAdmin && (
+                  <PolicySettings
+                    api={api}
+                    lang={language}
+                    onNotice={setNotice}
+                    onError={setErrorBanner}
+                  />
+                )}
+
+                {isSystemAdmin && (
+                  <DelegateSettings
+                    api={api}
+                    adminId={admin.id}
+                    lang={language}
+                    onNotice={setNotice}
+                    onError={setErrorBanner}
+                  />
                 )}
               </div>
               </div>
@@ -1957,19 +1889,6 @@ export function App({ client: providedClient, initialAdmin, untrustedPreviewText
           )}
         </main>
       </div>
-
-      {confirmingRetention && settings && (
-        <ActionConfirmModal
-          title={t.retention.confirmTitle}
-          description={t.retention.confirmDesc(settings.retentionDays)}
-          confirmLabel={t.retention.confirmButton}
-          destructive
-          submitting={busyAction}
-          lang={language}
-          onCancel={() => setConfirmingRetention(false)}
-          onConfirm={() => handleSaveSettings(true)}
-        />
-      )}
 
       {modalAction && (
         <ActionConfirmModal

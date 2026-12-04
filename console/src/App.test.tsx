@@ -14,6 +14,7 @@ const mockAdmin: AdminMeResponse = {
   loginId: "sysadmin",
   name: "System Admin",
   roles: ["SYSTEM_ADMIN"],
+  delegations: [],
   csrfToken: "csrf-token-abc",
 };
 

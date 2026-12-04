@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use adehone_domain::{validate_mandatory_reason, AdminRole, DomainError, UserStatus};
+use adehone_domain::{validate_mandatory_reason, AdminRole, DelegateKind, DomainError, UserStatus};
 use adehone_skill_package::BundleManifest;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -20,10 +20,6 @@ use crate::retention::{purge_signup_tx, purge_skill_tx, purge_skill_version_tx, 
 use crate::skill_review::{has_approved_version, has_pending_version};
 use crate::state::AppState;
 
-/// Roles that may decide user signups, and therefore see the user queue.
-const USER_QUEUE_ROLES: [AdminRole; 2] = [AdminRole::SystemAdmin, AdminRole::UserAdmin];
-/// Roles that may decide skill share requests.
-const SKILL_QUEUE_ROLES: [AdminRole; 2] = [AdminRole::SystemAdmin, AdminRole::SkillAdmin];
 /// Roles that may read user decision history. Auditors read but never decide.
 const USER_HISTORY_ROLES: [AdminRole; 3] = [
     AdminRole::SystemAdmin,
@@ -51,10 +47,27 @@ impl Target {
         }
     }
 
-    fn history_roles(self) -> &'static [AdminRole] {
+    fn kind(self) -> DelegateKind {
         match self {
+            Self::User => DelegateKind::User,
+            Self::Skill => DelegateKind::Skill,
+        }
+    }
+
+    /// Readers by role, plus whoever decides this kind as a deputy.
+    fn is_readable_by(self, admin: &AdminAuth) -> bool {
+        let roles = match self {
             Self::User => &USER_HISTORY_ROLES,
             Self::Skill => &SKILL_HISTORY_ROLES,
+        };
+        admin.has_any_role(roles) || admin.delegations.contains(&self.kind())
+    }
+
+    fn require_readable_by(self, admin: &AdminAuth) -> Result<(), ApiError> {
+        if self.is_readable_by(admin) {
+            Ok(())
+        } else {
+            Err(ApiError::forbidden("forbidden", "Insufficient admin role"))
         }
     }
 
@@ -228,7 +241,7 @@ pub async fn admin_approvals_summary(
     PassiveAdminAuth(admin): PassiveAdminAuth,
 ) -> Result<Json<ApprovalSummaryResponse>, ApiError> {
     let mut summary = ApprovalSummaryResponse::default();
-    if admin.has_any_role(&USER_QUEUE_ROLES) {
+    if admin.decides(DelegateKind::User) {
         let (pending,): (i64,) =
             sqlx::query_as("SELECT COUNT(*) FROM users WHERE status = 'PENDING'")
                 .fetch_one(&state.db)
@@ -236,7 +249,7 @@ pub async fn admin_approvals_summary(
                 .map_err(|_| ApiError::internal("count pending users"))?;
         summary.pending_users = Some(pending.max(0) as u64);
     }
-    if admin.has_any_role(&SKILL_QUEUE_ROLES) {
+    if admin.decides(DelegateKind::Skill) {
         let (pending,): (i64,) = sqlx::query_as(
             r#"SELECT COUNT(*) FROM skill_versions v
                JOIN skills s ON s.id = v.skill_id
@@ -317,7 +330,7 @@ pub async fn admin_approvals_skills(
     admin: AdminAuth,
     Query(query): Query<SkillQueueQuery>,
 ) -> Result<Json<AdminSkillReviewListResponse>, ApiError> {
-    admin.require_role(&SKILL_QUEUE_ROLES)?;
+    admin.require_decider(DelegateKind::Skill)?;
     let q_like = non_empty(query.q.as_deref()).map(|s| format!("%{}%", s.to_ascii_lowercase()));
     let (cursor_created_at, cursor_id) = decode_cursor(query.cursor.as_deref())?;
 
@@ -387,13 +400,13 @@ pub async fn admin_approvals_history(
     let targets = match non_empty(query.target_type.as_deref()) {
         Some(raw) => {
             let target = Target::parse(raw).ok_or_else(|| invalid("Unknown targetType"))?;
-            admin.require_role(target.history_roles())?;
+            target.require_readable_by(&admin)?;
             vec![target]
         }
         None => {
             let readable: Vec<Target> = [Target::User, Target::Skill]
                 .into_iter()
-                .filter(|t| admin.has_any_role(t.history_roles()))
+                .filter(|t| t.is_readable_by(&admin))
                 .collect();
             if readable.is_empty() {
                 admin.require_role(&[])?;
@@ -505,7 +518,7 @@ pub async fn admin_approvals_history_detail(
     Path((target_type, target_id)): Path<(String, String)>,
 ) -> Result<Json<ApprovalHistoryDetailResponse>, ApiError> {
     let target = Target::parse(&target_type).ok_or_else(ApiError::not_found)?;
-    admin.require_role(target.history_roles())?;
+    target.require_readable_by(&admin)?;
     match target {
         Target::User => user_history_detail(&state, target_id).await,
         Target::Skill => skill_history_detail(&state, target_id).await,

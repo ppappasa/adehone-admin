@@ -19,7 +19,7 @@ afterEach(() => {
 });
 
 function adminWith(...roles: ApiAdminRole[]): AdminMeResponse {
-  return { id: "usr_admin", loginId: "console.admin", name: "Console Admin", roles, csrfToken: "t" };
+  return { id: "usr_admin", loginId: "console.admin", name: "Console Admin", roles, delegations: [], csrfToken: "t" };
 }
 
 function json(body: unknown, status = 200) {

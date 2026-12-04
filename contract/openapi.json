@@ -529,6 +529,171 @@
         }
       }
     },
+    "/admin/api/delegates": {
+      "get": {
+        "tags": [
+          "admin-delegates"
+        ],
+        "summary": "Lists the appointments currently in effect.",
+        "operationId": "admin_delegates_list",
+        "responses": {
+          "200": {
+            "description": "Appointments in effect",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DelegateListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin login required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "admin-delegates"
+        ],
+        "summary": "Appoints an `ACTIVE` user as a deputy approver, optionally until a given time.",
+        "operationId": "admin_delegates_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DelegateCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Deputy appointed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DelegateDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid kind, end time, or target",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin login required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin and recent reauth; not oneself",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already appointed for this kind",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/delegates/{delegate_id}": {
+      "delete": {
+        "tags": [
+          "admin-delegates"
+        ],
+        "summary": "Releases an appointment. It stops counting from the next request.",
+        "operationId": "admin_delegates_delete",
+        "parameters": [
+          {
+            "name": "delegate_id",
+            "in": "path",
+            "description": "Appointment ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deputy released"
+          },
+          "401": {
+            "description": "Admin login required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin and recent reauth",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such appointment in effect",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/api/departments": {
       "get": {
         "tags": [
@@ -4070,11 +4235,19 @@
           "loginId",
           "name",
           "roles",
+          "delegations",
           "csrfToken"
         ],
         "properties": {
           "csrfToken": {
             "type": "string"
+          },
+          "delegations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApiApprovalTargetType"
+            },
+            "description": "Deputy approver appointments in effect; they are not roles."
           },
           "id": {
             "type": "string"
@@ -5547,6 +5720,86 @@
           }
         }
       },
+      "DelegateCreateRequest": {
+        "type": "object",
+        "required": [
+          "kind",
+          "loginId"
+        ],
+        "properties": {
+          "expiresAt": {
+            "type": "string",
+            "description": "End time as `YYYY-MM-DDTHH:MM:SSZ`; omitted lasts until released.",
+            "nullable": true
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ApiApprovalTargetType"
+          },
+          "loginId": {
+            "type": "string",
+            "description": "Login ID of an `ACTIVE` user."
+          }
+        }
+      },
+      "DelegateDto": {
+        "type": "object",
+        "description": "One deputy appointment in effect.",
+        "required": [
+          "id",
+          "kind",
+          "userId",
+          "loginId",
+          "name",
+          "userStatus",
+          "grantedAt"
+        ],
+        "properties": {
+          "expiresAt": {
+            "type": "string",
+            "description": "Absent when the appointment lasts until released.",
+            "nullable": true
+          },
+          "grantedAt": {
+            "type": "string"
+          },
+          "grantedByLoginId": {
+            "type": "string",
+            "nullable": true
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ApiApprovalTargetType"
+          },
+          "loginId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "userStatus": {
+            "$ref": "#/components/schemas/ApiUserStatus"
+          }
+        }
+      },
+      "DelegateListResponse": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DelegateDto"
+            }
+          }
+        }
+      },
       "DepartmentCreateRequest": {
         "type": "object",
         "required": [
@@ -6469,6 +6722,10 @@
     {
       "name": "admin-skills",
       "description": "Admin console skill inspection, version blocking & share link API"
+    },
+    {
+      "name": "admin-delegates",
+      "description": "Admin console deputy approver appointments"
     },
     {
       "name": "admin-system",

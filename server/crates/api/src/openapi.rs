@@ -77,6 +77,9 @@ use crate::error::ErrorBody;
         crate::handlers::admin_skills::admin_skill_delete,
         crate::handlers::admin_skills::admin_skill_shares_list,
         crate::handlers::admin_skills::admin_skill_share_revoke,
+        crate::handlers::delegates::admin_delegates_list,
+        crate::handlers::delegates::admin_delegates_create,
+        crate::handlers::delegates::admin_delegates_delete,
         crate::handlers::approvals::admin_approvals_summary,
         crate::handlers::approvals::admin_approvals_skills,
         crate::handlers::approvals::admin_approvals_history,
@@ -86,6 +89,9 @@ use crate::error::ErrorBody;
     components(schemas(
         ErrorBody,
         ApprovalSummaryResponse,
+        DelegateDto,
+        DelegateListResponse,
+        DelegateCreateRequest,
         ApiApprovalTargetType,
         ApiApprovalAction,
         ApprovalHistoryItemDto,
@@ -189,6 +195,7 @@ use crate::error::ErrorBody;
         (name = "admin-auth", description = "Admin console cookie+CSRF authentication API"),
         (name = "admin-users", description = "Admin console user approval & governance API"),
         (name = "admin-skills", description = "Admin console skill inspection, version blocking & share link API"),
+        (name = "admin-delegates", description = "Admin console deputy approver appointments"),
         (name = "admin-system", description = "Admin console settings, audit logs & system status API")
     )
 )]

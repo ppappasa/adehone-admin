@@ -3,6 +3,7 @@
 pub mod auth_extractors;
 pub mod backup;
 pub mod console_assets;
+mod delegation;
 pub mod dto;
 pub mod error;
 pub mod handlers;
@@ -26,7 +27,7 @@ use tower_http::set_header::SetResponseHeaderLayer;
 
 use crate::dto::{HealthResponse, ReadyzResponse};
 use crate::error::ApiError;
-use crate::handlers::{admin, admin_skills, approvals, artifacts, skills, user_auth};
+use crate::handlers::{admin, admin_skills, approvals, artifacts, delegates, skills, user_auth};
 pub use crate::state::{bootstrap_system_admin, AppState};
 
 pub const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -229,6 +230,15 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route(
             "/admin/api/skill-shares/:share_id",
             delete(admin_skills::admin_skill_share_revoke),
+        )
+        // Deputy approvers (ADR-0009)
+        .route(
+            "/admin/api/delegates",
+            get(delegates::admin_delegates_list).post(delegates::admin_delegates_create),
+        )
+        .route(
+            "/admin/api/delegates/:delegate_id",
+            delete(delegates::admin_delegates_delete),
         )
         // Admin Console Approval Inbox API (Stage 6)
         .route(

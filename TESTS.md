@@ -46,14 +46,16 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Stage 6: Skill share approval, skill history, skill retention and deletion | integration, contract | rule protection, critical path, specialized protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage6_skill_approval.rs` | required |
 | Stage 6: Upgrade of an installation that already holds skills | integration | critical path, regression protection | Default server tests | SQLite tempdir | `server/crates/storage/tests/upgrade_skill_approval.rs` | required |
 | Stage 6: Console skill approval queue and skill history | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillReview.test.tsx` | required |
+| Deputy approvers: appointment, permissions, expiry, account protection (ADR-0009) | integration, contract | rule protection, specialized protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/delegate_approval.rs` | required |
+| Deputy approvers: console settings and deputy menus | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/Deputy.test.tsx` | required |
 | Stage 5: `install.sh`, systemd unit, `Dockerfile` | smoke | critical path | none automated | Linux host with systemd; Docker | `TODO: clean-host rehearsal` | missing |
 
 ## 3. Cross-Boundary Contract Evidence
 
 | Interface or message boundary | Single contract source | Contract validation | Consumer evidence | Provider evidence | Integration evidence | Assessment |
 |---|---|---|---|---|---|---|
-| Linked-edition HTTP API (`/v1/adehone/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `tests/contract/` test client (`cargo test -p adehone-contract-tests`, exit 0, 39 passed, 2026-12-03) | `tests/contract/tests/stage1_user_approval.rs` + `stage2_skill_sharing.rs` + `stage3_skill_governance.rs` + `stage4_artifacts.rs` + `contract_suite.rs` (exit 0) | Stage 1–4 full flows covered | in progress |
-| Admin console HTTP API (`/admin/api/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `npm --prefix console run generate:api-types && typecheck && test` (exit 0, 46 passed, 2026-12-03) | `stage1_user_approval.rs` + `stage3_skill_governance.rs` + `stage6_approval_inbox.rs` + `stage6_retention.rs` + `stage6_skill_approval.rs` + `list_pagination.rs` (exit 0) | Stage 1, Stage 3 skill/link, and Stage 6 summary/queue/decision/history endpoints covered | covered |
+| Linked-edition HTTP API (`/v1/adehone/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `tests/contract/` test client (`cargo test -p adehone-contract-tests`, exit 0, 45 passed, 2026-12-04) | `tests/contract/tests/stage1_user_approval.rs` + `stage2_skill_sharing.rs` + `stage3_skill_governance.rs` + `stage4_artifacts.rs` + `contract_suite.rs` (exit 0) | Stage 1–4 full flows covered | in progress |
+| Admin console HTTP API (`/admin/api/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `npm --prefix console run generate:api-types && typecheck && test` (exit 0, 61 passed, 2026-12-04) | `stage1_user_approval.rs` + `stage3_skill_governance.rs` + `stage6_approval_inbox.rs` + `stage6_retention.rs` + `stage6_skill_approval.rs` + `delegate_approval.rs` + `list_pagination.rs` (exit 0) | Stage 1, Stage 3 skill/link, Stage 6 summary/queue/decision/history, and deputy endpoints covered | covered |
 | Orca skill bundle v1 archive contract | `contract/fixtures/skill-package/expected.json` (`contract/generate-fixtures.mjs`) | `node contract/generate-fixtures.mjs` (exit 0, 13 fixtures) | Node.js fixture generator + Rust test client builder | `cargo test -p adehone-skill-package` (exit 0, 33 passed) | `stage2_skill_sharing.rs` live upload-finalize E2E (exit 0) | covered |
 
 ## 4. Required Test Points
@@ -175,7 +177,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test file: `tests/contract/tests/stage1_user_approval.rs`
 - Test node: `test_auth_005_006_007_concurrency_rbac_and_isolation`
 - Command: `cargo test -p adehone-contract-tests --test stage1_user_approval`
-- Evidence: Exit 0 — passed (2026-12-01)
+- Evidence: Exit 0 — passed (2026-12-01). The loser sometimes got a server error instead of `409` (3 of 60 runs on `develop` at `f540035`) because the transition transaction read before writing; after taking the write lock first, 100 of 100 runs passed (2026-12-04)
 
 ### TEST-AUTH-006 — Self-Action, Privilege Escalation & Last SystemAdmin Guards
 
@@ -663,15 +665,15 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - State: covered
 - Purpose: rule protection, specialized protection
 - Source: `docs/design-console.md` §7, §8
-- Representative input: Toggle off; empty, zero, oversized, and fractional periods; shorter and longer saves; deletion as UserAdmin and SystemAdmin; pending and own targets; delayed and conflicting delete responses
-- Observable expectation: Widening deletion asks for confirmation; invalid input blocks saving; deletion needs reason and password; no completion copy before the server confirms; conflicts reload the list
+- Representative input: Switches; typed, composing and unfinished numbers; window switch; empty, zero, oversized and fractional periods; empty lease; shorter and longer periods, cancel and confirm; terms edited across two fields; quick successive changes; delayed and refused responses; deletion as UserAdmin and SystemAdmin; pending and own targets
+- Observable expectation: There is no save button; a change is applied only once finished; invalid input is not sent and is restored; widening deletion asks for confirmation; terms are sent together; changes are serialized on the returned version and dropped after a refusal; deletion needs reason and password; no completion copy before the server confirms
 - Level: unit
 - Execution group: Consumer contract tests
-- Boundary: Vitest jsdom with a fake `fetch`. A manual headless Chrome pass against a debug build saved settings and deleted one rejected signup with no console errors (2026-12-03)
+- Boundary: Vitest jsdom with a fake `fetch`. A manual headless Chrome pass against a debug build changed switches, numbers and terms and confirmed a shorter period with no console errors (2026-12-04)
 - Test file: `console/src/Retention.test.tsx`
-- Test node: `Data retention settings`, `Decision history deletion`
+- Test node: `Server policy settings apply without a save button`, `Decision history deletion`
 - Command: `npm --prefix console test`
-- Evidence: Exit 0 — 36 passed across the console suite (2026-12-03)
+- Evidence: Exit 0 — 61 passed across the console suite (2026-12-04)
 
 ### TEST-APR-004 — Unapproved Skill Versions Are Unreachable
 
@@ -822,6 +824,111 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test node: `Skill approval screen`, `Skill decision history`
 - Command: `npm --prefix console test`
 - Evidence: Exit 0 — passed (2026-12-03)
+
+### TEST-DEL-001 — Appointing and Releasing Deputies
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: `docs/user-approval.md` §9 "대리 승인", ADR-0009 (criteria 1, 7)
+- Representative input: Unknown kind, non-active and unknown targets, oneself, past and impossible end times, duplicates; deputy and app callers; lapsed reauthentication; forced audit failure
+- Observable expectation: Guards refuse with the documented codes; each change is audited; an audit failure changes nothing
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
+- Test file: `tests/contract/tests/delegate_approval.rs`
+- Test node: `test_del_001_appointment_guards_and_records`
+- Command: `cargo test -p adehone-contract-tests --test delegate_approval`
+- Evidence: Exit 0 — passed (2026-12-04)
+
+### TEST-DEL-002 — Deputies Reach Only Their Operations
+
+- State: covered
+- Purpose: specialized protection, regression protection
+- Source: `docs/user-approval.md` §9 "대리 승인", ADR-0009 (criterion 2)
+- Representative input: Every `/admin/api` operation in `openapi.json` except sign-in routes, called by a user deputy and a skill deputy
+- Observable expectation: Exactly the listed operations are admitted and all others answer `403 forbidden`, including operations added later
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
+- Test file: `tests/contract/tests/delegate_approval.rs`
+- Test node: `test_del_002_deputies_reach_only_their_operations`
+- Command: `cargo test -p adehone-contract-tests --test delegate_approval`
+- Evidence: Exit 0 — passed (2026-12-04)
+
+### TEST-DEL-003 — User Deputy Decides Pending Signups Only
+
+- State: covered
+- Purpose: rule protection, critical path
+- Source: `docs/user-approval.md` §9 "대리 승인", ADR-0009 (criterion 3)
+- Representative input: Pending and non-pending users; approve, reject, bulk approve; `approve` and `reinstate` on a revoked account
+- Observable expectation: Only pending signups are visible and decidable; history carries the deputy's identity
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
+- Test file: `tests/contract/tests/delegate_approval.rs`
+- Test node: `test_del_003_user_deputy_decides_pending_signups_only`
+- Command: `cargo test -p adehone-contract-tests --test delegate_approval`
+- Evidence: Exit 0 — passed (2026-12-04)
+
+### TEST-DEL-004 — Skill Deputy Decides Pending Requests Only
+
+- State: covered
+- Purpose: rule protection, critical path
+- Source: `docs/user-approval.md` §9 "대리 승인", ADR-0009 (criterion 3), ADR-0007
+- Representative input: Pending and decided skills; plaintext of pending and approved versions; block; shares; the deputy's own request
+- Observable expectation: Only pending requests and their content are visible, without share links; views and decisions are recorded; self-approval records both identities
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
+- Test file: `tests/contract/tests/delegate_approval.rs`
+- Test node: `test_del_004_skill_deputy_decides_pending_requests_only`
+- Command: `cargo test -p adehone-contract-tests --test delegate_approval`
+- Evidence: Exit 0 — passed (2026-12-04)
+
+### TEST-DEL-005 — Expiry and Release Apply at Once
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/user-approval.md` §9 "대리 승인", ADR-0009 (criterion 4)
+- Representative input: Requests one second before and at the end time; release of one of two kinds; appointment after lapse
+- Observable expectation: Permission ends with the next request and sign-in is refused; no scheduled job is involved
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
+- Test file: `tests/contract/tests/delegate_approval.rs`
+- Test node: `test_del_005_expiry_and_release_apply_at_once`
+- Command: `cargo test -p adehone-contract-tests --test delegate_approval`
+- Evidence: Exit 0 — passed (2026-12-04)
+
+### TEST-DEL-006 — Deputy Accounts Are Protected and Released
+
+- State: covered
+- Purpose: specialized protection, regression protection
+- Source: `docs/user-approval.md` §9 "대리 승인", ADR-0009 (criteria 5, 6), `docs/user-approval.md` §9 관리자 권한
+- Representative input: A user administrator changing a deputy and a system administrator by every user route, including single session and device revocation; revocation, reinstatement and deletion of the deputy
+- Observable expectation: All changes are `privilege_escalation_forbidden`; appointments end with revocation or deletion and do not return
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
+- Test file: `tests/contract/tests/delegate_approval.rs`
+- Test node: `test_del_006_deputy_accounts_are_protected_and_released`
+- Command: `cargo test -p adehone-contract-tests --test delegate_approval`
+- Evidence: Exit 0 — passed (2026-12-04)
+
+### TEST-UI-007 — Console Deputy Settings and Deputy Menus
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: `docs/design-console.md` §8
+- Representative input: Search by login ID and Korean name, own and already appointed rows, composing Enter, keyboard choice, no match; appointment with past, future and no end date; delayed, refused and stale responses; deputy and user administrator sessions; lapsed and lost permission; a deputy signing in after a system administrator in the same tab
+- Observable expectation: Only a chosen active user can be appointed; the end is the last second of the local day; password required and no completion copy before confirmation; deputies see only their screens; menus follow lapsed permission; nothing of the previous sign-in remains
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: Vitest jsdom with a fake `fetch`. A manual headless Chrome pass against a debug build appointed and released a deputy, approved a signup as a user deputy and opened the screens of a skill deputy with no console errors (2026-12-04)
+- Test file: `console/src/Deputy.test.tsx`
+- Test node: `Deputy appointment settings`, `Deputy console`
+- Command: `npm --prefix console test`
+- Evidence: Exit 0 — passed (2026-12-04)
 
 ## 5. Manual Verification Exits
 

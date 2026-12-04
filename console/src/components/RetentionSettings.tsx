@@ -1,4 +1,5 @@
 import { getMessages, type ConsoleLanguage } from "../lib/i18n";
+import { isImeComposing } from "../lib/ime";
 import { isValidRetentionDays, MAX_RETENTION_DAYS } from "../lib/retention";
 import { ToggleSwitch } from "./ToggleSwitch";
 
@@ -7,10 +8,20 @@ export interface RetentionSettingsProps {
   /** `NaN` while the field is empty. */
   days: number;
   lang?: ConsoleLanguage;
-  onChange: (next: { autoDeleteEnabled?: boolean; retentionDays?: number }) => void;
+  onToggle: (enabled: boolean) => void;
+  onDaysChange: (days: number) => void;
+  /** The administrator finished typing the period. */
+  onDaysCommit: () => void;
 }
 
-export function RetentionSettings({ enabled, days, lang = "ko", onChange }: RetentionSettingsProps) {
+export function RetentionSettings({
+  enabled,
+  days,
+  lang = "ko",
+  onToggle,
+  onDaysChange,
+  onDaysCommit,
+}: RetentionSettingsProps) {
   const t = getMessages(lang).retention;
   const invalid = !isValidRetentionDays(days);
   return (
@@ -27,7 +38,7 @@ export function RetentionSettings({ enabled, days, lang = "ko", onChange }: Rete
           <ToggleSwitch
             checked={enabled}
             labelledBy="settings-auto-delete-label"
-            onChange={(next) => onChange({ autoDeleteEnabled: next })}
+            onChange={onToggle}
           />
         </div>
         <div className="flex items-center justify-between gap-4 px-4 py-3.5 text-[13px]">
@@ -52,8 +63,15 @@ export function RetentionSettings({ enabled, days, lang = "ko", onChange }: Rete
             aria-invalid={invalid}
             value={Number.isNaN(days) ? "" : days}
             onChange={(e) =>
-              onChange({ retentionDays: e.target.value === "" ? Number.NaN : Number(e.target.value) })
+              onDaysChange(e.target.value === "" ? Number.NaN : Number(e.target.value))
             }
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !isImeComposing(e)) onDaysCommit();
+            }}
+            onBlur={(e) => {
+              // Switching windows keeps the field focused; a half-typed period must wait.
+              if (document.activeElement !== e.currentTarget) onDaysCommit();
+            }}
             className="tabular-nums w-24 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-2.5 py-1.5 text-right text-[13px] text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none disabled:opacity-40"
           />
         </div>

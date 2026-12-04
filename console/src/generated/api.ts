@@ -164,6 +164,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/api/delegates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lists the appointments currently in effect. */
+        get: operations["admin_delegates_list"];
+        put?: never;
+        /** Appoints an `ACTIVE` user as a deputy approver, optionally until a given time. */
+        post: operations["admin_delegates_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/delegates/{delegate_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Releases an appointment. It stops counting from the next request. */
+        delete: operations["admin_delegates_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/api/departments": {
         parameters: {
             query?: never;
@@ -1096,6 +1131,8 @@ export interface components {
         };
         AdminMeResponse: {
             csrfToken: string;
+            /** @description Deputy approver appointments in effect; they are not roles. */
+            delegations: components["schemas"]["ApiApprovalTargetType"][];
             id: string;
             loginId: string;
             name: string;
@@ -1539,6 +1576,29 @@ export interface components {
             errorCode?: string | null;
             ok: boolean;
             userId: string;
+        };
+        DelegateCreateRequest: {
+            /** @description End time as `YYYY-MM-DDTHH:MM:SSZ`; omitted lasts until released. */
+            expiresAt?: string | null;
+            kind: components["schemas"]["ApiApprovalTargetType"];
+            /** @description Login ID of an `ACTIVE` user. */
+            loginId: string;
+        };
+        /** @description One deputy appointment in effect. */
+        DelegateDto: {
+            /** @description Absent when the appointment lasts until released. */
+            expiresAt?: string | null;
+            grantedAt: string;
+            grantedByLoginId?: string | null;
+            id: string;
+            kind: components["schemas"]["ApiApprovalTargetType"];
+            loginId: string;
+            name: string;
+            userId: string;
+            userStatus: components["schemas"]["ApiUserStatus"];
+        };
+        DelegateListResponse: {
+            items: components["schemas"]["DelegateDto"][];
         };
         DepartmentCreateRequest: {
             name: string;
@@ -2165,6 +2225,152 @@ export interface operations {
             };
             /** @description Invalid password */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_delegates_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Appointments in effect */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DelegateListResponse"];
+                };
+            };
+            /** @description Admin login required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_delegates_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DelegateCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Deputy appointed */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DelegateDto"];
+                };
+            };
+            /** @description Invalid kind, end time, or target */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admin login required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin and recent reauth; not oneself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Already appointed for this kind */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_delegates_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Appointment ID */
+                delegate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deputy released */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Admin login required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin and recent reauth */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such appointment in effect */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

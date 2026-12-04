@@ -31,6 +31,7 @@ Read these before designing or implementing features:
 
 - **Auth & RBAC**: Unapproved users never receive tokens; every `/v1/adehone/*` request checks DB status; app Bearer tokens never work on `/admin/api/*`; no self-approval/revocation/deletion/role change of one's own **user account** (skill version approval by its own publisher is allowed, ADR-0007); `SystemAdmin` holds every other admin role's permissions; last `SystemAdmin` is protected.
 - **Skill approval**: A skill version that has not been approved is never visible to other users and its content or key is never issued (`docs/content-sharing.md` §3).
+- **Deputy approvers**: A deputy appointment (ADR-0009) admits only the endpoints that decide pending requests of its kind; it is not an admin role, and every other `/admin/api/*` endpoint refuses it. Accounts holding one are protected from `UserAdmin` like admin accounts.
 - **Retention & decision history deletion**: Only `SystemAdmin` deletes decision history by hand (reason + recent reauth); automatic deletion never removes approved users or approved/blocked versions; `audit_logs` is never deleted (ADR-0008, `docs/user-approval.md` §9).
 - **Atomic audit**: Every admin action and plaintext view is recorded in `audit_logs` within the same DB transaction.
 - **No plaintext on disk**: Server validates skill archives in memory (bounded at 40 MiB compressed/uncompressed with concurrency limits) and persists ciphertext only. Zeroize secret keys/buffers after use.

@@ -7,7 +7,7 @@ use adehone_crypto::{
 };
 use adehone_domain::{
     check_admin_target_mutation, format_unix_utc, validate_mandatory_reason, validate_name,
-    validate_status_transition, AdminRole, UserStatus,
+    validate_status_transition, AdminRole, DelegateKind, DomainError, UserStatus,
 };
 use axum::extract::{Path, Query, State};
 use axum::http::header::{HeaderValue, SET_COOKIE};
@@ -22,6 +22,7 @@ use crate::auth_extractors::{
     load_settings, record_audit_tx, AdminAuth, ADMIN_COOKIE_NAME, ADMIN_SESSION_IDLE_SECONDS,
     MAX_RETENTION_DAYS,
 };
+use crate::delegation::{active_delegations, release_all_tx, require_may_modify_tx};
 use crate::dto::*;
 use crate::error::ApiError;
 use crate::pagination::{decode_cursor, encode_cursor};
@@ -42,6 +43,15 @@ fn build_admin_cookie(token: &str, clear: bool) -> HeaderValue {
         )
     };
     HeaderValue::from_str(&raw).expect("valid Set-Cookie header")
+}
+
+/// Deputy kinds in a stable order.
+fn delegation_list(delegations: &HashSet<DelegateKind>) -> Vec<ApiApprovalTargetType> {
+    [DelegateKind::User, DelegateKind::Skill]
+        .into_iter()
+        .filter(|kind| delegations.contains(kind))
+        .map(Into::into)
+        .collect()
 }
 
 async fn load_user_roles_tx(
@@ -147,7 +157,8 @@ pub async fn admin_auth_login(
         .into_iter()
         .filter_map(|(r,)| AdminRole::from_db_str(&r).map(ApiAdminRole::from))
         .collect();
-    if roles.is_empty() {
+    let delegations = active_delegations(&state.db, &user_id, now_unix).await?;
+    if roles.is_empty() && delegations.is_empty() {
         return Err(ApiError::forbidden(
             "forbidden",
             "Account has no administrator role",
@@ -201,6 +212,7 @@ pub async fn admin_auth_login(
         login_id: normalized_login,
         name: name_opt.unwrap_or_default(),
         roles,
+        delegations: delegation_list(&delegations),
         csrf_token,
     };
 
@@ -290,6 +302,7 @@ pub async fn admin_auth_me(
         login_id: admin.login_id,
         name: admin.name,
         roles,
+        delegations: delegation_list(&admin.delegations),
         csrf_token,
     }))
 }
@@ -362,7 +375,10 @@ pub async fn admin_users_list(
     admin: AdminAuth,
     Query(query): Query<AdminUsersQuery>,
 ) -> Result<Json<AdminUserListResponse>, ApiError> {
-    admin.require_role(&[AdminRole::SystemAdmin, AdminRole::UserAdmin])?;
+    admin.require_decider(DelegateKind::User)?;
+    if !admin.manages(DelegateKind::User) && query.status.as_deref() != Some("PENDING") {
+        return Err(deputy_pending_only());
+    }
     let now_unix = state.clock.now_unix();
     let q_like = query
         .q
@@ -468,8 +484,16 @@ pub async fn admin_user_detail(
     admin: AdminAuth,
     Path(user_id): Path<String>,
 ) -> Result<Json<AdminUserDetailResponse>, ApiError> {
-    admin.require_role(&[AdminRole::SystemAdmin, AdminRole::UserAdmin])?;
-    load_user_detail(&state, &user_id).await.map(Json)
+    admin.require_decider(DelegateKind::User)?;
+    let detail = load_user_detail(&state, &user_id).await?;
+    if !admin.manages(DelegateKind::User) && detail.status != ApiUserStatus::Pending {
+        return Err(deputy_pending_only());
+    }
+    Ok(Json(detail))
+}
+
+fn deputy_pending_only() -> ApiError {
+    ApiError::forbidden("forbidden", "A deputy approver sees pending signups only")
 }
 
 async fn load_user_detail(
@@ -670,12 +694,7 @@ pub async fn admin_user_update(
         .map_err(|_| ApiError::internal("begin update user tx"))?;
 
     let target_roles = load_user_roles_tx(&mut tx, &user_id).await?;
-    if !admin.roles.contains(&AdminRole::SystemAdmin) && !target_roles.is_empty() {
-        return Err(ApiError::forbidden(
-            "privilege_escalation_forbidden",
-            "User admin cannot modify an admin account",
-        ));
-    }
+    require_may_modify_tx(&mut tx, &admin, &user_id, &target_roles, now_unix).await?;
 
     if let Some(ref dept_id) = req.department_id {
         let dept_exists =
@@ -746,7 +765,17 @@ async fn transition_user_status(
     reason: Option<String>,
     action_name: &str,
 ) -> Result<(), ApiError> {
-    admin.require_role(&[AdminRole::SystemAdmin, AdminRole::UserAdmin])?;
+    let full = admin.manages(DelegateKind::User);
+    if !full {
+        // Only the actions that decide a pending signup are open to deputy approvers.
+        if !matches!(
+            action_name,
+            "user.approve" | "user.reject" | "user.bulk_approve"
+        ) {
+            return Err(ApiError::forbidden("forbidden", "Insufficient admin role"));
+        }
+        admin.require_decider(DelegateKind::User)?;
+    }
     let now_unix = state.clock.now_unix();
     let now_iso = format_unix_utc(now_unix);
 
@@ -756,6 +785,13 @@ async fn transition_user_status(
         .await
         .map_err(|_| ApiError::internal("begin transition tx"))?;
 
+    // Writing first takes the write lock: of two concurrent decisions the second then reads the
+    // committed state and gets a version conflict, instead of failing to upgrade its snapshot.
+    sqlx::query("UPDATE users SET version = version WHERE id = ?")
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("lock user for transition"))?;
     let row = sqlx::query_as::<_, (String, i64)>("SELECT status, version FROM users WHERE id = ?")
         .bind(user_id)
         .fetch_optional(&mut *tx)
@@ -774,6 +810,9 @@ async fn transition_user_status(
             "User was modified concurrently; reload and retry",
         ));
     }
+    if !full && current_status != UserStatus::Pending {
+        return Err(deputy_pending_only());
+    }
     validate_status_transition(current_status, target_status)?;
 
     let target_roles = load_user_roles_tx(&mut tx, user_id).await?;
@@ -783,14 +822,19 @@ async fn transition_user_status(
     } else {
         1
     };
-    check_admin_target_mutation(
-        &admin.user_id,
-        &admin.roles,
-        user_id,
-        &target_roles,
-        removes_sysadmin,
-        other_sysadmins,
-    )?;
+    if full {
+        check_admin_target_mutation(
+            &admin.user_id,
+            &admin.roles,
+            user_id,
+            &target_roles,
+            removes_sysadmin,
+            other_sysadmins,
+        )?;
+    } else if user_id == admin.user_id {
+        return Err(DomainError::SelfActionForbidden.into());
+    }
+    require_may_modify_tx(&mut tx, admin, user_id, &target_roles, now_unix).await?;
 
     let (approved_by, approved_at, rejection_reason) = match target_status {
         UserStatus::Active => (Some(admin.user_id.as_str()), Some(now_iso.as_str()), None),
@@ -840,6 +884,15 @@ async fn transition_user_status(
             .execute(&mut *tx)
             .await
             .map_err(|_| ApiError::internal("revoke admin sessions"))?;
+
+        release_all_tx(
+            &mut tx,
+            now_unix,
+            &admin.user_id,
+            user_id,
+            "account_revoked",
+        )
+        .await?;
     }
 
     let hist_id = generate_prefixed_id("ush");
@@ -1020,7 +1073,7 @@ pub async fn admin_users_bulk_approve(
     admin: AdminAuth,
     Json(req): Json<BulkApproveRequest>,
 ) -> Result<Json<BulkApproveResponse>, ApiError> {
-    admin.require_role(&[AdminRole::SystemAdmin, AdminRole::UserAdmin])?;
+    admin.require_decider(DelegateKind::User)?;
     let mut results = Vec::with_capacity(req.items.len());
     for item in req.items {
         match transition_user_status(
@@ -1260,6 +1313,14 @@ pub async fn admin_user_delete(
         .execute(&mut *tx)
         .await
         .map_err(|_| ApiError::internal("delete admin_roles"))?;
+    release_all_tx(
+        &mut tx,
+        now_unix,
+        &admin.user_id,
+        &user_id,
+        "account_deleted",
+    )
+    .await?;
 
     sqlx::query("DELETE FROM admin_sessions WHERE user_id = ?")
         .bind(&user_id)
@@ -1357,6 +1418,7 @@ pub async fn admin_user_password_reset(
         false,
         1,
     )?;
+    require_may_modify_tx(&mut tx, &admin, &user_id, &target_roles, now_unix).await?;
 
     let updated = sqlx::query(
         r#"UPDATE users
@@ -1442,12 +1504,7 @@ pub async fn admin_user_unlock(
         .map_err(|_| ApiError::internal("begin unlock tx"))?;
 
     let target_roles = load_user_roles_tx(&mut tx, &user_id).await?;
-    if !admin.roles.contains(&AdminRole::SystemAdmin) && !target_roles.is_empty() {
-        return Err(ApiError::forbidden(
-            "privilege_escalation_forbidden",
-            "User admin cannot modify an admin account",
-        ));
-    }
+    require_may_modify_tx(&mut tx, &admin, &user_id, &target_roles, now_unix).await?;
 
     let updated = sqlx::query(
         "UPDATE users SET failed_count = 0, locked_until = NULL WHERE id = ? AND status != 'DELETED'",
@@ -1500,12 +1557,7 @@ pub async fn admin_user_revoke_all_sessions(
         .map_err(|_| ApiError::internal("begin revoke sessions tx"))?;
 
     let target_roles = load_user_roles_tx(&mut tx, &user_id).await?;
-    if !admin.roles.contains(&AdminRole::SystemAdmin) && !target_roles.is_empty() {
-        return Err(ApiError::forbidden(
-            "privilege_escalation_forbidden",
-            "User admin cannot modify an admin account",
-        ));
-    }
+    require_may_modify_tx(&mut tx, &admin, &user_id, &target_roles, now_unix).await?;
 
     sqlx::query(
         "UPDATE app_sessions SET revoked_at = ?, revoke_reason = 'admin_force_logout', grace_response_enc = NULL WHERE user_id = ? AND revoked_at IS NULL",
@@ -1557,6 +1609,14 @@ pub async fn admin_user_revoke_session(
         .begin()
         .await
         .map_err(|_| ApiError::internal("begin revoke single session tx"))?;
+    // Writing first takes the write lock before the target's permissions are read.
+    sqlx::query("UPDATE users SET version = version WHERE id = ?")
+        .bind(&user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("lock target user"))?;
+    let target_roles = load_user_roles_tx(&mut tx, &user_id).await?;
+    require_may_modify_tx(&mut tx, &admin, &user_id, &target_roles, now_unix).await?;
 
     sqlx::query(
         "UPDATE app_sessions SET revoked_at = ?, revoke_reason = 'admin_force_logout', grace_response_enc = NULL WHERE id = ? AND user_id = ? AND revoked_at IS NULL",
@@ -1610,6 +1670,14 @@ pub async fn admin_user_revoke_device(
         .begin()
         .await
         .map_err(|_| ApiError::internal("begin revoke device tx"))?;
+    // Writing first takes the write lock before the target's permissions are read.
+    sqlx::query("UPDATE users SET version = version WHERE id = ?")
+        .bind(&user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("lock target user"))?;
+    let target_roles = load_user_roles_tx(&mut tx, &user_id).await?;
+    require_may_modify_tx(&mut tx, &admin, &user_id, &target_roles, now_unix).await?;
 
     sqlx::query(
         "UPDATE devices SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL",
