@@ -147,7 +147,7 @@
 - `signups/resubmit`은 `currentPassword`로 본인 확인을 거치며, 비밀번호 실패 횟수 잠금·레이트리밋을 로그인과 동일하게 적용한다.
 - **기기 등록 규칙**: 연계 버전은 PC당 하나의 X25519 기기 키 쌍을 OS 보안 저장소에 보관한다. 로그인 시 같은 `(user_id, public_key)`의 미폐기 기기가 있으면 기존 `deviceId`를 재사용하고 메타(`name`, `os`, `appVersion`)만 갱신한다. 새 PC이거나 기기가 폐기·초기화된 경우 새 `deviceId`를 발급한다.
 - `session/status`는 폐기된 토큰에도 사유를 알려 주기 위해 토큰 해시를 폐기 후 30일간 보관한다. 이 경로에서만 `403 account_revoked`를 반환한다.
-- 가입 API의 409로 아이디 존재 여부를 알 수 있다. 사용성을 위해 허용하되 IP별 횟수를 제한한다.
+- 가입 API의 409로 아이디 존재 여부를 알 수 있다. 사용성을 위해 허용하되 IP별 횟수를 제한한다(IP별 제한은 아직 구현하지 않았다. 11장).
 
 ### 세션 규칙
 
@@ -195,6 +195,8 @@ user    = { id, loginId, name, departmentId }
 ## 9. 관리 기능
 
 `결재함`(사용자 승인, 스킬 승인, 처리 이력)과 보존 기간 설정까지 구현했다([architecture.md](architecture.md) 9장 6단계).
+
+콘솔은 처리에 **실패했을 때만** 알리고 성공은 다시 불러온 화면으로 보여 준다. 승인, 재승인, 비밀번호 초기화, 세션 강제 종료, 잠금 해제처럼 한 번 눌러 실행하는 동작은 요청 중에 버튼을 잠그고, 사용자 상세의 동작은 끝나면 상세를 다시 불러온다([design-console.md](design-console.md) 7장, [ADR-0010](adr/0010-console-failure-notices-and-busy-buttons.md)).
 
 | 메뉴 그룹 | 메뉴 |
 |---|---|
@@ -363,7 +365,7 @@ user    = { id, loginId, name, departmentId }
 | POST `/users/{id}/approve` · `/reject` · `/revoke` · `/reinstate` | 상태 전이 |
 | POST `/users/bulk-approve` | 일괄 승인 (`items:[{userId, version}]`, 건별 결과 반환) |
 | DELETE `/users/{id}` | 삭제(자산 이관 대상 또는 폐기 선택 포함) |
-| POST `/users/{id}/password-reset` | 24시간 유효한 임시 비밀번호 1회 표시, 변경 강제, 세션 폐기 |
+| POST `/users/{id}/password-reset` | 24시간 유효한 임시 비밀번호 1회 표시(콘솔은 팝업으로 보여 주고 저장하지 않는다), 변경 강제, 세션 폐기 |
 | POST `/users/{id}/unlock` | 잠금 해제 |
 | DELETE `/users/{id}/sessions[/{sessionId}]` | 강제 로그아웃 |
 | DELETE `/users/{id}/devices/{deviceId}` | 기기 폐기 및 해당 기기 세션 종료 |
@@ -433,16 +435,18 @@ user    = { id, loginId, name, departmentId }
 | 위협 | 대응 |
 |---|---|
 | 비밀번호 유출 | Argon2id + 사용자별 salt. 매개변수를 해시와 함께 저장 |
-| 무차별 대입 | IP·아이디별 제한. 5회 실패 시 15분 잠금 (`signups/resubmit` 포함) |
+| 무차별 대입 | IP·아이디별 제한. 5회 실패 시 15분 잠금 (`signups/resubmit` 포함). IP별 제한은 미구현 |
 | 프록시 헤더 IP 스푸핑 | 신뢰 프록시 대역 외 요청은 `X-Forwarded-For` 무시, 피어 IP 사용 |
 | 잠금을 악용한 업무 방해 | 잠금은 로그인에만 적용하고 기존 세션은 유지 |
-| 대량 가입 신청 | IP별 제한, 대기 건수 상한, 가입 접수 중지 |
+| 대량 가입 신청 | IP별 제한(미구현), 대기 건수 상한, 가입 접수 중지 |
 | 신청 내용을 이용한 관리자 XSS | 콘솔은 일반 텍스트로만 출력, CSP 적용 |
 | 토큰 탈취 | 액세스 10분, refresh 회전, 재사용 감지 시 해당 family 폐기. 저장은 해시만 |
 | 감사 로그의 비밀 노출 | 비밀번호·토큰·임시 비밀번호는 기록 금지 |
 | 서버 위장 | TLS 인증서 검증, 허가증 공개키 사전 배포 |
 | 장기 보관 | 반려·미처리 신청과 반려·취소된 스킬 버전은 기본 90일 뒤 삭제(설정에서 끄거나 기간 변경, 9장) |
 | 대리 권한의 남용·확대 | 승인 전용 API만 허용, 지정·해제는 시스템 관리자와 재확인, 대리자 계정은 사용자 관리자가 변경 불가, 모든 처리를 처리자와 함께 기록([ADR-0009](adr/0009-deputy-approvers.md)) |
+
+서버가 사내망이나 VPN에서만 접속된다고 가정하지 않는다([architecture.md](architecture.md) 7장). 위 표의 IP별 제한과 신뢰 프록시 처리는 아직 구현하지 않았다.
 
 ## 12. 인수 기준
 
