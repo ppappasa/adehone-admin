@@ -1,9 +1,7 @@
 use adehone_api::dto::*;
 use adehone_api::error::ErrorBody;
 use adehone_contract_tests::{TestClient, TestServer};
-use adehone_crypto::{generate_device_hpke_keypair, verify_lease, SignedLease};
-use base64::engine::general_purpose::STANDARD as B64;
-use base64::Engine;
+use adehone_crypto::{verify_lease, SignedLease};
 use http::StatusCode;
 use serde_json::json;
 
@@ -35,12 +33,11 @@ async fn admin_login(
     (client, me, set_cookie)
 }
 
-fn sample_device(name: &str, pubkey_b64: &str) -> DeviceRegistrationDto {
+fn sample_device(name: &str) -> DeviceRegistrationDto {
     DeviceRegistrationDto {
         name: name.into(),
         os: "macOS 15".into(),
         app_version: "1.0.0".into(),
-        public_key: pubkey_b64.into(),
     }
 }
 
@@ -82,9 +79,6 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
     let (admin, _, _) = admin_login(&server, "sysadmin", "CorpRootKey!2026").await;
     let (dept_id, terms_version) = first_department_and_terms(&server).await;
 
-    let (_, dev_pk) = generate_device_hpke_keypair();
-    let pub_b64 = B64.encode(&dev_pk);
-
     // Non-existent user -> 401 invalid_credentials
     let no_user = server
         .client()
@@ -93,7 +87,7 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
             &LoginRequest {
                 login_id: "nobody.here".into(),
                 password: "SomePassword!2026".into(),
-                device: sample_device("MacBook", &pub_b64),
+                device: sample_device("MacBook"),
             },
         )
         .await;
@@ -154,7 +148,7 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
             &LoginRequest {
                 login_id: "alice.kim".into(),
                 password: "WrongPassword!999".into(),
-                device: sample_device("MacBook", &pub_b64),
+                device: sample_device("MacBook"),
             },
         )
         .await;
@@ -169,7 +163,7 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
             &LoginRequest {
                 login_id: "alice.kim".into(),
                 password: "AliceStrongPass!99".into(),
-                device: sample_device("MacBook", &pub_b64),
+                device: sample_device("MacBook"),
             },
         )
         .await;
@@ -208,7 +202,7 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
             &LoginRequest {
                 login_id: "alice.kim".into(),
                 password: "AliceStrongPass!99".into(),
-                device: sample_device("MacBook", &pub_b64),
+                device: sample_device("MacBook"),
             },
         )
         .await;
@@ -258,7 +252,7 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
             &LoginRequest {
                 login_id: "alice.kim".into(),
                 password: "AliceStrongPass!99".into(),
-                device: sample_device("MacBook", &pub_b64),
+                device: sample_device("MacBook"),
             },
         )
         .await;
@@ -275,7 +269,7 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
     assert_eq!(verified_lease.user_id, auth.user.id);
     assert_eq!(verified_lease.device_id, auth.device_id);
 
-    // Re-login with same publicKey reuses existing deviceId
+    // Re-login with same name and os reuses existing deviceId
     let relogin = server
         .client()
         .post_json(
@@ -283,7 +277,7 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
             &LoginRequest {
                 login_id: "alice.kim".into(),
                 password: "AliceStrongPass!99".into(),
-                device: sample_device("MacBook Pro", &pub_b64),
+                device: sample_device("MacBook"),
             },
         )
         .await;
@@ -339,8 +333,6 @@ async fn test_auth_002_immediate_revocation_and_refresh_family_protection() {
         StatusCode::OK
     );
 
-    let (_, dev_pk) = generate_device_hpke_keypair();
-    let pub_b64 = B64.encode(&dev_pk);
     let login_resp = server
         .client()
         .post_json(
@@ -348,7 +340,7 @@ async fn test_auth_002_immediate_revocation_and_refresh_family_protection() {
             &LoginRequest {
                 login_id: "bob.lee".into(),
                 password: "BobStrongPass!2026".into(),
-                device: sample_device("Bob PC", &pub_b64),
+                device: sample_device("Bob PC"),
             },
         )
         .await;
@@ -419,7 +411,7 @@ async fn test_auth_002_immediate_revocation_and_refresh_family_protection() {
             &LoginRequest {
                 login_id: "bob.lee".into(),
                 password: "BobStrongPass!2026".into(),
-                device: sample_device("Bob PC", &pub_b64),
+                device: sample_device("Bob PC"),
             },
         )
         .await
@@ -542,7 +534,6 @@ async fn test_auth_003_and_004_profile_update_and_user_deletion() {
         StatusCode::OK
     );
 
-    let (_, dev_pk) = generate_device_hpke_keypair();
     let auth: AuthLoginResponse = server
         .client()
         .post_json(
@@ -550,7 +541,7 @@ async fn test_auth_003_and_004_profile_update_and_user_deletion() {
             &LoginRequest {
                 login_id: "carol.park".into(),
                 password: "CarolStrongPass!99".into(),
-                device: sample_device("Carol Mac", &B64.encode(&dev_pk)),
+                device: sample_device("Carol Mac"),
             },
         )
         .await
@@ -654,7 +645,6 @@ async fn test_auth_005_006_007_concurrency_rbac_and_isolation() {
     let (dept_id, terms_version) = first_department_and_terms(&server).await;
 
     // TEST-AUTH-007: App Bearer token of a SystemAdmin MUST be rejected on /admin/api/*
-    let (_, dev_pk) = generate_device_hpke_keypair();
     let app_auth: AuthLoginResponse = server
         .client()
         .post_json(
@@ -662,7 +652,7 @@ async fn test_auth_005_006_007_concurrency_rbac_and_isolation() {
             &LoginRequest {
                 login_id: "sysadmin1".into(),
                 password: "SysAdminPass1!26".into(),
-                device: sample_device("Admin Laptop", &B64.encode(&dev_pk)),
+                device: sample_device("Admin Laptop"),
             },
         )
         .await
@@ -903,8 +893,6 @@ async fn test_auth_008_forced_password_change_temp_expiry_and_lockout() {
         StatusCode::OK
     );
 
-    let (_, dev_pk) = generate_device_hpke_keypair();
-    let pub_b64 = B64.encode(&dev_pk);
     let active_auth: AuthLoginResponse = server
         .client()
         .post_json(
@@ -912,7 +900,7 @@ async fn test_auth_008_forced_password_change_temp_expiry_and_lockout() {
             &LoginRequest {
                 login_id: "erin.han".into(),
                 password: "ErinInitialPass!9".into(),
-                device: sample_device("Erin PC", &pub_b64),
+                device: sample_device("Erin PC"),
             },
         )
         .await
@@ -927,7 +915,7 @@ async fn test_auth_008_forced_password_change_temp_expiry_and_lockout() {
                 &LoginRequest {
                     login_id: "erin.han".into(),
                     password: "WrongPassword!000".into(),
-                    device: sample_device("Attacker", &pub_b64),
+                    device: sample_device("Attacker"),
                 },
             )
             .await;
@@ -940,7 +928,7 @@ async fn test_auth_008_forced_password_change_temp_expiry_and_lockout() {
             &LoginRequest {
                 login_id: "erin.han".into(),
                 password: "ErinInitialPass!9".into(),
-                device: sample_device("Erin PC", &pub_b64),
+                device: sample_device("Erin PC"),
             },
         )
         .await;
@@ -992,7 +980,7 @@ async fn test_auth_008_forced_password_change_temp_expiry_and_lockout() {
             &LoginRequest {
                 login_id: "erin.han".into(),
                 password: reset1.temporary_password,
-                device: sample_device("Erin PC", &pub_b64),
+                device: sample_device("Erin PC"),
             },
         )
         .await;
@@ -1016,7 +1004,7 @@ async fn test_auth_008_forced_password_change_temp_expiry_and_lockout() {
             &LoginRequest {
                 login_id: "erin.han".into(),
                 password: reset2.temporary_password.clone(),
-                device: sample_device("Erin PC", &pub_b64),
+                device: sample_device("Erin PC"),
             },
         )
         .await;

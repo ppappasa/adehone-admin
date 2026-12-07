@@ -5880,8 +5880,7 @@
         "required": [
           "name",
           "os",
-          "appVersion",
-          "publicKey"
+          "appVersion"
         ],
         "properties": {
           "appVersion": {
@@ -5891,9 +5890,6 @@
             "type": "string"
           },
           "os": {
-            "type": "string"
-          },
-          "publicKey": {
             "type": "string"
           }
         }

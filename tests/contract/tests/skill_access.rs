@@ -142,7 +142,7 @@ async fn console_login(server: &TestServer, login_id: &str, password: &str) -> T
 #[tokio::test]
 async fn test_skill_006_permission_gates_every_skill_route_and_is_audited() {
     let server = TestServer::spawn().await;
-    let (admin, alice, _, bob, _) = setup_admin_and_users(&server).await;
+    let (admin, alice, bob) = setup_admin_and_users(&server).await;
     let alice_client = server.client().with_bearer(&alice.session.access_token);
     let bob_client = server.client().with_bearer(&bob.session.access_token);
     let (skill_id, version_id, archive) = publish(&admin, &alice_client, "corp.access-gate").await;
@@ -277,7 +277,6 @@ async fn test_skill_006_permission_gates_every_skill_route_and_is_audited() {
                     name: "Bob Mac".into(),
                     os: "macOS 15".into(),
                     app_version: "1.0.0".into(),
-                    public_key: "bob-device".into(),
                 },
             },
         )
@@ -351,7 +350,7 @@ async fn test_skill_006_permission_gates_every_skill_route_and_is_audited() {
 #[tokio::test]
 async fn test_skill_007_permission_guards_persistence_and_atomic_audit() {
     let server = TestServer::spawn().await;
-    let (admin, _alice, _, bob, _) = setup_admin_and_users(&server).await;
+    let (admin, _alice, bob) = setup_admin_and_users(&server).await;
     let bob_client = server.client().with_bearer(&bob.session.access_token);
     let alice_row = row(&admin, "alice.dev").await;
     let bob_row = row(&admin, "bob.dev").await;
@@ -529,7 +528,7 @@ async fn test_skill_007_permission_guards_persistence_and_atomic_audit() {
 #[tokio::test]
 async fn test_skill_008_download_is_audited_before_plaintext_is_returned() {
     let server = TestServer::spawn().await;
-    let (admin, alice, _, bob, _) = setup_admin_and_users(&server).await;
+    let (admin, alice, bob) = setup_admin_and_users(&server).await;
     let alice_client = server.client().with_bearer(&alice.session.access_token);
     let bob_client = server.client().with_bearer(&bob.session.access_token);
     let (skill_id, version_id, archive) = publish(&admin, &alice_client, "corp.audited").await;

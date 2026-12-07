@@ -16,7 +16,7 @@ What the owner needs is the ability to stop one problematic user from getting sk
 
 1. **At rest, unchanged.** Every skill version and artifact `revision` stays encrypted with its own AES-256-GCM content key, wrapped under the server master key. Only ciphertext is written to disk. The client supplies no key for this.
 2. **Delivery in plaintext over TLS.** `GET .../content` for skill versions and artifacts returns the decrypted bytes after the existing status, approval and block checks. The server decrypts in memory and does not write plaintext to disk. Every delivery is recorded in `audit_logs` (`skill.download`, `artifact.download`). The `POST .../key` endpoints are removed.
-3. **Device identity only.** `device.publicKey` is no longer used for cryptography. The login still requires a non-empty value so devices keep their identity. Renaming it to an installation ID is a later change.
+3. **Device identity only.** `device.publicKey` is no longer used for cryptography. (Later removed by [ADR-0012](0012-device-identity-without-public-key.md).)
 4. **Skill access permission.** Each user has a skill access flag, allowed by default. A `SYSTEM_ADMIN` or `USER_ADMIN` switches it off or on from the user's detail screen. Switching it off needs a reason. While it is off, every `/v1/adehone/skills*` and `/v1/adehone/skill-shares*` request of that user (search, detail, download, publish, share links) returns `403 skill_access_denied`. Login, artifacts and everything else keep working.
    - The flag is independent of the account status. Revoking, reinstating or resetting the password does not reset it.
    - Only an `ACTIVE` account that is not the administrator's own can be changed, and accounts protected from `USER_ADMIN` stay protected. A deputy approver cannot change it.
@@ -55,7 +55,7 @@ What the owner needs is the ability to stop one problematic user from getting sk
 - Plaintext crosses the network, so TLS in front of the server is mandatory, not optional.
 - The switch stops new downloads only. Copies already on a PC stay.
 - Offline PCs keep their local copies and cannot be told until they reconnect.
-- The HPKE functions stay in the `crypto` crate, unused by the server, until `device.publicKey` is replaced.
+- The HPKE functions were left unused in the `crypto` crate until [ADR-0012](0012-device-identity-without-public-key.md) removed them.
 
 ### Risks
 - A server reachable without TLS leaks skills in transit. Mitigation: the installer and documentation require a TLS-terminating proxy, and the server keeps listening on loopback only.

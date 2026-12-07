@@ -5,13 +5,10 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use adehone_api::dto::*;
-use adehone_crypto::generate_device_hpke_keypair;
 use adehone_skill_package::{
     classify_bytes, compute_bundle_digest, compute_identity_sha256, compute_skill_digest,
     sha256_hex, BundleManifest, ManifestFile, ManifestSkill, PluginJson,
 };
-use base64::engine::general_purpose::STANDARD as B64;
-use base64::Engine;
 use flate2::write::GzEncoder;
 use flate2::Compression;
 use http::StatusCode;
@@ -134,13 +131,7 @@ pub fn build_valid_bundle_archive(
 
 pub async fn setup_admin_and_users(
     server: &TestServer,
-) -> (
-    TestClient,
-    AuthLoginResponse,
-    Vec<u8>,
-    AuthLoginResponse,
-    Vec<u8>,
-) {
+) -> (TestClient, AuthLoginResponse, AuthLoginResponse) {
     server
         .bootstrap_admin(
             "sysadmin",
@@ -214,7 +205,6 @@ pub async fn setup_admin_and_users(
                 .status,
                 StatusCode::OK
             );
-            let (sk, pk) = generate_device_hpke_keypair();
             let auth: AuthLoginResponse = server
                 .client()
                 .post_json(
@@ -226,19 +216,18 @@ pub async fn setup_admin_and_users(
                             name: format!("{name} Mac"),
                             os: "macOS 15".into(),
                             app_version: "1.0.0".into(),
-                            public_key: B64.encode(&pk),
                         },
                     },
                 )
                 .await
                 .json();
-            (auth, sk.to_vec())
+            auth
         }
     };
 
-    let (alice, alice_sk) = create_active_user("alice.dev", "Alice Dev", "AliceSkillPass!26").await;
-    let (bob, bob_sk) = create_active_user("bob.dev", "Bob Dev", "BobSkillPass!2026").await;
-    (admin, alice, alice_sk, bob, bob_sk)
+    let alice = create_active_user("alice.dev", "Alice Dev", "AliceSkillPass!26").await;
+    let bob = create_active_user("bob.dev", "Bob Dev", "BobSkillPass!2026").await;
+    (admin, alice, bob)
 }
 
 /// Approves a pending share request the way the console does: read the lock value, then decide.

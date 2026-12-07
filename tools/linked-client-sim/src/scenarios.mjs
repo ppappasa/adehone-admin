@@ -17,7 +17,7 @@ export function createContext({ admin, adminApi }) {
     newClient(label = "client", { clock } = {}) {
       const faults = newFaults();
       const transport = new Transport({ origin: admin.origin, trace, faults, who: label });
-      const client = new LinkedClient({ config: admin.lease, transport, clock, label });
+      const client = new LinkedClient({ config: admin.lease, transport, clock, label, deviceName: `Simulator ${label}` });
       client.faults = faults;
       return client;
     },

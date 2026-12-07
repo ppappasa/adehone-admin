@@ -173,7 +173,7 @@
 ```json
 {
   "loginId": "jane.doe", "password": "…",
-  "device": { "name": "Dev Mac", "os": "macOS 15", "appVersion": "1.0.0", "publicKey": "<base64>" }
+  "device": { "name": "Dev Mac", "os": "macOS 15", "appVersion": "1.0.0" }
 }
 ```
 
@@ -326,9 +326,9 @@
 
 ## 10. 기기
 
-- 클라이언트는 PC마다 값 하나를 만들어 OS 보안 저장소에 두고, 같은 PC에서는 항상 같은 값을 `device.publicKey`로 보낸다.
-- 서버는 이 값으로 암호화를 하지 않고, 비어 있지 않은지만 확인하며 값을 해석하지 않는다([ADR-0011](adr/0011-plaintext-delivery-and-skill-access-permission.md)). 무작위 문자열이면 되고, X25519 공개키(32바이트의 표준 base64)를 써도 된다. 필드 이름은 추후 설치 ID로 바꿀 수 있다.
-- 같은 사용자와 같은 값으로 다시 로그인하면 같은 `deviceId`를 받고 이름·OS·버전만 갱신한다.
+- 클라이언트는 키도 ID도 만들거나 보관하지 않는다. 로그인 때 `device: {name, os, appVersion}`만 보내고 `name`은 PC 이름, `os`는 OS 이름과 버전을 쓴다([ADR-0012](adr/0012-device-identity-without-public-key.md)).
+- `name`·`os`는 앞뒤 공백을 지운 뒤 1~100자여야 한다. 어기면 `400 validation_error`이고 `details.field`는 `device.name` 또는 `device.os`다.
+- 같은 사용자가 같은 `name`·`os`로 다시 로그인하면 같은 `deviceId`를 받고 버전만 갱신한다. 이름·OS가 같은 PC 두 대는 한 기기로 합쳐지고, PC 이름을 바꾸면 새 기기가 된다.
 - 새 PC이거나 관리자가 기기를 폐기했으면 새 `deviceId`를 받는다.
 
 ## 11. 클라이언트 동작

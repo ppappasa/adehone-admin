@@ -31,7 +31,7 @@ struct World {
 
 async fn world() -> World {
     let server = TestServer::spawn().await;
-    let (admin, alice, _, bob, _) = setup_admin_and_users(&server).await;
+    let (admin, alice, bob) = setup_admin_and_users(&server).await;
     let alice = server.client().with_bearer(alice.session.access_token);
     let bob = server.client().with_bearer(bob.session.access_token);
     World {

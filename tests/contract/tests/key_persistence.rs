@@ -39,7 +39,7 @@ fn lease_of(dto: &SignedLeaseDto) -> SignedLease {
 #[tokio::test]
 async fn test_key_001_restart_preserves_encrypted_data_identity_and_reservations() {
     let mut server = TestServer::spawn().await;
-    let (admin, alice, _alice_sk, _bob, _) = setup_admin_and_users(&server).await;
+    let (admin, alice, _bob) = setup_admin_and_users(&server).await;
     let alice_client = server.client().with_bearer(&alice.session.access_token);
 
     let res: SkillUploadReserveResponse = alice_client
