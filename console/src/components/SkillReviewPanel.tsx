@@ -31,6 +31,8 @@ export interface SkillReviewPanelProps {
   /** Called after the server confirms a decision, so counts can be refreshed. */
   onDecided?: () => void;
   onError: (failure: Failure) => void;
+  /** The polled pending count; when it moves, the queue reloads without announcing anything. */
+  pendingCount?: number | null;
 }
 
 /** A request and the skill exactly as the administrator saw them when choosing to act. */
@@ -49,6 +51,7 @@ export function SkillReviewPanel({
   lang = "ko",
   onDecided,
   onError,
+  pendingCount = null,
 }: SkillReviewPanelProps) {
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
@@ -68,8 +71,9 @@ export function SkillReviewPanel({
   const fileSeq = useRef(0);
   const t = getMessages(lang);
 
+  /** A `background` reload follows a polled count change: on failure it keeps the list, silently. */
   const loadList = useCallback(
-    async (cursor?: string) => {
+    async (cursor?: string, background = false) => {
       const seq = ++listSeq.current;
       try {
         const res = await api.listSkillReviews({ q: query || undefined, cursor });
@@ -77,7 +81,7 @@ export function SkillReviewPanel({
         setItems((prev) => (cursor ? [...prev, ...res.items] : res.items));
         setNextCursor(res.nextCursor ?? null);
       } catch (e) {
-        if (seq !== listSeq.current) return;
+        if (seq !== listSeq.current || background) return;
         if (!cursor) {
           setItems([]);
           setNextCursor(null);
@@ -91,6 +95,14 @@ export function SkillReviewPanel({
   useEffect(() => {
     void loadList();
   }, [loadList]);
+
+  const lastPendingCount = useRef(pendingCount);
+  useEffect(() => {
+    const previous = lastPendingCount.current;
+    lastPendingCount.current = pendingCount;
+    if (previous === null || pendingCount === null || previous === pendingCount) return;
+    void loadList(undefined, true);
+  }, [pendingCount, loadList]);
 
   function closeFile() {
     fileSeq.current += 1;

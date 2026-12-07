@@ -594,15 +594,15 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - State: covered
 - Purpose: rule protection, specialized protection
 - Source: `docs/design-console.md` §3, §8; `docs/architecture.md` §4.6
-- Representative input: Each admin role; server count of 73 with an empty list page; collapsed rail; count poll returning `401`; hostile reason text; Enter during Korean composition; load more
-- Observable expectation: Role-limited menu; badge shows the server count (dot when collapsed); expiry returns to sign-in; auditors get no counts or account links; reasons render as text; the chosen decision is marked in the timeline
+- Representative input: Each admin role; server count of 73 with an empty list page; collapsed rail; count poll returning `401`; hostile reason text; Enter during Korean composition; load more; a poll that finds a new user or skill request while that queue is open, an unchanged count, and a failed list reload (issue #13)
+- Observable expectation: Role-limited menu; badge shows the server count (dot when collapsed); expiry returns to sign-in; auditors get no counts or account links; reasons render as text; the chosen decision is marked in the timeline; an open user or skill queue reloads when the polled count changes, keeping checked rows that are still pending, does not reload while the count is unchanged, and a failed background reload keeps the list without a failure notice
 - Level: unit
 - Execution group: Consumer contract tests
 - Boundary: Vitest jsdom with a fake `fetch`. A manual headless Chrome pass against a locally built binary (1440 px, 1120 px, dark 1280 px) showed no console errors, 44 px rows, and no page overflow (2026-12-03); it is not automated
 - Test file: `console/src/ApprovalInbox.test.tsx`
-- Test node: `Approval inbox navigation`, `Decision history screen`
+- Test node: `Approval inbox navigation`, `Decision history screen`, `Open queues follow the polled count (issue #13)`
 - Command: `npm --prefix console test`
-- Evidence: Exit 0 — 29 passed across the console suite (2026-12-03)
+- Evidence: Exit 0 — 83 passed across the console suite (2026-12-07); the three issue #13 tests fail on the code before the fix
 
 ### TEST-UI-004 — Console Timestamps in Local Time
 
