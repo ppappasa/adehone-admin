@@ -350,24 +350,51 @@ function Console({
     };
   }, [canDecide, refreshSummary]);
 
-  const loadPending = useCallback(async () => {
-    void refreshSummary();
-    const res = await api.listUsers({ status: "PENDING" });
-    setPendingUsers(res.items);
-    setPendingCursor(res.nextCursor ?? null);
-    setSelectedPendingIds(new Set());
-    setSelectedPendingDetail((prev) =>
-      prev && res.items.some((u) => u.id === prev.id) ? prev : null
-    );
-  }, [api, refreshSummary]);
+  /** Bumped by every first-page load, so a late page from an older list is dropped. */
+  const pendingSeq = useRef(0);
+
+  /**
+   * Loads the first page of pending requests. A `background` reload follows a count change
+   * seen by polling: it keeps the checked rows that are still pending, and reports nothing.
+   */
+  const loadPending = useCallback(
+    async (background = false) => {
+      if (!background) void refreshSummary();
+      const seq = ++pendingSeq.current;
+      const res = await api.listUsers({ status: "PENDING" });
+      if (seq !== pendingSeq.current) return;
+      const stillPending = (id: string) => res.items.some((u) => u.id === id);
+      setPendingUsers(res.items);
+      setPendingCursor(res.nextCursor ?? null);
+      setSelectedPendingIds((prev) =>
+        background ? new Set([...prev].filter(stillPending)) : new Set()
+      );
+      setSelectedPendingDetail((prev) => (prev && stillPending(prev.id) ? prev : null));
+    },
+    [api, refreshSummary]
+  );
+
+  // The rail count is polled; when it moves while the queue is open, the list follows it.
+  const lastPendingCount = useRef<number | null>(null);
+  useEffect(() => {
+    const previous = lastPendingCount.current;
+    lastPendingCount.current = pendingCount;
+    if (tab !== "pending" || previous === null || pendingCount === null) return;
+    if (previous === pendingCount) return;
+    // A failed background reload leaves the list as it was, unannounced: the refresh button or
+    // the next count change loads it again, and an ended session shows up through the poll.
+    loadPending(true).catch(() => undefined);
+  }, [pendingCount, tab, loadPending]);
 
   async function loadMorePending(cursor: string) {
+    const seq = pendingSeq.current;
     try {
       const res = await api.listUsers({ status: "PENDING", cursor });
+      if (seq !== pendingSeq.current) return;
       setPendingUsers((prev) => [...prev, ...res.items]);
       setPendingCursor(res.nextCursor ?? null);
     } catch (e) {
-      fail(e, t.common.screenLoadFailed(t.rail.tabs.pending));
+      if (seq === pendingSeq.current) fail(e, t.common.screenLoadFailed(t.rail.tabs.pending));
     }
   }
 
@@ -1196,6 +1223,7 @@ function Console({
               lang={language}
               onDecided={() => void refreshSummary()}
               onError={setFailure}
+              pendingCount={pendingSkillCount}
             />
           )}
 

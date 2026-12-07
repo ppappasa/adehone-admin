@@ -299,3 +299,103 @@ describe("Decision history screen", () => {
     expect(screen.getByText("alice.kim")).toBeTruthy();
   });
 });
+
+describe("Open queues follow the polled count (issue #13)", () => {
+  const applicant = (id: string, loginId: string) => ({
+    id,
+    loginId,
+    name: loginId,
+    departmentId: "dep_1",
+    status: "PENDING",
+    version: 1,
+    locked: false,
+    skillAccess: true,
+    roles: [],
+    createdAt: "2026-12-01T00:00:00Z",
+  });
+
+  function queueApi() {
+    const state = { users: [applicant("usr_a", "alice.kim")], listFails: false };
+    const calls: string[] = [];
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.includes("/approvals/summary")) return json({ pendingUsers: state.users.length });
+      if (url.includes("/admin/api/users?") && url.includes("status=PENDING")) {
+        if (state.listFails) return json({ code: "internal", message: "down" }, 500);
+        return json({ items: state.users });
+      }
+      return json({ items: [] });
+    });
+    return { state, calls, client: new AdminApiClient({ fetchImpl }) };
+  }
+
+  const listLoads = (calls: string[]) =>
+    calls.filter((u) => u.includes("/admin/api/users?") && u.includes("status=PENDING")).length;
+
+  it("reloads the open user queue when a poll finds a new request, keeping checked rows", async () => {
+    const { state, client } = queueApi();
+    render(<App client={client} initialAdmin={adminWith("USER_ADMIN")} />);
+    const alice = (await screen.findByRole("checkbox", { name: "alice.kim 선택" })) as HTMLInputElement;
+    fireEvent.click(alice);
+    expect(alice.checked).toBe(true);
+
+    state.users = [...state.users, applicant("usr_b", "bob.lee")];
+    fireEvent.focus(window);
+
+    expect(await screen.findByRole("checkbox", { name: "bob.lee 선택" })).toBeTruthy();
+    expect((screen.getByRole("checkbox", { name: "alice.kim 선택" }) as HTMLInputElement).checked).toBe(
+      true
+    );
+    expect((await screen.findByTestId("pending-badge")).textContent).toBe("2");
+  });
+
+  it("leaves the queue alone when the count is unchanged, and stays quiet if a reload fails", async () => {
+    const { state, calls, client } = queueApi();
+    render(<App client={client} initialAdmin={adminWith("USER_ADMIN")} />);
+    await screen.findByRole("checkbox", { name: "alice.kim 선택" });
+    await waitFor(() => expect(listLoads(calls)).toBe(1));
+
+    fireEvent.focus(window);
+    await waitFor(() => expect(calls.filter((u) => u.includes("/approvals/summary")).length).toBe(3));
+    expect(listLoads(calls)).toBe(1);
+
+    state.listFails = true;
+    state.users = [...state.users, applicant("usr_b", "bob.lee")];
+    fireEvent.focus(window);
+    await waitFor(() => expect(listLoads(calls)).toBe(2));
+    expect(screen.getByRole("checkbox", { name: "alice.kim 선택" })).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("reloads the open skill queue when a poll finds a new request", async () => {
+    const request = (skillId: string, skillName: string) => ({
+      skillId,
+      skillName,
+      versionId: `ver_${skillId}`,
+      version: 1,
+      ownerId: "usr_alice",
+      ownerLoginId: "alice.dev",
+      ownerName: "Alice",
+      ownerStatus: "ACTIVE",
+      requestKind: "NEW_SKILL",
+      hasScripts: false,
+      requestedAt: "2026-12-02T00:00:00Z",
+    });
+    let items = [request("pkg_1", "corp.guard")];
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.includes("/approvals/summary")) return json({ pendingSkills: items.length });
+      if (url.startsWith("/admin/api/approvals/skills")) return json({ items });
+      return json({ items: [] });
+    });
+    render(
+      <App client={new AdminApiClient({ fetchImpl })} initialAdmin={adminWith("SKILL_ADMIN")} />
+    );
+    await screen.findByRole("button", { name: "corp.guard" });
+
+    items = [...items, request("pkg_2", "corp.lint")];
+    fireEvent.focus(window);
+    expect(await screen.findByRole("button", { name: "corp.lint" })).toBeTruthy();
+  });
+});
