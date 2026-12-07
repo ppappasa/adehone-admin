@@ -200,10 +200,9 @@ async fn reject(server: &TestServer, admin: &TestClient, request: &Request, reas
     );
 }
 
-async fn key(client: &TestClient, request: &Request) -> TestResponse {
-    client
-        .post_json(&format!("{}/key", request.app()), &json!({}))
-        .await
+/// Downloads the version: the server delivers the archive plaintext when it may.
+async fn fetch(client: &TestClient, request: &Request) -> TestResponse {
+    client.get(&format!("{}/content", request.app())).await
 }
 
 async fn console_login(server: &TestServer, login_id: &str, password: &str) -> TestClient {
@@ -358,7 +357,7 @@ async fn test_apr_004_unapproved_version_is_unreachable() {
     for resp in [
         w.bob.get(&skill_url).await,
         w.bob.get(&format!("{}/content", request.app())).await,
-        key(&w.bob, &request).await,
+        fetch(&w.bob, &request).await,
         w.bob
             .post_json(
                 &format!("{skill_url}/shares"),
@@ -394,7 +393,7 @@ async fn test_apr_004_unapproved_version_is_unreachable() {
         "version_not_approved",
     );
     refused(
-        key(&w.alice, &request).await,
+        fetch(&w.alice, &request).await,
         StatusCode::FORBIDDEN,
         "version_not_approved",
     );
@@ -408,7 +407,7 @@ async fn test_apr_004_unapproved_version_is_unreachable() {
     // Administrators are bound by the same rules on the app API.
     let admin_app = app_login(&w.server, "sysadmin", ADMIN_PASSWORD).await;
     refused(
-        key(&admin_app, &request).await,
+        fetch(&admin_app, &request).await,
         StatusCode::NOT_FOUND,
         "not_found",
     );
@@ -496,7 +495,7 @@ async fn test_apr_005_decisions_and_request_lifecycle() {
     let approved: AdminSkillDetailResponse =
         expect(approve(&w.admin, &v1).await, StatusCode::OK).json();
     assert_eq!(approved.versions[0].status, ApiSkillVersionStatus::Active);
-    expect(key(&w.bob, &v1).await, StatusCode::OK);
+    expect(fetch(&w.bob, &v1).await, StatusCode::OK);
     let catalog: SkillListResponse = w.bob.get("/v1/adehone/skills").await.json();
     assert_eq!(catalog.items.len(), 1);
     assert_eq!(catalog.items[0].visibility, "org");
@@ -534,7 +533,7 @@ async fn test_apr_005_decisions_and_request_lifecycle() {
         .await
         .json();
     assert_eq!(resolved.version.id, v1.version_id);
-    refused(key(&w.bob, &v2).await, StatusCode::NOT_FOUND, "not_found");
+    refused(fetch(&w.bob, &v2).await, StatusCode::NOT_FOUND, "not_found");
 
     // Rejection: the owner reads the reason, nobody else sees the version.
     reject(&w.server, &w.admin, &v2, "스크립트 설명 필요").await;
@@ -564,7 +563,7 @@ async fn test_apr_005_decisions_and_request_lifecycle() {
     );
     let seen = w.bob.get(&skill_url).await;
     assert!(!String::from_utf8_lossy(&seen.body).contains("스크립트 설명 필요"));
-    expect(key(&w.bob, &v1).await, StatusCode::OK);
+    expect(fetch(&w.bob, &v1).await, StatusCode::OK);
     refused(
         approve(&w.admin, &v2).await,
         StatusCode::CONFLICT,
@@ -772,7 +771,7 @@ async fn test_apr_006_concurrent_decisions_and_atomic_records() {
         assert_eq!(state.versions[0].status, ApiSkillVersionStatus::Pending);
         assert_eq!(state.versions[0].version, lock);
         refused(
-            key(&w.bob, &pending).await,
+            fetch(&w.bob, &pending).await,
             StatusCode::NOT_FOUND,
             "not_found",
         );
@@ -1160,7 +1159,7 @@ async fn test_apr_009_versions_without_history_keep_working() {
         sqlx::query(sql).execute(&w.server.db).await.unwrap();
     }
 
-    expect(key(&w.bob, &legacy).await, StatusCode::OK);
+    expect(fetch(&w.bob, &legacy).await, StatusCode::OK);
     expect(
         w.bob
             .get(&format!("/v1/adehone/skill-shares/{}", share.id))
@@ -1421,7 +1420,7 @@ async fn test_ret_006_manual_skill_history_deletion() {
     assert_eq!(after.skill.unwrap().versions.len(), 1);
     assert_eq!(collect_blob_files(&w.server.blob_dir).len(), 2);
     let bob = app_login(&w.server, "bob.dev", BOB_PASSWORD).await;
-    expect(key(&bob, &approved).await, StatusCode::OK);
+    expect(fetch(&bob, &approved).await, StatusCode::OK);
     expect(
         bob.get(&format!("/v1/adehone/skill-shares/{}", share.id))
             .await,

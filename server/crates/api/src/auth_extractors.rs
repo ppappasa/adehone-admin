@@ -34,6 +34,21 @@ pub struct AppAuth {
     pub department_id: String,
     pub device_id: String,
     pub family_id: String,
+    /// `false` while an administrator has switched the user's skill access off (ADR-0011).
+    pub skill_access: bool,
+}
+
+/// An app request that may only be made with skill access: every skill and skill share route.
+/// Derefs to [`AppAuth`]. Checked right after authentication, so an unknown skill gets the same
+/// `403 skill_access_denied` as a known one.
+#[derive(Debug, Clone)]
+pub struct SkillAuth(pub AppAuth);
+
+impl std::ops::Deref for SkillAuth {
+    type Target = AppAuth;
+    fn deref(&self) -> &AppAuth {
+        &self.0
+    }
 }
 
 /// Authenticated admin console context (`/admin/api/*`).
@@ -149,11 +164,12 @@ impl FromRequestParts<Arc<AppState>> for AppAuth {
                 String,
                 Option<String>,
                 Option<String>,
+                Option<String>,
             ),
         >(
             r#"SELECT s.id, s.user_id, s.device_id, s.family_id, s.expires_at,
                       u.login_id, COALESCE(u.name, ''), COALESCE(u.department_id, ''), u.status,
-                      s.revoked_at, d.revoked_at
+                      s.revoked_at, d.revoked_at, u.skill_access_revoked_at
                FROM app_sessions s
                JOIN users u ON u.id = s.user_id
                JOIN devices d ON d.id = s.device_id
@@ -176,6 +192,7 @@ impl FromRequestParts<Arc<AppState>> for AppAuth {
             status,
             session_revoked_at,
             device_revoked_at,
+            skill_access_revoked_at,
         )) = row
         else {
             return Err(ApiError::unauthorized(
@@ -204,7 +221,27 @@ impl FromRequestParts<Arc<AppState>> for AppAuth {
             department_id,
             device_id,
             family_id,
+            skill_access: skill_access_revoked_at.is_none(),
         })
+    }
+}
+
+#[async_trait]
+impl FromRequestParts<Arc<AppState>> for SkillAuth {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &Arc<AppState>,
+    ) -> Result<Self, Self::Rejection> {
+        let auth = AppAuth::from_request_parts(parts, state).await?;
+        if !auth.skill_access {
+            return Err(ApiError::forbidden(
+                "skill_access_denied",
+                "Skill access is switched off for this account",
+            ));
+        }
+        Ok(Self(auth))
     }
 }
 

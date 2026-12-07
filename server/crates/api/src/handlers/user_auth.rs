@@ -16,7 +16,7 @@ use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use sqlx::{Sqlite, Transaction};
+use sqlx::{Sqlite, SqlitePool, Transaction};
 
 use crate::auth_extractors::{extract_bearer_token, load_settings, record_audit_tx, AppAuth};
 use crate::dto::*;
@@ -53,6 +53,17 @@ fn build_signed_lease(
         payload_b64: signed.payload_b64,
         signature_b64: signed.signature_b64,
     })
+}
+
+/// Whether the administrator has left skill access on for this user (ADR-0011).
+async fn load_skill_access(db: &SqlitePool, user_id: &str) -> Result<bool, ApiError> {
+    let (revoked_at,): (Option<String>,) =
+        sqlx::query_as("SELECT skill_access_revoked_at FROM users WHERE id = ?")
+            .bind(user_id)
+            .fetch_one(db)
+            .await
+            .map_err(|_| ApiError::internal("skill access lookup"))?;
+    Ok(revoked_at.is_none())
 }
 
 async fn upsert_device_tx(
@@ -871,6 +882,8 @@ pub async fn v1_auth_login(
         settings.lease_ttl_hours,
     )?;
 
+    let skill_access = load_skill_access(&state.db, &user_id).await?;
+
     Ok(Json(AuthLoginResponse {
         session,
         user: UserSummaryDto {
@@ -878,6 +891,7 @@ pub async fn v1_auth_login(
             login_id: normalized_login,
             name: name_opt.unwrap_or_default(),
             department_id: dept_opt.unwrap_or_default(),
+            skill_access,
         },
         device_id,
         lease,
@@ -1125,6 +1139,8 @@ pub async fn v1_auth_password(
         settings.lease_ttl_hours,
     )?;
 
+    let skill_access = load_skill_access(&state.db, &user_id).await?;
+
     Ok(Json(AuthLoginResponse {
         session,
         user: UserSummaryDto {
@@ -1132,6 +1148,7 @@ pub async fn v1_auth_password(
             login_id,
             name: name_opt.unwrap_or_default(),
             department_id: dept_opt.unwrap_or_default(),
+            skill_access,
         },
         device_id,
         lease,
@@ -1262,6 +1279,8 @@ pub async fn v1_session_status(
         settings.lease_ttl_hours,
     )?;
 
+    let skill_access = load_skill_access(&state.db, &user_id).await?;
+
     Ok(Json(SessionStatusResponse {
         status: ApiUserStatus::Active,
         user: UserSummaryDto {
@@ -1269,6 +1288,7 @@ pub async fn v1_session_status(
             login_id,
             name,
             department_id,
+            skill_access,
         },
         lease,
         next_check_seconds: 60,
@@ -1303,6 +1323,7 @@ pub async fn v1_me(
         department_id: auth.department_id,
         status: ApiUserStatus::Active,
         approved_at,
+        skill_access: auth.skill_access,
     }))
 }
 

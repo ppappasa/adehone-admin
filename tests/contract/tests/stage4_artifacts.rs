@@ -4,12 +4,8 @@ use adehone_api::dto::*;
 use adehone_api::error::ErrorBody;
 use adehone_contract_tests::skill_fixtures::{collect_blob_files, setup_admin_and_users};
 use adehone_contract_tests::{TestClient, TestResponse, TestServer};
-use adehone_crypto::{
-    artifact_aad, decrypt_content, hpke_context, open_key_for_device, ContentKey, HpkeSealedKey,
-};
 use adehone_domain::{Clock, MAX_ARTIFACT_BYTES};
 use http::StatusCode;
-use serde_json::json;
 
 const V1: &str = "# 주간 보고\nSECRET_ARTIFACT_MARKER_V1\n";
 const V2: &str = "# 주간 보고\nSECRET_ARTIFACT_MARKER_V2\n";
@@ -65,14 +61,8 @@ async fn create(client: &TestClient, content: &str) -> ArtifactMetadataDto {
     resp.json()
 }
 
-/// Downloads the ciphertext and a device-sealed key and returns the decrypted content.
-async fn read_artifact(
-    server: &TestServer,
-    client: &TestClient,
-    device_id: &str,
-    device_sk: &[u8],
-    id: &str,
-) -> (i64, String) {
+/// Downloads the artifact: the server delivers the decrypted content and its revision.
+async fn read_artifact(client: &TestClient, id: &str) -> (i64, String) {
     let content = client
         .get(&format!("/v1/adehone/artifacts/{id}/content"))
         .await;
@@ -85,25 +75,14 @@ async fn read_artifact(
         .unwrap()
         .parse()
         .unwrap();
-    let key = client
-        .post_json(&format!("/v1/adehone/artifacts/{id}/key"), &json!({}))
-        .await;
-    expect(&key, StatusCode::OK);
-    let key: HpkeKeyDeliveryResponse = key.json();
-    // Decrypt only when the key's revision matches the ciphertext's (docs/content-sharing.md §3).
-    assert_eq!(key.revision, Some(revision));
-    let content_key = open_key_for_device(
-        device_sk,
-        &hpke_context(&server.server_id, device_id, id, &revision.to_string()),
-        &HpkeSealedKey {
-            encapped_key_b64: key.encapped_key_b64,
-            ciphertext_b64: key.ciphertext_b64,
-        },
-    )
-    .expect("open sealed key");
-    let plaintext = decrypt_content(&content_key, &artifact_aad(id, revision), &content.body)
-        .expect("decrypt artifact");
-    (revision, String::from_utf8(plaintext.to_vec()).unwrap())
+    assert_eq!(
+        content
+            .headers
+            .get("x-artifact-content-type")
+            .and_then(|v| v.to_str().ok()),
+        Some("text/markdown")
+    );
+    (revision, String::from_utf8(content.body).unwrap())
 }
 
 async fn audit_logs(admin: &TestClient) -> Vec<AuditLogItemDto> {
@@ -114,12 +93,13 @@ async fn audit_logs(admin: &TestClient) -> Vec<AuditLogItemDto> {
         .items
 }
 
-/// TEST-ART-001: ciphertext-only storage, `Idempotency-Key` handling (including a concurrent
-/// retry), and the revision binding between `expectedRevision`, ciphertext, and content keys.
+/// TEST-ART-001: ciphertext-only storage, plaintext delivery, `Idempotency-Key` handling
+/// (including a concurrent retry), and the revision binding between `expectedRevision`, the
+/// stored revision, and the delivered content.
 #[tokio::test]
-async fn test_art_001_encrypted_revision_binding_and_idempotency() {
+async fn test_art_001_plaintext_delivery_revision_binding_and_idempotency() {
     let server = TestServer::spawn().await;
-    let (admin, alice, alice_sk, bob, bob_sk) = setup_admin_and_users(&server).await;
+    let (admin, alice, _alice_sk, bob, _bob_sk) = setup_admin_and_users(&server).await;
     let alice_client = server.client().with_bearer(&alice.session.access_token);
     let bob_client = server.client().with_bearer(&bob.session.access_token);
 
@@ -209,26 +189,9 @@ async fn test_art_001_encrypted_revision_binding_and_idempotency() {
         assert!(!String::from_utf8_lossy(&bytes).contains("SECRET_ARTIFACT_MARKER"));
     }
 
-    // Another approved user opens exactly the published content; a different device cannot.
-    let (revision, text) =
-        read_artifact(&server, &bob_client, &bob.device_id, &bob_sk, &artifact.id).await;
+    // Another approved user receives exactly the published content.
+    let (revision, text) = read_artifact(&bob_client, &artifact.id).await;
     assert_eq!((revision, text.as_str()), (1, V1));
-    let rev1_key: ContentKey = {
-        let key: HpkeKeyDeliveryResponse = bob_client
-            .post_json(
-                &format!("/v1/adehone/artifacts/{}/key", artifact.id),
-                &json!({ "revision": 1 }),
-            )
-            .await
-            .json();
-        let ctx = hpke_context(&server.server_id, &bob.device_id, &artifact.id, "1");
-        let sealed = HpkeSealedKey {
-            encapped_key_b64: key.encapped_key_b64,
-            ciphertext_b64: key.ciphertext_b64,
-        };
-        assert!(open_key_for_device(&alice_sk, &ctx, &sealed).is_err());
-        open_key_for_device(&bob_sk, &ctx, &sealed).unwrap()
-    };
 
     // A stale `expectedRevision` is rejected without leaving a ciphertext behind.
     let url = format!("/v1/adehone/artifacts/{}", artifact.id);
@@ -265,23 +228,13 @@ async fn test_art_001_encrypted_revision_binding_and_idempotency() {
     assert_eq!(updated.created_at, artifact.created_at);
     assert_eq!(collect_blob_files(&server.blob_dir).len(), 2);
 
-    // Only the latest revision exists; the old key cannot open the new ciphertext.
+    // Only the latest revision exists; an older one is refused and the latest is delivered.
     expect_current_revision(
         &bob_client
             .get(&format!(
                 "/v1/adehone/artifacts/{}/content?revision=1",
                 artifact.id
             ))
-            .await,
-        "revision_mismatch",
-        2,
-    );
-    expect_current_revision(
-        &bob_client
-            .post_json(
-                &format!("/v1/adehone/artifacts/{}/key", artifact.id),
-                &json!({ "revision": 1 }),
-            )
             .await,
         "revision_mismatch",
         2,
@@ -293,18 +246,17 @@ async fn test_art_001_encrypted_revision_binding_and_idempotency() {
         ))
         .await;
     expect(&explicit, StatusCode::OK);
-    assert!(decrypt_content(&rev1_key, &artifact_aad(&artifact.id, 1), &explicit.body).is_err());
-    assert!(decrypt_content(&rev1_key, &artifact_aad(&artifact.id, 2), &explicit.body).is_err());
-    let (revision, text) =
-        read_artifact(&server, &bob_client, &bob.device_id, &bob_sk, &artifact.id).await;
+    assert_eq!(explicit.body.as_slice(), winning_content.as_bytes());
+    let (revision, text) = read_artifact(&bob_client, &artifact.id).await;
     assert_eq!(revision, 2);
     assert_eq!(text, winning_content);
 
     // Audit trail records the actions without any content.
     let log = audit_logs(&admin).await;
-    for action in ["artifact.create", "artifact.update", "artifact.key_issue"] {
+    for action in ["artifact.create", "artifact.update", "artifact.download"] {
         assert!(log.iter().any(|a| a.action == action), "missing {action}");
     }
+    assert!(!log.iter().any(|a| a.action == "artifact.key_issue"));
     assert!(!serde_json::to_string(&log)
         .unwrap()
         .contains("SECRET_ARTIFACT_MARKER"));
@@ -331,7 +283,6 @@ async fn test_art_002_authorization_lifecycle_and_input_limits() {
         anonymous.put_json(&url, &update_request(1, V2)).await,
         anonymous.delete(&url).await,
         anonymous.get(&format!("{url}/content")).await,
-        anonymous.post_json(&format!("{url}/key"), &json!({})).await,
     ] {
         expect(&response, StatusCode::UNAUTHORIZED);
     }
@@ -460,15 +411,6 @@ async fn test_art_002_authorization_lifecycle_and_input_limits() {
         StatusCode::NOT_FOUND,
         "not_found",
     );
-    expect(
-        &bob_client
-            .post_json(
-                &format!("/v1/adehone/artifacts/{expiring_id}/key"),
-                &json!({}),
-            )
-            .await,
-        StatusCode::NOT_FOUND,
-    );
 
     // Deleting removes the ciphertext and every way to reach the artifact.
     let blobs_before = collect_blob_files(&server.blob_dir).len();
@@ -476,9 +418,6 @@ async fn test_art_002_authorization_lifecycle_and_input_limits() {
     assert_eq!(collect_blob_files(&server.blob_dir).len(), blobs_before - 1);
     for response in [
         alice_client.get(&format!("{url}/content")).await,
-        alice_client
-            .post_json(&format!("{url}/key"), &json!({}))
-            .await,
         alice_client.put_json(&url, &update_request(2, V1)).await,
         alice_client.delete(&url).await,
     ] {
@@ -491,7 +430,7 @@ async fn test_art_002_authorization_lifecycle_and_input_limits() {
         .iter()
         .any(|a| a.action == "artifact.delete"));
 
-    // Revoking a user stops reads at once, including the key endpoint.
+    // Revoking a user stops reads at once.
     let kept = create(&alice_client, V1).await.id;
     let users: AdminUserListResponse = admin.get("/admin/api/users?q=bob.dev").await.json();
     expect(
@@ -510,9 +449,6 @@ async fn test_art_002_authorization_lifecycle_and_input_limits() {
         bob_client.get("/v1/adehone/artifacts").await,
         bob_client
             .get(&format!("/v1/adehone/artifacts/{kept}/content"))
-            .await,
-        bob_client
-            .post_json(&format!("/v1/adehone/artifacts/{kept}/key"), &json!({}))
             .await,
     ] {
         expect(&response, StatusCode::UNAUTHORIZED);

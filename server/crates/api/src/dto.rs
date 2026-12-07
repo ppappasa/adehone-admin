@@ -195,6 +195,8 @@ pub struct UserSummaryDto {
     pub login_id: String,
     pub name: String,
     pub department_id: String,
+    /// `false` while an administrator has switched the user's skill access off (ADR-0011).
+    pub skill_access: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -207,6 +209,8 @@ pub struct UserMeResponse {
     pub status: ApiUserStatus,
     #[serde(default)]
     pub approved_at: Option<String>,
+    /// `false` while an administrator has switched the user's skill access off (ADR-0011).
+    pub skill_access: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -388,15 +392,6 @@ pub struct SkillUploadFinalizeRequest {
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct HpkeKeyDeliveryResponse {
-    pub encapped_key_b64: String,
-    pub ciphertext_b64: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub revision: Option<i64>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
 pub struct ArtifactCreateRequest {
     pub content: String,
     pub content_type: String,
@@ -440,14 +435,6 @@ pub struct ArtifactListResponse {
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct ArtifactKeyRequest {
-    /// Revision the client holds ciphertext for; the latest when omitted.
-    #[serde(default)]
-    pub revision: Option<i64>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
 pub struct AdminLoginRequest {
     pub login_id: String,
     pub password: String,
@@ -481,6 +468,8 @@ pub struct AdminUserListItemDto {
     pub status: ApiUserStatus,
     pub version: i64,
     pub locked: bool,
+    /// `false` while skill access is switched off.
+    pub skill_access: bool,
     pub roles: Vec<ApiAdminRole>,
     #[serde(default)]
     pub last_login_at: Option<String>,
@@ -552,6 +541,14 @@ pub struct AdminUserDetailResponse {
     #[serde(default)]
     pub last_login_at: Option<String>,
     pub created_at: String,
+    /// `false` while skill access is switched off.
+    pub skill_access: bool,
+    /// Why skill access was switched off. Administrators only; the user is not told.
+    #[serde(default)]
+    pub skill_access_reason: Option<String>,
+    /// When skill access was switched off.
+    #[serde(default)]
+    pub skill_access_changed_at: Option<String>,
     pub roles: Vec<ApiAdminRole>,
     pub status_history: Vec<UserStatusHistoryItemDto>,
     pub devices: Vec<DeviceSummaryDto>,
@@ -574,6 +571,17 @@ pub struct AdminUserUpdateRequest {
 #[serde(rename_all = "camelCase")]
 pub struct AdminStateTransitionRequest {
     pub version: i64,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// Switches a user's skill access on or off (ADR-0011).
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSkillAccessRequest {
+    pub version: i64,
+    /// `false` switches skill access off and needs a reason of 1 to 500 characters.
+    pub allowed: bool,
     #[serde(default)]
     pub reason: Option<String>,
 }

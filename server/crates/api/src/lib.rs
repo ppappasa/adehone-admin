@@ -89,10 +89,6 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             get(skills::v1_skill_version_content),
         )
         .route(
-            "/v1/adehone/skills/:id/versions/:version_id/key",
-            post(skills::v1_skill_version_key),
-        )
-        .route(
             "/v1/adehone/skills/:id/versions/:version_id/withdraw",
             post(skills::v1_skill_version_withdraw),
         )
@@ -120,10 +116,6 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route(
             "/v1/adehone/artifacts/:id/content",
             get(artifacts::v1_artifact_content),
-        )
-        .route(
-            "/v1/adehone/artifacts/:id/key",
-            post(artifacts::v1_artifact_key),
         )
         // Admin Console Auth & Governance API (/admin/api/*)
         .route("/admin/api/auth/login", post(admin::admin_auth_login))
@@ -164,6 +156,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route(
             "/admin/api/users/:id/unlock",
             post(admin::admin_user_unlock),
+        )
+        .route(
+            "/admin/api/users/:id/skill-access",
+            post(admin::admin_user_skill_access),
         )
         .route(
             "/admin/api/users/:id/sessions",
