@@ -33,7 +33,7 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Stage 0–1: Admin console (login, approvals, users, depts, settings, audit, XSS/CSRF/CSP) | unit, smoke | critical path, specialized protection | Consumer contract tests, Console production build & CSP check | None | `console/src/App.test.tsx`, `console/scripts/check-csp.mjs` | required |
 | Stage 2: `crypto` AES-GCM, KEK wrap, Ed25519, Argon2id | unit | rule protection, specialized protection | Default server tests | None | `server/crates/crypto/src/lib.rs` | required |
 | Stage 2: Skill upload, encrypted storage, plaintext delivery, share links | integration, contract | critical path, rule protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage2_skill_sharing.rs` | required |
-| Skill access permission, download audit, upgrade of existing users (ADR-0011) | integration, contract | rule protection, critical path, regression protection | Provider contract tests, Default server tests | SQLite + blob tempdir | `tests/contract/tests/skill_access.rs`, `server/crates/storage/tests/upgrade_skill_access.rs` | required |
+| Skill access permission, download audit, upgrade of existing users, switches in decision history (ADR-0011, ADR-0014) | integration, contract | rule protection, critical path, regression protection | Provider contract tests, Default server tests | SQLite + blob tempdir | `tests/contract/tests/skill_access.rs`, `server/crates/storage/tests/upgrade_skill_access.rs`, `server/crates/storage/tests/upgrade_skill_access_history.rs` | required |
 | Console skill access switch and list badge | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillAccess.test.tsx` | required |
 | Stage 3: Admin console skill inspection, version blocking, share link management API | integration, contract | rule protection, critical path, specialized protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage3_skill_governance.rs` | required |
 | Stage 3: Console skill & share link screens | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillGovernance.test.tsx` | required |
@@ -594,15 +594,15 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - State: covered
 - Purpose: rule protection, specialized protection
 - Source: `docs/design-console.md` §3, §8; `docs/architecture.md` §4.6
-- Representative input: Each admin role; server count of 73 with an empty list page; collapsed rail; count poll returning `401`; hostile reason text; Enter during Korean composition; load more
-- Observable expectation: Role-limited menu; badge shows the server count (dot when collapsed); expiry returns to sign-in; auditors get no counts or account links; reasons render as text; the chosen decision is marked in the timeline
+- Representative input: Each admin role; server count of 73 with an empty list page; collapsed rail; count poll returning `401`; hostile reason text; Enter during Korean composition; load more; the `스킬 사용 차단` filter and an account flow holding a skill access block and allow
+- Observable expectation: Role-limited menu with `처리 이력` last in the `운영` group; badge shows the server count (dot when collapsed); expiry returns to sign-in; auditors get no counts or account links; reasons render as text; the chosen decision is marked in the timeline; skill access switches are filtered by `action=SKILL_ACCESS_REVOKED` and shown in the timeline after the approval with their reason and danger/ok colors
 - Level: unit
 - Execution group: Consumer contract tests
 - Boundary: Vitest jsdom with a fake `fetch`. A manual headless Chrome pass against a locally built binary (1440 px, 1120 px, dark 1280 px) showed no console errors, 44 px rows, and no page overflow (2026-12-03); it is not automated
 - Test file: `console/src/ApprovalInbox.test.tsx`
 - Test node: `Approval inbox navigation`, `Decision history screen`
 - Command: `npm --prefix console test`
-- Evidence: Exit 0 — 29 passed across the console suite (2026-12-03)
+- Evidence: Exit 0 — 81 passed across the console suite (2026-12-07)
 
 ### TEST-UI-004 — Console Timestamps in Local Time
 
@@ -1127,6 +1127,36 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test file: `server/crates/storage/tests/upgrade_skill_access.rs`
 - Test node: `test_mig_002_upgrade_leaves_existing_users_with_skill_access`
 - Command: `cargo test -p adehone-storage --test upgrade_skill_access`
+- Evidence: Exit 0 — passed (2026-12-07)
+
+### TEST-SKILL-009 — Skill Access Switches Appear in Decision History
+
+- State: covered
+- Purpose: rule protection
+- Source: issue #14, `docs/adr/0014-skill-access-in-decision-history.md`, `docs/user-approval.md` §9 "처리 이력"
+- Representative input: The administrator blocks a user's skill access with a padded reason and allows it again; the history list filtered by `action=SKILL_ACCESS_REVOKED`; the account's timeline; a system administrator then deletes the account's decision history; a failing audit write during a switch
+- Observable expectation: The list holds the block with the trimmed reason and the administrator, and the allow without a reason; the timeline shows block then allow right after the approval even within one second; history deletion leaves no steps while both audit entries stay; a failing audit write adds no history step
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real admin and approval handlers, manual clock, SQLite trigger on `audit_logs`
+- Test file: `tests/contract/tests/skill_access.rs`
+- Test node: `test_skill_009_skill_access_switches_appear_in_decision_history`, `test_skill_007_permission_guards_persistence_and_atomic_audit`
+- Command: `cargo test -p adehone-contract-tests --test skill_access`
+- Evidence: Exit 0 — passed (2026-12-07)
+
+### TEST-MIG-004 — Upgrade Recovers Skill Access History From the Audit Log
+
+- State: covered
+- Purpose: regression protection
+- Source: `docs/adr/0014-skill-access-in-decision-history.md`, migration `0010_skill_access_history.sql`
+- Representative input: A database at migration 0009 whose audit log holds successful and failed switches, a switch older and one newer than a deletion of that account's decision history, and a switch on an account that no longer exists
+- Observable expectation: Only successful switches on existing accounts that are newer than any history deletion become steps, with their action, reason, actor and time
+- Level: integration
+- Execution group: Default server tests
+- Boundary: Real migrations on a file SQLite database
+- Test file: `server/crates/storage/tests/upgrade_skill_access_history.rs`
+- Test node: `test_mig_004_upgrade_recovers_skill_access_history_from_audit_log`
+- Command: `cargo test -p adehone-storage --test upgrade_skill_access_history`
 - Evidence: Exit 0 — passed (2026-12-07)
 
 ### TEST-UI-006 — Console Skill Access Switch
