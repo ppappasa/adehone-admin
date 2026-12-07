@@ -80,8 +80,9 @@ impl Target {
 }
 
 /// `user_status_history` records transitions; the decision is derived from them in one place so
-/// that filtering and display cannot disagree. A deleted account keeps only a tombstone login ID,
-/// which is never shown as an identity.
+/// that filtering and display cannot disagree. Skill access switches (ADR-0011) come from
+/// `user_skill_access_history`. A deleted account keeps only a tombstone login ID, which is never
+/// shown as an identity.
 const USER_HISTORY_SOURCE: &str = r#"
     SELECT h.id, 'user' AS target_type, h.user_id AS target_id, NULL AS version_id, h.reason,
            h.actor_id, h.created_at,
@@ -99,8 +100,20 @@ const USER_HISTORY_SOURCE: &str = r#"
            CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.name END AS target_name,
            NULL AS publisher_login_id,
            CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.login_id END AS actor_login_id,
-           h.rowid AS seq
+           0 AS src, h.rowid AS seq
     FROM user_status_history h
+    JOIN users u ON u.id = h.user_id
+    LEFT JOIN users a ON a.id = h.actor_id
+    UNION ALL
+    SELECT h.id, 'user' AS target_type, h.user_id AS target_id, NULL AS version_id, h.reason,
+           h.actor_id, h.created_at, h.action,
+           (u.status = 'DELETED') AS target_deleted,
+           CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.login_id END AS target_login_id,
+           CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.name END AS target_name,
+           NULL AS publisher_login_id,
+           CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.login_id END AS actor_login_id,
+           1 AS src, h.rowid AS seq
+    FROM user_skill_access_history h
     JOIN users u ON u.id = h.user_id
     LEFT JOIN users a ON a.id = h.actor_id
 "#;
@@ -115,7 +128,7 @@ const SKILL_HISTORY_SOURCE: &str = r#"
            s.name AS target_name,
            CASE WHEN p.status = 'DELETED' THEN NULL ELSE p.login_id END AS publisher_login_id,
            CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.login_id END AS actor_login_id,
-           h.rowid AS seq
+           0 AS src, h.rowid AS seq
     FROM skill_review_history h
     JOIN skills s ON s.id = h.skill_id
     LEFT JOIN skill_versions v ON v.id = h.version_id
@@ -191,6 +204,8 @@ fn parse_action(raw: &str) -> Option<ApiApprovalAction> {
         "UNBLOCKED" => ApiApprovalAction::Unblocked,
         "WITHDRAWN" => ApiApprovalAction::Withdrawn,
         "OWNER_DELETED" => ApiApprovalAction::OwnerDeleted,
+        "SKILL_ACCESS_REVOKED" => ApiApprovalAction::SkillAccessRevoked,
+        "SKILL_ACCESS_GRANTED" => ApiApprovalAction::SkillAccessGranted,
         _ => return None,
     })
 }
@@ -480,11 +495,13 @@ async fn load_entries(
     target: Target,
     target_id: &str,
 ) -> Result<Vec<ApprovalHistoryEntryDto>, ApiError> {
-    // Steps recorded within one second keep their insertion order.
+    // Steps recorded within one second keep their insertion order. Insertion order is per table,
+    // so a skill access switch, which needs an active account, goes after status steps of the
+    // same second.
     let sql = format!(
         r#"SELECT * FROM ({}) AS d
            WHERE d.target_id = ?
-           ORDER BY d.created_at ASC, d.seq ASC"#,
+           ORDER BY d.created_at ASC, d.src ASC, d.seq ASC"#,
         target.history_source()
     );
     sqlx::query_as::<_, HistoryRow>(&sql)
@@ -725,12 +742,14 @@ async fn delete_user_history_tx(
     if version != expected_version {
         return Err(DomainError::VersionConflict.into());
     }
-    let (entries,): (i64,) =
-        sqlx::query_as("SELECT COUNT(*) FROM user_status_history WHERE user_id = ?")
-            .bind(target_id)
-            .fetch_one(&mut **tx)
-            .await
-            .map_err(|_| ApiError::internal("count history entries"))?;
+    let (entries,): (i64,) = sqlx::query_as(
+        r#"SELECT (SELECT COUNT(*) FROM user_status_history WHERE user_id = ?1)
+                + (SELECT COUNT(*) FROM user_skill_access_history WHERE user_id = ?1)"#,
+    )
+    .bind(target_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|_| ApiError::internal("count history entries"))?;
 
     // A rejected signup that was never approved is nothing but its application, so it goes too.
     let scope = if status == "REJECTED" && approved_at.is_none() {
@@ -740,11 +759,16 @@ async fn delete_user_history_tx(
         if entries == 0 {
             return Err(ApiError::not_found());
         }
-        sqlx::query("DELETE FROM user_status_history WHERE user_id = ?")
-            .bind(target_id)
-            .execute(&mut **tx)
-            .await
-            .map_err(|_| ApiError::internal("delete status history"))?;
+        for sql in [
+            "DELETE FROM user_status_history WHERE user_id = ?",
+            "DELETE FROM user_skill_access_history WHERE user_id = ?",
+        ] {
+            sqlx::query(sql)
+                .bind(target_id)
+                .execute(&mut **tx)
+                .await
+                .map_err(|_| ApiError::internal("delete status history"))?;
+        }
         "history"
     };
     Ok(json!({ "scope": scope, "status": status, "entries": entries }))

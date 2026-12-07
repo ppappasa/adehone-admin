@@ -5071,7 +5071,7 @@
       },
       "ApiApprovalAction": {
         "type": "string",
-        "description": "`REQUESTED`, `RESUBMITTED`, `WITHDRAWN` and `OWNER_DELETED` are the applicant's or publisher's\nown steps and appear only in a target's timeline; the history list holds administrator\ndecisions. Users: `APPROVED`, `REJECTED`, `REVOKED`, `REINSTATED`, `DELETED`. Skills:\n`APPROVED`, `REJECTED`, `BLOCKED`, `UNBLOCKED`, `DELETED`.",
+        "description": "`REQUESTED`, `RESUBMITTED`, `WITHDRAWN` and `OWNER_DELETED` are the applicant's or publisher's\nown steps and appear only in a target's timeline; the history list holds administrator\ndecisions. Users: `APPROVED`, `REJECTED`, `REVOKED`, `REINSTATED`, `DELETED`,\n`SKILL_ACCESS_REVOKED`, `SKILL_ACCESS_GRANTED`. Skills: `APPROVED`, `REJECTED`, `BLOCKED`,\n`UNBLOCKED`, `DELETED`.",
         "enum": [
           "REQUESTED",
           "RESUBMITTED",
@@ -5083,7 +5083,9 @@
           "BLOCKED",
           "UNBLOCKED",
           "WITHDRAWN",
-          "OWNER_DELETED"
+          "OWNER_DELETED",
+          "SKILL_ACCESS_REVOKED",
+          "SKILL_ACCESS_GRANTED"
         ]
       },
       "ApiApprovalTargetType": {
