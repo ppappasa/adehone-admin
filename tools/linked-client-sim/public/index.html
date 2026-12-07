@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>연계 클라이언트 시뮬레이터</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>연계 클라이언트 시뮬레이터</h1>
+    <p class="sub">연계 버전 클라이언트를 흉내 내어 가입·로그인 요청을 관리자 서버로 보냅니다. 시험 전용 도구입니다.</p>
+  </div>
+  <dl class="target" id="target"></dl>
+  <div class="badges"><span id="phase" class="badge"></span><span id="gate" class="badge"></span></div>
+</header>
+
+<main class="layout">
+  <section class="panel left">
+    <nav class="tabs" role="tablist" id="tabs">
+      <button role="tab" data-tab="signup" aria-selected="true">가입</button>
+      <button role="tab" data-tab="login">로그인</button>
+      <button role="tab" data-tab="session">세션</button>
+      <button role="tab" data-tab="faults">장애·시계</button>
+      <button role="tab" data-tab="raw">원시 요청</button>
+    </nav>
+
+    <div class="tabpane" data-pane="signup">
+      <p class="hint" id="signup-closed" hidden>가입 접수가 중지되었습니다.</p>
+      <form id="signup-form" autocomplete="off">
+        <label>아이디 <input name="loginId" value="" placeholder="jane.doe" required></label>
+        <div class="pwmode">
+          <label class="check"><input type="checkbox" id="pw-validate"> 비밀번호 규칙 검사</label>
+          <button type="button" id="pw-regen">비밀번호 다시 만들기</button>
+        </div>
+        <p class="hint" id="pw-mode-note"></p>
+        <label>비밀번호 <input name="password" type="password" required></label>
+        <label>비밀번호 확인 <input name="password2" type="password" required></label>
+        <label>이름 <input name="name" required></label>
+        <label>부서 <select name="departmentId" required></select></label>
+        <label>사용 목적 <textarea name="purpose" rows="3" required>프로젝트 개발에 사용합니다</textarea></label>
+        <div class="terms"><p id="terms-text"></p><label class="check"><input type="checkbox" name="terms"> 위 내용에 동의합니다 (<span id="terms-version"></span>)</label></div>
+        <div class="row"><button type="submit" class="primary">가입 신청</button><button type="button" id="reload-form">양식 다시 불러오기</button></div>
+        <p class="hint">응답을 잃어 같은 내용을 다시 제출하면 같은 <code>Idempotency-Key</code>를 씁니다.</p>
+      </form>
+    </div>
+
+    <div class="tabpane" data-pane="login" hidden>
+      <form id="login-form" autocomplete="off">
+        <label>아이디 <input name="loginId" required></label>
+        <label>비밀번호 <input name="password" type="password" required></label>
+        <label class="check showpw"><input type="checkbox" id="login-show"> 비밀번호 보이기</label>
+        <div class="row"><button type="submit" class="primary">로그인</button></div>
+      </form>
+      <form id="change-form" autocomplete="off" hidden>
+        <h3>비밀번호 변경이 필요합니다</h3>
+        <label>현재(임시) 비밀번호 <input name="currentPassword" type="password" required></label>
+        <label>새 비밀번호 <input name="newPassword" type="password" required></label>
+        <div class="row"><button type="submit" class="primary">변경하고 로그인</button></div>
+      </form>
+      <form id="resubmit-form" autocomplete="off" hidden>
+        <h3>반려된 신청 다시 내기</h3>
+        <p class="hint" id="reject-reason"></p>
+        <label>아이디 <input name="loginId" required></label>
+        <label>현재 비밀번호 <input name="currentPassword" type="password" required></label>
+        <label>새 비밀번호(바꿀 때만) <input name="newPassword" type="password"></label>
+        <label>이름 <input name="name" required></label>
+        <label>부서 <select name="departmentId" required></select></label>
+        <label>사용 목적 <textarea name="purpose" rows="3" required></textarea></label>
+        <div class="row"><button type="submit" class="primary">재신청</button></div>
+      </form>
+    </div>
+
+    <div class="tabpane" data-pane="session" hidden>
+      <dl class="facts" id="facts"></dl>
+      <div class="row wrap">
+        <button data-act="status">session/status</button>
+        <button data-act="me">GET /me</button>
+        <button data-act="refresh">refresh</button>
+        <button data-act="logout">로그아웃</button>
+        <button data-act="reset" class="danger">클라이언트 초기화</button>
+      </div>
+      <form id="pw-form" autocomplete="off" class="inline">
+        <h3>로그인 상태에서 비밀번호 변경</h3>
+        <label>현재 비밀번호 <input name="currentPassword" type="password" required></label>
+        <label>새 비밀번호 <input name="newPassword" type="password" required></label>
+        <div class="row"><button type="submit">변경</button></div>
+      </form>
+      <h3>주기 점검</h3>
+      <div class="row wrap">
+        <label class="check"><input type="checkbox" id="loop-enabled"> 자동으로 session/status 호출</label>
+        <label class="check">간격(초) <input id="loop-interval" type="number" min="1" max="3600" class="narrow"></label>
+        <button id="loop-apply">적용</button>
+      </div>
+    </div>
+
+    <div class="tabpane" data-pane="faults" hidden>
+      <h3>연결</h3>
+      <div class="row wrap">
+        <label class="check"><input type="checkbox" id="f-offline"> 서버에 연결할 수 없음(오프라인)</label>
+        <label class="check"><input type="checkbox" id="f-tamper"> 응답의 허가증 서명을 깨뜨림</label>
+        <label class="check">지연(ms) <input id="f-delay" type="number" min="0" max="30000" class="narrow"></label>
+        <button id="f-apply">적용</button>
+      </div>
+      <h3>다음 요청에만 장애 주입</h3>
+      <form id="rule-form" class="row wrap">
+        <select name="kind"><option value="drop">응답 유실(서버는 처리함)</option><option value="5xx">503 응답(서버에 보내지 않음)</option></select>
+        <input name="match" value="/auth/refresh" aria-label="경로에 포함될 문자열">
+        <input name="remaining" type="number" value="1" min="1" max="20" class="narrow" aria-label="횟수">
+        <button type="submit">추가</button><button type="button" id="rule-clear">모두 지우기</button>
+      </form>
+      <ul class="rules" id="rules"></ul>
+      <h3>PC 시계</h3>
+      <div class="row wrap">
+        <button data-clock="-1800">−30분</button><button data-clock="0">현재</button><button data-clock="90000">+25시간</button>
+        <label class="check">직접(초) <input id="clock-sec" type="number" class="narrow"></label><button id="clock-apply">적용</button>
+      </div>
+      <p class="hint" id="clock-info"></p>
+      <h3>설치 설정</h3>
+      <div class="row wrap"><button id="cfg-wrong">다른 serverId로 바꾸기</button><button id="cfg-restore">원래대로</button></div>
+      <p class="hint" id="cfg-info"></p>
+    </div>
+
+    <div class="tabpane" data-pane="raw" hidden>
+      <form id="raw-form">
+        <div class="row"><select name="method"><option>GET</option><option selected>POST</option><option>PUT</option><option>DELETE</option></select>
+        <input name="path" value="/v1/adehone/session/status" aria-label="경로" class="grow"></div>
+        <label>본문(JSON, 비우면 없음) <textarea name="body" rows="4"></textarea></label>
+        <label class="check"><input type="checkbox" name="auth"> 현재 액세스 토큰을 붙임(갱신 절차 없이 그대로 보냄)</label>
+        <div class="row"><button type="submit">보내기</button></div>
+      </form>
+    </div>
+
+    <h3>마지막 결과</h3>
+    <div id="result" class="result"><span class="muted">아직 없음</span></div>
+    <h3>클라이언트가 한 판단</h3>
+    <ol class="events" id="events"></ol>
+  </section>
+
+  <section class="panel right">
+    <div class="row between"><h2>요청 로그</h2><button id="trace-clear">지우기</button></div>
+    <div class="tablewrap"><table id="trace"><thead><tr><th>#</th><th>시각</th><th>요청</th><th>상태</th><th>code</th><th>ms</th></tr></thead><tbody></tbody></table></div>
+    <h3>선택한 요청</h3>
+    <p id="detail-empty" class="hint">행을 누르면 보낸 요청과 받은 응답(비밀값 제외)이 나뉘어 보입니다.</p>
+    <div id="detail" class="exchange" hidden>
+      <section>
+        <div class="row between"><h4>보낸 요청</h4><span id="req-meta" class="muted"></span></div>
+        <pre id="detail-req" class="detail"></pre>
+      </section>
+      <section>
+        <div class="row between"><h4>받은 응답</h4><span id="res-meta" class="muted"></span></div>
+        <pre id="detail-res" class="detail"></pre>
+        <p id="detail-note" class="hint" hidden></p>
+      </section>
+    </div>
+  </section>
+</main>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

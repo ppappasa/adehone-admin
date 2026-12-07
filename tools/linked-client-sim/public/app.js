@@ -1,0 +1,310 @@
+// 시뮬레이터 화면. 서버가 준 값은 모두 textContent로만 그린다.
+import { formatRequest, formatResponse, statusText } from "/format.mjs";
+import { containsLoginId, generatePassword } from "/password.mjs";
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+
+async function api(name, body, method = "POST") {
+  const res = await fetch(`/sim/${name}`, {
+    method, headers: { "X-Sim": "1", "Content-Type": "application/json" },
+    body: method === "GET" ? undefined : JSON.stringify(body ?? {}),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+  return data;
+}
+
+function text(tag, value, className) {
+  const node = document.createElement(tag);
+  node.textContent = value ?? "";
+  if (className) node.className = className;
+  return node;
+}
+
+let current = null; // 마지막 /sim/state
+let form = null; // 마지막 signup-form 응답
+let traceAfter = 0;
+let selectedTrace = null;
+const traceRows = new Map();
+
+// ---- 탭 ------------------------------------------------------------------
+function selectTab(name) {
+  for (const b of $$("#tabs button")) b.setAttribute("aria-selected", String(b.dataset.tab === name));
+  for (const p of $$(".tabpane")) p.hidden = p.dataset.pane !== name;
+}
+$("#tabs").addEventListener("click", (e) => { const b = e.target.closest("button[data-tab]"); if (b) selectTab(b.dataset.tab); });
+
+// ---- 결과 표시 -------------------------------------------------------------
+function showResult(label, r) {
+  const box = $("#result");
+  box.replaceChildren();
+  const cls = r.status === 0 ? "s0" : `s${String(r.status)[0]}`;
+  const head = text("div", `${label}  →  ${r.status === 0 ? "연결 실패" : r.status}${r.code ? "  " + r.code : ""}`, `line ${cls}`);
+  box.append(head);
+  if (r.details) box.append(text("pre", `details: ${JSON.stringify(r.details)}`, "mono"));
+  if (r.retryAfter) box.append(text("div", `Retry-After: ${r.retryAfter}초`, "muted"));
+  const body = typeof r.body === "string" ? r.body : JSON.stringify(r.body, null, 2);
+  if (body) box.append(text("pre", body, "mono"));
+}
+
+async function run(label, name, body, button) {
+  if (button) button.disabled = true;
+  try {
+    const { result, state } = await api(name, body);
+    current = state;
+    showResult(label, result);
+    render();
+    return result;
+  } catch (err) {
+    showResult(label, { status: 0, code: "sim_error", body: err.message });
+  } finally {
+    if (button) button.disabled = false;
+    pollTrace();
+  }
+}
+
+// ---- 상태 그리기 ------------------------------------------------------------
+const PHASE = { loggedOut: ["로그아웃", ""], passwordChange: ["비밀번호 변경 필요", "warn"], active: ["로그인됨", "ok"], revoked: ["승인 철회됨", "bad"] };
+
+function fmtTime(ms) { return ms ? new Date(ms).toLocaleString("ko-KR", { hour12: false }) : "-"; }
+
+function render() {
+  if (!current) return;
+  const c = current.client;
+  const [label, cls] = PHASE[c.phase] ?? [c.phase, ""];
+  const phase = $("#phase"); phase.textContent = label; phase.className = `badge ${cls}`;
+  const gate = $("#gate");
+  gate.textContent = c.gate.allowed ? (c.gate.mode === "offline" ? `게이트 열림(오프라인, ${Math.floor((c.gate.leaseRemainingSec ?? 0) / 60)}분 남음)` : "게이트 열림") : `게이트 닫힘${c.gate.reason ? " · " + c.gate.reason : ""}`;
+  gate.className = `badge ${c.gate.allowed ? (c.gate.mode === "offline" ? "warn" : "ok") : "bad"}`;
+
+  const target = $("#target"); target.replaceChildren();
+  const add = (k, v, href) => { target.append(text("dt", k)); const dd = document.createElement("dd"); if (href) { const a = text("a", v); a.href = href; a.target = "_blank"; a.rel = "noreferrer"; dd.append(a); } else dd.textContent = v; target.append(dd); };
+  add("관리자 서버", current.target.origin);
+  if (current.target.consoleUrl) add("콘솔", `${current.target.consoleUrl} (${current.target.adminLoginId})`, current.target.consoleUrl);
+  add("serverId", c.config.serverId);
+
+  $("#change-form").hidden = c.phase !== "passwordChange";
+  $("#login-form").hidden = c.phase === "passwordChange";
+
+  const facts = $("#facts"); facts.replaceChildren();
+  const fact = (k, v) => { facts.append(text("dt", k), text("dd", v)); };
+  fact("사용자", c.user ? `${c.user.name} (${c.user.loginId})` : "-");
+  fact("기기", c.deviceId ?? "(로그인 전)");
+  fact("액세스 토큰", c.session ? `${c.session.accessTokenLength}자 · 만료 ${fmtTime(c.session.expiresAt)}` : "-");
+  fact("허가증", !c.lease ? "-" : c.lease.valid ? `${c.lease.expired ? "만료됨" : "유효"} · 만료 ${fmtTime(c.lease.expiresAt * 1000)}` : `거부(${c.lease.reason})`);
+  fact("서버 연결", c.online ? "정상" : "끊김");
+  fact("마지막 서버 시각", fmtTime(c.lastServerTimeMs));
+  fact("PC 시계", `${fmtTime(Date.now() + current.clockOffsetSec * 1000)} (${current.clockOffsetSec >= 0 ? "+" : ""}${current.clockOffsetSec}초)`);
+  if (c.notice) fact("안내", c.notice);
+
+  const ev = $("#events"); ev.replaceChildren();
+  for (const e of c.events.slice().reverse()) ev.append(text("li", `${new Date(e.t).toLocaleTimeString("ko-KR", { hour12: false })}  ${e.text}`));
+
+  const f = current.faults;
+  setIfIdle("#f-offline", "checked", f.offline); setIfIdle("#f-tamper", "checked", f.tamperLease); setIfIdle("#f-delay", "value", f.delayMs);
+  const rules = $("#rules"); rules.replaceChildren();
+  if (!f.rules.length) rules.append(text("li", "주입 대기 중인 규칙 없음", "muted"));
+  for (const r of f.rules) rules.append(text("li", `${r.kind === "drop" ? "응답 유실" : "503 응답"} · 경로에 "${r.match}" 포함 · ${r.remaining}회 남음`));
+  $("#clock-info").textContent = "허가증 만료·시계 되돌림 판단에 쓰는 클라이언트 시계입니다. 서버 시각은 바뀌지 않습니다.";
+  setIfIdle("#clock-sec", "value", current.clockOffsetSec);
+  const orig = current.config.original;
+  $("#cfg-info").textContent = `현재 ${current.config.serverId}${current.config.serverId === orig.serverId ? " (설치 설정과 같음)" : " ← 설치 설정과 다름"}. 이 상태로 로그인하면 허가증이 거부되어야 합니다.`;
+  setIfIdle("#loop-enabled", "checked", current.loop.enabled); setIfIdle("#loop-interval", "value", current.loop.intervalSec);
+}
+
+function setIfIdle(sel, prop, value) { const el = $(sel); if (document.activeElement !== el) el[prop] = value; }
+
+// ---- 가입 양식 -------------------------------------------------------------
+async function loadForm() {
+  const { result, state } = await api("signup-form");
+  current = state; showResult("GET signup-form", result);
+  if (result.status !== 200) return;
+  form = result.body;
+  $("#signup-closed").hidden = form.signupEnabled;
+  for (const sel of [$("#signup-form [name=departmentId]"), $("#resubmit-form [name=departmentId]")]) {
+    sel.replaceChildren();
+    for (const d of form.departments.filter((d) => d.active)) { const o = text("option", d.name); o.value = d.id; sel.append(o); }
+  }
+  $("#terms-text").textContent = form.termsText;
+  $("#terms-version").textContent = form.termsVersion;
+  applyPasswordMode();
+  render();
+}
+
+$("#reload-form").addEventListener("click", loadForm);
+
+// ---- 가입 비밀번호: 규칙 검사 켜기·끄기 ------------------------------------------
+// 서버는 비밀번호 규칙을 항상 검사한다. 검사를 끄면(기본) 규칙에 맞는 값을 시뮬레이터가 대신 입력하고,
+// 그 값을 글자로 보여 준다. 켜면 직접 입력하며 규칙에 어긋나면 서버의 거절을 그대로 본다.
+const signupPw = () => [$("#signup-form [name=password]"), $("#signup-form [name=password2]")];
+
+function fillGeneratedPassword() {
+  const value = generatePassword(form?.passwordPolicy, $("#signup-form [name=loginId]").value);
+  for (const input of signupPw()) input.value = value;
+}
+
+function applyPasswordMode() {
+  const manual = $("#pw-validate").checked;
+  const policy = form?.passwordPolicy;
+  const rules = policy ? `길이 ${policy.minLength}~${policy.maxLength}자${policy.forbidLoginId ? ", 아이디 포함 금지" : ""}` : "서버가 정한 규칙";
+  for (const input of signupPw()) { input.readOnly = !manual; input.type = manual ? "password" : "text"; }
+  $("#pw-regen").hidden = manual;
+  $("#pw-mode-note").textContent = manual
+    ? `직접 입력한 비밀번호를 서버가 규칙(${rules})대로 검사합니다. 어긋나면 서버가 400으로 거절하는 것을 볼 수 있습니다.`
+    : `검사를 끄면 서버 규칙(${rules})에 맞는 비밀번호를 자동으로 입력합니다. 서버는 규칙 검사를 끌 수 없어 입력한 값 대신 이 값을 보내며, 가입하면 로그인 탭에 같은 값이 채워집니다.`;
+  if (manual) { for (const input of signupPw()) input.value = ""; } else fillGeneratedPassword();
+}
+
+$("#pw-validate").addEventListener("change", applyPasswordMode);
+$("#pw-regen").addEventListener("click", fillGeneratedPassword);
+
+function showLoginPassword(visible) {
+  $("#login-show").checked = visible;
+  $("#login-form [name=password]").type = visible ? "text" : "password";
+}
+$("#login-show").addEventListener("change", (e) => showLoginPassword(e.target.checked));
+
+$("#signup-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  if (!$("#pw-validate").checked && containsLoginId(String(f.get("password")), String(f.get("loginId")))) fillGeneratedPassword(); // 아이디를 나중에 입력해 겹친 경우
+  if ($("#signup-form [name=password]").value !== $("#signup-form [name=password2]").value) return showResult("가입", { status: 0, code: "client_check", body: "비밀번호 확인이 다릅니다(화면에서만 비교하며 서버로 보내지 않습니다)" });
+  if (!f.get("terms")) return showResult("가입", { status: 0, code: "client_check", body: "약관 동의가 필요합니다" });
+  const body = {
+    loginId: f.get("loginId"), password: $("#signup-form [name=password]").value, name: f.get("name"),
+    departmentId: f.get("departmentId"), purpose: f.get("purpose"), termsVersion: form?.termsVersion ?? "", extra: {},
+  };
+  const r = await run("POST signups", "signup", body, e.submitter);
+  if (r?.status === 202) {
+    $("#login-form [name=loginId]").value = body.loginId;
+    $("#login-form [name=password]").value = body.password;
+    showLoginPassword(!$("#pw-validate").checked); // 자동 입력한 비밀번호는 글자로 보여 준다
+    if (!$("#pw-validate").checked) fillGeneratedPassword(); // 다음 가입에는 새 값을 쓴다
+    selectTab("login");
+  }
+});
+
+// ---- 로그인 ----------------------------------------------------------------
+$("#login-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const r = await run("POST auth/login", "login", { loginId: f.get("loginId"), password: f.get("password") }, e.submitter);
+  const resub = $("#resubmit-form");
+  if (r?.code === "account_rejected") {
+    resub.hidden = false;
+    $("#reject-reason").textContent = `반려 사유: ${r.details?.reason ?? "(없음)"}`;
+    resub.loginId.value = f.get("loginId"); resub.currentPassword.value = f.get("password");
+    if (!resub.name.value) resub.name.value = "시험 사용자";
+    if (!resub.purpose.value) resub.purpose.value = "사유를 확인하고 다시 신청합니다";
+  } else if (r?.status === 200) { resub.hidden = true; selectTab("session"); }
+});
+
+$("#change-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const r = await run("POST auth/password", "password", { currentPassword: f.get("currentPassword"), newPassword: f.get("newPassword") }, e.submitter);
+  if (r?.status === 200) { e.target.reset(); selectTab("session"); }
+});
+
+$("#resubmit-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  if (!form) await loadForm();
+  const body = {
+    loginId: f.get("loginId"), currentPassword: f.get("currentPassword"), name: f.get("name"),
+    departmentId: f.get("departmentId"), purpose: f.get("purpose"), termsVersion: form?.termsVersion ?? "",
+  };
+  if (f.get("newPassword")) body.newPassword = f.get("newPassword");
+  const r = await run("POST signups/resubmit", "resubmit", body, e.submitter);
+  if (r?.status === 202) e.target.hidden = true;
+});
+
+// ---- 세션 ------------------------------------------------------------------
+const LABELS = { status: "POST session/status", me: "GET me", refresh: "POST auth/refresh", logout: "POST auth/logout", reset: "초기화" };
+for (const b of $$("button[data-act]")) b.addEventListener("click", () => run(LABELS[b.dataset.act], b.dataset.act, {}, b));
+
+$("#pw-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const r = await run("POST auth/password", "password", { currentPassword: f.get("currentPassword"), newPassword: f.get("newPassword") }, e.submitter);
+  if (r?.status === 200) e.target.reset();
+});
+
+$("#loop-apply").addEventListener("click", async () => {
+  const { state } = await api("loop", { enabled: $("#loop-enabled").checked, intervalSec: Number($("#loop-interval").value) });
+  current = state; render();
+});
+
+// ---- 장애·시계·설정 ----------------------------------------------------------
+async function setting(name, body) { const { state } = await api(name, body); current = state; render(); }
+$("#f-apply").addEventListener("click", () => setting("faults", { offline: $("#f-offline").checked, tamperLease: $("#f-tamper").checked, delayMs: Number($("#f-delay").value) || 0 }));
+$("#rule-form").addEventListener("submit", (e) => { e.preventDefault(); const f = new FormData(e.target); setting("faults", { addRule: { kind: f.get("kind"), match: f.get("match"), remaining: Number(f.get("remaining")) } }); });
+$("#rule-clear").addEventListener("click", () => setting("faults", { clearRules: true }));
+for (const b of $$("button[data-clock]")) b.addEventListener("click", () => setting("clock", { offsetSec: Number(b.dataset.clock) }));
+$("#clock-apply").addEventListener("click", () => setting("clock", { offsetSec: Number($("#clock-sec").value) || 0 }));
+$("#cfg-wrong").addEventListener("click", () => setting("config", { serverId: "srv_other_install" }));
+$("#cfg-restore").addEventListener("click", () => setting("config", { restore: true }));
+
+// ---- 원시 요청 ----------------------------------------------------------------
+$("#raw-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const payload = { method: f.get("method"), path: f.get("path"), auth: Boolean(f.get("auth")) };
+  const bodyText = String(f.get("body") ?? "").trim();
+  if (bodyText) { try { payload.body = JSON.parse(bodyText); } catch { payload.rawBody = bodyText; } } // 깨진 JSON도 그대로 보낼 수 있다
+  run(`${payload.method} ${payload.path.replace("/v1/adehone", "")}`, "raw", payload, e.submitter);
+});
+
+// ---- 요청 로그 ---------------------------------------------------------------
+function statusClass(s) { return typeof s === "number" ? `s${String(s)[0]}` : "s0"; }
+
+// 선택한 요청을 보낸 요청과 받은 응답으로 나눠 보여 준다.
+function showExchange(entry) {
+  $("#detail-empty").hidden = true;
+  $("#detail").hidden = false;
+  $("#detail-req").textContent = formatRequest(entry);
+  $("#req-meta").textContent = `#${entry.id} · ${new Date(entry.t).toLocaleTimeString("ko-KR", { hour12: false })}${entry.who === "client" ? "" : " · " + entry.who}`;
+  $("#detail-res").textContent = formatResponse(entry);
+  const meta = $("#res-meta");
+  meta.textContent = `${statusText(entry)} · ${entry.ms} ms`;
+  meta.className = statusClass(entry.status);
+  const note = $("#detail-note");
+  note.hidden = !entry.note;
+  note.textContent = entry.note ?? "";
+}
+
+function resetExchange() {
+  $("#detail").hidden = true;
+  $("#detail-empty").hidden = false;
+}
+
+function addTraceRow(entry) {
+  const tr = document.createElement("tr");
+  tr.append(text("td", entry.id), text("td", new Date(entry.t).toLocaleTimeString("ko-KR", { hour12: false })), text("td", `${entry.who === "client" ? "" : entry.who + " "}${entry.method} ${entry.path.replace("/v1/adehone", "")}`), text("td", entry.status, statusClass(entry.status)), text("td", entry.code ?? ""), text("td", entry.ms));
+  tr.addEventListener("click", () => {
+    for (const r of traceRows.values()) r.row.classList.remove("sel");
+    tr.classList.add("sel"); selectedTrace = entry.id;
+    showExchange(entry);
+  });
+  traceRows.set(entry.id, { row: tr });
+  const tbody = $("#trace tbody");
+  tbody.prepend(tr);
+  while (tbody.children.length > 300) tbody.lastChild.remove();
+}
+
+async function pollTrace() {
+  try {
+    const { entries } = await api("trace?after=" + traceAfter, null, "GET");
+    for (const e of entries) { addTraceRow(e); traceAfter = e.id; }
+  } catch { /* 서버가 내려갔을 수 있다 */ }
+}
+
+$("#trace-clear").addEventListener("click", async () => { await api("trace-clear"); $("#trace tbody").replaceChildren(); traceRows.clear(); resetExchange(); });
+
+async function poll() {
+  try { current = await api("state", null, "GET"); render(); } catch { /* 다음 주기에 다시 시도 */ }
+  await pollTrace();
+}
+
+(async () => { await poll(); await loadForm(); setInterval(poll, 1500); })();
