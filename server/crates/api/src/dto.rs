@@ -169,7 +169,6 @@ pub struct DeviceRegistrationDto {
     pub name: String,
     pub os: String,
     pub app_version: String,
-    pub public_key: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]

@@ -72,36 +72,39 @@ async fn upsert_device_tx(
     device: &DeviceRegistrationDto,
     now_unix: i64,
 ) -> Result<String, ApiError> {
-    if device.public_key.trim().is_empty() {
-        return Err(ApiError::bad_request(
-            "validation_error",
-            "device.publicKey is required",
-        ));
+    let name = device.name.trim();
+    let os = device.os.trim();
+    for (field, value) in [("device.name", name), ("device.os", os)] {
+        if value.is_empty() || value.chars().count() > 100 {
+            return Err(ApiError::bad_request(
+                "validation_error",
+                "device name and os must be 1 to 100 characters",
+            )
+            .with_details(serde_json::json!({ "field": field })));
+        }
     }
     let now_str = now_unix.to_string();
     let existing = sqlx::query_as::<_, (String,)>(
         r#"SELECT id FROM devices
-           WHERE user_id = ? AND public_key_b64 = ? AND revoked_at IS NULL
+           WHERE user_id = ? AND name = ? AND os = ? AND revoked_at IS NULL
+           ORDER BY last_seen_at DESC
            LIMIT 1"#,
     )
     .bind(user_id)
-    .bind(&device.public_key)
+    .bind(name)
+    .bind(os)
     .fetch_optional(&mut **tx)
     .await
     .map_err(|_| ApiError::internal("device lookup"))?;
 
     if let Some((device_id,)) = existing {
-        sqlx::query(
-            "UPDATE devices SET name = ?, os = ?, app_version = ?, last_seen_at = ? WHERE id = ?",
-        )
-        .bind(&device.name)
-        .bind(&device.os)
-        .bind(&device.app_version)
-        .bind(&now_str)
-        .bind(&device_id)
-        .execute(&mut **tx)
-        .await
-        .map_err(|_| ApiError::internal("device update"))?;
+        sqlx::query("UPDATE devices SET app_version = ?, last_seen_at = ? WHERE id = ?")
+            .bind(&device.app_version)
+            .bind(&now_str)
+            .bind(&device_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| ApiError::internal("device update"))?;
         return Ok(device_id);
     }
 
@@ -113,10 +116,10 @@ async fn upsert_device_tx(
     )
     .bind(&device_id)
     .bind(user_id)
-    .bind(&device.name)
-    .bind(&device.os)
+    .bind(name)
+    .bind(os)
     .bind(&device.app_version)
-    .bind(&device.public_key)
+    .bind("")
     .bind(&now_str)
     .execute(&mut **tx)
     .await

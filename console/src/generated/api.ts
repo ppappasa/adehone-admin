@@ -1615,7 +1615,6 @@ export interface components {
             appVersion: string;
             name: string;
             os: string;
-            publicKey: string;
         };
         DeviceSummaryDto: {
             appVersion: string;
