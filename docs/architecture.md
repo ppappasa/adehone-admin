@@ -1,6 +1,6 @@
 # adehone-admin 아키텍처
 
-스킬·아티팩트의 메뉴, API, 암호화는 [content-sharing.md](content-sharing.md), 사용자 가입·승인은 [user-approval.md](user-approval.md)를 본다. [skill-sharing-api.md](skill-sharing-api.md)는 현재 코드를 분석한 참고 자료이며 연동 대상이 아니다.
+스킬·아티팩트의 메뉴, API, 암호화는 [content-sharing.md](content-sharing.md), 사용자 가입·승인은 [user-approval.md](user-approval.md), 연계 버전의 가입·로그인 연동 규격은 [client-integration-auth.md](client-integration-auth.md)를 본다. [skill-sharing-api.md](skill-sharing-api.md)는 현재 코드를 분석한 참고 자료이며 연동 대상이 아니다.
 
 ## 1. 목표
 
