@@ -378,7 +378,7 @@ async fn admitted(client: &TestClient, history_target: &str) -> BTreeSet<String>
         "assetDisposition": "dispose", "ownerLoginId": "probe.user", "kind": "user",
         "loginId": "probe.user", "leaseTtlHours": 24, "signupEnabled": true,
         "maxPendingSignups": 10, "termsVersion": "v", "termsText": "t",
-        "autoDeleteEnabled": true, "retentionDays": 90, "active": true, "scope": "org",
+        "autoDeleteEnabled": true, "retentionDays": 90, "active": true, "scope": "org", "allowed": false,
     })
     .to_string();
     let mut open = BTreeSet::new();

@@ -10,14 +10,10 @@ use adehone_contract_tests::skill_fixtures::{
     approve_version, build_valid_bundle_archive, collect_blob_files, setup_admin_and_users,
 };
 use adehone_contract_tests::TestServer;
-use adehone_crypto::{
-    decrypt_content, hpke_context, open_key_for_device, skill_aad, HpkeSealedKey,
-};
 use adehone_domain::Clock;
 use adehone_skill_package::sha256_hex;
 use adehone_storage::LocalFsBlobStore;
 use http::StatusCode;
-use serde_json::json;
 use tempfile::TempDir;
 
 fn all_files(dir: &Path) -> Vec<PathBuf> {
@@ -30,7 +26,7 @@ fn all_files(dir: &Path) -> Vec<PathBuf> {
 #[tokio::test]
 async fn test_bak_001_backup_and_restore_rehearsal() {
     let server = TestServer::spawn().await;
-    let (admin, alice, alice_sk, _bob, _) = setup_admin_and_users(&server).await;
+    let (admin, alice, _alice_sk, _bob, _) = setup_admin_and_users(&server).await;
     let alice_client = server.client().with_bearer(&alice.session.access_token);
 
     let res: SkillUploadReserveResponse = alice_client
@@ -170,34 +166,10 @@ async fn test_bak_001_backup_and_restore_rehearsal() {
         "/v1/adehone/skills/{}/versions/{}",
         res.skill_id, res.version_id
     );
-    let ciphertext = alice_client.get(&format!("{base}/content")).await;
-    assert_eq!(ciphertext.status, StatusCode::OK);
-    let key = alice_client
-        .post_json(&format!("{base}/key"), &json!({}))
-        .await;
-    assert_eq!(key.status, StatusCode::OK);
-    let key: HpkeKeyDeliveryResponse = key.json();
-    let content_key = open_key_for_device(
-        &alice_sk,
-        &hpke_context(
-            &restored.server_id,
-            &alice.device_id,
-            &res.skill_id,
-            &res.version_id,
-        ),
-        &HpkeSealedKey {
-            encapped_key_b64: key.encapped_key_b64,
-            ciphertext_b64: key.ciphertext_b64,
-        },
-    )
-    .expect("open content key on the restored server");
-    let plaintext = decrypt_content(
-        &content_key,
-        &skill_aad(&res.skill_id, &res.version_id),
-        &ciphertext.body,
-    )
-    .expect("restored ciphertext decrypts");
-    assert_eq!(plaintext.as_slice(), archive.as_slice());
+    // The restored server decrypts the restored ciphertext with the restored master key.
+    let delivered = alice_client.get(&format!("{base}/content")).await;
+    assert_eq!(delivered.status, StatusCode::OK);
+    assert_eq!(delivered.body.as_slice(), archive.as_slice());
 }
 
 /// TEST-BAK-002: damaged or tampered backups are rejected before anything is restored, and a

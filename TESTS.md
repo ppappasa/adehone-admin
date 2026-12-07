@@ -32,7 +32,9 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Stage 1: Auth, session rotation, lease, admin cookie/CSRF HTTP API | integration, contract | rule protection, critical path | Provider contract tests | SQLite tempdir | `tests/contract/tests/stage1_user_approval.rs` | required |
 | Stage 0–1: Admin console (login, approvals, users, depts, settings, audit, XSS/CSRF/CSP) | unit, smoke | critical path, specialized protection | Consumer contract tests, Console production build & CSP check | None | `console/src/App.test.tsx`, `console/scripts/check-csp.mjs` | required |
 | Stage 2: `crypto` AES-GCM, KEK wrap, HPKE, Ed25519, Argon2id | unit | rule protection, specialized protection | Default server tests | None | `server/crates/crypto/src/lib.rs` | required |
-| Stage 2: Skill upload, encrypted storage, HPKE key delivery, share links | integration, contract | critical path, rule protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage2_skill_sharing.rs` | required |
+| Stage 2: Skill upload, encrypted storage, plaintext delivery, share links | integration, contract | critical path, rule protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage2_skill_sharing.rs` | required |
+| Skill access permission, download audit, upgrade of existing users (ADR-0011) | integration, contract | rule protection, critical path, regression protection | Provider contract tests, Default server tests | SQLite + blob tempdir | `tests/contract/tests/skill_access.rs`, `server/crates/storage/tests/upgrade_skill_access.rs` | required |
+| Console skill access switch and list badge | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillAccess.test.tsx` | required |
 | Stage 3: Admin console skill inspection, version blocking, share link management API | integration, contract | rule protection, critical path, specialized protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage3_skill_governance.rs` | required |
 | Stage 3: Console skill & share link screens | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillGovernance.test.tsx` | required |
 | Server keys: persistence across restart, fail-closed loading, CLI `init` | unit, integration, E2E | critical path, specialized protection, regression protection | Default server tests, Provider contract tests | SQLite + key file tempdir | `server/crates/api/src/keystore_tests.rs`, `tests/contract/tests/key_persistence.rs`, `server/crates/api/tests/cli.rs` | required |
@@ -56,8 +58,8 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 
 | Interface or message boundary | Single contract source | Contract validation | Consumer evidence | Provider evidence | Integration evidence | Assessment |
 |---|---|---|---|---|---|---|
-| Linked-edition HTTP API (`/v1/adehone/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `tests/contract/` test client (`cargo test -p adehone-contract-tests`, exit 0, 45 passed, 2026-12-04) | `tests/contract/tests/stage1_user_approval.rs` + `stage2_skill_sharing.rs` + `stage3_skill_governance.rs` + `stage4_artifacts.rs` + `contract_suite.rs` (exit 0) | Stage 1–4 full flows covered | in progress |
-| Admin console HTTP API (`/admin/api/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `npm --prefix console run generate:api-types && typecheck && test` (exit 0, 61 passed, 2026-12-04) | `stage1_user_approval.rs` + `stage3_skill_governance.rs` + `stage6_approval_inbox.rs` + `stage6_retention.rs` + `stage6_skill_approval.rs` + `delegate_approval.rs` + `list_pagination.rs` (exit 0) | Stage 1, Stage 3 skill/link, Stage 6 summary/queue/decision/history, and deputy endpoints covered | covered |
+| Linked-edition HTTP API (`/v1/adehone/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `tests/contract/` test client (`cargo test -p adehone-contract-tests`, exit 0, 2026-12-07) | `tests/contract/tests/stage1_user_approval.rs` + `stage2_skill_sharing.rs` + `stage3_skill_governance.rs` + `stage4_artifacts.rs` + `skill_access.rs` + `contract_suite.rs` (exit 0) | Stage 1–4 full flows covered | in progress |
+| Admin console HTTP API (`/admin/api/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `npm --prefix console run generate:api-types && typecheck && test` (exit 0, 80 passed, 2026-12-07) | `stage1_user_approval.rs` + `stage3_skill_governance.rs` + `skill_access.rs` + `stage6_approval_inbox.rs` + `stage6_retention.rs` + `stage6_skill_approval.rs` + `delegate_approval.rs` + `list_pagination.rs` (exit 0) | Stage 1, Stage 3 skill/link, Stage 6 summary/queue/decision/history, and deputy endpoints covered | covered |
 | Orca skill bundle v1 archive contract | `contract/fixtures/skill-package/expected.json` (`contract/generate-fixtures.mjs`) | `node contract/generate-fixtures.mjs` (exit 0, 13 fixtures) | Node.js fixture generator + Rust test client builder | `cargo test -p adehone-skill-package` (exit 0, 33 passed) | `stage2_skill_sharing.rs` live upload-finalize E2E (exit 0) | covered |
 
 ## 4. Required Test Points
@@ -231,7 +233,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - State: covered
 - Purpose: rule protection, specialized protection
 - Source: `docs/content-sharing.md` §4
-- Representative input: Encrypt content with AES-256-GCM + target AAD, wrap content key under master key (`kid`), rotate master key ring, deliver via HPKE X25519 to device public key, sign/verify Ed25519 lease, hash/verify Argon2id password; attempt decryption with tampered ciphertext, swapped target ID/version AAD, or wrong device key
+- Representative input: Encrypt content with AES-256-GCM + target AAD, wrap content key under master key (`kid`), rotate master key ring, seal to an X25519 device key with HPKE (the primitive stays in the crate; the server no longer calls it, ADR-0011), sign/verify Ed25519 lease, hash/verify Argon2id password; attempt decryption with tampered ciphertext, swapped target ID/version AAD, or wrong device key
 - Observable expectation: Valid roundtrip recovers exact plaintext; any tamper, AAD swap, or wrong key fails authentication; `kid` rotation unwraps keys under previous master key
 - Level: unit
 - Execution group: Default server tests
@@ -256,21 +258,21 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `cargo test -p adehone-contract-tests --test stage2_skill_sharing`
 - Evidence: Exit 0 — passed (2026-12-01)
 
-### TEST-SKILL-002 — Key Delivery Gating & Version Blocking / Link Revocation
+### TEST-SKILL-002 — Plaintext Delivery Gating & Version Blocking / Link Revocation
 
 - State: covered
 - Purpose: rule protection, critical path
 - Source: `docs/architecture.md` §9 Stage 2–3, `docs/content-sharing.md` §3–§4
-- Representative input: Approve the published version; request ciphertext + HPKE key as `ACTIVE` User B, decrypt and assert byte-for-byte parity; verify User A cannot open User B's sealed key; verify `audit_logs` records `skill.publish` & `skill.key_issue`; block version through the admin API (`403`), unblock, stale `version`, repeated block, revoke User B (`401`), test authenticated share link creation/resolve/revoke and unauthenticated `401` denial, delete skill
-- Observable expectation: Key delivery succeeds only for `ACTIVE` user + non-revoked device + non-blocked version and writes `audit_logs`; blocked version and revoked user/link are denied immediately; block/unblock require the current `version` (block also a reason) and are audited
+- Representative input: Approve the published version; download as `ACTIVE` User B and assert byte-for-byte parity with the published archive, the `X-Skill-Archive-Sha256` and `no-store` headers, and that `POST .../key` is gone (`404`); verify `audit_logs` records `skill.publish` and `skill.download` (downloader, no content) and no `skill.key_issue`; block version through the admin API (`403`), unblock, stale `version`, repeated block, revoke User B (`401`), test authenticated share link creation/resolve/revoke and unauthenticated `401` denial, delete skill
+- Observable expectation: Delivery succeeds only for `ACTIVE` user + non-revoked device + non-blocked version and writes `audit_logs`; blocked version and revoked user/link are denied immediately; block/unblock require the current `version` (block also a reason) and are audited
 - Level: integration, contract
 - Execution group: Provider contract tests
-- Boundary: Real skill/key/share handlers on SQLite + blob tempdir
+- Boundary: Real skill/share handlers on SQLite + blob tempdir
 - Test file: `tests/contract/tests/stage2_skill_sharing.rs`, `tests/contract/tests/stage3_skill_governance.rs`
-- Test node: `test_skill_002_hpke_delivery_revocation_blocking_and_shares`, `test_skill_002_admin_version_block_is_enforced_on_app_api`
+- Test node: `test_skill_002_plaintext_delivery_revocation_blocking_and_shares`, `test_skill_002_admin_version_block_is_enforced_on_app_api`
 - Command: `cargo test -p adehone-contract-tests`
 - Evidence: Exit 0 — passed (2026-12-01)
-- Unverified boundaries: Deletion of cached content keys on already-installed PCs is linked-edition behaviour; `session/status` carries no blocked-version list yet
+- Unverified boundaries: Deletion of cached content on already-installed PCs is linked-edition behaviour; `session/status` carries no blocked-version list yet
 
 ### TEST-SKILL-003 — Audited Plaintext Inspection
 
@@ -338,7 +340,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: critical path, regression protection
 - Source: `docs/architecture.md` §7 (server key storage), `docs/adr/0005-persistent-server-keys.md`
 - Representative input: Publish a skill, delete a user, restart the server over the same database, blobs, and key file
-- Observable expectation: Same `serverId` and lease public key; new HPKE key issue decrypts the old ciphertext; admin plaintext view works; new lease verifies with the previously shipped key; deleted login ID is still `409`
+- Observable expectation: Same `serverId` and lease public key; the restarted server decrypts the old ciphertext and delivers the archive; admin plaintext view works; new lease verifies with the previously shipped key; deleted login ID is still `409`
 - Level: integration, contract
 - Execution group: Provider contract tests
 - Boundary: Real HTTP server restarted with only persisted files
@@ -377,18 +379,18 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `cargo test -p adehone-api --test cli`
 - Evidence: Exit 0 — passed (2026-12-01)
 
-### TEST-ART-001 — Artifact Revision Binding, Encrypted Delivery & Idempotency
+### TEST-ART-001 — Artifact Revision Binding, Plaintext Delivery & Idempotency
 
 - State: covered
 - Purpose: rule protection, critical path
 - Source: `docs/architecture.md` §9 Stage 4, `docs/content-sharing.md` §3
-- Representative input: Create `text/markdown` with `Idempotency-Key` (replay, different body, two concurrent identical requests); download ciphertext and HPKE key as another user and decrypt; stale and concurrent `expectedRevision` updates; `revision` mismatch on `content` and `key`; reuse the revision-1 key on revision 2
-- Observable expectation: Replay returns the same artifact and a concurrent retry creates exactly one; only ciphertext is on disk (one file per artifact); `GET /content` and `POST /key` agree on `revision` and decrypt byte-for-byte; stale update returns `409 revision_conflict` and leaves no blob; exactly one concurrent update wins and the old ciphertext is removed; the old key cannot open the new revision; audit logs hold no content
+- Representative input: Create `text/markdown` with `Idempotency-Key` (replay, different body, two concurrent identical requests); download the content as another user; stale and concurrent `expectedRevision` updates; `revision` mismatch on `content`
+- Observable expectation: Replay returns the same artifact and a concurrent retry creates exactly one; only ciphertext is on disk (one file per artifact); `GET /content` delivers the content and its `revision` and content type in headers; stale update returns `409 revision_conflict` and leaves no blob; exactly one concurrent update wins and the old ciphertext is removed; an older `revision` is refused with `409 revision_mismatch`; `artifact.download` is audited without content
 - Level: integration, contract
 - Execution group: Provider contract tests
 - Boundary: Real artifact handlers, `crypto`, SQLite, and blob tempdir
 - Test file: `tests/contract/tests/stage4_artifacts.rs`
-- Test node: `test_art_001_encrypted_revision_binding_and_idempotency`
+- Test node: `test_art_001_plaintext_delivery_revision_binding_and_idempotency`
 - Command: `cargo test -p adehone-contract-tests --test stage4_artifacts`
 - Evidence: Exit 0 — passed (2026-12-01)
 
@@ -967,15 +969,15 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - State: covered
 - Purpose: critical path, rule protection
 - Source: `docs/client-integration-auth.md` §13 (items 1–10), §5.2, §6.1, §6.2; `docs/user-approval.md` §6, §8
-- Representative input: Signup, rejection, resubmission and approval through the admin API; lost signup and refresh responses; expired access tokens with 8 concurrent requests; temp-password reset; revoke and reinstate; server offline with a skewed client clock; eight forged or mismatched leases; logout and user switch; lockout; signup disabled
+- Representative input: Skill access switched off and on through the admin API while the client keeps its session; signup, rejection, resubmission and approval through the admin API; lost signup and refresh responses; expired access tokens with 8 concurrent requests; temp-password reset; revoke and reinstate; server offline with a skewed client clock; eight forged or mismatched leases; logout and user switch; lockout; signup disabled
 - Observable expectation: Unapproved users never hold a token; one signup per `Idempotency-Key`; exactly one refresh call under concurrent expiry; a lost refresh response is resent with the same token and the session survives; a revoked account locks the client through both the protected-API path and `session/status`; offline use stops at lease expiry and at clock rollback; every forged lease is rejected for its specific reason and a tampered login response is cancelled
 - Level: E2E
 - Execution group: Linked-client simulator
 - Boundary: The shipped `adehone-admin` binary on a temp directory, driven over real HTTP by `LinkedClient`. The desktop gate (§13 item 11) and TLS are not covered. Token and lockout expiry are simulated by editing the temp database. A mutation check (single-flight, retry and replay removed from the client) made S05 and S06 fail
 - Test file: `tools/linked-client-sim/src/scenarios.mjs`
-- Test node: `S01`–`S14`
+- Test node: `S01`–`S15`
 - Command: `node tools/linked-client-sim/bin/sim.mjs scenarios`
-- Evidence: Exit 0 — S01–S14 passed (2026-12-07)
+- Evidence: Exit 0 — S01–S15 passed (2026-12-07)
 
 ### TEST-SIM-002 — Known Server Defects Stay Pinned Until Fixed
 
@@ -1037,6 +1039,81 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `npm --prefix tools/linked-client-sim test`
 - Evidence: Exit 0 — 19 passed across the simulator suite (2026-12-07)
 
+### TEST-SKILL-006 — Skill Access Permission Gates Every Skill Route
+
+- State: covered
+- Purpose: rule protection, critical path
+- Source: `docs/adr/0011-plaintext-delivery-and-skill-access-permission.md`, `docs/content-sharing.md` §3, `docs/user-approval.md` §9
+- Representative input: A published and approved skill with a pinned share link; the administrator switches User B's skill access off with no reason, a blank reason, a 501-character reason, then a valid reason; User B calls 15 skill and skill share routes (list, `mine`, detail, unknown id, content, share resolve, upload reserve/content/finalize, share create, withdraw, delete skill, revoke share) and `me`, `session/status`, artifacts, and logs in again; same state, stale `version`, then switching on without a reason
+- Observable expectation: The three bad reasons return `400 validation_error` and change nothing; every skill route returns `403 skill_access_denied`, known or unknown; `me`, `session/status` and login report `skillAccess: false`, artifacts and the other user's download keep working; the console list and detail show the state, reason and time and `version` moves by one; `user.skill_access_revoke` is audited with the reason; repeating the state is `409 invalid_status_transition`, an old `version` `409 version_conflict`; switching on restores the download byte for byte, clears the reason and audits `user.skill_access_grant`
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real app and admin handlers on SQLite and a blob tempdir. Disabling the check in `SkillAuth` makes this test fail
+- Test file: `tests/contract/tests/skill_access.rs`
+- Test node: `test_skill_006_permission_gates_every_skill_route_and_is_audited`
+- Command: `cargo test -p adehone-contract-tests --test skill_access`
+- Evidence: Exit 0 — passed (2026-12-07)
+
+### TEST-SKILL-007 — Permission Guards, Persistence and Atomic Audit
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/user-approval.md` §9 "스킬 사용 권한" and §12 items 13–14
+- Representative input: The administrator changes their own account; a user administrator changes a plain account and an `AUDITOR` account; an auditor changes a user; the flag is set, then the account is revoked, changed while revoked, reinstated and its password reset; a trigger makes the audit insert fail
+- Observable expectation: Own account `403 self_action_forbidden`; user administrator may change plain accounts and gets `403 privilege_escalation_forbidden` for an admin role holder, who a system administrator can change; auditor `403 forbidden`; a revoked account gives `409 invalid_status_transition`; the flag and its reason survive revoke, reinstate and password reset; a failing audit write returns `500` and leaves the flag and `version` unchanged
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real admin handlers, role rows inserted in SQLite, console sessions per user
+- Test file: `tests/contract/tests/skill_access.rs`, `tests/contract/tests/delegate_approval.rs` (deputies are refused on the new endpoint)
+- Test node: `test_skill_007_permission_guards_persistence_and_atomic_audit`, `test_del_002_deputies_reach_only_their_operations`
+- Command: `cargo test -p adehone-contract-tests --test skill_access --test delegate_approval`
+- Evidence: Exit 0 — passed (2026-12-07)
+
+### TEST-SKILL-008 — Download Is Audited Before Plaintext Is Returned
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: `docs/adr/0011-plaintext-delivery-and-skill-access-permission.md`, `docs/content-sharing.md` §4
+- Representative input: A trigger makes the `skill.download` audit insert fail, then is dropped; User B downloads the approved skill
+- Observable expectation: With the failing audit the response is `500` with none of the archive; afterwards the archive is delivered byte for byte and `skill.download` names the downloader, version, skill and byte count while no audit entry holds the content
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real skill handler, SQLite trigger on `audit_logs`
+- Test file: `tests/contract/tests/skill_access.rs`
+- Test node: `test_skill_008_download_is_audited_before_plaintext_is_returned`
+- Command: `cargo test -p adehone-contract-tests --test skill_access`
+- Evidence: Exit 0 — passed (2026-12-07)
+
+### TEST-MIG-002 — Upgrade Leaves Existing Users With Skill Access
+
+- State: covered
+- Purpose: regression protection
+- Source: `docs/adr/0011-plaintext-delivery-and-skill-access-permission.md`, migration `0007_skill_access.sql`
+- Representative input: A database at migration 0006 holding active, revoked and pending users, opened by the current server
+- Observable expectation: No existing account has a block recorded; a block can be written to one row without touching the others
+- Level: integration
+- Execution group: Default server tests
+- Boundary: Real migrations on a file SQLite database
+- Test file: `server/crates/storage/tests/upgrade_skill_access.rs`
+- Test node: `test_mig_002_upgrade_leaves_existing_users_with_skill_access`
+- Command: `cargo test -p adehone-storage --test upgrade_skill_access`
+- Evidence: Exit 0 — passed (2026-12-07)
+
+### TEST-UI-006 — Console Skill Access Switch
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: `docs/design-console.md` §6 and §7, `docs/user-approval.md` §9
+- Representative input: A list with an allowed, a blocked and a revoked user; block with a padded reason; allow again; a `409` from the server
+- Observable expectation: Only blocked users carry the badge; the detail shows the state and reason; blocking is disabled until a reason is typed, sends the trimmed reason with the lock `version`, closes the dialog and reloads the state; allowing opens a dialog with no reason field and sends no reason; a refusal keeps the dialog open with an alert; an account that is not active offers no switch
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: Vitest jsdom with a fake `fetch`. A headless Chrome pass against a debug build with the console embedded blocked and allowed a user and showed no console errors beyond the pre-sign-in `401` and the missing `favicon.ico` (1440 px, light)
+- Test file: `console/src/SkillAccess.test.tsx`
+- Test node: `Skill access permission on a user`
+- Command: `npm --prefix console test`
+- Evidence: Exit 0 — 80 passed across the console suite (2026-12-07)
+
 ## 5. Manual Verification Exits
 
 Use only when automation is genuinely unavailable.
@@ -1058,6 +1135,8 @@ Use only when automation is genuinely unavailable.
 | P1 | `packaging/install.sh`, `adehone-admin.service`, `packaging/Dockerfile` | Written and syntax-checked only; never executed (no Linux/systemd or Docker on the development machine) | Run the clean-host rehearsal in §5 and record the log | missing |
 | P2 | `TEST-UI-001` | Server-side embedding, CSP header and cache headers are tested; only the sign-in, user approval and decision history screens have been loaded in headless Chrome against a debug build (2026-12-03, no console errors), not the packaged binary or the other screens | Open `/console/` from the packaged binary in a browser and confirm no CSP violations in the console log | in progress |
 | P2 | Client IP behind the proxy | `X-Forwarded-For` is not read, so audit logs have no client IP; the packaged nginx example sets the header already | Implement trusted-proxy handling from `docs/architecture.md` §5 | missing |
+| P2 | `device.publicKey` and the HPKE functions | The server no longer seals anything to a device key (ADR-0011), yet login still requires a non-empty `device.publicKey` and `server/crates/crypto` still carries the HPKE functions and the `hpke` dependency | Replace the field with an installation ID in one contract change and remove the HPKE code and the test fixtures that generate keys | missing |
+| P2 | Per-user download view | Downloads are audited (`skill.download`, `artifact.download`) but the console shows no per-user summary, so spotting a user to block means reading the audit log | Add a per-user download count and recent list to the user detail | missing |
 | P2 | Background cleanup (GC) | Only rejected and unprocessed signups and rejected or withdrawn skill versions are cleaned up (`TEST-RET-002`, `TEST-RET-005`). Expired uploads, idempotency keys, tokens, and unreferenced ciphertext are never removed; backups skip ciphertext already gone only for deleted records | Implement the jobs listed in `docs/architecture.md` §5 | missing |
 | P2 | Admin console system menu | `docs/architecture.md` §8 lists backup status; `/admin/api/system/status` has none | Record the last backup in the database and expose it through the contract | missing |
 

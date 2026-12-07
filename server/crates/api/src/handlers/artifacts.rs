@@ -1,4 +1,5 @@
-//! Encrypted artifact API (`/v1/adehone/artifacts*`, Stage 4).
+//! Artifact API (`/v1/adehone/artifacts*`, Stage 4). Content is stored encrypted and delivered as
+//! plaintext over TLS (ADR-0011).
 //!
 //! Only the latest revision is stored. Every update encrypts the new content under a new
 //! content key bound to `adehone:v1:artifact:{id}:{revision}` and removes the previous ciphertext,
@@ -7,8 +8,8 @@
 use std::sync::Arc;
 
 use adehone_crypto::{
-    artifact_aad, encrypt_content, generate_content_key, generate_prefixed_id, hpke_context,
-    seal_key_for_device, WrappedKey,
+    artifact_aad, decrypt_content, encrypt_content, generate_content_key, generate_prefixed_id,
+    WrappedKey,
 };
 use adehone_domain::{
     format_unix_utc, validate_artifact_content_type, validate_artifact_file_name,
@@ -16,12 +17,10 @@ use adehone_domain::{
 };
 use adehone_storage::StorageError;
 use axum::extract::{Path, Query, State};
-use axum::http::header::{HeaderName, HeaderValue, CONTENT_TYPE};
+use axum::http::header::{HeaderName, HeaderValue, CACHE_CONTROL, CONTENT_TYPE};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use axum::Json;
-use base64::engine::general_purpose::STANDARD as B64;
-use base64::Engine;
 use serde::Deserialize;
 use serde_json::json;
 use sqlx::{Sqlite, SqlitePool, Transaction};
@@ -73,10 +72,11 @@ struct LiveRow {
     revision: i64,
     blob_sha256: String,
     wrapped_key_json: String,
+    content_type: String,
 }
 
 const LIVE_ARTIFACT: &str = r#"
-SELECT owner_id, revision, blob_sha256, wrapped_key_json
+SELECT owner_id, revision, blob_sha256, wrapped_key_json, content_type
 FROM artifacts
 WHERE id = ? AND deleted_at IS NULL
   AND (expires_at IS NULL OR CAST(expires_at AS INTEGER) > ?)
@@ -648,6 +648,8 @@ pub async fn v1_artifact_delete(
 }
 
 /// Downloads the encrypted content (`application/octet-stream`) of the latest revision.
+/// Downloads the artifact content in plaintext. The server decrypts it in memory and records the
+/// download in `audit_logs` before any byte is returned (ADR-0011).
 #[utoipa::path(
     get,
     path = "/v1/adehone/artifacts/{id}/content",
@@ -659,10 +661,10 @@ pub async fn v1_artifact_delete(
     responses(
         (
             status = 200,
-            description = "Encrypted artifact ciphertext",
+            description = "Artifact content plaintext",
             headers(
-                ("X-Artifact-Revision" = i64, description = "Revision of the returned ciphertext"),
-                ("X-Artifact-Blob-Sha256" = String, description = "SHA-256 of the ciphertext")
+                ("X-Artifact-Revision" = i64, description = "Revision of the returned content"),
+                ("X-Artifact-Content-Type" = String, description = "`text/html` or `text/markdown`")
             )
         ),
         (status = 401, description = "Unauthorized", body = ErrorBody),
@@ -672,11 +674,10 @@ pub async fn v1_artifact_delete(
 )]
 pub async fn v1_artifact_content(
     State(state): State<Arc<AppState>>,
-    _auth: AppAuth,
+    auth: AppAuth,
     Path(id): Path<String>,
     Query(query): Query<ArtifactContentQuery>,
 ) -> Result<impl IntoResponse, ApiError> {
-    // An update replaces the ciphertext file, so a read that raced with one retries on the new row.
     for _ in 0..3 {
         let row = load_live(&state.db, &id, state.clock.now_unix()).await?;
         if query.revision.is_some_and(|wanted| wanted != row.revision) {
@@ -688,109 +689,60 @@ pub async fn v1_artifact_content(
         }
         let ciphertext = match state.blobs.get_ciphertext(&row.blob_sha256).await {
             Ok(bytes) => bytes,
+            // A concurrent update removed this revision's file: read the new revision instead.
             Err(StorageError::BlobNotFound(_)) => continue,
             Err(_) => return Err(ApiError::internal("read artifact ciphertext")),
         };
+        let wrapped: WrappedKey = serde_json::from_str(&row.wrapped_key_json)
+            .map_err(|_| ApiError::internal("parse artifact wrapped key"))?;
+        let aad = artifact_aad(&id, row.revision);
+        let content_key = state
+            .master_keys
+            .unwrap_content_key(&wrapped, &aad)
+            .map_err(|_| ApiError::internal("unwrap artifact content key"))?;
+        let content = decrypt_content(&content_key, &aad, &ciphertext)
+            .map_err(|_| ApiError::internal("decrypt artifact content"))?;
+
+        // Commit the audit record first: if it cannot be written, no plaintext is returned.
+        let mut tx: Transaction<'_, Sqlite> = state
+            .db
+            .begin()
+            .await
+            .map_err(|_| ApiError::internal("begin artifact download audit tx"))?;
+        record_audit_tx(
+            &mut tx,
+            state.clock.now_unix(),
+            Some(&auth.user_id),
+            "artifact.download",
+            "artifact",
+            Some(&id),
+            None,
+            "SUCCESS",
+            Some(&json!({
+                "deviceId": auth.device_id,
+                "revision": row.revision,
+                "bytes": content.len(),
+            })),
+        )
+        .await?;
+        tx.commit()
+            .await
+            .map_err(|_| ApiError::internal("commit artifact download audit"))?;
 
         let mut headers = HeaderMap::new();
         headers.insert(
             CONTENT_TYPE,
             HeaderValue::from_static("application/octet-stream"),
         );
+        headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
         headers.insert(
             HeaderName::from_static("x-artifact-revision"),
             HeaderValue::from(row.revision),
         );
-        if let Ok(v) = HeaderValue::from_str(&row.blob_sha256) {
-            headers.insert(HeaderName::from_static("x-artifact-blob-sha256"), v);
+        if let Ok(v) = HeaderValue::from_str(&row.content_type) {
+            headers.insert(HeaderName::from_static("x-artifact-content-type"), v);
         }
-        return Ok((StatusCode::OK, headers, ciphertext));
+        return Ok((StatusCode::OK, headers, content.to_vec()));
     }
     Err(ApiError::internal("artifact ciphertext missing"))
-}
-
-/// Issues a device-bound RFC 9180 HPKE sealed content key for a revision and audit logs it.
-#[utoipa::path(
-    post,
-    path = "/v1/adehone/artifacts/{id}/key",
-    tag = "adehone-sharing",
-    params(("id" = String, Path, description = "Artifact ID")),
-    request_body = ArtifactKeyRequest,
-    responses(
-        (status = 200, description = "Sealed key and the `revision` it opens", body = HpkeKeyDeliveryResponse),
-        (status = 401, description = "Unauthorized or revoked user/device", body = ErrorBody),
-        (status = 404, description = "Artifact not found or expired", body = ErrorBody),
-        (status = 409, description = "Only the latest revision is stored; `details.currentRevision` holds it", body = ErrorBody)
-    )
-)]
-pub async fn v1_artifact_key(
-    State(state): State<Arc<AppState>>,
-    auth: AppAuth,
-    Path(id): Path<String>,
-    Json(req): Json<ArtifactKeyRequest>,
-) -> Result<Json<HpkeKeyDeliveryResponse>, ApiError> {
-    let row = load_live(&state.db, &id, state.clock.now_unix()).await?;
-    if req.revision.is_some_and(|wanted| wanted != row.revision) {
-        return Err(revision_error(
-            "revision_mismatch",
-            "Only the latest revision is stored",
-            row.revision,
-        ));
-    }
-
-    let (pub_b64,): (String,) =
-        sqlx::query_as("SELECT public_key_b64 FROM devices WHERE id = ? AND revoked_at IS NULL")
-            .bind(&auth.device_id)
-            .fetch_one(&state.db)
-            .await
-            .map_err(|_| ApiError::unauthorized("session_revoked", "Device is revoked"))?;
-    let device_pk = B64
-        .decode(pub_b64.trim())
-        .map_err(|_| ApiError::bad_request("invalid_device_key", "Device public key is invalid"))?;
-
-    let wrapped: WrappedKey = serde_json::from_str(&row.wrapped_key_json)
-        .map_err(|_| ApiError::internal("parse artifact wrapped key"))?;
-    let content_key = state
-        .master_keys
-        .unwrap_content_key(&wrapped, &artifact_aad(&id, row.revision))
-        .map_err(|_| ApiError::internal("unwrap artifact content key"))?;
-    let ctx = hpke_context(
-        &state.server_id,
-        &auth.device_id,
-        &id,
-        &row.revision.to_string(),
-    );
-    let sealed = seal_key_for_device(&device_pk, &ctx, &content_key).map_err(|_| {
-        ApiError::bad_request(
-            "invalid_device_key",
-            "Failed to seal content key to device X25519 public key",
-        )
-    })?;
-
-    let mut tx: Transaction<'_, Sqlite> = state
-        .db
-        .begin()
-        .await
-        .map_err(|_| ApiError::internal("begin artifact key audit tx"))?;
-    record_audit_tx(
-        &mut tx,
-        state.clock.now_unix(),
-        Some(&auth.user_id),
-        "artifact.key_issue",
-        "artifact",
-        Some(&id),
-        None,
-        "SUCCESS",
-        Some(&json!({ "deviceId": auth.device_id, "revision": row.revision })),
-    )
-    .await?;
-    tx.commit()
-        .await
-        .map_err(|_| ApiError::internal("commit artifact key audit"))?;
-
-    Ok(Json(HpkeKeyDeliveryResponse {
-        encapped_key_b64: sealed.encapped_key_b64,
-        ciphertext_b64: sealed.ciphertext_b64,
-        revision: Some(row.revision),
-    }))
 }

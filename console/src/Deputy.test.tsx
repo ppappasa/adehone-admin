@@ -60,6 +60,7 @@ function person(id: string, loginId: string, name: string): AdminUserListItemDto
     status: "ACTIVE",
     version: 1,
     locked: false,
+    skillAccess: true,
     roles: id === "usr_me" ? ["SYSTEM_ADMIN"] : [],
     createdAt: "2026-12-01T00:00:00Z",
   };

@@ -7,9 +7,6 @@ use adehone_contract_tests::skill_fixtures::{
     approve_version, build_valid_bundle_archive, collect_blob_files, setup_admin_and_users,
 };
 use adehone_contract_tests::TestServer;
-use adehone_crypto::{
-    decrypt_content, hpke_context, open_key_for_device, skill_aad, HpkeSealedKey,
-};
 use adehone_skill_package::sha256_hex;
 use http::StatusCode;
 use serde_json::json;
@@ -224,12 +221,12 @@ async fn test_skill_001_encrypted_publish_no_plaintext_and_idempotency() {
     assert_eq!(bob_new_ver.json::<ErrorBody>().code, "not_skill_owner");
 }
 
-/// TEST-SKILL-002: End-to-end encrypted download + HPKE device key delivery & decryption,
-/// audit log verification, revoked user denial, blocked version denial, and share link lifecycle.
+/// TEST-SKILL-002: Plaintext delivery over the app API (stored encrypted, decrypted in memory),
+/// download audit, revoked user denial, blocked version denial, and share link lifecycle.
 #[tokio::test]
-async fn test_skill_002_hpke_delivery_revocation_blocking_and_shares() {
+async fn test_skill_002_plaintext_delivery_revocation_blocking_and_shares() {
     let server = TestServer::spawn().await;
-    let (admin, alice, alice_sk, bob, bob_sk) = setup_admin_and_users(&server).await;
+    let (admin, alice, _alice_sk, bob, _bob_sk) = setup_admin_and_users(&server).await;
 
     let alice_client = server.client().with_bearer(&alice.session.access_token);
     let bob_client = server.client().with_bearer(&bob.session.access_token);
@@ -286,57 +283,54 @@ async fn test_skill_002_hpke_delivery_revocation_blocking_and_shares() {
     assert!(!detail.can_manage);
     assert_eq!(detail.versions.len(), 1);
 
-    // Bob downloads ciphertext & requests device-bound HPKE key -> opens & decrypts exact archive!
-    let ct_resp = bob_client
-        .get(&format!(
-            "/v1/adehone/skills/{}/versions/{}/content",
-            res.skill_id, res.version_id
-        ))
-        .await;
-    assert_eq!(ct_resp.status, StatusCode::OK);
-    let ciphertext = ct_resp.body;
-    assert_ne!(ciphertext, archive);
-
-    let key_resp = bob_client
-        .post_json(
-            &format!(
-                "/v1/adehone/skills/{}/versions/{}/key",
-                res.skill_id, res.version_id
-            ),
-            &json!({}),
-        )
-        .await;
-    assert_eq!(key_resp.status, StatusCode::OK);
-    let key_dto: HpkeKeyDeliveryResponse = key_resp.json();
-
-    let ctx = hpke_context(
-        &server.server_id,
-        &bob.device_id,
-        &res.skill_id,
-        &res.version_id,
+    // Bob downloads the archive: the server decrypts it in memory and delivers it byte for byte.
+    let content_url = format!(
+        "/v1/adehone/skills/{}/versions/{}/content",
+        res.skill_id, res.version_id
     );
-    let sealed = HpkeSealedKey {
-        encapped_key_b64: key_dto.encapped_key_b64,
-        ciphertext_b64: key_dto.ciphertext_b64,
-    };
+    let delivered = bob_client.get(&content_url).await;
+    assert_eq!(delivered.status, StatusCode::OK);
+    assert_eq!(delivered.body.as_slice(), archive.as_slice());
+    assert_eq!(
+        delivered
+            .headers
+            .get("x-skill-archive-sha256")
+            .and_then(|v| v.to_str().ok()),
+        Some(sha256_hex(&archive).as_str())
+    );
+    assert_eq!(
+        delivered
+            .headers
+            .get("cache-control")
+            .and_then(|v| v.to_str().ok()),
+        Some("no-store")
+    );
 
-    // Alice's private key MUST NOT open Bob's device-bound key
-    assert!(open_key_for_device(&alice_sk, &ctx, &sealed).is_err());
+    // The key endpoint no longer exists: nothing is sealed to a device any more (ADR-0011).
+    assert_eq!(
+        bob_client
+            .post_json(
+                &format!(
+                    "/v1/adehone/skills/{}/versions/{}/key",
+                    res.skill_id, res.version_id
+                ),
+                &json!({}),
+            )
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
 
-    // Bob's private key opens content key and recovers byte-for-byte identical archive!
-    let content_key = open_key_for_device(&bob_sk, &ctx, &sealed).expect("Bob HPKE open");
-    let decrypted = decrypt_content(
-        &content_key,
-        &skill_aad(&res.skill_id, &res.version_id),
-        &ciphertext,
-    )
-    .expect("AES-256-GCM decrypt");
-    assert_eq!(decrypted.as_slice(), archive.as_slice());
-
-    // Verify audit_logs captured skill.publish and skill.key_issue
+    // The download is audited with the downloader and size, never the content.
     let audits: AuditLogListResponse = admin.get("/admin/api/audit-logs").await.json();
     assert!(audits.items.iter().any(|a| a.action == "skill.publish"));
-    assert!(audits.items.iter().any(|a| a.action == "skill.key_issue"));
+    let download = audits
+        .items
+        .iter()
+        .find(|a| a.action == "skill.download")
+        .expect("download audited");
+    assert_eq!(download.actor_id.as_deref(), Some(bob.user.id.as_str()));
+    assert!(!audits.items.iter().any(|a| a.action == "skill.key_issue"));
 
     // Share link requires login (D1), resolves for Bob, and disappears once revoked
     let share_resp = alice_client
@@ -372,7 +366,7 @@ async fn test_skill_002_hpke_delivery_revocation_blocking_and_shares() {
         res.version_id
     );
 
-    // Blocking version denies content download, key delivery, and pinned share resolution (403)
+    // Blocking version denies content download and pinned share resolution (403)
     sqlx::query("UPDATE skill_versions SET status = 'BLOCKED' WHERE id = ?")
         .bind(&res.version_id)
         .execute(&server.db)
@@ -380,26 +374,7 @@ async fn test_skill_002_hpke_delivery_revocation_blocking_and_shares() {
         .unwrap();
 
     assert_eq!(
-        bob_client
-            .post_json(
-                &format!(
-                    "/v1/adehone/skills/{}/versions/{}/key",
-                    res.skill_id, res.version_id
-                ),
-                &json!({}),
-            )
-            .await
-            .status,
-        StatusCode::FORBIDDEN
-    );
-    assert_eq!(
-        bob_client
-            .get(&format!(
-                "/v1/adehone/skills/{}/versions/{}/content",
-                res.skill_id, res.version_id
-            ))
-            .await
-            .status,
+        bob_client.get(&content_url).await.status,
         StatusCode::FORBIDDEN
     );
     assert_eq!(
@@ -438,16 +413,7 @@ async fn test_skill_002_hpke_delivery_revocation_blocking_and_shares() {
     );
 
     assert_eq!(
-        bob_client
-            .post_json(
-                &format!(
-                    "/v1/adehone/skills/{}/versions/{}/key",
-                    res.skill_id, res.version_id
-                ),
-                &json!({}),
-            )
-            .await
-            .status,
+        bob_client.get(&content_url).await.status,
         StatusCode::UNAUTHORIZED
     );
 

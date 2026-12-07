@@ -73,6 +73,7 @@ const person = (id: string, loginId: string, status: "ACTIVE" | "PENDING") => ({
   status,
   version: 1,
   locked: false,
+  skillAccess: true,
   roles: [],
   createdAt: "2026-12-01T00:00:00Z",
 });

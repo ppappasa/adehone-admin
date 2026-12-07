@@ -4,13 +4,9 @@ use adehone_contract_tests::skill_fixtures::{
     approve_version, build_valid_bundle_archive, setup_admin_and_users,
 };
 use adehone_contract_tests::{TestClient, TestServer};
-use adehone_crypto::{
-    decrypt_content, hpke_context, open_key_for_device, skill_aad, verify_lease, HpkeSealedKey,
-    SignedLease,
-};
+use adehone_crypto::{verify_lease, SignedLease};
 use adehone_skill_package::sha256_hex;
 use http::StatusCode;
-use serde_json::json;
 
 async fn admin_login(server: &TestServer) -> TestClient {
     let resp = server
@@ -43,7 +39,7 @@ fn lease_of(dto: &SignedLeaseDto) -> SignedLease {
 #[tokio::test]
 async fn test_key_001_restart_preserves_encrypted_data_identity_and_reservations() {
     let mut server = TestServer::spawn().await;
-    let (admin, alice, alice_sk, _bob, _) = setup_admin_and_users(&server).await;
+    let (admin, alice, _alice_sk, _bob, _) = setup_admin_and_users(&server).await;
     let alice_client = server.client().with_bearer(&alice.session.access_token);
 
     let res: SkillUploadReserveResponse = alice_client
@@ -107,34 +103,15 @@ async fn test_key_001_restart_preserves_encrypted_data_identity_and_reservations
         ready.master_key_kid
     );
 
-    // The content key issued after the restart opens the ciphertext written before it.
+    // After the restart the server decrypts the ciphertext written before it and delivers it.
     let alice_client = server.client().with_bearer(&alice.session.access_token);
     let base = format!(
         "/v1/adehone/skills/{}/versions/{}",
         res.skill_id, res.version_id
     );
-    let ciphertext = alice_client.get(&format!("{base}/content")).await.body;
-    let key = alice_client
-        .post_json(&format!("{base}/key"), &json!({}))
-        .await;
-    assert_eq!(key.status, StatusCode::OK);
-    let key: HpkeKeyDeliveryResponse = key.json();
-    let content_key = open_key_for_device(
-        &alice_sk,
-        &hpke_context(&server_id, &alice.device_id, &res.skill_id, &res.version_id),
-        &HpkeSealedKey {
-            encapped_key_b64: key.encapped_key_b64,
-            ciphertext_b64: key.ciphertext_b64,
-        },
-    )
-    .expect("open content key");
-    let plaintext = decrypt_content(
-        &content_key,
-        &skill_aad(&res.skill_id, &res.version_id),
-        &ciphertext,
-    )
-    .expect("decrypt after restart");
-    assert_eq!(plaintext.as_slice(), archive.as_slice());
+    let delivered = alice_client.get(&format!("{base}/content")).await;
+    assert_eq!(delivered.status, StatusCode::OK);
+    assert_eq!(delivered.body.as_slice(), archive.as_slice());
 
     let admin = admin_login(&server).await;
     let view = admin

@@ -645,6 +645,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/api/users/{id}/skill-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Switches a user's skill access on or off (ADR-0011). Switching it off needs a reason. */
+        post: operations["admin_user_skill_access"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/api/users/{id}/unlock": {
         parameters: {
             query?: never;
@@ -742,27 +759,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Downloads the encrypted content (`application/octet-stream`) of the latest revision. */
+        /**
+         * Downloads the encrypted content (`application/octet-stream`) of the latest revision.
+         * @description Downloads the artifact content in plaintext. The server decrypts it in memory and records the
+         *     download in `audit_logs` before any byte is returned (ADR-0011).
+         */
         get: operations["v1_artifact_content"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/adehone/artifacts/{id}/key": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Issues a device-bound RFC 9180 HPKE sealed content key for a revision and audit logs it. */
-        post: operations["v1_artifact_key"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1069,30 +1073,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Downloads the encrypted skill archive ciphertext (`application/octet-stream`). */
+        /**
+         * Downloads the skill archive in plaintext (`application/octet-stream`). The server decrypts it
+         * @description in memory and records the download in `audit_logs` before any byte is returned (ADR-0011).
+         */
         get: operations["v1_skill_version_content"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/adehone/skills/{id}/versions/{version_id}/key": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Issues a device-bound RFC 9180 HPKE sealed content key for an active skill version
-         * @description and records the key issuance in `audit_logs`.
-         */
-        post: operations["v1_skill_version_key"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1179,6 +1166,14 @@ export interface components {
             signupEnabled: boolean;
             termsText: string;
             termsVersion: string;
+            /** Format: int64 */
+            version: number;
+        };
+        /** @description Switches a user's skill access on or off (ADR-0011). */
+        AdminSkillAccessRequest: {
+            /** @description `false` switches skill access off and needs a reason of 1 to 500 characters. */
+            allowed: boolean;
+            reason?: string | null;
             /** Format: int64 */
             version: number;
         };
@@ -1357,6 +1352,12 @@ export interface components {
             name: string;
             purpose: string;
             roles: components["schemas"]["ApiAdminRole"][];
+            /** @description `false` while skill access is switched off. */
+            skillAccess: boolean;
+            /** @description When skill access was switched off. */
+            skillAccessChangedAt?: string | null;
+            /** @description Why skill access was switched off. Administrators only; the user is not told. */
+            skillAccessReason?: string | null;
             status: components["schemas"]["ApiUserStatus"];
             statusHistory: components["schemas"]["UserStatusHistoryItemDto"][];
             /** Format: int64 */
@@ -1371,6 +1372,8 @@ export interface components {
             loginId: string;
             name: string;
             roles: components["schemas"]["ApiAdminRole"][];
+            /** @description `false` while skill access is switched off. */
+            skillAccess: boolean;
             status: components["schemas"]["ApiUserStatus"];
             /** Format: int64 */
             version: number;
@@ -1508,13 +1511,6 @@ export interface components {
             fileName: string;
             title?: string | null;
         };
-        ArtifactKeyRequest: {
-            /**
-             * Format: int64
-             * @description Revision the client holds ciphertext for; the latest when omitted.
-             */
-            revision?: number | null;
-        };
         ArtifactListResponse: {
             items: components["schemas"]["ArtifactMetadataDto"][];
             nextCursor?: string | null;
@@ -1638,12 +1634,6 @@ export interface components {
         HealthResponse: {
             status: string;
             version: string;
-        };
-        HpkeKeyDeliveryResponse: {
-            ciphertextB64: string;
-            encappedKeyB64: string;
-            /** Format: int64 */
-            revision?: number | null;
         };
         LoginRequest: {
             device: components["schemas"]["DeviceRegistrationDto"];
@@ -1822,6 +1812,8 @@ export interface components {
             id: string;
             loginId: string;
             name: string;
+            /** @description `false` while an administrator has switched the user's skill access off (ADR-0011). */
+            skillAccess: boolean;
             status: components["schemas"]["ApiUserStatus"];
         };
         UserStatusHistoryItemDto: {
@@ -1837,6 +1829,8 @@ export interface components {
             id: string;
             loginId: string;
             name: string;
+            /** @description `false` while an administrator has switched the user's skill access off (ADR-0011). */
+            skillAccess: boolean;
         };
     };
     responses: never;
@@ -3739,6 +3733,67 @@ export interface operations {
             };
         };
     };
+    admin_user_skill_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminSkillAccessRequest"];
+            };
+        };
+        responses: {
+            /** @description Skill access updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A reason of 1 to 500 characters is required to switch it off */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden, own account, or privilege escalation blocked */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description User not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Version conflict, user not active, or already in that state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     admin_user_unlock: {
         parameters: {
             query?: never;
@@ -4066,72 +4121,18 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Encrypted artifact ciphertext */
+            /** @description Artifact content plaintext */
             200: {
                 headers: {
-                    /** @description SHA-256 of the ciphertext */
-                    "X-Artifact-Blob-Sha256"?: string;
-                    /** @description Revision of the returned ciphertext */
+                    /** @description `text/html` or `text/markdown` */
+                    "X-Artifact-Content-Type"?: string;
+                    /** @description Revision of the returned content */
                     "X-Artifact-Revision"?: number;
                     [name: string]: unknown;
                 };
                 content?: never;
             };
             /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Artifact not found or expired */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Only the latest revision is stored; `details.currentRevision` holds it */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    v1_artifact_key: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Artifact ID */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ArtifactKeyRequest"];
-            };
-        };
-        responses: {
-            /** @description Sealed key and the `revision` it opens */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HpkeKeyDeliveryResponse"];
-                };
-            };
-            /** @description Unauthorized or revoked user/device */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -4540,7 +4541,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Target version blocked */
+            /** @description Skill access is switched off (`skill_access_denied`), or target version blocked */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -4579,7 +4580,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Not authorized to revoke share */
+            /** @description Skill access is switched off (`skill_access_denied`), or not authorized to revoke share */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -4633,6 +4634,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Skill access is switched off (`skill_access_denied`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     v1_skill_upload_reserve: {
@@ -4675,7 +4685,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not owner of target skillId */
+            /** @description Skill access is switched off (`skill_access_denied`), or not owner of target skillId */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -4729,6 +4739,15 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Skill access is switched off (`skill_access_denied`) */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4799,6 +4818,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Skill access is switched off (`skill_access_denied`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             /** @description Idempotency, state, or pending share request conflict */
             409: {
                 headers: {
@@ -4840,6 +4868,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Skill access is switched off (`skill_access_denied`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             /** @description Skill not found */
             404: {
                 headers: {
@@ -4870,7 +4907,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Not skill owner */
+            /** @description Skill access is switched off (`skill_access_denied`), or not skill owner */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -4924,7 +4961,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not skill owner, or the pinned version is blocked or unapproved */
+            /** @description Skill access is switched off (`skill_access_denied`), or not skill owner, or the pinned version is blocked or unapproved */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -4967,9 +5004,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Encrypted skill archive ciphertext */
+            /** @description Skill archive plaintext */
             200: {
                 headers: {
+                    /** @description SHA-256 of the archive, as in the manifest */
+                    "X-Skill-Archive-Sha256"?: string;
+                    /** @description Version the archive belongs to */
+                    "X-Skill-Version-Id"?: string;
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -4983,59 +5024,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Skill version is blocked, or the owner asked for an unapproved version */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Skill or version not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    v1_skill_version_key: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Skill package ID */
-                id: string;
-                /** @description Skill version ID */
-                version_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Device-bound HPKE sealed content key */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HpkeKeyDeliveryResponse"];
-                };
-            };
-            /** @description Unauthorized or revoked user/device */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Skill version is blocked, or the owner asked for an unapproved version */
+            /** @description Skill access is switched off (`skill_access_denied`), the version is blocked, or the owner asked for an unapproved version */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -5087,7 +5076,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not skill owner */
+            /** @description Skill access is switched off (`skill_access_denied`), or not skill owner */
             403: {
                 headers: {
                     [name: string]: unknown;

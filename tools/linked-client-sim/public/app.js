@@ -90,6 +90,7 @@ function render() {
   const facts = $("#facts"); facts.replaceChildren();
   const fact = (k, v) => { facts.append(text("dt", k), text("dd", v)); };
   fact("사용자", c.user ? `${c.user.name} (${c.user.loginId})` : "-");
+  fact("스킬 사용", c.user ? (c.user.skillAccess === false ? "차단됨" : "허용") : "-");
   fact("기기", c.deviceId ?? "(로그인 전)");
   fact("액세스 토큰", c.session ? `${c.session.accessTokenLength}자 · 만료 ${fmtTime(c.session.expiresAt)}` : "-");
   fact("허가증", !c.lease ? "-" : c.lease.valid ? `${c.lease.expired ? "만료됨" : "유효"} · 만료 ${fmtTime(c.lease.expiresAt * 1000)}` : `거부(${c.lease.reason})`);

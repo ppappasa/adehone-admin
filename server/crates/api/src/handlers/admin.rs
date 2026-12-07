@@ -401,9 +401,11 @@ pub async fn admin_users_list(
             Option<String>,
             Option<String>,
             String,
+            Option<String>,
         ),
     >(
-        r#"SELECT id, login_id, name, department_id, status, version, locked_until, last_login_at, created_at
+        r#"SELECT id, login_id, name, department_id, status, version, locked_until, last_login_at, created_at,
+                  skill_access_revoked_at
            FROM users
            WHERE (?1 IS NULL OR status = ?1)
              AND (?2 IS NULL OR department_id = ?2)
@@ -423,8 +425,18 @@ pub async fn admin_users_list(
 
     let has_more = rows.len() > 50;
     let mut items = Vec::with_capacity(rows.len().min(50));
-    for (id, login_id, name, dept, status_str, version, locked_until, last_login_at, created_at) in
-        rows.into_iter().take(50)
+    for (
+        id,
+        login_id,
+        name,
+        dept,
+        status_str,
+        version,
+        locked_until,
+        last_login_at,
+        created_at,
+        skill_access_revoked_at,
+    ) in rows.into_iter().take(50)
     {
         let role_rows =
             sqlx::query_as::<_, (String,)>("SELECT role FROM admin_roles WHERE user_id = ?")
@@ -453,6 +465,7 @@ pub async fn admin_users_list(
                 .into(),
             version,
             locked,
+            skill_access: skill_access_revoked_at.is_none(),
             roles,
             last_login_at,
             created_at,
@@ -634,6 +647,15 @@ async fn load_user_detail(
         })
         .collect();
 
+    let (skill_access_changed_at, skill_access_reason): (Option<String>, Option<String>) =
+        sqlx::query_as(
+            "SELECT skill_access_revoked_at, skill_access_revoked_reason FROM users WHERE id = ?",
+        )
+        .bind(user_id)
+        .fetch_one(&state.db)
+        .await
+        .map_err(|_| ApiError::internal("detail skill access"))?;
+
     let extra = extra_json.and_then(|s| serde_json::from_str::<Value>(&s).ok());
     Ok(AdminUserDetailResponse {
         id,
@@ -653,6 +675,9 @@ async fn load_user_detail(
         approved_at,
         last_login_at,
         created_at,
+        skill_access: skill_access_changed_at.is_none(),
+        skill_access_reason,
+        skill_access_changed_at,
         roles,
         status_history,
         devices,
@@ -1532,6 +1557,137 @@ pub async fn admin_user_unlock(
     tx.commit()
         .await
         .map_err(|_| ApiError::internal("commit unlock"))?;
+    Ok(StatusCode::OK)
+}
+
+/// Switches a user's skill access on or off (ADR-0011). Switching it off needs a reason.
+#[utoipa::path(
+    post,
+    path = "/admin/api/users/{id}/skill-access",
+    tag = "admin-users",
+    params(("id" = String, Path, description = "User ID")),
+    request_body = AdminSkillAccessRequest,
+    responses(
+        (status = 200, description = "Skill access updated"),
+        (status = 400, description = "A reason of 1 to 500 characters is required to switch it off", body = ErrorBody),
+        (status = 403, description = "Forbidden, own account, or privilege escalation blocked", body = ErrorBody),
+        (status = 404, description = "User not found", body = ErrorBody),
+        (status = 409, description = "Version conflict, user not active, or already in that state", body = ErrorBody)
+    )
+)]
+pub async fn admin_user_skill_access(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+    Path(user_id): Path<String>,
+    Json(req): Json<AdminSkillAccessRequest>,
+) -> Result<StatusCode, ApiError> {
+    admin.require_role(&[AdminRole::SystemAdmin, AdminRole::UserAdmin])?;
+    let reason = if req.allowed {
+        match req.reason.as_deref().map(str::trim) {
+            Some(r) if !r.is_empty() => Some(validate_mandatory_reason(Some(r))?),
+            _ => None,
+        }
+    } else {
+        Some(validate_mandatory_reason(req.reason.as_deref())?)
+    };
+
+    let now_unix = state.clock.now_unix();
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("begin skill access tx"))?;
+
+    // Writing first takes the write lock, as in status transitions.
+    sqlx::query("UPDATE users SET version = version WHERE id = ?")
+        .bind(&user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("lock user for skill access"))?;
+    let row = sqlx::query_as::<_, (String, i64, Option<String>)>(
+        "SELECT status, version, skill_access_revoked_at FROM users WHERE id = ?",
+    )
+    .bind(&user_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("fetch user for skill access"))?;
+    let Some((status, current_version, revoked_at)) = row else {
+        return Err(ApiError::not_found());
+    };
+
+    let target_roles = load_user_roles_tx(&mut tx, &user_id).await?;
+    check_admin_target_mutation(
+        &admin.user_id,
+        &admin.roles,
+        &user_id,
+        &target_roles,
+        false,
+        1,
+    )?;
+    require_may_modify_tx(&mut tx, &admin, &user_id, &target_roles, now_unix).await?;
+
+    if current_version != req.version {
+        return Err(ApiError::conflict(
+            "version_conflict",
+            "User was modified concurrently; reload and retry",
+        ));
+    }
+    if status != "ACTIVE" {
+        return Err(ApiError::conflict(
+            "invalid_status_transition",
+            "Skill access can be changed only for an active user",
+        ));
+    }
+    if revoked_at.is_none() == req.allowed {
+        return Err(ApiError::conflict(
+            "invalid_status_transition",
+            "Skill access is already in that state",
+        ));
+    }
+
+    let (revoked_at_value, reason_value) = if req.allowed {
+        (None, None)
+    } else {
+        (Some(format_unix_utc(now_unix)), reason.clone())
+    };
+    let updated = sqlx::query(
+        r#"UPDATE users
+           SET skill_access_revoked_at = ?, skill_access_revoked_reason = ?, version = version + 1
+           WHERE id = ? AND version = ?"#,
+    )
+    .bind(revoked_at_value)
+    .bind(reason_value)
+    .bind(&user_id)
+    .bind(req.version)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("update skill access"))?;
+    if updated.rows_affected() == 0 {
+        return Err(ApiError::conflict(
+            "version_conflict",
+            "User was modified concurrently",
+        ));
+    }
+
+    record_audit_tx(
+        &mut tx,
+        now_unix,
+        Some(&admin.user_id),
+        if req.allowed {
+            "user.skill_access_grant"
+        } else {
+            "user.skill_access_revoke"
+        },
+        "user",
+        Some(&user_id),
+        None,
+        "SUCCESS",
+        Some(&json!({ "reason": reason })),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("commit skill access"))?;
     Ok(StatusCode::OK)
 }
 

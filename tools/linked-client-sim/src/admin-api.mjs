@@ -52,6 +52,17 @@ export class AdminApi {
     return this.request("POST", `/users/${user.id}/password-reset`, {});
   }
 
+  /** 스킬 사용 권한을 끄거나 켠다. 끌 때는 사유가 필요하다. */
+  async setSkillAccess(loginId, allowed, reason) {
+    const user = await this.findUser(loginId);
+    if (!user) throw new Error(`사용자 없음: ${loginId}`);
+    return this.request("POST", `/users/${user.id}/skill-access`, {
+      version: user.version,
+      allowed,
+      ...(reason ? { reason } : {}),
+    });
+  }
+
   async unlock(loginId) {
     const user = await this.findUser(loginId);
     return this.request("POST", `/users/${user.id}/unlock`, {});

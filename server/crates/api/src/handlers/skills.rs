@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use adehone_crypto::{
-    decrypt_content, encrypt_content, generate_content_key, generate_prefixed_id, hpke_context,
-    seal_key_for_device, skill_aad, WrappedKey,
+    decrypt_content, encrypt_content, generate_content_key, generate_prefixed_id, skill_aad,
+    WrappedKey,
 };
 use adehone_domain::format_unix_utc;
 use adehone_skill_package::limits::MAX_COMPRESSED_BYTES;
@@ -10,16 +10,14 @@ use adehone_skill_package::naming::validate_bundle_name;
 use adehone_skill_package::{sha256_hex, verify_bundle, ExpectedReservation};
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
-use axum::http::header::{HeaderName, HeaderValue, CONTENT_TYPE};
+use axum::http::header::{HeaderName, HeaderValue, CACHE_CONTROL, CONTENT_TYPE};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use axum::Json;
-use base64::engine::general_purpose::STANDARD as B64;
-use base64::Engine;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::auth_extractors::{record_audit_tx, AppAuth};
+use crate::auth_extractors::{record_audit_tx, SkillAuth};
 use crate::dto::*;
 use crate::error::ApiError;
 use crate::idempotency::{
@@ -138,13 +136,14 @@ async fn not_owner_error(
         ("cursor" = Option<String>, Query, description = "Opaque cursor from `nextCursor`")
     ),
     responses(
+        (status = 403, description = "Skill access is switched off (`skill_access_denied`)", body = ErrorBody),
         (status = 200, description = "Paginated skill catalog", body = SkillListResponse),
         (status = 401, description = "Unauthorized", body = ErrorBody)
     )
 )]
 pub async fn v1_skills_list(
     State(state): State<Arc<AppState>>,
-    auth: AppAuth,
+    auth: SkillAuth,
     Query(query): Query<SkillsCatalogQuery>,
 ) -> Result<Json<SkillListResponse>, ApiError> {
     let mine = match query.mine.as_deref() {
@@ -280,6 +279,7 @@ async fn latest_request(
     tag = "adehone-sharing",
     params(("id" = String, Path, description = "Skill package ID")),
     responses(
+        (status = 403, description = "Skill access is switched off (`skill_access_denied`)", body = ErrorBody),
         (status = 200, description = "Skill details", body = SkillDetailResponse),
         (status = 401, description = "Unauthorized", body = ErrorBody),
         (status = 404, description = "Skill not found", body = ErrorBody)
@@ -287,7 +287,7 @@ async fn latest_request(
 )]
 pub async fn v1_skill_detail(
     State(state): State<Arc<AppState>>,
-    auth: AppAuth,
+    auth: SkillAuth,
     Path(skill_id): Path<String>,
 ) -> Result<Json<SkillDetailResponse>, ApiError> {
     let skill_row = sqlx::query_as::<_, (String, String, String, String, String)>(
@@ -387,13 +387,13 @@ pub async fn v1_skill_detail(
         (status = 201, description = "Upload reservation issued", body = SkillUploadReserveResponse),
         (status = 400, description = "Invalid bundle name", body = ErrorBody),
         (status = 401, description = "Session revoked or unauthorized", body = ErrorBody),
-        (status = 403, description = "Not owner of target skillId", body = ErrorBody),
+        (status = 403, description = "Skill access is switched off (`skill_access_denied`), or not owner of target skillId", body = ErrorBody),
         (status = 409, description = "Skill name taken, a share request already pending, or idempotency conflict", body = ErrorBody)
     )
 )]
 pub async fn v1_skill_upload_reserve(
     State(state): State<Arc<AppState>>,
-    auth: AppAuth,
+    auth: SkillAuth,
     headers: HeaderMap,
     Json(req): Json<SkillUploadReserveRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
@@ -552,6 +552,7 @@ pub async fn v1_skill_upload_reserve(
     tag = "adehone-sharing",
     params(("id" = String, Path, description = "Upload reservation ID")),
     responses(
+        (status = 403, description = "Skill access is switched off (`skill_access_denied`)", body = ErrorBody),
         (status = 204, description = "Encrypted archive staged for finalize"),
         (status = 400, description = "Empty upload or invalid state", body = ErrorBody),
         (status = 401, description = "Unauthorized", body = ErrorBody),
@@ -561,7 +562,7 @@ pub async fn v1_skill_upload_reserve(
 )]
 pub async fn v1_skill_upload_content(
     State(state): State<Arc<AppState>>,
-    auth: AppAuth,
+    auth: SkillAuth,
     Path(upload_id): Path<String>,
     body: Bytes,
 ) -> Result<StatusCode, ApiError> {
@@ -663,6 +664,7 @@ pub async fn v1_skill_upload_content(
     params(("id" = String, Path, description = "Upload reservation ID")),
     request_body = SkillUploadFinalizeRequest,
     responses(
+        (status = 403, description = "Skill access is switched off (`skill_access_denied`)", body = ErrorBody),
         (status = 200, description = "Skill version stored and waiting for approval", body = SkillVersionDto),
         (status = 400, description = "Archive verification or checksum failed", body = ErrorBody),
         (status = 401, description = "Unauthorized", body = ErrorBody),
@@ -671,7 +673,7 @@ pub async fn v1_skill_upload_content(
 )]
 pub async fn v1_skill_upload_finalize(
     State(state): State<Arc<AppState>>,
-    auth: AppAuth,
+    auth: SkillAuth,
     headers: HeaderMap,
     Path(upload_id): Path<String>,
     Json(req): Json<SkillUploadFinalizeRequest>,
@@ -1053,14 +1055,14 @@ async fn commit_share_request(
     responses(
         (status = 200, description = "Share request withdrawn", body = SkillVersionDto),
         (status = 401, description = "Unauthorized", body = ErrorBody),
-        (status = 403, description = "Not skill owner", body = ErrorBody),
+        (status = 403, description = "Skill access is switched off (`skill_access_denied`), or not skill owner", body = ErrorBody),
         (status = 404, description = "Skill or version not found", body = ErrorBody),
         (status = 409, description = "The version is not pending", body = ErrorBody)
     )
 )]
 pub async fn v1_skill_version_withdraw(
     State(state): State<Arc<AppState>>,
-    auth: AppAuth,
+    auth: SkillAuth,
     Path((skill_id, version_id)): Path<(String, String)>,
 ) -> Result<Json<SkillVersionDto>, ApiError> {
     let now_unix = state.clock.now_unix();
@@ -1156,7 +1158,8 @@ pub async fn v1_skill_version_withdraw(
     Ok(Json(withdrawn))
 }
 
-/// Downloads the encrypted skill archive ciphertext (`application/octet-stream`).
+/// Downloads the skill archive in plaintext (`application/octet-stream`). The server decrypts it
+/// in memory and records the download in `audit_logs` before any byte is returned (ADR-0011).
 #[utoipa::path(
     get,
     path = "/v1/adehone/skills/{id}/versions/{version_id}/content",
@@ -1166,19 +1169,26 @@ pub async fn v1_skill_version_withdraw(
         ("version_id" = String, Path, description = "Skill version ID")
     ),
     responses(
-        (status = 200, description = "Encrypted skill archive ciphertext"),
+        (
+            status = 200,
+            description = "Skill archive plaintext",
+            headers(
+                ("X-Skill-Archive-Sha256" = String, description = "SHA-256 of the archive, as in the manifest"),
+                ("X-Skill-Version-Id" = String, description = "Version the archive belongs to")
+            )
+        ),
         (status = 401, description = "Unauthorized", body = ErrorBody),
-        (status = 403, description = "Skill version is blocked, or the owner asked for an unapproved version", body = ErrorBody),
+        (status = 403, description = "Skill access is switched off (`skill_access_denied`), the version is blocked, or the owner asked for an unapproved version", body = ErrorBody),
         (status = 404, description = "Skill or version not found", body = ErrorBody)
     )
 )]
 pub async fn v1_skill_version_content(
     State(state): State<Arc<AppState>>,
-    auth: AppAuth,
+    auth: SkillAuth,
     Path((skill_id, version_id)): Path<(String, String)>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let row = sqlx::query_as::<_, (String, String, String)>(
-        r#"SELECT v.blob_sha256, v.status, s.owner_id
+    let row = sqlx::query_as::<_, (String, String, String, String, String)>(
+        r#"SELECT v.blob_sha256, v.status, s.owner_id, v.wrapped_key_json, v.archive_sha256
            FROM skill_versions v
            JOIN skills s ON s.id = v.skill_id
            WHERE v.skill_id = ? AND v.id = ? AND s.deleted_at IS NULL"#,
@@ -1189,82 +1199,24 @@ pub async fn v1_skill_version_content(
     .await
     .map_err(|_| ApiError::internal("skill version content lookup"))?;
 
-    let Some((blob_sha256, status, owner_id)) = row else {
+    let Some((blob_sha256, status, owner_id, wrapped_key_json, archive_sha256)) = row else {
         return Err(ApiError::not_found());
     };
     require_distributable(&status, owner_id == auth.user_id)?;
+
+    // Each permit holds one decrypted archive in memory, the same bound as upload validation.
+    let _permit = state
+        .archive_validation_permits
+        .clone()
+        .acquire_owned()
+        .await
+        .map_err(|_| ApiError::service_unavailable("archive validation semaphore closed"))?;
 
     let ciphertext = state
         .blobs
         .get_ciphertext(&blob_sha256)
         .await
         .map_err(|_| ApiError::internal("read skill ciphertext"))?;
-
-    let mut headers = HeaderMap::new();
-    headers.insert(
-        CONTENT_TYPE,
-        HeaderValue::from_static("application/octet-stream"),
-    );
-    if let Ok(v) = HeaderValue::from_str(&blob_sha256) {
-        headers.insert(HeaderName::from_static("x-skill-blob-sha256"), v);
-    }
-    if let Ok(v) = HeaderValue::from_str(&version_id) {
-        headers.insert(HeaderName::from_static("x-skill-version-id"), v);
-    }
-
-    Ok((StatusCode::OK, headers, ciphertext))
-}
-
-/// Issues a device-bound RFC 9180 HPKE sealed content key for an active skill version
-/// and records the key issuance in `audit_logs`.
-#[utoipa::path(
-    post,
-    path = "/v1/adehone/skills/{id}/versions/{version_id}/key",
-    tag = "adehone-sharing",
-    params(
-        ("id" = String, Path, description = "Skill package ID"),
-        ("version_id" = String, Path, description = "Skill version ID")
-    ),
-    responses(
-        (status = 200, description = "Device-bound HPKE sealed content key", body = HpkeKeyDeliveryResponse),
-        (status = 401, description = "Unauthorized or revoked user/device", body = ErrorBody),
-        (status = 403, description = "Skill version is blocked, or the owner asked for an unapproved version", body = ErrorBody),
-        (status = 404, description = "Skill or version not found", body = ErrorBody)
-    )
-)]
-pub async fn v1_skill_version_key(
-    State(state): State<Arc<AppState>>,
-    auth: AppAuth,
-    Path((skill_id, version_id)): Path<(String, String)>,
-) -> Result<Json<HpkeKeyDeliveryResponse>, ApiError> {
-    let row = sqlx::query_as::<_, (String, String, String)>(
-        r#"SELECT v.wrapped_key_json, v.status, s.owner_id
-           FROM skill_versions v
-           JOIN skills s ON s.id = v.skill_id
-           WHERE v.skill_id = ? AND v.id = ? AND s.deleted_at IS NULL"#,
-    )
-    .bind(&skill_id)
-    .bind(&version_id)
-    .fetch_optional(&state.db)
-    .await
-    .map_err(|_| ApiError::internal("skill key lookup"))?;
-
-    let Some((wrapped_key_json, status, owner_id)) = row else {
-        return Err(ApiError::not_found());
-    };
-    require_distributable(&status, owner_id == auth.user_id)?;
-
-    let (pub_b64,): (String,) =
-        sqlx::query_as("SELECT public_key_b64 FROM devices WHERE id = ? AND revoked_at IS NULL")
-            .bind(&auth.device_id)
-            .fetch_one(&state.db)
-            .await
-            .map_err(|_| ApiError::unauthorized("session_revoked", "Device is revoked"))?;
-
-    let device_pk = B64
-        .decode(pub_b64.trim())
-        .map_err(|_| ApiError::bad_request("invalid_device_key", "Device public key is invalid"))?;
-
     let wrapped: WrappedKey = serde_json::from_str(&wrapped_key_json)
         .map_err(|_| ApiError::internal("parse skill wrapped key"))?;
     let aad = skill_aad(&skill_id, &version_id);
@@ -1272,42 +1224,49 @@ pub async fn v1_skill_version_key(
         .master_keys
         .unwrap_content_key(&wrapped, &aad)
         .map_err(|_| ApiError::internal("unwrap skill content key"))?;
+    let archive = decrypt_content(&content_key, &aad, &ciphertext)
+        .map_err(|_| ApiError::internal("decrypt skill archive"))?;
 
-    let ctx = hpke_context(&state.server_id, &auth.device_id, &skill_id, &version_id);
-    let sealed = seal_key_for_device(&device_pk, &ctx, &content_key).map_err(|_| {
-        ApiError::bad_request(
-            "invalid_device_key",
-            "Failed to seal content key to device X25519 public key",
-        )
-    })?;
-
-    let now_unix = state.clock.now_unix();
+    // Commit the audit record first: if it cannot be written, no plaintext is returned.
     let mut tx = state
         .db
         .begin()
         .await
-        .map_err(|_| ApiError::internal("begin key audit tx"))?;
+        .map_err(|_| ApiError::internal("begin download audit tx"))?;
     record_audit_tx(
         &mut tx,
-        now_unix,
+        state.clock.now_unix(),
         Some(&auth.user_id),
-        "skill.key_issue",
+        "skill.download",
         "skill_version",
         Some(&version_id),
         None,
         "SUCCESS",
-        Some(&json!({ "skillId": skill_id, "deviceId": auth.device_id })),
+        Some(&json!({
+            "skillId": skill_id,
+            "deviceId": auth.device_id,
+            "bytes": archive.len(),
+        })),
     )
     .await?;
     tx.commit()
         .await
-        .map_err(|_| ApiError::internal("commit key audit"))?;
+        .map_err(|_| ApiError::internal("commit download audit"))?;
 
-    Ok(Json(HpkeKeyDeliveryResponse {
-        encapped_key_b64: sealed.encapped_key_b64,
-        ciphertext_b64: sealed.ciphertext_b64,
-        revision: None,
-    }))
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        CONTENT_TYPE,
+        HeaderValue::from_static("application/octet-stream"),
+    );
+    headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    if let Ok(v) = HeaderValue::from_str(&archive_sha256) {
+        headers.insert(HeaderName::from_static("x-skill-archive-sha256"), v);
+    }
+    if let Ok(v) = HeaderValue::from_str(&version_id) {
+        headers.insert(HeaderName::from_static("x-skill-version-id"), v);
+    }
+
+    Ok((StatusCode::OK, headers, archive.to_vec()))
 }
 
 /// Creates a share link for a skill (`Idempotency-Key` supported; login still required to resolve).
@@ -1320,14 +1279,14 @@ pub async fn v1_skill_version_key(
     responses(
         (status = 201, description = "Share link created", body = SkillShareSummaryDto),
         (status = 401, description = "Unauthorized", body = ErrorBody),
-        (status = 403, description = "Not skill owner, or the pinned version is blocked or unapproved", body = ErrorBody),
+        (status = 403, description = "Skill access is switched off (`skill_access_denied`), or not skill owner, or the pinned version is blocked or unapproved", body = ErrorBody),
         (status = 404, description = "Skill or pinned version not found", body = ErrorBody),
         (status = 409, description = "No version has been approved yet, or idempotency conflict", body = ErrorBody)
     )
 )]
 pub async fn v1_skill_share_create(
     State(state): State<Arc<AppState>>,
-    auth: AppAuth,
+    auth: SkillAuth,
     headers: HeaderMap,
     Path(skill_id): Path<String>,
     Json(req): Json<SkillShareCreateRequest>,
@@ -1473,13 +1432,13 @@ pub async fn v1_skill_share_create(
     responses(
         (status = 200, description = "Resolved share link and target skill version", body = SkillShareResolveResponse),
         (status = 401, description = "Login required", body = ErrorBody),
-        (status = 403, description = "Target version blocked", body = ErrorBody),
+        (status = 403, description = "Skill access is switched off (`skill_access_denied`), or target version blocked", body = ErrorBody),
         (status = 404, description = "Share link not found, revoked, or expired", body = ErrorBody)
     )
 )]
 pub async fn v1_skill_share_resolve(
     State(state): State<Arc<AppState>>,
-    _auth: AppAuth,
+    _auth: SkillAuth,
     Path(share_id): Path<String>,
 ) -> Result<Json<SkillShareResolveResponse>, ApiError> {
     let now_unix = state.clock.now_unix();
@@ -1587,13 +1546,13 @@ pub async fn v1_skill_share_resolve(
     params(("share_id" = String, Path, description = "Share link ID")),
     responses(
         (status = 204, description = "Share link revoked"),
-        (status = 403, description = "Not authorized to revoke share", body = ErrorBody),
+        (status = 403, description = "Skill access is switched off (`skill_access_denied`), or not authorized to revoke share", body = ErrorBody),
         (status = 404, description = "Share link not found", body = ErrorBody)
     )
 )]
 pub async fn v1_skill_share_revoke(
     State(state): State<Arc<AppState>>,
-    auth: AppAuth,
+    auth: SkillAuth,
     Path(share_id): Path<String>,
 ) -> Result<StatusCode, ApiError> {
     let now_unix = state.clock.now_unix();
@@ -1659,13 +1618,13 @@ pub async fn v1_skill_share_revoke(
     params(("id" = String, Path, description = "Skill package ID")),
     responses(
         (status = 204, description = "Skill deleted"),
-        (status = 403, description = "Not skill owner", body = ErrorBody),
+        (status = 403, description = "Skill access is switched off (`skill_access_denied`), or not skill owner", body = ErrorBody),
         (status = 404, description = "Skill not found", body = ErrorBody)
     )
 )]
 pub async fn v1_skill_delete(
     State(state): State<Arc<AppState>>,
-    auth: AppAuth,
+    auth: SkillAuth,
     Path(skill_id): Path<String>,
 ) -> Result<StatusCode, ApiError> {
     let now_unix = state.clock.now_unix();

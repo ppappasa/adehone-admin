@@ -2458,6 +2458,81 @@
         }
       }
     },
+    "/admin/api/users/{id}/skill-access": {
+      "post": {
+        "tags": [
+          "admin-users"
+        ],
+        "summary": "Switches a user's skill access on or off (ADR-0011). Switching it off needs a reason.",
+        "operationId": "admin_user_skill_access",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminSkillAccessRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Skill access updated"
+          },
+          "400": {
+            "description": "A reason of 1 to 500 characters is required to switch it off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden, own account, or privilege escalation blocked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "User not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict, user not active, or already in that state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/api/users/{id}/unlock": {
       "post": {
         "tags": [
@@ -2841,6 +2916,7 @@
           "adehone-sharing"
         ],
         "summary": "Downloads the encrypted content (`application/octet-stream`) of the latest revision.",
+        "description": "Downloads the artifact content in plaintext. The server decrypts it in memory and records the\ndownload in `audit_logs` before any byte is returned (ADR-0011).",
         "operationId": "v1_artifact_content",
         "parameters": [
           {
@@ -2866,97 +2942,25 @@
         ],
         "responses": {
           "200": {
-            "description": "Encrypted artifact ciphertext",
+            "description": "Artifact content plaintext",
             "headers": {
-              "X-Artifact-Blob-Sha256": {
+              "X-Artifact-Content-Type": {
                 "schema": {
                   "type": "string"
                 },
-                "description": "SHA-256 of the ciphertext"
+                "description": "`text/html` or `text/markdown`"
               },
               "X-Artifact-Revision": {
                 "schema": {
                   "type": "integer",
                   "format": "int64"
                 },
-                "description": "Revision of the returned ciphertext"
+                "description": "Revision of the returned content"
               }
             }
           },
           "401": {
             "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Artifact not found or expired",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Only the latest revision is stored; `details.currentRevision` holds it",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/adehone/artifacts/{id}/key": {
-      "post": {
-        "tags": [
-          "adehone-sharing"
-        ],
-        "summary": "Issues a device-bound RFC 9180 HPKE sealed content key for a revision and audit logs it.",
-        "operationId": "v1_artifact_key",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Artifact ID",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ArtifactKeyRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Sealed key and the `revision` it opens",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HpkeKeyDeliveryResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized or revoked user/device",
             "content": {
               "application/json": {
                 "schema": {
@@ -3443,7 +3447,7 @@
             }
           },
           "403": {
-            "description": "Target version blocked",
+            "description": "Skill access is switched off (`skill_access_denied`), or target version blocked",
             "content": {
               "application/json": {
                 "schema": {
@@ -3486,7 +3490,7 @@
             "description": "Share link revoked"
           },
           "403": {
-            "description": "Not authorized to revoke share",
+            "description": "Skill access is switched off (`skill_access_denied`), or not authorized to revoke share",
             "content": {
               "application/json": {
                 "schema": {
@@ -3568,6 +3572,16 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "Skill access is switched off (`skill_access_denied`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         }
       }
@@ -3621,7 +3635,7 @@
             }
           },
           "403": {
-            "description": "Not owner of target skillId",
+            "description": "Skill access is switched off (`skill_access_denied`), or not owner of target skillId",
             "content": {
               "application/json": {
                 "schema": {
@@ -3690,6 +3704,16 @@
           },
           "401": {
             "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Skill access is switched off (`skill_access_denied`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3781,6 +3805,16 @@
               }
             }
           },
+          "403": {
+            "description": "Skill access is switched off (`skill_access_denied`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "409": {
             "description": "Idempotency, state, or pending share request conflict",
             "content": {
@@ -3833,6 +3867,16 @@
               }
             }
           },
+          "403": {
+            "description": "Skill access is switched off (`skill_access_denied`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Skill not found",
             "content": {
@@ -3867,7 +3911,7 @@
             "description": "Skill deleted"
           },
           "403": {
-            "description": "Not skill owner",
+            "description": "Skill access is switched off (`skill_access_denied`), or not skill owner",
             "content": {
               "application/json": {
                 "schema": {
@@ -3939,7 +3983,7 @@
             }
           },
           "403": {
-            "description": "Not skill owner, or the pinned version is blocked or unapproved",
+            "description": "Skill access is switched off (`skill_access_denied`), or not skill owner, or the pinned version is blocked or unapproved",
             "content": {
               "application/json": {
                 "schema": {
@@ -3976,7 +4020,8 @@
         "tags": [
           "adehone-sharing"
         ],
-        "summary": "Downloads the encrypted skill archive ciphertext (`application/octet-stream`).",
+        "summary": "Downloads the skill archive in plaintext (`application/octet-stream`). The server decrypts it",
+        "description": "in memory and records the download in `audit_logs` before any byte is returned (ADR-0011).",
         "operationId": "v1_skill_version_content",
         "parameters": [
           {
@@ -4000,7 +4045,21 @@
         ],
         "responses": {
           "200": {
-            "description": "Encrypted skill archive ciphertext"
+            "description": "Skill archive plaintext",
+            "headers": {
+              "X-Skill-Archive-Sha256": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "SHA-256 of the archive, as in the manifest"
+              },
+              "X-Skill-Version-Id": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Version the archive belongs to"
+              }
+            }
           },
           "401": {
             "description": "Unauthorized",
@@ -4013,79 +4072,7 @@
             }
           },
           "403": {
-            "description": "Skill version is blocked, or the owner asked for an unapproved version",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Skill or version not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/adehone/skills/{id}/versions/{version_id}/key": {
-      "post": {
-        "tags": [
-          "adehone-sharing"
-        ],
-        "summary": "Issues a device-bound RFC 9180 HPKE sealed content key for an active skill version",
-        "description": "and records the key issuance in `audit_logs`.",
-        "operationId": "v1_skill_version_key",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Skill package ID",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "version_id",
-            "in": "path",
-            "description": "Skill version ID",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Device-bound HPKE sealed content key",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HpkeKeyDeliveryResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized or revoked user/device",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Skill version is blocked, or the owner asked for an unapproved version",
+            "description": "Skill access is switched off (`skill_access_denied`), the version is blocked, or the owner asked for an unapproved version",
             "content": {
               "application/json": {
                 "schema": {
@@ -4156,7 +4143,7 @@
             }
           },
           "403": {
-            "description": "Not skill owner",
+            "description": "Skill access is switched off (`skill_access_denied`), or not skill owner",
             "content": {
               "application/json": {
                 "schema": {
@@ -4398,6 +4385,28 @@
           },
           "termsVersion": {
             "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AdminSkillAccessRequest": {
+        "type": "object",
+        "description": "Switches a user's skill access on or off (ADR-0011).",
+        "required": [
+          "version",
+          "allowed"
+        ],
+        "properties": {
+          "allowed": {
+            "type": "boolean",
+            "description": "`false` switches skill access off and needs a reason of 1 to 500 characters."
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
           },
           "version": {
             "type": "integer",
@@ -4919,6 +4928,7 @@
           "mustChangePassword",
           "failedCount",
           "createdAt",
+          "skillAccess",
           "roles",
           "statusHistory",
           "devices",
@@ -4987,6 +4997,20 @@
               "$ref": "#/components/schemas/ApiAdminRole"
             }
           },
+          "skillAccess": {
+            "type": "boolean",
+            "description": "`false` while skill access is switched off."
+          },
+          "skillAccessChangedAt": {
+            "type": "string",
+            "description": "When skill access was switched off.",
+            "nullable": true
+          },
+          "skillAccessReason": {
+            "type": "string",
+            "description": "Why skill access was switched off. Administrators only; the user is not told.",
+            "nullable": true
+          },
           "status": {
             "$ref": "#/components/schemas/ApiUserStatus"
           },
@@ -5012,6 +5036,7 @@
           "status",
           "version",
           "locked",
+          "skillAccess",
           "roles",
           "createdAt"
         ],
@@ -5043,6 +5068,10 @@
             "items": {
               "$ref": "#/components/schemas/ApiAdminRole"
             }
+          },
+          "skillAccess": {
+            "type": "boolean",
+            "description": "`false` while skill access is switched off."
           },
           "status": {
             "$ref": "#/components/schemas/ApiUserStatus"
@@ -5466,17 +5495,6 @@
           },
           "title": {
             "type": "string",
-            "nullable": true
-          }
-        }
-      },
-      "ArtifactKeyRequest": {
-        "type": "object",
-        "properties": {
-          "revision": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Revision the client holds ciphertext for; the latest when omitted.",
             "nullable": true
           }
         }
@@ -5942,26 +5960,6 @@
           },
           "version": {
             "type": "string"
-          }
-        }
-      },
-      "HpkeKeyDeliveryResponse": {
-        "type": "object",
-        "required": [
-          "encappedKeyB64",
-          "ciphertextB64"
-        ],
-        "properties": {
-          "ciphertextB64": {
-            "type": "string"
-          },
-          "encappedKeyB64": {
-            "type": "string"
-          },
-          "revision": {
-            "type": "integer",
-            "format": "int64",
-            "nullable": true
           }
         }
       },
@@ -6618,7 +6616,8 @@
           "loginId",
           "name",
           "departmentId",
-          "status"
+          "status",
+          "skillAccess"
         ],
         "properties": {
           "approvedAt": {
@@ -6636,6 +6635,10 @@
           },
           "name": {
             "type": "string"
+          },
+          "skillAccess": {
+            "type": "boolean",
+            "description": "`false` while an administrator has switched the user's skill access off (ADR-0011)."
           },
           "status": {
             "$ref": "#/components/schemas/ApiUserStatus"
@@ -6679,7 +6682,8 @@
           "id",
           "loginId",
           "name",
-          "departmentId"
+          "departmentId",
+          "skillAccess"
         ],
         "properties": {
           "departmentId": {
@@ -6693,6 +6697,10 @@
           },
           "name": {
             "type": "string"
+          },
+          "skillAccess": {
+            "type": "boolean",
+            "description": "`false` while an administrator has switched the user's skill access off (ADR-0011)."
           }
         }
       }

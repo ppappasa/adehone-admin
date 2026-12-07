@@ -6,7 +6,6 @@ use adehone_contract_tests::skill_fixtures::{
 use adehone_contract_tests::{TestClient, TestResponse, TestServer};
 use adehone_skill_package::sha256_hex;
 use http::{Method, StatusCode};
-use serde_json::json;
 
 const ADMIN_PASSWORD: &str = "CorpRootKey!2026";
 const SCRIPT: &str = "#!/bin/sh\necho GOVERNED_SCRIPT_MARKER\n";
@@ -218,13 +217,6 @@ async fn test_skill_002_admin_version_block_is_enforced_on_app_api() {
     );
     assert_error(
         bob_client
-            .post_json(&format!("{app_base}/key"), &json!({}))
-            .await,
-        StatusCode::FORBIDDEN,
-        "version_blocked",
-    );
-    assert_error(
-        bob_client
             .get(&format!("/v1/adehone/skill-shares/{}", share.id))
             .await,
         StatusCode::FORBIDDEN,
@@ -258,7 +250,7 @@ async fn test_skill_002_admin_version_block_is_enforced_on_app_api() {
     assert_eq!(row.status, ApiSkillVersionStatus::Active);
     assert_eq!(row.block_reason, None);
     bob_client
-        .post_json(&format!("{app_base}/key"), &json!({}))
+        .get(&format!("{app_base}/content"))
         .await
         .assert_status(StatusCode::OK);
 
