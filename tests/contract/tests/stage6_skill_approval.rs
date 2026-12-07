@@ -7,10 +7,7 @@ use adehone_contract_tests::skill_fixtures::{
     approve_version, build_valid_bundle_archive, collect_blob_files, setup_admin_and_users,
 };
 use adehone_contract_tests::{TestClient, TestResponse, TestServer};
-use adehone_crypto::generate_device_hpke_keypair;
 use adehone_skill_package::sha256_hex;
-use base64::engine::general_purpose::STANDARD as B64;
-use base64::Engine;
 use http::{Method, StatusCode};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -33,7 +30,7 @@ struct World {
 
 async fn world() -> World {
     let server = TestServer::spawn().await;
-    let (admin, alice, _, bob, _) = setup_admin_and_users(&server).await;
+    let (admin, alice, bob) = setup_admin_and_users(&server).await;
     let alice = server.client().with_bearer(alice.session.access_token);
     let bob = server.client().with_bearer(bob.session.access_token);
     World {
@@ -227,7 +224,6 @@ async fn console_login(server: &TestServer, login_id: &str, password: &str) -> T
 }
 
 async fn app_login(server: &TestServer, login_id: &str, password: &str) -> TestClient {
-    let (_, public_key) = generate_device_hpke_keypair();
     let auth: AuthLoginResponse = expect(
         server
             .client()
@@ -240,7 +236,6 @@ async fn app_login(server: &TestServer, login_id: &str, password: &str) -> TestC
                         name: "Test Mac".into(),
                         os: "macOS 15".into(),
                         app_version: "1.0.0".into(),
-                        public_key: B64.encode(public_key),
                     },
                 },
             )

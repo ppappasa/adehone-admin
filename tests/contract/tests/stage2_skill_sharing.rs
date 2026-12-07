@@ -16,7 +16,7 @@ use serde_json::json;
 #[tokio::test]
 async fn test_skill_001_encrypted_publish_no_plaintext_and_idempotency() {
     let server = TestServer::spawn().await;
-    let (admin, alice, _alice_sk, bob, _bob_sk) = setup_admin_and_users(&server).await;
+    let (admin, alice, bob) = setup_admin_and_users(&server).await;
 
     let alice_client = server.client().with_bearer(&alice.session.access_token);
     let bob_client = server.client().with_bearer(&bob.session.access_token);
@@ -226,7 +226,7 @@ async fn test_skill_001_encrypted_publish_no_plaintext_and_idempotency() {
 #[tokio::test]
 async fn test_skill_002_plaintext_delivery_revocation_blocking_and_shares() {
     let server = TestServer::spawn().await;
-    let (admin, alice, _alice_sk, bob, _bob_sk) = setup_admin_and_users(&server).await;
+    let (admin, alice, bob) = setup_admin_and_users(&server).await;
 
     let alice_client = server.client().with_bearer(&alice.session.access_token);
     let bob_client = server.client().with_bearer(&bob.session.access_token);

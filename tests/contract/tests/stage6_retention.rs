@@ -4,9 +4,6 @@
 use adehone_api::dto::*;
 use adehone_api::error::ErrorBody;
 use adehone_contract_tests::{TestClient, TestResponse, TestServer};
-use adehone_crypto::generate_device_hpke_keypair;
-use base64::engine::general_purpose::STANDARD as B64;
-use base64::Engine;
 use http::StatusCode;
 use serde_json::{json, Value};
 
@@ -524,7 +521,6 @@ async fn test_ret_003_manual_history_deletion_guards_and_effects() {
         StatusCode::NO_CONTENT
     );
     assert_eq!(footprint(&server, &approved).await, (1, 0, 1));
-    let (_, public_key) = generate_device_hpke_keypair();
     let login = server
         .client()
         .post_json(
@@ -536,7 +532,6 @@ async fn test_ret_003_manual_history_deletion_guards_and_effects() {
                     name: "MacBook".into(),
                     os: "macOS 15".into(),
                     app_version: "1.0.0".into(),
-                    public_key: B64.encode(public_key),
                 },
             },
         )

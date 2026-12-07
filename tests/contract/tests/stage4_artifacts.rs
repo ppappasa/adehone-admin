@@ -99,7 +99,7 @@ async fn audit_logs(admin: &TestClient) -> Vec<AuditLogItemDto> {
 #[tokio::test]
 async fn test_art_001_plaintext_delivery_revision_binding_and_idempotency() {
     let server = TestServer::spawn().await;
-    let (admin, alice, _alice_sk, bob, _bob_sk) = setup_admin_and_users(&server).await;
+    let (admin, alice, bob) = setup_admin_and_users(&server).await;
     let alice_client = server.client().with_bearer(&alice.session.access_token);
     let bob_client = server.client().with_bearer(&bob.session.access_token);
 
@@ -267,7 +267,7 @@ async fn test_art_001_plaintext_delivery_revision_binding_and_idempotency() {
 #[tokio::test]
 async fn test_art_002_authorization_lifecycle_and_input_limits() {
     let server = TestServer::spawn().await;
-    let (admin, alice, _, bob, _) = setup_admin_and_users(&server).await;
+    let (admin, alice, bob) = setup_admin_and_users(&server).await;
     let alice_client = server.client().with_bearer(&alice.session.access_token);
     let bob_client = server.client().with_bearer(&bob.session.access_token);
     let artifact = create(&alice_client, V1).await;
@@ -459,7 +459,7 @@ async fn test_art_002_authorization_lifecycle_and_input_limits() {
 #[tokio::test]
 async fn test_art_003_listing_pagination() {
     let server = TestServer::spawn().await;
-    let (_, alice, _, _, _) = setup_admin_and_users(&server).await;
+    let (_, alice, _) = setup_admin_and_users(&server).await;
     let client = server.client().with_bearer(&alice.session.access_token);
 
     // Rows sharing timestamps exercise the `id` tie-breaker; the list never reads blobs.
@@ -508,7 +508,7 @@ async fn test_art_003_listing_pagination() {
 #[tokio::test]
 async fn test_art_004_user_deletion_transfers_or_disposes_artifacts() {
     let server = TestServer::spawn().await;
-    let (admin, alice, _, bob, _) = setup_admin_and_users(&server).await;
+    let (admin, alice, bob) = setup_admin_and_users(&server).await;
     let alice_client = server.client().with_bearer(&alice.session.access_token);
     let bob_client = server.client().with_bearer(&bob.session.access_token);
     let kept = create(&alice_client, V1).await;
@@ -577,10 +577,6 @@ async fn test_art_004_user_deletion_transfers_or_disposes_artifacts() {
 
 /// Lists artifacts as the bootstrapped administrator, who needs an app session for `/v1`.
 async fn admin_app_list(server: &TestServer) -> ArtifactListResponse {
-    use adehone_crypto::generate_device_hpke_keypair;
-    use base64::engine::general_purpose::STANDARD as B64;
-    use base64::Engine;
-    let (_, public_key) = generate_device_hpke_keypair();
     let login = server
         .client()
         .post_json(
@@ -592,7 +588,6 @@ async fn admin_app_list(server: &TestServer) -> ArtifactListResponse {
                     name: "Admin Mac".into(),
                     os: "macOS 15".into(),
                     app_version: "1.0.0".into(),
-                    public_key: B64.encode(&public_key),
                 },
             },
         )

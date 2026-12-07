@@ -142,7 +142,7 @@ async fn admin_login(server: &TestServer, login_id: &str, password: &str) -> Tes
 #[tokio::test]
 async fn test_skill_002_admin_version_block_is_enforced_on_app_api() {
     let server = TestServer::spawn().await;
-    let (admin, alice, _, bob, _) = setup_admin_and_users(&server).await;
+    let (admin, alice, bob) = setup_admin_and_users(&server).await;
     let alice_client = server.client().with_bearer(&alice.session.access_token);
     let bob_client = server.client().with_bearer(&bob.session.access_token);
 
@@ -287,7 +287,7 @@ async fn test_skill_002_admin_version_block_is_enforced_on_app_api() {
 #[tokio::test]
 async fn test_skill_003_audited_plaintext_inspection() {
     let server = TestServer::spawn().await;
-    let (admin, alice, _, _, _) = setup_admin_and_users(&server).await;
+    let (admin, alice, _) = setup_admin_and_users(&server).await;
     let alice_client = server.client().with_bearer(&alice.session.access_token);
     let published = publish(&admin, &alice_client, "corp.inspect", None).await;
 
@@ -366,7 +366,7 @@ async fn test_skill_003_audited_plaintext_inspection() {
 #[tokio::test]
 async fn test_skill_004_rbac_owner_share_and_delete_governance() {
     let server = TestServer::spawn().await;
-    let (admin, alice, _, bob, _) = setup_admin_and_users(&server).await;
+    let (admin, alice, bob) = setup_admin_and_users(&server).await;
     let alice_client = server.client().with_bearer(&alice.session.access_token);
     let bob_client = server.client().with_bearer(&bob.session.access_token);
     let published = publish(&admin, &alice_client, "corp.owned", None).await;
@@ -673,7 +673,7 @@ async fn test_skill_004_rbac_owner_share_and_delete_governance() {
 #[tokio::test]
 async fn test_skill_005_listing_pagination_and_user_disposal() {
     let server = TestServer::spawn().await;
-    let (admin, alice, _, _, _) = setup_admin_and_users(&server).await;
+    let (admin, alice, _) = setup_admin_and_users(&server).await;
     let alice_client = server.client().with_bearer(&alice.session.access_token);
     let published = publish(&admin, &alice_client, "corp.real-one", None).await;
     alice_client

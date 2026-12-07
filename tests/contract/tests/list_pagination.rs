@@ -6,9 +6,6 @@ use std::collections::HashSet;
 use adehone_api::dto::*;
 use adehone_api::error::ErrorBody;
 use adehone_contract_tests::{TestClient, TestServer};
-use adehone_crypto::generate_device_hpke_keypair;
-use base64::engine::general_purpose::STANDARD as B64;
-use base64::Engine;
 use http::StatusCode;
 use serde::de::DeserializeOwned;
 
@@ -180,7 +177,6 @@ async fn test_list_001_app_skill_catalog_serves_every_row_once() {
         )
         .await;
     assert_eq!(approved.status, StatusCode::OK);
-    let (_, public_key) = generate_device_hpke_keypair();
     let login = server
         .client()
         .post_json(
@@ -192,7 +188,6 @@ async fn test_list_001_app_skill_catalog_serves_every_row_once() {
                     name: "MacBook".into(),
                     os: "macOS 15".into(),
                     app_version: "1.0.0".into(),
-                    public_key: B64.encode(public_key),
                 },
             },
         )

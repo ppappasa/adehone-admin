@@ -26,7 +26,7 @@ fn all_files(dir: &Path) -> Vec<PathBuf> {
 #[tokio::test]
 async fn test_bak_001_backup_and_restore_rehearsal() {
     let server = TestServer::spawn().await;
-    let (admin, alice, _alice_sk, _bob, _) = setup_admin_and_users(&server).await;
+    let (admin, alice, _bob) = setup_admin_and_users(&server).await;
     let alice_client = server.client().with_bearer(&alice.session.access_token);
 
     let res: SkillUploadReserveResponse = alice_client
@@ -177,7 +177,7 @@ async fn test_bak_001_backup_and_restore_rehearsal() {
 #[tokio::test]
 async fn test_bak_002_corrupt_backup_is_rejected() {
     let server = TestServer::spawn().await;
-    let (_admin, alice, _sk, _bob, _) = setup_admin_and_users(&server).await;
+    let (_admin, alice, _bob) = setup_admin_and_users(&server).await;
     let alice_client = server.client().with_bearer(&alice.session.access_token);
     let res: SkillUploadReserveResponse = alice_client
         .post_json(
