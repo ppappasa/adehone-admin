@@ -110,6 +110,7 @@ describe("Console security and Stage 1 UX invariants", () => {
               status: "PENDING",
               version: 1,
               locked: false,
+              skillAccess: true,
               roles: [],
               createdAt: "2026-12-01T00:00:00Z",
             },

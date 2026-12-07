@@ -218,6 +218,20 @@ export class AdminApiClient {
     );
   }
 
+  /** Switches a user's skill access on or off. Switching it off needs a reason. */
+  async setSkillAccess(
+    userId: string,
+    version: number,
+    allowed: boolean,
+    reason?: string
+  ): Promise<void> {
+    await this.request<void>(
+      "POST",
+      `/admin/api/users/${encodeURIComponent(userId)}/skill-access`,
+      { version, allowed, ...(reason ? { reason } : {}) }
+    );
+  }
+
   async unlockUser(userId: string): Promise<void> {
     await this.request<void>("POST", `/admin/api/users/${encodeURIComponent(userId)}/unlock`, {});
   }

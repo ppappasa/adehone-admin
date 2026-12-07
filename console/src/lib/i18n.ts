@@ -477,6 +477,21 @@ export interface ConsoleMessages {
     unlockFailed: (loginId: string) => string;
     revoke: string;
     delete: string;
+    skillAccessLabel: string;
+    skillAccessAllowed: string;
+    skillAccessBlocked: string;
+    skillAccessReason: string;
+    skillAccessOff: string;
+    skillAccessOn: string;
+    skillAccessOffFailed: (loginId: string) => string;
+    skillAccessOnFailed: (loginId: string) => string;
+    skillAccessOffModalTitle: string;
+    skillAccessOffModalDesc: (loginId: string) => string;
+    skillAccessOffModalConfirm: string;
+    skillAccessOnModalTitle: string;
+    skillAccessOnModalDesc: (loginId: string) => string;
+    skillAccessOnModalConfirm: string;
+    skillAccessBadge: string;
     adminRolesHeading: string;
     revokeModalTitle: string;
     revokeModalDesc: (loginId: string) => string;
@@ -948,6 +963,22 @@ const KO_MESSAGES: ConsoleMessages = {
     unlockFailed: (loginId) => `${loginId} 계정의 잠금을 해제하지 못했습니다.`,
     revoke: "승인 철회",
     delete: "삭제",
+    skillAccessLabel: "스킬 사용",
+    skillAccessAllowed: "허용",
+    skillAccessBlocked: "차단됨",
+    skillAccessReason: "차단 사유",
+    skillAccessOff: "스킬 사용 차단",
+    skillAccessOn: "스킬 사용 허용",
+    skillAccessOffFailed: (loginId) => `${loginId} 계정의 스킬 사용을 차단하지 못했습니다.`,
+    skillAccessOnFailed: (loginId) => `${loginId} 계정의 스킬 사용을 허용하지 못했습니다.`,
+    skillAccessOffModalTitle: "스킬 사용 차단",
+    skillAccessOffModalDesc: (loginId) =>
+      `${loginId}의 스킬 검색, 내려받기, 게시를 차단합니다. 로그인과 아티팩트는 계속 쓸 수 있고, 이미 받은 파일은 회수되지 않습니다.`,
+    skillAccessOffModalConfirm: "차단 확정",
+    skillAccessOnModalTitle: "스킬 사용 허용",
+    skillAccessOnModalDesc: (loginId) => `${loginId}의 스킬 사용을 다시 허용합니다.`,
+    skillAccessOnModalConfirm: "허용 확정",
+    skillAccessBadge: "스킬 차단",
     adminRolesHeading: "관리자 역할",
     revokeModalTitle: "사용자 승인 철회",
     revokeModalDesc: (loginId) => `${loginId}의 모든 세션이 즉시 종료됩니다.`,
@@ -1430,6 +1461,22 @@ const EN_MESSAGES: ConsoleMessages = {
     unlockFailed: (loginId) => `Could not unlock ${loginId}.`,
     revoke: "Revoke",
     delete: "Delete",
+    skillAccessLabel: "Skill access",
+    skillAccessAllowed: "Allowed",
+    skillAccessBlocked: "Blocked",
+    skillAccessReason: "Reason",
+    skillAccessOff: "Block Skill Access",
+    skillAccessOn: "Allow Skill Access",
+    skillAccessOffFailed: (loginId) => `Could not block skill access for ${loginId}.`,
+    skillAccessOnFailed: (loginId) => `Could not allow skill access for ${loginId}.`,
+    skillAccessOffModalTitle: "Block Skill Access",
+    skillAccessOffModalDesc: (loginId) =>
+      `Blocks skill search, download and publishing for ${loginId}. Sign-in and artifacts keep working, and files already downloaded are not recalled.`,
+    skillAccessOffModalConfirm: "Confirm Block",
+    skillAccessOnModalTitle: "Allow Skill Access",
+    skillAccessOnModalDesc: (loginId) => `Allows ${loginId} to use skills again.`,
+    skillAccessOnModalConfirm: "Confirm Allow",
+    skillAccessBadge: "Skills blocked",
     adminRolesHeading: "Admin Roles",
     revokeModalTitle: "Revoke User Approval",
     revokeModalDesc: (loginId) => `All active sessions for ${loginId} will be terminated immediately.`,

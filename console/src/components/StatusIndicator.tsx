@@ -2,6 +2,7 @@ import {
   Ban,
   CheckCircle2,
   Clock,
+  Download,
   KeyRound,
   Lock,
   OctagonAlert,
@@ -196,6 +197,15 @@ export function ShareStateInline({
 
 export function AuditActionIcon({ action }: { action: string }) {
   const normalized = action.toLowerCase();
+  if (normalized.includes("download")) {
+    return (
+      <Download
+        className={`${ICON_CLASS} text-[var(--status-info)]`}
+        strokeWidth={2.1}
+        aria-hidden="true"
+      />
+    );
+  }
   if (normalized.includes("key") || normalized.includes("lease") || normalized.includes("password")) {
     return (
       <KeyRound

@@ -7,6 +7,7 @@ import {
   History,
   Link2,
   LogOut,
+  OctagonAlert,
   Package,
   PackageCheck,
   PanelLeftClose,
@@ -225,6 +226,7 @@ function Console({
   const [modalAction, setModalAction] = useState<
     | { kind: "reject"; user: AdminUserListItemDto }
     | { kind: "revoke"; user: AdminUserDetailResponse }
+    | { kind: "skillAccess"; user: AdminUserDetailResponse; allowed: boolean }
     | { kind: "delete"; user: AdminUserDetailResponse }
     | { kind: "roles"; user: AdminUserDetailResponse; nextRoles: ApiAdminRole[] }
     | null
@@ -545,6 +547,15 @@ function Console({
         await reload(loadPending);
       } else if (modalAction.kind === "revoke") {
         await api.revokeUser(modalAction.user.id, modalAction.user.version, payload.reason);
+        setModalAction(null);
+        await reload(() => refreshUser(modalAction.user.id));
+      } else if (modalAction.kind === "skillAccess") {
+        await api.setSkillAccess(
+          modalAction.user.id,
+          modalAction.user.version,
+          modalAction.allowed,
+          payload.reason
+        );
         setModalAction(null);
         await reload(() => refreshUser(modalAction.user.id));
       } else if (modalAction.kind === "delete") {
@@ -1356,6 +1367,15 @@ function Console({
                                   <span className="inline-flex items-center gap-1.5">
                                     <UserStatusIcon status={u.status} locked={u.locked} />
                                     <span>{u.loginId}</span>
+                                    {!u.skillAccess && (
+                                      <span
+                                        data-testid="skill-blocked-badge"
+                                        className="inline-flex items-center gap-1 rounded-full border border-[var(--status-danger)] bg-[var(--status-danger-soft)] px-1.5 py-px font-sans text-[10.5px] font-semibold text-[var(--status-danger)]"
+                                      >
+                                        <OctagonAlert className="h-3 w-3" strokeWidth={2.1} aria-hidden="true" />
+                                        {t.users.skillAccessBadge}
+                                      </span>
+                                    )}
                                   </span>
                                 </td>
                                 <td className="px-4 py-2.5 font-medium text-[var(--text-primary)]">
@@ -1418,6 +1438,25 @@ function Console({
                           <dd className="tabular-nums text-[var(--text-primary)]">
                             {countLabel(selectedUser.devices.length, "대", "devices", language)}
                           </dd>
+                          <dt className="text-[var(--text-muted)]">{t.users.skillAccessLabel}</dt>
+                          <dd data-testid="skill-access-state" className="text-[var(--text-primary)]">
+                            {selectedUser.skillAccess ? (
+                              t.users.skillAccessAllowed
+                            ) : (
+                              <span className="inline-flex items-center gap-1.5 font-medium text-[var(--status-danger)]">
+                                <OctagonAlert className="h-3.5 w-3.5" strokeWidth={2.1} aria-hidden="true" />
+                                {t.users.skillAccessBlocked}
+                              </span>
+                            )}
+                          </dd>
+                          {!selectedUser.skillAccess && selectedUser.skillAccessReason && (
+                            <>
+                              <dt className="text-[var(--text-muted)]">{t.users.skillAccessReason}</dt>
+                              <dd className="whitespace-pre-wrap text-[var(--text-secondary)]">
+                                {selectedUser.skillAccessReason}
+                              </dd>
+                            </>
+                          )}
                         </dl>
 
                         <div>
@@ -1491,6 +1530,22 @@ function Console({
                             >
                               {t.users.unlock}
                             </BusyButton>
+                          )}
+                          {selectedUser.status === "ACTIVE" && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setModalError(null);
+                                setModalAction({
+                                  kind: "skillAccess",
+                                  user: selectedUser,
+                                  allowed: !selectedUser.skillAccess,
+                                });
+                              }}
+                              className="w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
+                            >
+                              {selectedUser.skillAccess ? t.users.skillAccessOff : t.users.skillAccessOn}
+                            </button>
                           )}
                           <div className="flex gap-2 pt-1">
                             {selectedUser.status === "ACTIVE" && (
@@ -1873,18 +1928,26 @@ function Console({
               ? t.pending.rejectModalTitle
               : modalAction.kind === "revoke"
                 ? t.users.revokeModalTitle
-                : modalAction.kind === "delete"
-                  ? t.users.deleteModalTitle
-                  : t.users.rolesModalTitle
+                : modalAction.kind === "skillAccess"
+                  ? modalAction.allowed
+                    ? t.users.skillAccessOnModalTitle
+                    : t.users.skillAccessOffModalTitle
+                  : modalAction.kind === "delete"
+                    ? t.users.deleteModalTitle
+                    : t.users.rolesModalTitle
           }
           description={
             modalAction.kind === "reject"
               ? t.pending.rejectModalDesc(modalAction.user.loginId)
               : modalAction.kind === "revoke"
                 ? t.users.revokeModalDesc(modalAction.user.loginId)
-                : modalAction.kind === "delete"
-                  ? t.users.deleteModalDesc(modalAction.user.loginId)
-                  : t.users.rolesModalDesc(
+                : modalAction.kind === "skillAccess"
+                  ? modalAction.allowed
+                    ? t.users.skillAccessOnModalDesc(modalAction.user.loginId)
+                    : t.users.skillAccessOffModalDesc(modalAction.user.loginId)
+                  : modalAction.kind === "delete"
+                    ? t.users.deleteModalDesc(modalAction.user.loginId)
+                    : t.users.rolesModalDesc(
                       modalAction.user.loginId,
                       modalAction.nextRoles.map((r) => roleLabel(r, language)).join(", ") ||
                         t.common.none
@@ -1895,12 +1958,22 @@ function Console({
               ? t.pending.rejectModalConfirm
               : modalAction.kind === "revoke"
                 ? t.users.revokeModalConfirm
-                : modalAction.kind === "delete"
-                  ? t.users.deleteModalConfirm
-                  : t.users.rolesModalConfirm
+                : modalAction.kind === "skillAccess"
+                  ? modalAction.allowed
+                    ? t.users.skillAccessOnModalConfirm
+                    : t.users.skillAccessOffModalConfirm
+                  : modalAction.kind === "delete"
+                    ? t.users.deleteModalConfirm
+                    : t.users.rolesModalConfirm
           }
-          destructive={modalAction.kind !== "roles"}
-          requireReason={modalAction.kind !== "roles"}
+          destructive={
+            modalAction.kind !== "roles" &&
+            !(modalAction.kind === "skillAccess" && modalAction.allowed)
+          }
+          requireReason={
+            modalAction.kind !== "roles" &&
+            !(modalAction.kind === "skillAccess" && modalAction.allowed)
+          }
           requireReauth={modalAction.kind === "delete" || modalAction.kind === "roles"}
           submitting={submitting}
           errorMessage={modalError}
