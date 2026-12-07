@@ -1,0 +1,13 @@
+{
+  "name": "adehone-linked-client-sim",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "연계 버전 클라이언트 시뮬레이터: 가입·로그인 연동을 관리자 서버에 대해 시험하는 도구(외부 의존성 없음)",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "up": "node bin/sim.mjs up",
+    "scenarios": "node bin/sim.mjs scenarios",
+    "test": "node --test test/*.test.mjs"
+  }
+}

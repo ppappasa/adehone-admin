@@ -16,6 +16,7 @@
 | Console production build & CSP check | `npm --prefix console run build && npm --prefix console run check:csp` | Critical path or pre-release | None |
 | Shipped-binary E2E | `ADEHONE_REQUIRE_CONSOLE=1 cargo test -p adehone-api --test e2e` (build the console first; without `ADEHONE_REQUIRE_CONSOLE` the console assertions are replaced by a 404 check) | Packaging or CLI changes / pre-release | Built `console/dist` |
 | Package build | `packaging/build-package.sh` | Release | Node, Rust, network for `npm ci` |
+| Linked-client simulator (black-box over real HTTP) | `node tools/linked-client-sim/bin/sim.mjs scenarios && npm --prefix tools/linked-client-sim test` | Auth/session/lease changes, before handing the contract to the client team | Node 22+, `sqlite3` CLI, built `target/debug/adehone-admin` |
 
 ## 2. Test Asset Map
 
@@ -48,6 +49,7 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Stage 6: Console skill approval queue and skill history | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillReview.test.tsx` | required |
 | Deputy approvers: appointment, permissions, expiry, account protection (ADR-0009) | integration, contract | rule protection, specialized protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/delegate_approval.rs` | required |
 | Deputy approvers: console settings and deputy menus | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/Deputy.test.tsx` | required |
+| Linked-client simulator: client rules of `docs/client-integration-auth.md` (refresh single-flight, 401/403 procedure, lease gate) against a temp server over HTTP | E2E, unit | critical path, regression protection, specialized protection | Linked-client simulator | Node 22+, `sqlite3`, built `adehone-admin` binary | `tools/linked-client-sim/src/scenarios.mjs`, `tools/linked-client-sim/test/*.test.mjs` | required |
 | Stage 5: `install.sh`, systemd unit, `Dockerfile` | smoke | critical path | none automated | Linux host with systemd; Docker | `TODO: clean-host rehearsal` | missing |
 
 ## 3. Cross-Boundary Contract Evidence
@@ -959,6 +961,81 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test node: `One-click actions on a user`, `Confirmation dialog while submitting`
 - Command: `npm --prefix console test`
 - Evidence: Exit 0 — 75 passed across the console suite (2026-12-04)
+
+### TEST-SIM-001 — Linked-Client Acceptance Scenarios Over Real HTTP
+
+- State: covered
+- Purpose: critical path, rule protection
+- Source: `docs/client-integration-auth.md` §13 (items 1–10), §5.2, §6.1, §6.2; `docs/user-approval.md` §6, §8
+- Representative input: Signup, rejection, resubmission and approval through the admin API; lost signup and refresh responses; expired access tokens with 8 concurrent requests; temp-password reset; revoke and reinstate; server offline with a skewed client clock; eight forged or mismatched leases; logout and user switch; lockout; signup disabled
+- Observable expectation: Unapproved users never hold a token; one signup per `Idempotency-Key`; exactly one refresh call under concurrent expiry; a lost refresh response is resent with the same token and the session survives; a revoked account locks the client through both the protected-API path and `session/status`; offline use stops at lease expiry and at clock rollback; every forged lease is rejected for its specific reason and a tampered login response is cancelled
+- Level: E2E
+- Execution group: Linked-client simulator
+- Boundary: The shipped `adehone-admin` binary on a temp directory, driven over real HTTP by `LinkedClient`. The desktop gate (§13 item 11) and TLS are not covered. Token and lockout expiry are simulated by editing the temp database. A mutation check (single-flight, retry and replay removed from the client) made S05 and S06 fail
+- Test file: `tools/linked-client-sim/src/scenarios.mjs`
+- Test node: `S01`–`S14`
+- Command: `node tools/linked-client-sim/bin/sim.mjs scenarios`
+- Evidence: Exit 0 — S01–S14 passed (2026-12-07)
+
+### TEST-SIM-002 — Known Server Defects Stay Pinned Until Fixed
+
+- State: in progress
+- Purpose: regression protection
+- Source: `docs/client-integration-auth.md` §12 items 1, 2, 4
+- Representative input: Six concurrent refreshes with one refresh token; eight wrong current passwords through `auth/password` with a live session; resubmission with a nonexistent department
+- Observable expectation: Every `200` refresh response carries a usable token; the wrong-password series ends in `429 too_many_attempts`; resubmission answers `400 invalid_department`
+- Level: E2E
+- Execution group: Linked-client simulator
+- Boundary: Same as `TEST-SIM-001`. These three scenarios currently report "known defect" (K1: 11 of 18 `200` responses unusable; K2: no lockout after 8 attempts; K4: `500`) and do not fail the run unless `--strict-known` is passed. After the server fix they report "fixed" and the §12 row is removed
+- Test file: `tools/linked-client-sim/src/scenarios.mjs`
+- Test node: `K1`, `K2`, `K4`
+- Command: `node tools/linked-client-sim/bin/sim.mjs scenarios --only K1,K2,K4 --strict-known`
+- Evidence: Exit 1 — all three defects reproduced (2026-12-07). Becomes covered when the server fixes land
+
+### TEST-SIM-003 — Lease Verification and Secret Masking Units
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/client-integration-auth.md` §9; `docs/user-approval.md` §8
+- Representative input: The documented lease test vector; flipped signature byte; wrong `serverId`, `kid`, user, device; malformed base64; expiry; clock before the last server time; request bodies holding passwords and tokens
+- Observable expectation: The documented vector verifies under the documented key; each mismatch is rejected with its own reason; expiry can be skipped for online login; tokens, passwords and signatures never reach the trace
+- Level: unit
+- Execution group: Linked-client simulator
+- Boundary: Pure functions, no server
+- Test file: `tools/linked-client-sim/test/lease.test.mjs`, `tools/linked-client-sim/test/mask.test.mjs`
+- Test node: all (`node:test`)
+- Command: `npm --prefix tools/linked-client-sim test`
+- Evidence: Exit 0 — 6 passed (2026-12-07)
+
+### TEST-SIM-004 — Request Detail Text and Signup Password Generator Units
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: `docs/client-integration-auth.md` §5.2 (password rules), §2 (error shape)
+- Representative input: A signup exchange with headers and a body; a request without a body; a refused connection; a response lost after the server answered; an entry in the earlier format; 300 generated passwords for login IDs that collide with the prefix (`sim-`, `demo`, `lab-x`), a long minimum length and a short maximum length
+- Observable expectation: The detail view splits one log entry into a request (line, headers, body) and a response (status, headers, body) without mixing them; every header name and JSON key is English; a lost response is marked as never received by the client; every generated password satisfies the server's length range and never contains the login ID
+- Level: unit
+- Execution group: Linked-client simulator
+- Boundary: Pure functions shared with the browser page, no server. The screen itself was checked in headless Chrome against a temp server: weak password rejected with `400` in manual mode, auto-filled password accepted, the same visible password prefilled on the login tab, and login `200` after approval
+- Test file: `tools/linked-client-sim/test/format.test.mjs`, `tools/linked-client-sim/test/password.test.mjs`
+- Test node: all (`node:test`)
+- Command: `npm --prefix tools/linked-client-sim test`
+- Evidence: Exit 0 — 14 passed across the simulator suite (2026-12-07)
+
+### TEST-SIM-005 — Test Board Instance Control Units
+
+- State: covered
+- Purpose: specialized protection
+- Source: `tools/linked-client-sim/README.md`; `.claude/commands/test-board.md`
+- Representative input: No run record and nothing listening; a record whose process already exited; a record whose pid now belongs to an unrelated process; no record but a server answering on the port; command lines of `sim.mjs up`, `sim.mjs scenarios`, an editor and a sleeper
+- Observable expectation: `stop` ends only a process whose command line is `sim.mjs up`; a reused pid is never signalled and only the stale record is removed; an unrecorded server on the port is reported with a `lsof` hint and left running; stopping twice is harmless
+- Level: unit
+- Execution group: Linked-client simulator
+- Boundary: Real child processes and a real HTTP listener on loopback, records in a temp directory. The real CLI was also run end to end on spare ports: `up`, `status`, `stop` (admin server stopped with it), and `stop` against a server started before the record existed (left running). The slash command file itself was not run through Claude Code
+- Test file: `tools/linked-client-sim/test/instance.test.mjs`
+- Test node: all (`node:test`)
+- Command: `npm --prefix tools/linked-client-sim test`
+- Evidence: Exit 0 — 19 passed across the simulator suite (2026-12-07)
 
 ## 5. Manual Verification Exits
 

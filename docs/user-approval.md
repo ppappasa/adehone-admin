@@ -1,6 +1,6 @@
 # 사용자 가입·승인 아키텍처
 
-전체 구조는 [architecture.md](architecture.md), 스킬·아티팩트 공유는 [content-sharing.md](content-sharing.md)를 본다.
+전체 구조는 [architecture.md](architecture.md), 스킬·아티팩트 공유는 [content-sharing.md](content-sharing.md)를 본다. 연계 버전을 개발할 때의 가입·로그인 연동 규격(현재 서버 동작 기준)은 [client-integration-auth.md](client-integration-auth.md)를 본다.
 
 대상은 **추후 개발할 adehone 서버 연계 버전**(이하 "연계 버전")이다. 현재의 로컬 버전은 로그인과 서버 연계가 없으며 이 문서와 무관하다.
 

@@ -25,3 +25,6 @@ Thumbs.db
 ._*
 .env
 .env.local
+
+# Linked-client simulator scratch data (temp admin server, contains a throwaway admin password)
+/tools/linked-client-sim/.sim-data/
