@@ -719,7 +719,6 @@ pub async fn v1_artifact_content(
             None,
             "SUCCESS",
             Some(&json!({
-                "deviceId": auth.device_id,
                 "revision": row.revision,
                 "bytes": content.len(),
             })),

@@ -129,9 +129,13 @@ pub fn build_valid_bundle_archive(
     enc.finish().unwrap()
 }
 
-pub async fn setup_admin_and_users(
-    server: &TestServer,
-) -> (TestClient, AuthLoginResponse, AuthLoginResponse) {
+/// An approved user who has logged in: the app session and the user ID read back from `/me`.
+pub struct ActiveUser {
+    pub session: SessionDto,
+    pub id: String,
+}
+
+pub async fn setup_admin_and_users(server: &TestServer) -> (TestClient, ActiveUser, ActiveUser) {
     server
         .bootstrap_admin(
             "sysadmin",
@@ -212,16 +216,20 @@ pub async fn setup_admin_and_users(
                     &LoginRequest {
                         login_id: login_id.into(),
                         password: pw.into(),
-                        device: DeviceRegistrationDto {
-                            name: format!("{name} Mac"),
-                            os: "macOS 15".into(),
-                            app_version: "1.0.0".into(),
-                        },
                     },
                 )
                 .await
                 .json();
-            auth
+            let me: UserMeResponse = server
+                .client()
+                .with_bearer(auth.session.access_token.clone())
+                .get("/v1/adehone/me")
+                .await
+                .json();
+            ActiveUser {
+                session: auth.session,
+                id: me.id,
+            }
         }
     };
 

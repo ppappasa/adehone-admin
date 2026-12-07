@@ -1,9 +1,8 @@
 //! Cryptographic primitives for `adehone-admin`.
 //!
-//! Covers `docs/content-sharing.md` §4 & `docs/user-approval.md` §7, §11:
+//! Covers `docs/content-sharing.md` §4 & `docs/user-approval.md` §11:
 //! - AES-256-GCM content encryption with target-bound AAD
 //! - Master key (KEK) key wrapping with `kid` rotation support
-//! - Ed25519 offline lease signing & verification
 //! - Argon2id password hashing + constant-time timing mitigation
 //! - SHA-256 token hashing and HMAC-SHA256 login ID reservation
 
@@ -15,7 +14,6 @@ use argon2::password_hash::SaltString;
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use base64::engine::general_purpose::{STANDARD as B64, URL_SAFE_NO_PAD as B64URL};
 use base64::Engine;
-use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use hmac::{Hmac, Mac};
 use rand::rngs::OsRng;
 use rand::RngCore;
@@ -39,8 +37,6 @@ pub enum CryptoError {
     UnknownKeyId(String),
     #[error("invalid key material: {0}")]
     InvalidKeyMaterial(String),
-    #[error("invalid lease signature or encoding")]
-    InvalidLease,
     #[error("password hashing failed: {0}")]
     PasswordHashFailed(String),
 }
@@ -214,62 +210,6 @@ impl MasterKeyRing {
     }
 }
 
-/// Ed25519-signed offline lease document (`docs/user-approval.md` §7).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LeasePayload {
-    pub v: u32,
-    pub kid: String,
-    pub user_id: String,
-    pub device_id: String,
-    pub server_id: String,
-    pub issued_at: i64,
-    pub expires_at: i64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SignedLease {
-    pub payload_b64: String,
-    pub signature_b64: String,
-}
-
-pub fn generate_lease_signing_key() -> SigningKey {
-    SigningKey::generate(&mut OsRng)
-}
-
-pub fn sign_lease(
-    signing_key: &SigningKey,
-    payload: &LeasePayload,
-) -> Result<SignedLease, CryptoError> {
-    let raw = serde_json::to_vec(payload).map_err(|_| CryptoError::InvalidLease)?;
-    let sig = signing_key.sign(&raw);
-    Ok(SignedLease {
-        payload_b64: B64.encode(&raw),
-        signature_b64: B64.encode(sig.to_bytes()),
-    })
-}
-
-pub fn verify_lease(
-    verifying_key: &VerifyingKey,
-    lease: &SignedLease,
-) -> Result<LeasePayload, CryptoError> {
-    let raw = B64
-        .decode(&lease.payload_b64)
-        .map_err(|_| CryptoError::InvalidLease)?;
-    let sig_bytes = B64
-        .decode(&lease.signature_b64)
-        .map_err(|_| CryptoError::InvalidLease)?;
-    let sig_arr: [u8; 64] = sig_bytes
-        .try_into()
-        .map_err(|_| CryptoError::InvalidLease)?;
-    let sig = Signature::from_bytes(&sig_arr);
-    verifying_key
-        .verify(&raw, &sig)
-        .map_err(|_| CryptoError::InvalidLease)?;
-    serde_json::from_slice(&raw).map_err(|_| CryptoError::InvalidLease)
-}
-
 /// Hashes a password with Argon2id and a fresh random salt (PHC string format).
 pub fn hash_password(password: &str) -> Result<String, CryptoError> {
     let salt = SaltString::generate(&mut OsRng);
@@ -373,26 +313,6 @@ mod tests {
         assert!(rotated_ring
             .unwrap_content_key(&wrapped, &wrong_aad)
             .is_err());
-    }
-
-    #[test]
-    fn ed25519_lease_sign_and_verify() {
-        let sk = generate_lease_signing_key();
-        let vk = sk.verifying_key();
-        let payload = LeasePayload {
-            v: 1,
-            kid: "lk-1".into(),
-            user_id: "usr_1".into(),
-            device_id: "dev_1".into(),
-            server_id: "srv_1".into(),
-            issued_at: 1_796_000_000,
-            expires_at: 1_796_086_400,
-        };
-        let signed = sign_lease(&sk, &payload).unwrap();
-        assert_eq!(verify_lease(&vk, &signed).unwrap(), payload);
-
-        let other_vk = generate_lease_signing_key().verifying_key();
-        assert!(verify_lease(&other_vk, &signed).is_err());
     }
 
     #[test]

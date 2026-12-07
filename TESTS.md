@@ -16,7 +16,7 @@
 | Console production build & CSP check | `npm --prefix console run build && npm --prefix console run check:csp` | Critical path or pre-release | None |
 | Shipped-binary E2E | `ADEHONE_REQUIRE_CONSOLE=1 cargo test -p adehone-api --test e2e` (build the console first; without `ADEHONE_REQUIRE_CONSOLE` the console assertions are replaced by a 404 check) | Packaging or CLI changes / pre-release | Built `console/dist` |
 | Package build | `packaging/build-package.sh` | Release | Node, Rust, network for `npm ci` |
-| Linked-client simulator (black-box over real HTTP) | `node tools/linked-client-sim/bin/sim.mjs scenarios && npm --prefix tools/linked-client-sim test` | Auth/session/lease changes, before handing the contract to the client team | Node 22+, `sqlite3` CLI, built `target/debug/adehone-admin` |
+| Linked-client simulator (black-box over real HTTP) | `node tools/linked-client-sim/bin/sim.mjs scenarios && npm --prefix tools/linked-client-sim test` | Auth/session changes, before handing the contract to the client team | Node 22+, `sqlite3` CLI, built `target/debug/adehone-admin` |
 
 ## 2. Test Asset Map
 
@@ -29,7 +29,7 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Stage 0: OpenAPI spec & test client harness | contract | critical path | Contract validation, Provider contract tests | None | `tests/contract/tests/contract_suite.rs` | required |
 | Stage 0: `storage` SQLite WAL & `LocalFsBlobStore` | integration | rule protection | Default server tests | SQLite + tempdir | `server/crates/storage/src/lib.rs` | required |
 | Stage 0–1: `domain` state machine & RBAC guards | unit | rule protection | Default server tests | None | `server/crates/domain/src/lib.rs` | required |
-| Stage 1: Auth, session rotation, lease, admin cookie/CSRF HTTP API | integration, contract | rule protection, critical path | Provider contract tests | SQLite tempdir | `tests/contract/tests/stage1_user_approval.rs` | required |
+| Stage 1: Auth, session rotation, admin cookie/CSRF HTTP API | integration, contract | rule protection, critical path | Provider contract tests | SQLite tempdir | `tests/contract/tests/stage1_user_approval.rs` | required |
 | Stage 0–1: Admin console (login, approvals, users, depts, settings, audit, XSS/CSRF/CSP) | unit, smoke | critical path, specialized protection | Consumer contract tests, Console production build & CSP check | None | `console/src/App.test.tsx`, `console/scripts/check-csp.mjs` | required |
 | Stage 2: `crypto` AES-GCM, KEK wrap, Ed25519, Argon2id | unit | rule protection, specialized protection | Default server tests | None | `server/crates/crypto/src/lib.rs` | required |
 | Stage 2: Skill upload, encrypted storage, plaintext delivery, share links | integration, contract | critical path, rule protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage2_skill_sharing.rs` | required |
@@ -51,7 +51,7 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Stage 6: Console skill approval queue and skill history | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillReview.test.tsx` | required |
 | Deputy approvers: appointment, permissions, expiry, account protection (ADR-0009) | integration, contract | rule protection, specialized protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/delegate_approval.rs` | required |
 | Deputy approvers: console settings and deputy menus | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/Deputy.test.tsx` | required |
-| Linked-client simulator: client rules of `docs/client-integration-auth.md` (refresh single-flight, 401/403 procedure, lease gate) against a temp server over HTTP | E2E, unit | critical path, regression protection, specialized protection | Linked-client simulator | Node 22+, `sqlite3`, built `adehone-admin` binary | `tools/linked-client-sim/src/scenarios.mjs`, `tools/linked-client-sim/test/*.test.mjs` | required |
+| Linked-client simulator: client rules of `docs/client-integration-auth.md` (refresh single-flight, 401/403 procedure) against a temp server over HTTP | E2E, unit | critical path, regression protection, specialized protection | Linked-client simulator | Node 22+, `sqlite3`, built `adehone-admin` binary | `tools/linked-client-sim/src/scenarios.mjs`, `tools/linked-client-sim/test/*.test.mjs` | required |
 | Stage 5: `install.sh`, systemd unit, `Dockerfile` | smoke | critical path | none automated | Linux host with systemd; Docker | `TODO: clean-host rehearsal` | missing |
 
 ## 3. Cross-Boundary Contract Evidence
@@ -113,11 +113,11 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - State: covered
 - Purpose: rule protection, critical path
 - Source: `docs/user-approval.md` §12 #1, §6
-- Representative input: Login attempts for `PENDING`, `REJECTED`, `REVOKED`, `DELETED`, and non-existent accounts with both correct and wrong passwords; signup `Idempotency-Key` replay/409 conflict; reject->resubmit->approve->Ed25519 lease & device reuse
-- Observable expectation: Wrong password / `DELETED` / non-existent always return `401 invalid_credentials`; correct password on `PENDING`/`REJECTED`/`REVOKED` returns `403 account_*` with no session or lease issued; approved user receives valid Ed25519 lease and reuses `deviceId`
+- Representative input: Login attempts for `PENDING`, `REJECTED`, `REVOKED`, `DELETED`, and non-existent accounts with both correct and wrong passwords; signup `Idempotency-Key` replay/409 conflict; reject->resubmit->approve->login
+- Observable expectation: Wrong password / `DELETED` / non-existent always return `401 invalid_credentials`; correct password on `PENDING`/`REJECTED`/`REVOKED` returns `403 account_*` with no session issued; approved user receives a session
 - Level: integration, contract
 - Execution group: Provider contract tests
-- Boundary: Real auth handler, Argon2id verifier, Ed25519 lease verifier, SQLite DB
+- Boundary: Real auth handler, Argon2id verifier, SQLite DB
 - Test file: `tests/contract/tests/stage1_user_approval.rs`
 - Test node: `test_auth_001_unapproved_accounts_never_receive_tokens`
 - Command: `cargo test -p adehone-contract-tests --test stage1_user_approval`
@@ -219,7 +219,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: rule protection
 - Source: `docs/user-approval.md` §6, §9
 - Representative input: 5 failed logins trigger lockout without breaking active session; admin resets user password; audit logs checked for secret absence; user logs in with expired temp password (>24h) vs valid temp password; uses `changeToken` on `/v1/adehone/me` vs `POST /v1/adehone/auth/password`
-- Observable expectation: Expired temp password fails (`401`); valid temp password returns `403 password_change_required` with `details.changeToken`; `changeToken` rejected on other routes and accepted once on `auth/password` returning `{session, user, deviceId, lease}`
+- Observable expectation: Expired temp password fails (`401`); valid temp password returns `403 password_change_required` with `details.changeToken`; `changeToken` rejected on other routes and accepted once on `auth/password` returning `{session}`
 - Level: integration, contract
 - Execution group: Provider contract tests
 - Boundary: Real auth/password handlers with `ManualClock` on SQLite
@@ -228,19 +228,19 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `cargo test -p adehone-contract-tests --test stage1_user_approval`
 - Evidence: Exit 0 — passed (2026-12-01)
 
-### TEST-AUTH-009 — Device Identity Is User, Name and OS
+### TEST-AUTH-009 — Login and Status Responses Are Minimal
 
 - State: covered
 - Purpose: rule protection, regression protection
-- Source: `docs/adr/0012-device-identity-without-public-key.md`, `docs/user-approval.md` §6
-- Representative input: A user logs in with the same name and os, another name, another os, after the administrator revoked the device, and with a blank, empty or 101-character name or os
-- Observable expectation: Same name and os reuses the `deviceId`; another name or os, or a revoked device, gets a new one; bad values return `400 validation_error`
+- Source: `docs/adr/0013-remove-offline-lease-and-device.md`, `docs/user-approval.md` §6
+- Representative input: A login that still sends an old `device` object; `session/status` with and without a body; `GET /me`
+- Observable expectation: The login response holds only `session`; the status response holds only `status` and `nextCheckSeconds`; `/me` still reports `skillAccess`
 - Level: integration, contract
 - Execution group: Provider contract tests
-- Boundary: Real auth handler and `DELETE /admin/api/users/{id}/devices/{deviceId}` on SQLite
-- Test file: `tests/contract/tests/device_identity.rs`
-- Test node: `test_auth_009_device_identity_is_user_name_os`
-- Command: `cargo test -p adehone-contract-tests --test device_identity`
+- Boundary: Real auth handlers on SQLite
+- Test file: `tests/contract/tests/login_response.rs`
+- Test node: `test_auth_009_login_and_status_responses_are_minimal`
+- Command: `cargo test -p adehone-contract-tests --test login_response`
 - Evidence: Exit 0 — passed (2026-12-07)
 
 ### TEST-CRYPTO-001 — Envelope Encryption, AAD Binding & Key Wrapping
@@ -248,13 +248,13 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - State: covered
 - Purpose: rule protection, specialized protection
 - Source: `docs/content-sharing.md` §4
-- Representative input: Encrypt content with AES-256-GCM + target AAD, wrap content key under master key (`kid`), rotate master key ring, sign/verify Ed25519 lease, hash/verify Argon2id password; attempt decryption with tampered ciphertext, or swapped target ID/version AAD
+- Representative input: Encrypt content with AES-256-GCM + target AAD, wrap content key under master key (`kid`), rotate master key ring, hash/verify Argon2id password; attempt decryption with tampered ciphertext, or swapped target ID/version AAD
 - Observable expectation: Valid roundtrip recovers exact plaintext; any tamper, AAD swap, or wrong key fails authentication; `kid` rotation unwraps keys under previous master key
 - Level: unit
 - Execution group: Default server tests
 - Boundary: Real `server/crates/crypto` implementation
 - Test file: `server/crates/crypto/src/lib.rs`
-- Test node: `tests::envelope_encryption_aad_binding_and_key_wrapping`, `tests::ed25519_lease_sign_and_verify`, `tests::argon2id_and_hmac_work`
+- Test node: `tests::envelope_encryption_aad_binding_and_key_wrapping`, `tests::argon2id_and_hmac_work`
 - Command: `cargo test -p adehone-crypto`
 - Evidence: Exit 0 — 3 passed, 0 failed (2026-12-01)
 
@@ -279,7 +279,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: rule protection, critical path
 - Source: `docs/architecture.md` §9 Stage 2–3, `docs/content-sharing.md` §3–§4
 - Representative input: Approve the published version; download as `ACTIVE` User B and assert byte-for-byte parity with the published archive, the `X-Skill-Archive-Sha256` and `no-store` headers, and that `POST .../key` is gone (`404`); verify `audit_logs` records `skill.publish` and `skill.download` (downloader, no content) and no `skill.key_issue`; block version through the admin API (`403`), unblock, stale `version`, repeated block, revoke User B (`401`), test authenticated share link creation/resolve/revoke and unauthenticated `401` denial, delete skill
-- Observable expectation: Delivery succeeds only for `ACTIVE` user + non-revoked device + non-blocked version and writes `audit_logs`; blocked version and revoked user/link are denied immediately; block/unblock require the current `version` (block also a reason) and are audited
+- Observable expectation: Delivery succeeds only for `ACTIVE` user + non-blocked version and writes `audit_logs`; blocked version and revoked user/link are denied immediately; block/unblock require the current `version` (block also a reason) and are audited
 - Level: integration, contract
 - Execution group: Provider contract tests
 - Boundary: Real skill/share handlers on SQLite + blob tempdir
@@ -355,7 +355,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: critical path, regression protection
 - Source: `docs/architecture.md` §7 (server key storage), `docs/adr/0005-persistent-server-keys.md`
 - Representative input: Publish a skill, delete a user, restart the server over the same database, blobs, and key file
-- Observable expectation: Same `serverId` and lease public key; the restarted server decrypts the old ciphertext and delivers the archive; admin plaintext view works; new lease verifies with the previously shipped key; deleted login ID is still `409`
+- Observable expectation: Same `serverId`; the restarted server decrypts the old ciphertext and delivers the archive; admin plaintext view works; deleted login ID is still `409`
 - Level: integration, contract
 - Execution group: Provider contract tests
 - Boundary: Real HTTP server restarted with only persisted files
@@ -384,8 +384,8 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - State: covered
 - Purpose: regression protection, critical path
 - Source: `docs/architecture.md` §7 (server key storage), `docs/adr/0005-persistent-server-keys.md`
-- Representative input: Run the built binary before `init`, with a mistyped subcommand, with `init` twice, `show-lease-public-key`, and after deleting the key file
-- Observable expectation: Refuses to serve with an actionable message and creates no key file; secrets are never printed; public key output matches `init`
+- Representative input: Run the built binary before `init`, with a mistyped subcommand, with `init` twice, and after deleting the key file
+- Observable expectation: Refuses to serve with an actionable message and creates no key file; secrets are never printed
 - Level: E2E
 - Execution group: Default server tests
 - Boundary: Spawned `adehone-admin` process
@@ -505,7 +505,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: critical path, rule protection
 - Source: `docs/architecture.md` §5 (키 파일 백업), §9 Stage 5; `docs/adr/0005-persistent-server-keys.md`
 - Representative input: Live installation with an encrypted skill and an unreferenced ciphertext file; `create_backup`; restore with a missing key file, another installation's key file, and a non-empty blob directory; then restore onto a fresh location with the key file copied in
-- Observable expectation: Backup lists only referenced ciphertext and contains neither the master key secret nor the plaintext archive; each failed restore leaves no database or blob and leaves existing files untouched; the restored server has the same `serverId` and lease public key, is ready, signs the administrator in, accepts the existing device token, and the same HPKE-delivered key decrypts the stored ciphertext to the original archive
+- Observable expectation: Backup lists only referenced ciphertext and contains neither the master key secret nor the plaintext archive; each failed restore leaves no database or blob and leaves existing files untouched; the restored server has the same `serverId`, is ready, signs the administrator in, accepts the existing session token, and the stored ciphertext decrypts the stored ciphertext to the original archive
 - Level: integration, contract
 - Execution group: Provider contract tests
 - Boundary: In-process server over SQLite and blob tempdirs; real `adehone-crypto` on the client side
@@ -580,7 +580,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: specialized protection, rule protection
 - Source: `docs/user-approval.md` §9
 - Representative input: Timeline read by an Auditor; SkillAdmin; unknown target and type; permanent deletion of the target
-- Observable expectation: Steps in order; the serialized response carries no signup purpose, contact, device, or session fields; deleted accounts expose no login ID, name, or department, including where they were the actor
+- Observable expectation: Steps in order; the serialized response carries no signup purpose, contact, or session fields; deleted accounts expose no login ID, name, or department, including where they were the actor
 - Level: integration, contract
 - Execution group: Provider contract tests
 - Boundary: Real handlers over HTTP, exact serialized key set
@@ -684,7 +684,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - State: covered
 - Purpose: rule protection, specialized protection
 - Source: `docs/design-console.md` §7, §8
-- Representative input: Switches; typed, composing and unfinished numbers; window switch; empty, zero, oversized and fractional periods; empty lease; shorter and longer periods, cancel and confirm; terms edited across two fields; quick successive changes; delayed and refused responses; deletion as UserAdmin and SystemAdmin; pending and own targets
+- Representative input: Switches; typed, composing and unfinished numbers; window switch; empty, zero, oversized and fractional periods; shorter and longer periods, cancel and confirm; terms edited across two fields; quick successive changes; delayed and refused responses; deletion as UserAdmin and SystemAdmin; pending and own targets
 - Observable expectation: There is no save button; a change is applied only once finished; invalid input is not sent and is restored; widening deletion asks for confirmation; terms are sent together; changes are serialized on the returned version and dropped after a refusal, whose notice counts the unsent ones; success is not announced; deletion needs reason and password; no completion copy before the server confirms
 - Level: unit
 - Execution group: Consumer contract tests
@@ -829,19 +829,19 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `cargo test -p adehone-contract-tests --test stage6_skill_approval`
 - Evidence: Exit 0 — passed (2026-12-03)
 
-### TEST-MIG-003 — Upgrade Keeps Existing Devices
+### TEST-MIG-003 — Upgrade Keeps Sessions and Drops Devices
 
 - State: covered
 - Purpose: regression protection
-- Source: `docs/adr/0012-device-identity-without-public-key.md`, migration `0008_device_identity.sql`
-- Representative input: A database at migration 0007 holding a device with a public key, opened by the current server
-- Observable expectation: The device row is unchanged; a device row with an empty key is accepted
+- Source: `docs/adr/0013-remove-offline-lease-and-device.md`, migration `0009_remove_lease_and_device.sql`
+- Representative input: A database at migration 0008 holding a device and an app session, opened by the current server
+- Observable expectation: The session row survives with its tokens; the `devices` and `lease_keys` tables are gone
 - Level: integration
 - Execution group: Default server tests
 - Boundary: Real migrations on a file SQLite database
-- Test file: `server/crates/storage/tests/upgrade_device_identity.rs`
-- Test node: `test_mig_003_upgrade_keeps_existing_devices`
-- Command: `cargo test -p adehone-storage --test upgrade_device_identity`
+- Test file: `server/crates/storage/tests/upgrade_remove_device.rs`
+- Test node: `test_mig_003_upgrade_keeps_sessions_and_drops_devices`
+- Command: `cargo test -p adehone-storage --test upgrade_remove_device`
 - Evidence: Exit 0 — passed (2026-12-07)
 
 ### TEST-UI-006 — Console Skill Approval and Skill History
@@ -939,7 +939,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - State: covered
 - Purpose: specialized protection, regression protection
 - Source: `docs/user-approval.md` §9 "대리 승인", ADR-0009 (criteria 5, 6), `docs/user-approval.md` §9 관리자 권한
-- Representative input: A user administrator changing a deputy and a system administrator by every user route, including single session and device revocation; revocation, reinstatement and deletion of the deputy
+- Representative input: A user administrator changing a deputy and a system administrator by every user route, including single session revocation; revocation, reinstatement and deletion of the deputy
 - Observable expectation: All changes are `privilege_escalation_forbidden`; appointments end with revocation or deletion and do not return
 - Level: integration, contract
 - Execution group: Provider contract tests
@@ -998,22 +998,22 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 
 - State: covered
 - Purpose: critical path, rule protection
-- Source: `docs/client-integration-auth.md` §13 (items 1–10), §5.2, §6.1, §6.2; `docs/user-approval.md` §6, §8
-- Representative input: Skill access switched off and on through the admin API while the client keeps its session; signup, rejection, resubmission and approval through the admin API; lost signup and refresh responses; expired access tokens with 8 concurrent requests; temp-password reset; revoke and reinstate; server offline with a skewed client clock; eight forged or mismatched leases; logout and user switch; lockout; signup disabled
-- Observable expectation: Unapproved users never hold a token; one signup per `Idempotency-Key`; exactly one refresh call under concurrent expiry; a lost refresh response is resent with the same token and the session survives; a revoked account locks the client through both the protected-API path and `session/status`; offline use stops at lease expiry and at clock rollback; every forged lease is rejected for its specific reason and a tampered login response is cancelled
+- Source: `docs/client-integration-auth.md` §11 (items 1–8), §5.2, §6.1, §6.2; `docs/user-approval.md` §6, §8
+- Representative input: Skill access switched off and on through the admin API while the client keeps its session; signup, rejection, resubmission and approval through the admin API; lost signup and refresh responses; expired access tokens with 8 concurrent requests; temp-password reset; revoke and reinstate; logout and user switch; lockout; signup disabled
+- Observable expectation: Unapproved users never hold a token; one signup per `Idempotency-Key`; exactly one refresh call under concurrent expiry; a lost refresh response is resent with the same token and the session survives; a revoked account locks the client through both the protected-API path and `session/status`
 - Level: E2E
 - Execution group: Linked-client simulator
-- Boundary: The shipped `adehone-admin` binary on a temp directory, driven over real HTTP by `LinkedClient`. The desktop gate (§13 item 11) and TLS are not covered. Token and lockout expiry are simulated by editing the temp database. A mutation check (single-flight, retry and replay removed from the client) made S05 and S06 fail
+- Boundary: The shipped `adehone-admin` binary on a temp directory, driven over real HTTP by `LinkedClient`. The desktop entry-point restriction (§11 item 9) and TLS are not covered. Token and lockout expiry are simulated by editing the temp database. A mutation check (single-flight, retry and replay removed from the client) made S05 and S06 fail
 - Test file: `tools/linked-client-sim/src/scenarios.mjs`
-- Test node: `S01`–`S15`
+- Test node: `S01`–`S07`, `S10`–`S15`
 - Command: `node tools/linked-client-sim/bin/sim.mjs scenarios`
-- Evidence: Exit 0 — S01–S15 passed (2026-12-07)
+- Evidence: Exit 0 — 13 scenarios passed (2026-12-07)
 
 ### TEST-SIM-002 — Known Server Defects Stay Pinned Until Fixed
 
 - State: in progress
 - Purpose: regression protection
-- Source: `docs/client-integration-auth.md` §12 items 1, 2, 4
+- Source: `docs/client-integration-auth.md` §10 items 1, 2, 4
 - Representative input: Six concurrent refreshes with one refresh token; eight wrong current passwords through `auth/password` with a live session; resubmission with a nonexistent department
 - Observable expectation: Every `200` refresh response carries a usable token; the wrong-password series ends in `429 too_many_attempts`; resubmission answers `400 invalid_department`
 - Level: E2E
@@ -1024,20 +1024,20 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `node tools/linked-client-sim/bin/sim.mjs scenarios --only K1,K2,K4 --strict-known`
 - Evidence: Exit 1 — all three defects reproduced (2026-12-07). Becomes covered when the server fixes land
 
-### TEST-SIM-003 — Lease Verification and Secret Masking Units
+### TEST-SIM-003 — Secret Masking and Input Units
 
 - State: covered
 - Purpose: rule protection
-- Source: `docs/client-integration-auth.md` §9; `docs/user-approval.md` §8
-- Representative input: The documented lease test vector; flipped signature byte; wrong `serverId`, `kid`, user, device; malformed base64; expiry; clock before the last server time; request bodies holding passwords and tokens
-- Observable expectation: The documented vector verifies under the documented key; each mismatch is rejected with its own reason; expiry can be skipped for online login; tokens, passwords and signatures never reach the trace
+- Source: `docs/client-integration-auth.md` §2
+- Representative input: Request bodies holding passwords and tokens
+- Observable expectation: Tokens and passwords never reach the trace
 - Level: unit
 - Execution group: Linked-client simulator
 - Boundary: Pure functions, no server
-- Test file: `tools/linked-client-sim/test/lease.test.mjs`, `tools/linked-client-sim/test/mask.test.mjs`
+- Test file: `tools/linked-client-sim/test/mask.test.mjs`
 - Test node: all (`node:test`)
 - Command: `npm --prefix tools/linked-client-sim test`
-- Evidence: Exit 0 — 6 passed (2026-12-07)
+- Evidence: Exit 0 — passed (2026-12-07)
 
 ### TEST-SIM-004 — Request Detail Text and Signup Password Generator Units
 
@@ -1052,7 +1052,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test file: `tools/linked-client-sim/test/format.test.mjs`, `tools/linked-client-sim/test/password.test.mjs`
 - Test node: all (`node:test`)
 - Command: `npm --prefix tools/linked-client-sim test`
-- Evidence: Exit 0 — 14 passed across the simulator suite (2026-12-07)
+- Evidence: Exit 0 — 15 passed across the simulator suite (2026-12-07)
 
 ### TEST-SIM-005 — Test Board Instance Control Units
 
@@ -1067,7 +1067,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test file: `tools/linked-client-sim/test/instance.test.mjs`
 - Test node: all (`node:test`)
 - Command: `npm --prefix tools/linked-client-sim test`
-- Evidence: Exit 0 — 19 passed across the simulator suite (2026-12-07)
+- Evidence: Exit 0 — 15 passed across the simulator suite (2026-12-07)
 
 ### TEST-SKILL-006 — Skill Access Permission Gates Every Skill Route
 

@@ -376,7 +376,7 @@ async fn admitted(client: &TestClient, history_target: &str) -> BTreeSet<String>
     let body = json!({
         "version": 1, "reason": "probe", "name": "probe", "roles": [], "items": [],
         "assetDisposition": "dispose", "ownerLoginId": "probe.user", "kind": "user",
-        "loginId": "probe.user", "leaseTtlHours": 24, "signupEnabled": true,
+        "loginId": "probe.user", "signupEnabled": true,
         "maxPendingSignups": 10, "termsVersion": "v", "termsText": "t",
         "autoDeleteEnabled": true, "retentionDays": 90, "active": true, "scope": "org", "allowed": false,
     })
@@ -829,7 +829,6 @@ async fn test_del_006_deputy_accounts_are_protected_and_released() {
                 .await,
             user_admin.delete(&format!("{base}/sessions")).await,
             user_admin.delete(&format!("{base}/sessions/ses_any")).await,
-            user_admin.delete(&format!("{base}/devices/dev_any")).await,
         ] {
             refused(
                 resp,

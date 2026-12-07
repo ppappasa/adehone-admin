@@ -12,7 +12,7 @@ use tracing::info;
 use tracing_subscriber::EnvFilter;
 
 const MASTER_KEY_FILE_ENV: &str = "ADEHONE_MASTER_KEY_FILE";
-const USAGE: &str = "Usage: adehone-admin [init | show-lease-public-key | bootstrap-admin <loginId> <name> <password|-> [department] | backup <dir> | verify-backup <dir> | restore <dir> | version]\n  A password of `-` is read from standard input.";
+const USAGE: &str = "Usage: adehone-admin [init | bootstrap-admin <loginId> <name> <password|-> [department] | backup <dir> | verify-backup <dir> | restore <dir> | version]\n  A password of `-` is read from standard input.";
 
 fn database_url() -> String {
     std::env::var("ADEHONE_DATABASE_URL").unwrap_or_else(|_| "sqlite://adehone-admin.sqlite".into())
@@ -52,11 +52,6 @@ async fn main() -> anyhow::Result<()> {
     match args.first().map(String::as_str) {
         None => serve().await,
         Some("init") if args.len() == 1 => init().await,
-        Some("show-lease-public-key") if args.len() == 1 => {
-            let key = keystore::lease_public_key(&open_database().await?).await?;
-            println!("{}", serde_json::to_string_pretty(&key)?);
-            Ok(())
-        }
         Some("version") if args.len() == 1 => {
             println!("adehone-admin {}", adehone_api::SERVER_VERSION);
             Ok(())
@@ -153,7 +148,6 @@ async fn init() -> anyhow::Result<()> {
     };
     println!("{source} master key file: {}", key_file.display());
     println!("Back it up separately from the database and blob directory. Without it, stored skills cannot be decrypted.");
-    println!("{}", serde_json::to_string_pretty(&report.lease)?);
     Ok(())
 }
 

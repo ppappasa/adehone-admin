@@ -48,10 +48,9 @@ export async function startTempAdmin({ bin = defaultBinary(), port = 18095, dir,
     fs.rmSync(dir, { recursive: true, force: true });
     fs.mkdirSync(files.blobs, { recursive: true, mode: 0o700 });
     run(["init"]);
-    const lease = JSON.parse(run(["show-lease-public-key"]));
     const adminPassword = `Sim-${crypto.randomBytes(12).toString("base64url")}-9a`; // 이 서버에서만 쓰는 임시 값
     run(["bootstrap-admin", "sysadmin", "관리자", "-", "Engineering"], adminPassword);
-    state = { lease, adminLoginId: "sysadmin", adminPassword };
+    state = { adminLoginId: "sysadmin", adminPassword };
     fs.writeFileSync(statePath, JSON.stringify(state, null, 2), { mode: 0o600 });
   }
 
@@ -70,7 +69,7 @@ export async function startTempAdmin({ bin = defaultBinary(), port = 18095, dir,
 
   return {
     origin, port, dir, logPath, dbPath: files.db,
-    lease: state.lease, adminLoginId: state.adminLoginId, adminPassword: state.adminPassword,
+    adminLoginId: state.adminLoginId, adminPassword: state.adminPassword,
     consoleUrl: `${origin}/console/`,
     /** 시험용 DB를 직접 고친다(토큰 만료·잠금 만료를 흉내 낼 때). 이 임시 DB에서만 쓴다. */
     sqlite: (sql) => execFileSync("sqlite3", ["-cmd", ".timeout 5000", files.db, sql], { encoding: "utf8" }).trim(),

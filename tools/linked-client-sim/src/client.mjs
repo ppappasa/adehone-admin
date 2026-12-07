@@ -3,40 +3,30 @@
 //  - 갱신은 한 번에 하나만 보낸다(7.2), 401 처리는 8장 절차를 따른다.
 //  - 모든 메서드는 {status, code, details, json, net} 형태의 결과를 돌려준다. status 0은 연결 실패다.
 import crypto from "node:crypto";
-import { verifyLease } from "./lease.mjs";
 import { NetworkError } from "./transport.mjs";
 import { sleep } from "./util.mjs";
 
 const REFRESH_LEAD_MS = 60_000; // 만료 약 1분 전에 갱신(7.2의 6번)
 const REFRESH_RETRY_WINDOW_MS = 60_000; // 응답을 잃으면 60초 안에 같은 토큰으로 재전송(7.2의 3번)
 
-function newDevice(name, appVersion) {
-  return { name, os: "macOS (simulator)", appVersion }; // 서버가 (사용자, name, os)로 기기를 구분한다
-}
-
 export class LinkedClient {
   /**
-   * @param {{config:{serverId:string,kid:string,publicKey:string}, transport:object,
-   *          clock?:()=>number, appVersion?:string, deviceName?:string, label?:string}} options
+   * @param {{transport:object, clock?:()=>number, label?:string}} options
    */
-  constructor({ config, transport, clock = () => Date.now(), appVersion = "1.0.0", deviceName = "Linked Client Simulator", label = "client" }) {
-    this.config = { ...config };
+  constructor({ transport, clock = () => Date.now(), label = "client" }) {
     this.transport = transport;
     this.clock = clock;
-    this.appVersion = appVersion;
     this.label = label;
-    this.device = newDevice(deviceName, appVersion);
     this.state = this.#emptyState();
     this.signupAttempt = null; // {bodyJson, key}: 응답을 잃은 제출을 같은 키로 다시 보내기 위해 둔다
     this.events = []; // 클라이언트가 한 판단(로그아웃, 철회 처리 등)의 기록
     this.online = true;
     this.nextCheckSeconds = 60;
-    this.lastServerTimeMs = 0;
     this._refreshing = null;
   }
 
   #emptyState() {
-    return { phase: "loggedOut", session: null, user: null, deviceId: null, lease: null, changeToken: null, notice: null };
+    return { phase: "loggedOut", session: null, loginId: null, changeToken: null, notice: null };
   }
 
   #event(text) {
@@ -51,7 +41,6 @@ export class LinkedClient {
     if (bearer) h.Authorization = `Bearer ${bearer}`;
     try {
       const res = await this.transport.send({ method, path, headers: h, body, raw });
-      this.#noteServerTime(res);
       if (res.status < 500) this.online = true;
       return { status: res.status, code: res.json?.code ?? null, details: res.json?.details ?? null, json: res.json, text: res.text, retryAfter: res.headers["retry-after"] ?? null, net: false };
     } catch (err) {
@@ -59,11 +48,6 @@ export class LinkedClient {
       this.online = false;
       return { status: 0, code: "network_error", details: null, json: null, text: err.message, net: true, injected: err.injected };
     }
-  }
-
-  #noteServerTime(res) {
-    const date = res.headers?.date ? Date.parse(res.headers.date) : NaN;
-    if (!Number.isNaN(date)) this.lastServerTimeMs = Math.max(this.lastServerTimeMs, date);
   }
 
   // ---- 가입 -----------------------------------------------------------------
@@ -84,10 +68,10 @@ export class LinkedClient {
   // ---- 로그인과 비밀번호 -----------------------------------------------------
 
   async login(loginId, password) {
-    const res = await this.call("POST", "/v1/adehone/auth/login", { body: { loginId, password, device: this.device } });
-    if (res.status === 200) return this.#adopt(res);
+    const res = await this.call("POST", "/v1/adehone/auth/login", { body: { loginId, password } });
+    if (res.status === 200) return this.#adopt(res, loginId);
     if (res.status === 403 && res.code === "password_change_required") {
-      this.state = { ...this.#emptyState(), phase: "passwordChange", changeToken: res.details?.changeToken ?? null };
+      this.state = { ...this.#emptyState(), phase: "passwordChange", loginId, changeToken: res.details?.changeToken ?? null };
       this.#event("임시 비밀번호: 비밀번호 변경이 필요합니다");
       return { ...res, next: "changePassword" };
     }
@@ -100,29 +84,19 @@ export class LinkedClient {
     const body = { currentPassword, newPassword };
     if (this.state.phase === "passwordChange") {
       const res = await this.call("POST", "/v1/adehone/auth/password", { body, bearer: this.state.changeToken });
-      if (res.status === 200) return this.#adopt(res);
+      if (res.status === 200) return this.#adopt(res, this.state.loginId);
       if (res.code === "invalid_change_token") { this.state = this.#emptyState(); this.#event("변경 토큰이 거부되어 로그인부터 다시 합니다"); }
       return res; // invalid_credentials는 세션 종료가 아니다
     }
     const res = await this.authed("POST", "/v1/adehone/auth/password", body);
-    if (res.status === 200) return this.#adopt(res);
+    if (res.status === 200) return this.#adopt(res, this.state.loginId);
     return res;
   }
 
-  /** 로그인·비밀번호 변경 응답을 받아들인다. 허가증이 맞지 않으면 세션을 만들지 않는다. */
-  async #adopt(res) {
-    const { session, user, deviceId, lease } = res.json;
-    // 만료는 보지 않는다. 유효 시간이 0이면 허가증이 발급 즉시 만료되어도 온라인 로그인은 성공해야 한다.
-    const checked = verifyLease(lease, { config: this.config, userId: user.id, deviceId, nowMs: this.clock(), checkExpiry: false });
-    if (!checked.ok) {
-      this.#event(`허가증 검증 실패(${checked.reason}): 로그인을 취소합니다`);
-      await this.call("POST", "/v1/adehone/auth/logout", { bearer: session.accessToken, body: { refreshToken: session.refreshToken } });
-      this.state = this.#emptyState();
-      return { ...res, status: 0, code: "lease_invalid", details: { reason: checked.reason }, json: null, net: false };
-    }
-    this.lastServerTimeMs = Math.max(this.lastServerTimeMs, checked.payload.issuedAt * 1000);
-    this.state = { phase: "active", session, user, deviceId, lease, changeToken: null, notice: null };
-    this.#event(`로그인: ${user.loginId} (${deviceId})`);
+  /** 로그인·비밀번호 변경 응답을 받아들인다. */
+  #adopt(res, loginId) {
+    this.state = { phase: "active", session: res.json.session, loginId, changeToken: null, notice: null };
+    this.#event(`로그인: ${loginId}`);
     return res;
   }
 
@@ -183,7 +157,7 @@ export class LinkedClient {
 
   /** 갱신이 401이면 갖고 있던 액세스 토큰으로 session/status를 한 번 부른다(8장). */
   async #afterRefreshRejected(method, path, body, usedToken, original) {
-    const st = await this.call("POST", "/v1/adehone/session/status", { body: { appVersion: this.appVersion }, bearer: usedToken });
+    const st = await this.call("POST", "/v1/adehone/session/status", { bearer: usedToken });
     if (st.status === 403 && st.code === "account_revoked") { this.#onRevoked(); return st; }
     if (st.status === 200) return original ?? st; // 세션은 살아 있다. 호출한 쪽이 판단하게 둔다
     if (st.status === 401) { this.#endSession("세션이 종료되어 로그인 화면으로 돌아갑니다"); return st; }
@@ -196,19 +170,8 @@ export class LinkedClient {
   }
 
   async sessionStatus() {
-    const res = await this.authed("POST", "/v1/adehone/session/status", { appVersion: this.appVersion });
-    if (res.status === 200) {
-      const { user, lease, nextCheckSeconds } = res.json;
-      const checked = verifyLease(lease, { config: this.config, userId: user.id, deviceId: this.state.deviceId, nowMs: this.clock(), checkExpiry: false });
-      if (checked.ok) {
-        this.state.user = user;
-        this.state.lease = lease;
-        this.lastServerTimeMs = Math.max(this.lastServerTimeMs, checked.payload.issuedAt * 1000);
-      } else {
-        this.#event(`session/status의 허가증이 거부됨(${checked.reason}): 기존 허가증을 유지합니다`);
-      }
-      if (nextCheckSeconds) this.nextCheckSeconds = nextCheckSeconds;
-    }
+    const res = await this.authed("POST", "/v1/adehone/session/status");
+    if (res.status === 200 && res.json.nextCheckSeconds) this.nextCheckSeconds = res.json.nextCheckSeconds;
     return res;
   }
 
@@ -225,7 +188,7 @@ export class LinkedClient {
 
   #onRevoked() {
     this.state = { ...this.#emptyState(), phase: "revoked", notice: "승인이 철회되었습니다" };
-    this.#event("승인 철회: 세션·허가증을 지우고 콘텐츠 키와 평문을 삭제합니다(이 도구에는 콘텐츠 키가 없음)");
+    this.#event("승인 철회: 세션을 지우고 콘텐츠 키와 평문을 삭제합니다(이 도구에는 콘텐츠 키가 없음)");
   }
 
   #endSession(why) {
@@ -233,47 +196,25 @@ export class LinkedClient {
     this.#event(why);
   }
 
-  /** 기능 실행 가능 여부. 온라인이면 허용, 오프라인이면 허가증이 유효한 동안만 허용한다(9장). */
-  gate() {
-    if (this.state.phase !== "active") return { allowed: false, mode: "locked", reason: this.state.phase };
-    const checked = verifyLease(this.state.lease, {
-      config: this.config, userId: this.state.user.id, deviceId: this.state.deviceId,
-      nowMs: this.clock(), lastServerTimeMs: this.lastServerTimeMs,
-    });
-    // 온라인이면 만료·시계 문제는 온라인 확인으로 해소된다(곧 허가증을 갱신한다). 서명과 대상이 틀리면 온라인이어도 막는다.
-    if (this.online && (checked.ok || checked.reason === "expired" || checked.reason === "clock_rollback")) {
-      return { allowed: true, mode: "online", reason: null };
-    }
-    if (!checked.ok) return { allowed: false, mode: "locked", reason: `lease_${checked.reason}` };
-    return { allowed: true, mode: "offline", reason: null, leaseRemainingSec: Math.max(0, checked.payload.expiresAt - Math.floor(this.clock() / 1000)) };
-  }
-
   /** 화면에 줄 수 있는 요약. 토큰은 들어 있지 않다. */
   snapshot() {
     const s = this.state;
-    const lease = s.lease ? verifyLease(s.lease, { config: this.config, userId: s.user?.id, deviceId: s.deviceId, nowMs: this.clock(), checkExpiry: false, skipBinding: false }) : null;
     return {
       label: this.label,
       phase: s.phase,
       notice: s.notice,
-      user: s.user,
-      deviceId: s.deviceId,
+      loginId: s.loginId,
       hasChangeToken: Boolean(s.changeToken),
       session: s.session ? { accessTokenLength: s.session.accessToken.length, expiresAt: s.session.expiresAt } : null,
-      lease: lease?.ok ? { ...lease.payload, valid: true, expired: lease.expired } : lease ? { valid: false, reason: lease.reason } : null,
       online: this.online,
       nextCheckSeconds: this.nextCheckSeconds,
-      lastServerTimeMs: this.lastServerTimeMs || null,
-      gate: this.gate(),
       events: this.events.slice(-12),
-      config: { serverId: this.config.serverId, kid: this.config.kid },
     };
   }
 
   reset() {
     this.state = this.#emptyState();
     this.signupAttempt = null;
-    this.device = newDevice(this.device.name, this.appVersion);
     this.#event("클라이언트 초기화");
   }
 }

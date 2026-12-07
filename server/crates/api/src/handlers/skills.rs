@@ -1244,7 +1244,6 @@ pub async fn v1_skill_version_content(
         "SUCCESS",
         Some(&json!({
             "skillId": skill_id,
-            "deviceId": auth.device_id,
             "bytes": archive.len(),
         })),
     )

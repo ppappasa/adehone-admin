@@ -170,10 +170,6 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             delete(admin::admin_user_revoke_session),
         )
         .route(
-            "/admin/api/users/:id/devices/:device_id",
-            delete(admin::admin_user_revoke_device),
-        )
-        .route(
             "/admin/api/users/:id/roles",
             put(admin::admin_user_update_roles),
         )

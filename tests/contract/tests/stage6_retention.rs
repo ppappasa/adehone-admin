@@ -145,7 +145,6 @@ async fn settings(admin: &TestClient) -> AdminSettingsDto {
 fn update_body(current: &AdminSettingsDto, enabled: bool, days: u32) -> Value {
     json!({
         "version": current.version,
-        "leaseTtlHours": current.lease_ttl_hours,
         "signupEnabled": current.signup_enabled,
         "maxPendingSignups": current.max_pending_signups,
         "termsVersion": current.terms_version,
@@ -212,7 +211,7 @@ async fn test_ret_001_retention_settings_defaults_upgrade_and_validation() {
     )
     .bind(
         json!({
-            "version": 7, "leaseTtlHours": 5, "signupEnabled": false,
+            "version": 7, "signupEnabled": false,
             "maxPendingSignups": 42, "termsVersion": "v-old", "termsText": "Old terms"
         })
         .to_string(),
@@ -224,12 +223,11 @@ async fn test_ret_001_retention_settings_defaults_upgrade_and_validation() {
     assert_eq!(
         (
             upgraded.version,
-            upgraded.lease_ttl_hours,
             upgraded.signup_enabled,
             upgraded.max_pending_signups,
             upgraded.terms_version.as_str(),
         ),
-        (7, 5, false, 42, "v-old")
+        (7, false, 42, "v-old")
     );
     assert!(upgraded.auto_delete_enabled);
     assert_eq!(upgraded.retention_days, 90);
@@ -528,11 +526,6 @@ async fn test_ret_003_manual_history_deletion_guards_and_effects() {
             &LoginRequest {
                 login_id: "real.user".into(),
                 password: USER_PASSWORD.into(),
-                device: DeviceRegistrationDto {
-                    name: "MacBook".into(),
-                    os: "macOS 15".into(),
-                    app_version: "1.0.0".into(),
-                },
             },
         )
         .await;

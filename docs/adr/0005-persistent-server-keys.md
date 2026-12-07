@@ -1,7 +1,7 @@
 # ADR-0005: Keep the master key in a separate key file and store other server secrets wrapped in the database
 
 **Date**: 2026-12-01
-**Status**: accepted
+**Status**: accepted. The lease signing key is gone ([ADR-0013](0013-remove-offline-lease-and-device.md)); the master key and the HMAC secret remain.
 **Deciders**: adehone-admin maintainer
 
 ## Context

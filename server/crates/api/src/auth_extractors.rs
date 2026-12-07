@@ -24,7 +24,7 @@ pub const DEFAULT_RETENTION_DAYS: u32 = 90;
 pub const MAX_RETENTION_DAYS: u32 = 3650;
 
 /// Authenticated desktop app context (`/v1/adehone/*`).
-/// Verified against DB on every request (`users.status == 'ACTIVE'`, non-revoked session & device).
+/// Verified against DB on every request (`users.status == 'ACTIVE'`, non-revoked session).
 #[derive(Debug, Clone)]
 pub struct AppAuth {
     pub session_id: String,
@@ -32,7 +32,6 @@ pub struct AppAuth {
     pub login_id: String,
     pub name: String,
     pub department_id: String,
-    pub device_id: String,
     pub family_id: String,
     /// `false` while an administrator has switched the user's skill access off (ADR-0011).
     pub skill_access: bool,
@@ -161,18 +160,15 @@ impl FromRequestParts<Arc<AppState>> for AppAuth {
                 String,
                 String,
                 String,
-                String,
-                Option<String>,
                 Option<String>,
                 Option<String>,
             ),
         >(
-            r#"SELECT s.id, s.user_id, s.device_id, s.family_id, s.expires_at,
+            r#"SELECT s.id, s.user_id, s.family_id, s.expires_at,
                       u.login_id, COALESCE(u.name, ''), COALESCE(u.department_id, ''), u.status,
-                      s.revoked_at, d.revoked_at, u.skill_access_revoked_at
+                      s.revoked_at, u.skill_access_revoked_at
                FROM app_sessions s
                JOIN users u ON u.id = s.user_id
-               JOIN devices d ON d.id = s.device_id
                WHERE s.access_hash = ?"#,
         )
         .bind(&token_hash)
@@ -183,7 +179,6 @@ impl FromRequestParts<Arc<AppState>> for AppAuth {
         let Some((
             session_id,
             user_id,
-            device_id,
             family_id,
             expires_at,
             login_id,
@@ -191,7 +186,6 @@ impl FromRequestParts<Arc<AppState>> for AppAuth {
             department_id,
             status,
             session_revoked_at,
-            device_revoked_at,
             skill_access_revoked_at,
         )) = row
         else {
@@ -202,11 +196,7 @@ impl FromRequestParts<Arc<AppState>> for AppAuth {
         };
 
         let expires_unix = expires_at.parse::<i64>().unwrap_or(0);
-        if session_revoked_at.is_some()
-            || device_revoked_at.is_some()
-            || status != "ACTIVE"
-            || expires_unix <= now_unix
-        {
+        if session_revoked_at.is_some() || status != "ACTIVE" || expires_unix <= now_unix {
             return Err(ApiError::unauthorized(
                 "session_revoked",
                 "Session has expired or been revoked",
@@ -219,7 +209,6 @@ impl FromRequestParts<Arc<AppState>> for AppAuth {
             login_id,
             name,
             department_id,
-            device_id,
             family_id,
             skill_access: skill_access_revoked_at.is_none(),
         })
@@ -444,7 +433,6 @@ pub async fn load_settings(db: &SqlitePool) -> Result<AdminSettingsDto, ApiError
 
     Ok(AdminSettingsDto {
         version: 1,
-        lease_ttl_hours: 24,
         signup_enabled: true,
         max_pending_signups: 500,
         terms_version: "2026-12-v1".into(),

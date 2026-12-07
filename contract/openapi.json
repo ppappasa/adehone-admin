@@ -849,7 +849,7 @@
             }
           },
           "400": {
-            "description": "Invalid lease TTL or fields",
+            "description": "Invalid fields",
             "content": {
               "application/json": {
                 "schema": {
@@ -1920,7 +1920,7 @@
         "tags": [
           "admin-users"
         ],
-        "summary": "Returns detailed user info, status history, devices, and active sessions.",
+        "summary": "Returns detailed user info, status history, and active sessions.",
         "operationId": "admin_user_detail",
         "parameters": [
           {
@@ -2111,40 +2111,6 @@
                 }
               }
             }
-          }
-        }
-      }
-    },
-    "/admin/api/users/{id}/devices/{device_id}": {
-      "delete": {
-        "tags": [
-          "admin-users"
-        ],
-        "summary": "Revokes a device and terminates all app sessions bound to that device.",
-        "operationId": "admin_user_revoke_device",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "User ID",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "device_id",
-            "in": "path",
-            "description": "Device ID",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Device revoked"
           }
         }
       }
@@ -2997,7 +2963,7 @@
         "tags": [
           "adehone-auth"
         ],
-        "summary": "Authenticates an approved user and issues an opaque session + Ed25519 offline lease.",
+        "summary": "Authenticates an approved user and issues an opaque session.",
         "operationId": "v1_auth_login",
         "requestBody": {
           "content": {
@@ -3011,7 +2977,7 @@
         },
         "responses": {
           "200": {
-            "description": "Authenticated session and lease",
+            "description": "Authenticated session",
             "content": {
               "application/json": {
                 "schema": {
@@ -3093,7 +3059,7 @@
           "adehone-auth"
         ],
         "summary": "Changes password via either an active Bearer session or a one-time `changeToken`,",
-        "description": "revoking all other sessions and returning a fresh session + lease.",
+        "description": "revoking all other sessions and returning a fresh session.",
         "operationId": "v1_auth_password",
         "requestBody": {
           "content": {
@@ -3217,22 +3183,12 @@
         "tags": [
           "adehone-auth"
         ],
-        "summary": "Checks session & approval status (~1 min interval), returning renewed Ed25519 lease.",
+        "summary": "Checks session & approval status (~1 min interval).",
         "description": "Distinguishes `403 account_revoked` (for tokens revoked within 30 days) from `401 session_revoked`.",
         "operationId": "v1_session_status",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SessionStatusRequest"
-              }
-            }
-          },
-          "required": true
-        },
         "responses": {
           "200": {
-            "description": "Active status with renewed lease",
+            "description": "Active status",
             "content": {
               "application/json": {
                 "schema": {
@@ -4302,7 +4258,6 @@
         "type": "object",
         "required": [
           "version",
-          "leaseTtlHours",
           "signupEnabled",
           "maxPendingSignups",
           "termsVersion",
@@ -4314,11 +4269,6 @@
           "autoDeleteEnabled": {
             "type": "boolean",
             "description": "Whether rejected and unprocessed signups are deleted once the retention period passes."
-          },
-          "leaseTtlHours": {
-            "type": "integer",
-            "format": "int32",
-            "minimum": 0
           },
           "maxPendingSignups": {
             "type": "integer",
@@ -4350,7 +4300,6 @@
         "type": "object",
         "required": [
           "version",
-          "leaseTtlHours",
           "signupEnabled",
           "maxPendingSignups",
           "termsVersion",
@@ -4361,11 +4310,6 @@
         "properties": {
           "autoDeleteEnabled": {
             "type": "boolean"
-          },
-          "leaseTtlHours": {
-            "type": "integer",
-            "format": "int32",
-            "minimum": 0
           },
           "maxPendingSignups": {
             "type": "integer",
@@ -4931,7 +4875,6 @@
           "skillAccess",
           "roles",
           "statusHistory",
-          "devices",
           "activeSessions"
         ],
         "properties": {
@@ -4954,12 +4897,6 @@
           },
           "departmentId": {
             "type": "string"
-          },
-          "devices": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/DeviceSummaryDto"
-            }
           },
           "extra": {
             "nullable": true
@@ -5225,7 +5162,7 @@
       },
       "ApprovalHistoryDetailResponse": {
         "type": "object",
-        "description": "A target's whole flow, oldest first. Deliberately omits signup purpose, contact details,\ndevices, and sessions, because auditors may read it.",
+        "description": "A target's whole flow, oldest first. Deliberately omits signup purpose, contact details,\nand sessions, because auditors may read it.",
         "required": [
           "targetType",
           "targetId",
@@ -5655,23 +5592,11 @@
       "AuthLoginResponse": {
         "type": "object",
         "required": [
-          "session",
-          "user",
-          "deviceId",
-          "lease"
+          "session"
         ],
         "properties": {
-          "deviceId": {
-            "type": "string"
-          },
-          "lease": {
-            "$ref": "#/components/schemas/SignedLeaseDto"
-          },
           "session": {
             "$ref": "#/components/schemas/SessionDto"
-          },
-          "user": {
-            "$ref": "#/components/schemas/UserSummaryDto"
           }
         }
       },
@@ -5875,56 +5800,6 @@
           }
         }
       },
-      "DeviceRegistrationDto": {
-        "type": "object",
-        "required": [
-          "name",
-          "os",
-          "appVersion"
-        ],
-        "properties": {
-          "appVersion": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "os": {
-            "type": "string"
-          }
-        }
-      },
-      "DeviceSummaryDto": {
-        "type": "object",
-        "required": [
-          "id",
-          "name",
-          "os",
-          "appVersion",
-          "lastSeenAt"
-        ],
-        "properties": {
-          "appVersion": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "lastSeenAt": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "os": {
-            "type": "string"
-          },
-          "revokedAt": {
-            "type": "string",
-            "nullable": true
-          }
-        }
-      },
       "ErrorBody": {
         "type": "object",
         "description": "Unified error response payload shared across `/v1/adehone/*` and `/admin/api/*`.",
@@ -5963,13 +5838,9 @@
         "type": "object",
         "required": [
           "loginId",
-          "password",
-          "device"
+          "password"
         ],
         "properties": {
-          "device": {
-            "$ref": "#/components/schemas/DeviceRegistrationDto"
-          },
           "loginId": {
             "type": "string"
           },
@@ -6081,29 +5952,13 @@
           }
         }
       },
-      "SessionStatusRequest": {
-        "type": "object",
-        "required": [
-          "appVersion"
-        ],
-        "properties": {
-          "appVersion": {
-            "type": "string"
-          }
-        }
-      },
       "SessionStatusResponse": {
         "type": "object",
         "required": [
           "status",
-          "user",
-          "lease",
           "nextCheckSeconds"
         ],
         "properties": {
-          "lease": {
-            "$ref": "#/components/schemas/SignedLeaseDto"
-          },
           "nextCheckSeconds": {
             "type": "integer",
             "format": "int32",
@@ -6111,9 +5966,6 @@
           },
           "status": {
             "$ref": "#/components/schemas/ApiUserStatus"
-          },
-          "user": {
-            "$ref": "#/components/schemas/UserSummaryDto"
           }
         }
       },
@@ -6121,32 +5973,13 @@
         "type": "object",
         "required": [
           "id",
-          "deviceId",
           "expiresAt"
         ],
         "properties": {
-          "deviceId": {
-            "type": "string"
-          },
           "expiresAt": {
             "type": "string"
           },
           "id": {
-            "type": "string"
-          }
-        }
-      },
-      "SignedLeaseDto": {
-        "type": "object",
-        "required": [
-          "payloadB64",
-          "signatureB64"
-        ],
-        "properties": {
-          "payloadB64": {
-            "type": "string"
-          },
-          "signatureB64": {
             "type": "string"
           }
         }
@@ -6671,34 +6504,6 @@
             "type": "string"
           }
         }
-      },
-      "UserSummaryDto": {
-        "type": "object",
-        "required": [
-          "id",
-          "loginId",
-          "name",
-          "departmentId",
-          "skillAccess"
-        ],
-        "properties": {
-          "departmentId": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "loginId": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "skillAccess": {
-            "type": "boolean",
-            "description": "`false` while an administrator has switched the user's skill access off (ADR-0011)."
-          }
-        }
       }
     }
   },
@@ -6709,7 +6514,7 @@
     },
     {
       "name": "adehone-auth",
-      "description": "Linked-edition signup, login, session, and lease API"
+      "description": "Linked-edition signup, login, and session API"
     },
     {
       "name": "adehone-sharing",

@@ -73,7 +73,6 @@ function open(failWith?: Response) {
       return json({
         ...listItem(user),
         purpose: "",
-        devices: [],
         activeSessions: [],
         skillAccessReason: user.skillAccessReason,
         skillAccessChangedAt: user.skillAccess ? null : "2026-12-07T01:00:00Z",

@@ -32,13 +32,12 @@ function publicResult(res) {
   };
 }
 
-export async function startSimServer({ origin, config, port = 18090, statusIntervalSec, admin = null }) {
+export async function startSimServer({ origin, port = 18090, statusIntervalSec, admin = null }) {
   const trace = new TraceLog();
   const faults = newFaults();
   let clockOffsetMs = 0;
   const transport = new Transport({ origin, trace, faults, who: "client" });
-  const client = new LinkedClient({ config, transport, clock: () => Date.now() + clockOffsetMs });
-  const original = { serverId: config.serverId, kid: config.kid };
+  const client = new LinkedClient({ transport, clock: () => Date.now() + clockOffsetMs });
   const loop = { enabled: true, intervalSec: statusIntervalSec ?? null, lastAt: Date.now() };
   let statusRunning = false;
 
@@ -75,9 +74,8 @@ export async function startSimServer({ origin, config, port = 18090, statusInter
   function state() {
     return {
       client: client.snapshot(),
-      faults: { offline: faults.offline, delayMs: faults.delayMs, tamperLease: faults.tamperLease, rules: faults.rules },
+      faults: { offline: faults.offline, delayMs: faults.delayMs, rules: faults.rules },
       clockOffsetSec: Math.round(clockOffsetMs / 1000),
-      config: { ...client.config, publicKey: undefined, original },
       loop: { enabled: loop.enabled, intervalSec: loop.intervalSec ?? client.nextCheckSeconds, overridden: loop.intervalSec !== null },
       target: { origin, consoleUrl: admin?.consoleUrl ?? null, adminLoginId: admin?.adminLoginId ?? null },
       traceLastId: trace.lastId,
@@ -87,7 +85,6 @@ export async function startSimServer({ origin, config, port = 18090, statusInter
   function applySettings(kind, b) {
     if (kind === "faults") {
       if (typeof b.offline === "boolean") faults.offline = b.offline;
-      if (typeof b.tamperLease === "boolean") faults.tamperLease = b.tamperLease;
       if (b.delayMs !== undefined) faults.delayMs = Math.min(Math.max(Number(b.delayMs) || 0, 0), 30_000);
       if (b.addRule) {
         const { kind: k, match, remaining } = b.addRule;
@@ -97,9 +94,6 @@ export async function startSimServer({ origin, config, port = 18090, statusInter
       if (b.clearRules) faults.rules = [];
     } else if (kind === "clock") {
       clockOffsetMs = Math.min(Math.max(Number(b.offsetSec) || 0, -30 * 86400), 30 * 86400) * 1000;
-    } else if (kind === "config") {
-      // serverId/kid가 다른 설치를 흉내 낸다(허가증 거부 확인용)
-      client.config = { ...client.config, serverId: b.restore ? original.serverId : String(b.serverId ?? client.config.serverId), kid: b.restore ? original.kid : String(b.kid ?? client.config.kid) };
     } else if (kind === "loop") {
       if (typeof b.enabled === "boolean") loop.enabled = b.enabled;
       if (b.intervalSec !== undefined) loop.intervalSec = b.intervalSec === null ? null : Math.min(Math.max(Number(b.intervalSec) || 1, 1), 3600);
@@ -134,7 +128,7 @@ export async function startSimServer({ origin, config, port = 18090, statusInter
     if (req.method !== "POST") throw new HttpError(405, "허용되지 않은 메서드");
 
     const body = await readJson(req);
-    if (["faults", "clock", "config", "loop"].includes(name)) { applySettings(name, body); return sendJson(res, 200, { state: state() }); }
+    if (["faults", "clock", "loop"].includes(name)) { applySettings(name, body); return sendJson(res, 200, { state: state() }); }
     if (name === "trace-clear") { trace.entries.length = 0; return sendJson(res, 200, { state: state() }); }
     const action = actions[name];
     if (!action) throw new HttpError(404, "알 수 없는 동작");

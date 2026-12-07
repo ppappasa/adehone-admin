@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use adehone_crypto::{
     decrypt_content, encrypt_content, generate_opaque_token, generate_prefixed_id, hash_password,
-    hash_token, hmac_login_id, sign_lease, verify_password, LeasePayload, WrappedKey,
+    hash_token, hmac_login_id, verify_password, WrappedKey,
 };
 use adehone_domain::{
     format_unix_utc, normalize_and_validate_login_id, validate_name, validate_password,
@@ -16,7 +16,7 @@ use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use sqlx::{Sqlite, SqlitePool, Transaction};
+use sqlx::{Sqlite, Transaction};
 
 use crate::auth_extractors::{extract_bearer_token, load_settings, record_audit_tx, AppAuth};
 use crate::dto::*;
@@ -29,108 +29,10 @@ const PASSWORD_CHANGE_TOKEN_TTL_SECONDS: i64 = 10 * 60; // 10 minutes
 const LOCKOUT_MAX_FAILURES: i64 = 5;
 const LOCKOUT_DURATION_SECONDS: i64 = 15 * 60; // 15 minutes
 const REVOKED_TOKEN_RETENTION_SECONDS: i64 = 30 * 24 * 60 * 60; // 30 days
-const LAST_SEEN_THROTTLE_SECONDS: i64 = 5 * 60; // 5 minutes
-
-fn build_signed_lease(
-    state: &AppState,
-    user_id: &str,
-    device_id: &str,
-    now_unix: i64,
-    lease_ttl_hours: u32,
-) -> Result<SignedLeaseDto, ApiError> {
-    let payload = LeasePayload {
-        v: 1,
-        kid: state.lease_kid.clone(),
-        user_id: user_id.to_owned(),
-        device_id: device_id.to_owned(),
-        server_id: state.server_id.clone(),
-        issued_at: now_unix,
-        expires_at: now_unix + i64::from(lease_ttl_hours) * 3600,
-    };
-    let signed = sign_lease(&state.lease_signing_key, &payload)
-        .map_err(|_| ApiError::internal("sign lease"))?;
-    Ok(SignedLeaseDto {
-        payload_b64: signed.payload_b64,
-        signature_b64: signed.signature_b64,
-    })
-}
-
-/// Whether the administrator has left skill access on for this user (ADR-0011).
-async fn load_skill_access(db: &SqlitePool, user_id: &str) -> Result<bool, ApiError> {
-    let (revoked_at,): (Option<String>,) =
-        sqlx::query_as("SELECT skill_access_revoked_at FROM users WHERE id = ?")
-            .bind(user_id)
-            .fetch_one(db)
-            .await
-            .map_err(|_| ApiError::internal("skill access lookup"))?;
-    Ok(revoked_at.is_none())
-}
-
-async fn upsert_device_tx(
-    tx: &mut Transaction<'_, Sqlite>,
-    user_id: &str,
-    device: &DeviceRegistrationDto,
-    now_unix: i64,
-) -> Result<String, ApiError> {
-    let name = device.name.trim();
-    let os = device.os.trim();
-    for (field, value) in [("device.name", name), ("device.os", os)] {
-        if value.is_empty() || value.chars().count() > 100 {
-            return Err(ApiError::bad_request(
-                "validation_error",
-                "device name and os must be 1 to 100 characters",
-            )
-            .with_details(serde_json::json!({ "field": field })));
-        }
-    }
-    let now_str = now_unix.to_string();
-    let existing = sqlx::query_as::<_, (String,)>(
-        r#"SELECT id FROM devices
-           WHERE user_id = ? AND name = ? AND os = ? AND revoked_at IS NULL
-           ORDER BY last_seen_at DESC
-           LIMIT 1"#,
-    )
-    .bind(user_id)
-    .bind(name)
-    .bind(os)
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(|_| ApiError::internal("device lookup"))?;
-
-    if let Some((device_id,)) = existing {
-        sqlx::query("UPDATE devices SET app_version = ?, last_seen_at = ? WHERE id = ?")
-            .bind(&device.app_version)
-            .bind(&now_str)
-            .bind(&device_id)
-            .execute(&mut **tx)
-            .await
-            .map_err(|_| ApiError::internal("device update"))?;
-        return Ok(device_id);
-    }
-
-    let device_id = generate_prefixed_id("dev");
-    sqlx::query(
-        r#"INSERT INTO devices
-           (id, user_id, name, os, app_version, public_key_b64, last_seen_at, revoked_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, NULL)"#,
-    )
-    .bind(&device_id)
-    .bind(user_id)
-    .bind(name)
-    .bind(os)
-    .bind(&device.app_version)
-    .bind("")
-    .bind(&now_str)
-    .execute(&mut **tx)
-    .await
-    .map_err(|_| ApiError::internal("device insert"))?;
-    Ok(device_id)
-}
 
 async fn issue_app_session_tx(
     tx: &mut Transaction<'_, Sqlite>,
     user_id: &str,
-    device_id: &str,
     now_unix: i64,
 ) -> Result<SessionDto, ApiError> {
     let session_id = generate_prefixed_id("ses");
@@ -141,12 +43,11 @@ async fn issue_app_session_tx(
 
     sqlx::query(
         r#"INSERT INTO app_sessions
-           (id, user_id, device_id, access_hash, refresh_hash, family_id, expires_at, revoked_at, revoke_reason)
-           VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL)"#,
+           (id, user_id, access_hash, refresh_hash, family_id, expires_at, revoked_at, revoke_reason)
+           VALUES (?, ?, ?, ?, ?, ?, NULL, NULL)"#,
     )
     .bind(&session_id)
     .bind(user_id)
-    .bind(device_id)
     .bind(hash_token(&access_token))
     .bind(hash_token(&refresh_token))
     .bind(&family_id)
@@ -667,14 +568,14 @@ pub async fn v1_signups_resubmit(
     ))
 }
 
-/// Authenticates an approved user and issues an opaque session + Ed25519 offline lease.
+/// Authenticates an approved user and issues an opaque session.
 #[utoipa::path(
     post,
     path = "/v1/adehone/auth/login",
     tag = "adehone-auth",
     request_body = LoginRequest,
     responses(
-        (status = 200, description = "Authenticated session and lease", body = AuthLoginResponse),
+        (status = 200, description = "Authenticated session", body = AuthLoginResponse),
         (status = 401, description = "Invalid credentials", body = ErrorBody),
         (status = 403, description = "Account pending/rejected/revoked or password change required", body = ErrorBody),
         (status = 429, description = "Temporarily locked due to repeated failures", body = ErrorBody)
@@ -693,8 +594,6 @@ pub async fn v1_auth_login(
         (
             String,
             Option<String>,
-            Option<String>,
-            Option<String>,
             String,
             i64,
             Option<String>,
@@ -703,7 +602,7 @@ pub async fn v1_auth_login(
             Option<String>,
         ),
     >(
-        r#"SELECT id, password_hash, name, department_id, status, must_change_password,
+        r#"SELECT id, password_hash, status, must_change_password,
                   temp_password_expires_at, failed_count, locked_until, rejection_reason
            FROM users
            WHERE login_id = ?"#,
@@ -716,8 +615,6 @@ pub async fn v1_auth_login(
     let Some((
         user_id,
         password_hash_opt,
-        name_opt,
-        dept_opt,
         status_str,
         must_change_password,
         temp_pw_exp_opt,
@@ -816,19 +713,16 @@ pub async fn v1_auth_login(
     if must_change_password != 0 {
         let change_token = generate_opaque_token();
         let token_id = generate_prefixed_id("pct");
-        let pending_device_json =
-            serde_json::to_string(&req.device).map_err(|_| ApiError::internal("encode device"))?;
         let expires_str = (now_unix + PASSWORD_CHANGE_TOKEN_TTL_SECONDS).to_string();
 
         sqlx::query(
             r#"INSERT INTO password_change_tokens
-               (id, user_id, token_hash, pending_device_json, expires_at, used_at)
-               VALUES (?, ?, ?, ?, ?, NULL)"#,
+               (id, user_id, token_hash, expires_at, used_at)
+               VALUES (?, ?, ?, ?, NULL)"#,
         )
         .bind(&token_id)
         .bind(&user_id)
         .bind(hash_token(&change_token))
-        .bind(&pending_device_json)
         .bind(&expires_str)
         .execute(&state.db)
         .await
@@ -841,7 +735,6 @@ pub async fn v1_auth_login(
         .with_details(json!({ "changeToken": change_token })));
     }
 
-    let settings = load_settings(&state.db).await?;
     let now_iso = format_unix_utc(now_unix);
 
     let mut tx = state
@@ -850,8 +743,7 @@ pub async fn v1_auth_login(
         .await
         .map_err(|_| ApiError::internal("begin login tx"))?;
 
-    let device_id = upsert_device_tx(&mut tx, &user_id, &req.device, now_unix).await?;
-    let session = issue_app_session_tx(&mut tx, &user_id, &device_id, now_unix).await?;
+    let session = issue_app_session_tx(&mut tx, &user_id, now_unix).await?;
 
     sqlx::query("UPDATE users SET last_login_at = ? WHERE id = ?")
         .bind(&now_iso)
@@ -865,8 +757,8 @@ pub async fn v1_auth_login(
         now_unix,
         Some(&user_id),
         "auth.login",
-        "device",
-        Some(&device_id),
+        "user",
+        Some(&user_id),
         None,
         "SUCCESS",
         None,
@@ -877,32 +769,11 @@ pub async fn v1_auth_login(
         .await
         .map_err(|_| ApiError::internal("commit login"))?;
 
-    let lease = build_signed_lease(
-        &state,
-        &user_id,
-        &device_id,
-        now_unix,
-        settings.lease_ttl_hours,
-    )?;
-
-    let skill_access = load_skill_access(&state.db, &user_id).await?;
-
-    Ok(Json(AuthLoginResponse {
-        session,
-        user: UserSummaryDto {
-            id: user_id,
-            login_id: normalized_login,
-            name: name_opt.unwrap_or_default(),
-            department_id: dept_opt.unwrap_or_default(),
-            skill_access,
-        },
-        device_id,
-        lease,
-    }))
+    Ok(Json(AuthLoginResponse { session }))
 }
 
 /// Changes password via either an active Bearer session or a one-time `changeToken`,
-/// revoking all other sessions and returning a fresh session + lease.
+/// revoking all other sessions and returning a fresh session.
 #[utoipa::path(
     post,
     path = "/v1/adehone/auth/password",
@@ -925,8 +796,8 @@ pub async fn v1_auth_password(
     let now_unix = state.clock.now_unix();
 
     // Try one-time password_change_tokens first, then active app_sessions.
-    let change_token_row = sqlx::query_as::<_, (String, String, String, String, Option<String>)>(
-        r#"SELECT id, user_id, pending_device_json, expires_at, used_at
+    let change_token_row = sqlx::query_as::<_, (String, String, String, Option<String>)>(
+        r#"SELECT id, user_id, expires_at, used_at
            FROM password_change_tokens
            WHERE token_hash = ?"#,
     )
@@ -936,19 +807,11 @@ pub async fn v1_auth_password(
     .map_err(|_| ApiError::internal("change token lookup"))?;
 
     enum AuthSource {
-        ChangeToken {
-            token_id: String,
-            user_id: String,
-            pending_device: DeviceRegistrationDto,
-        },
-        ActiveSession {
-            user_id: String,
-            device_id: String,
-        },
+        ChangeToken { token_id: String, user_id: String },
+        ActiveSession { user_id: String },
     }
 
-    let source = if let Some((token_id, user_id, pending_json, exp_str, used_at)) = change_token_row
-    {
+    let source = if let Some((token_id, user_id, exp_str, used_at)) = change_token_row {
         let exp_unix = exp_str.parse::<i64>().unwrap_or(0);
         if used_at.is_some() || exp_unix <= now_unix {
             return Err(ApiError::unauthorized(
@@ -956,39 +819,28 @@ pub async fn v1_auth_password(
                 "Password change token is expired or already used",
             ));
         }
-        let pending_device: DeviceRegistrationDto = serde_json::from_str(&pending_json)
-            .map_err(|_| ApiError::internal("decode pending device"))?;
-        AuthSource::ChangeToken {
-            token_id,
-            user_id,
-            pending_device,
-        }
+        AuthSource::ChangeToken { token_id, user_id }
     } else {
-        let sess_row =
-            sqlx::query_as::<_, (String, String, String, Option<String>, Option<String>)>(
-                r#"SELECT s.user_id, s.device_id, s.expires_at, s.revoked_at, d.revoked_at
-               FROM app_sessions s
-               JOIN devices d ON d.id = s.device_id
-               WHERE s.access_hash = ?"#,
-            )
-            .bind(&token_hash)
-            .fetch_optional(&state.db)
-            .await
-            .map_err(|_| ApiError::internal("session lookup for password change"))?;
+        let sess_row = sqlx::query_as::<_, (String, String, Option<String>)>(
+            r#"SELECT user_id, expires_at, revoked_at
+               FROM app_sessions
+               WHERE access_hash = ?"#,
+        )
+        .bind(&token_hash)
+        .fetch_optional(&state.db)
+        .await
+        .map_err(|_| ApiError::internal("session lookup for password change"))?;
 
-        let Some((user_id, device_id, exp_str, sess_rev, dev_rev)) = sess_row else {
+        let Some((user_id, exp_str, sess_rev)) = sess_row else {
             return Err(ApiError::unauthorized("session_revoked", "Invalid token"));
         };
-        if sess_rev.is_some()
-            || dev_rev.is_some()
-            || exp_str.parse::<i64>().unwrap_or(0) <= now_unix
-        {
+        if sess_rev.is_some() || exp_str.parse::<i64>().unwrap_or(0) <= now_unix {
             return Err(ApiError::unauthorized(
                 "session_revoked",
                 "Session is expired or revoked",
             ));
         }
-        AuthSource::ActiveSession { user_id, device_id }
+        AuthSource::ActiveSession { user_id }
     };
 
     let user_id = match &source {
@@ -997,18 +849,8 @@ pub async fn v1_auth_password(
         }
     };
 
-    let user_row = sqlx::query_as::<
-        _,
-        (
-            String,
-            Option<String>,
-            Option<String>,
-            Option<String>,
-            String,
-            Option<String>,
-        ),
-    >(
-        r#"SELECT login_id, password_hash, name, department_id, status, temp_password_expires_at
+    let user_row = sqlx::query_as::<_, (String, Option<String>, String, Option<String>)>(
+        r#"SELECT login_id, password_hash, status, temp_password_expires_at
            FROM users WHERE id = ?"#,
     )
     .bind(&user_id)
@@ -1016,8 +858,7 @@ pub async fn v1_auth_password(
     .await
     .map_err(|_| ApiError::internal("user lookup for password change"))?;
 
-    let Some((login_id, pw_hash_opt, name_opt, dept_opt, status_str, temp_exp_opt)) = user_row
-    else {
+    let Some((login_id, pw_hash_opt, status_str, temp_exp_opt)) = user_row else {
         return Err(ApiError::unauthorized("session_revoked", "User not found"));
     };
     if status_str != "ACTIVE" {
@@ -1058,7 +899,6 @@ pub async fn v1_auth_password(
     let new_hash =
         hash_password(&req.new_password).map_err(|_| ApiError::internal("hash new password"))?;
 
-    let settings = load_settings(&state.db).await?;
     let now_iso = format_unix_utc(now_unix);
     let now_str = now_unix.to_string();
 
@@ -1108,14 +948,7 @@ pub async fn v1_auth_password(
     .await
     .map_err(|_| ApiError::internal("revoke old sessions"))?;
 
-    let device_id = match source {
-        AuthSource::ChangeToken { pending_device, .. } => {
-            upsert_device_tx(&mut tx, &user_id, &pending_device, now_unix).await?
-        }
-        AuthSource::ActiveSession { device_id, .. } => device_id,
-    };
-
-    let session = issue_app_session_tx(&mut tx, &user_id, &device_id, now_unix).await?;
+    let session = issue_app_session_tx(&mut tx, &user_id, now_unix).await?;
 
     record_audit_tx(
         &mut tx,
@@ -1134,39 +967,17 @@ pub async fn v1_auth_password(
         .await
         .map_err(|_| ApiError::internal("commit password change"))?;
 
-    let lease = build_signed_lease(
-        &state,
-        &user_id,
-        &device_id,
-        now_unix,
-        settings.lease_ttl_hours,
-    )?;
-
-    let skill_access = load_skill_access(&state.db, &user_id).await?;
-
-    Ok(Json(AuthLoginResponse {
-        session,
-        user: UserSummaryDto {
-            id: user_id,
-            login_id,
-            name: name_opt.unwrap_or_default(),
-            department_id: dept_opt.unwrap_or_default(),
-            skill_access,
-        },
-        device_id,
-        lease,
-    }))
+    Ok(Json(AuthLoginResponse { session }))
 }
 
-/// Checks session & approval status (~1 min interval), returning renewed Ed25519 lease.
+/// Checks session & approval status (~1 min interval).
 /// Distinguishes `403 account_revoked` (for tokens revoked within 30 days) from `401 session_revoked`.
 #[utoipa::path(
     post,
     path = "/v1/adehone/session/status",
     tag = "adehone-auth",
-    request_body = SessionStatusRequest,
     responses(
-        (status = 200, description = "Active status with renewed lease", body = SessionStatusResponse),
+        (status = 200, description = "Active status", body = SessionStatusResponse),
         (status = 401, description = "Session revoked or expired", body = ErrorBody),
         (status = 403, description = "Account revoked", body = ErrorBody)
     )
@@ -1174,37 +985,16 @@ pub async fn v1_auth_password(
 pub async fn v1_session_status(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
-    Json(req): Json<SessionStatusRequest>,
 ) -> Result<Json<SessionStatusResponse>, ApiError> {
     let token = extract_bearer_token(&headers)
         .ok_or_else(|| ApiError::unauthorized("session_revoked", "Missing Bearer token"))?;
     let token_hash = hash_token(token);
     let now_unix = state.clock.now_unix();
 
-    #[allow(clippy::type_complexity)]
-    let row = sqlx::query_as::<
-        _,
-        (
-            String,
-            String,
-            String,
-            Option<String>,
-            Option<String>,
-            String,
-            String,
-            String,
-            String,
-            String,
-            String,
-            Option<String>,
-        ),
-    >(
-        r#"SELECT s.user_id, s.device_id, s.expires_at, s.revoked_at, s.revoke_reason,
-                  u.login_id, COALESCE(u.name, ''), COALESCE(u.department_id, ''), u.status,
-                  d.app_version, d.last_seen_at, d.revoked_at
+    let row = sqlx::query_as::<_, (String, Option<String>, Option<String>, String)>(
+        r#"SELECT s.expires_at, s.revoked_at, s.revoke_reason, u.status
            FROM app_sessions s
            JOIN users u ON u.id = s.user_id
-           JOIN devices d ON d.id = s.device_id
            WHERE s.access_hash = ?"#,
     )
     .bind(&token_hash)
@@ -1212,21 +1002,7 @@ pub async fn v1_session_status(
     .await
     .map_err(|_| ApiError::internal("session status lookup"))?;
 
-    let Some((
-        user_id,
-        device_id,
-        expires_at,
-        session_revoked_at,
-        revoke_reason,
-        login_id,
-        name,
-        department_id,
-        status_str,
-        current_app_version,
-        last_seen_at,
-        device_revoked_at,
-    )) = row
-    else {
+    let Some((expires_at, session_revoked_at, revoke_reason, status_str)) = row else {
         return Err(ApiError::unauthorized(
             "session_revoked",
             "Session is invalid or revoked",
@@ -1249,51 +1025,15 @@ pub async fn v1_session_status(
     }
 
     let expires_unix = expires_at.parse::<i64>().unwrap_or(0);
-    if session_revoked_at.is_some()
-        || device_revoked_at.is_some()
-        || status_str != "ACTIVE"
-        || expires_unix <= now_unix
-    {
+    if session_revoked_at.is_some() || status_str != "ACTIVE" || expires_unix <= now_unix {
         return Err(ApiError::unauthorized(
             "session_revoked",
             "Session has been terminated",
         ));
     }
 
-    // Throttle SQLite writes: update `devices.last_seen_at` only if >= 5 minutes elapsed or version changed.
-    let last_seen_unix = last_seen_at.parse::<i64>().unwrap_or(0);
-    if now_unix - last_seen_unix >= LAST_SEEN_THROTTLE_SECONDS
-        || current_app_version != req.app_version
-    {
-        let _ = sqlx::query("UPDATE devices SET app_version = ?, last_seen_at = ? WHERE id = ?")
-            .bind(&req.app_version)
-            .bind(now_unix.to_string())
-            .bind(&device_id)
-            .execute(&state.db)
-            .await;
-    }
-
-    let settings = load_settings(&state.db).await?;
-    let lease = build_signed_lease(
-        &state,
-        &user_id,
-        &device_id,
-        now_unix,
-        settings.lease_ttl_hours,
-    )?;
-
-    let skill_access = load_skill_access(&state.db, &user_id).await?;
-
     Ok(Json(SessionStatusResponse {
         status: ApiUserStatus::Active,
-        user: UserSummaryDto {
-            id: user_id,
-            login_id,
-            name,
-            department_id,
-            skill_access,
-        },
-        lease,
         next_check_seconds: 60,
     }))
 }
@@ -1361,17 +1101,15 @@ pub async fn v1_auth_refresh(
             Option<String>,
             Option<String>,
             Option<String>,
-            Option<String>,
             String,
             Option<String>,
         ),
     >(
         r#"SELECT s.id, s.user_id, s.family_id, s.refresh_hash, COALESCE(s.prev_refresh_hash, ''),
-                  s.prev_refresh_grace_until, s.grace_response_enc, s.revoked_at, d.revoked_at,
+                  s.prev_refresh_grace_until, s.grace_response_enc, s.revoked_at,
                   u.status, s.revoke_reason
            FROM app_sessions s
            JOIN users u ON u.id = s.user_id
-           JOIN devices d ON d.id = s.device_id
            WHERE s.refresh_hash = ? OR s.prev_refresh_hash = ?"#,
     )
     .bind(&token_hash)
@@ -1389,7 +1127,6 @@ pub async fn v1_auth_refresh(
         grace_until_opt,
         grace_enc_opt,
         session_revoked_at,
-        device_revoked_at,
         status_str,
         _revoke_reason,
     )) = row
@@ -1400,7 +1137,7 @@ pub async fn v1_auth_refresh(
         ));
     };
 
-    if session_revoked_at.is_some() || device_revoked_at.is_some() || status_str != "ACTIVE" {
+    if session_revoked_at.is_some() || status_str != "ACTIVE" {
         return Err(ApiError::unauthorized(
             "session_revoked",
             "Session has been revoked",

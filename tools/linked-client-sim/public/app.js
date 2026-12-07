@@ -74,28 +74,20 @@ function render() {
   const c = current.client;
   const [label, cls] = PHASE[c.phase] ?? [c.phase, ""];
   const phase = $("#phase"); phase.textContent = label; phase.className = `badge ${cls}`;
-  const gate = $("#gate");
-  gate.textContent = c.gate.allowed ? (c.gate.mode === "offline" ? `게이트 열림(오프라인, ${Math.floor((c.gate.leaseRemainingSec ?? 0) / 60)}분 남음)` : "게이트 열림") : `게이트 닫힘${c.gate.reason ? " · " + c.gate.reason : ""}`;
-  gate.className = `badge ${c.gate.allowed ? (c.gate.mode === "offline" ? "warn" : "ok") : "bad"}`;
 
   const target = $("#target"); target.replaceChildren();
   const add = (k, v, href) => { target.append(text("dt", k)); const dd = document.createElement("dd"); if (href) { const a = text("a", v); a.href = href; a.target = "_blank"; a.rel = "noreferrer"; dd.append(a); } else dd.textContent = v; target.append(dd); };
   add("관리자 서버", current.target.origin);
   if (current.target.consoleUrl) add("콘솔", `${current.target.consoleUrl} (${current.target.adminLoginId})`, current.target.consoleUrl);
-  add("serverId", c.config.serverId);
 
   $("#change-form").hidden = c.phase !== "passwordChange";
   $("#login-form").hidden = c.phase === "passwordChange";
 
   const facts = $("#facts"); facts.replaceChildren();
   const fact = (k, v) => { facts.append(text("dt", k), text("dd", v)); };
-  fact("사용자", c.user ? `${c.user.name} (${c.user.loginId})` : "-");
-  fact("스킬 사용", c.user ? (c.user.skillAccess === false ? "차단됨" : "허용") : "-");
-  fact("기기", c.deviceId ?? "(로그인 전)");
+  fact("사용자", c.loginId ?? "-");
   fact("액세스 토큰", c.session ? `${c.session.accessTokenLength}자 · 만료 ${fmtTime(c.session.expiresAt)}` : "-");
-  fact("허가증", !c.lease ? "-" : c.lease.valid ? `${c.lease.expired ? "만료됨" : "유효"} · 만료 ${fmtTime(c.lease.expiresAt * 1000)}` : `거부(${c.lease.reason})`);
   fact("서버 연결", c.online ? "정상" : "끊김");
-  fact("마지막 서버 시각", fmtTime(c.lastServerTimeMs));
   fact("PC 시계", `${fmtTime(Date.now() + current.clockOffsetSec * 1000)} (${current.clockOffsetSec >= 0 ? "+" : ""}${current.clockOffsetSec}초)`);
   if (c.notice) fact("안내", c.notice);
 
@@ -103,14 +95,12 @@ function render() {
   for (const e of c.events.slice().reverse()) ev.append(text("li", `${new Date(e.t).toLocaleTimeString("ko-KR", { hour12: false })}  ${e.text}`));
 
   const f = current.faults;
-  setIfIdle("#f-offline", "checked", f.offline); setIfIdle("#f-tamper", "checked", f.tamperLease); setIfIdle("#f-delay", "value", f.delayMs);
+  setIfIdle("#f-offline", "checked", f.offline); setIfIdle("#f-delay", "value", f.delayMs);
   const rules = $("#rules"); rules.replaceChildren();
   if (!f.rules.length) rules.append(text("li", "주입 대기 중인 규칙 없음", "muted"));
   for (const r of f.rules) rules.append(text("li", `${r.kind === "drop" ? "응답 유실" : "503 응답"} · 경로에 "${r.match}" 포함 · ${r.remaining}회 남음`));
-  $("#clock-info").textContent = "허가증 만료·시계 되돌림 판단에 쓰는 클라이언트 시계입니다. 서버 시각은 바뀌지 않습니다.";
+  $("#clock-info").textContent = "액세스 토큰 만료 판단(만료 1분 전 갱신)에 쓰는 클라이언트 시계입니다. 서버 시각은 바뀌지 않습니다.";
   setIfIdle("#clock-sec", "value", current.clockOffsetSec);
-  const orig = current.config.original;
-  $("#cfg-info").textContent = `현재 ${current.config.serverId}${current.config.serverId === orig.serverId ? " (설치 설정과 같음)" : " ← 설치 설정과 다름"}. 이 상태로 로그인하면 허가증이 거부되어야 합니다.`;
   setIfIdle("#loop-enabled", "checked", current.loop.enabled); setIfIdle("#loop-interval", "value", current.loop.intervalSec);
 }
 
@@ -239,13 +229,11 @@ $("#loop-apply").addEventListener("click", async () => {
 
 // ---- 장애·시계·설정 ----------------------------------------------------------
 async function setting(name, body) { const { state } = await api(name, body); current = state; render(); }
-$("#f-apply").addEventListener("click", () => setting("faults", { offline: $("#f-offline").checked, tamperLease: $("#f-tamper").checked, delayMs: Number($("#f-delay").value) || 0 }));
+$("#f-apply").addEventListener("click", () => setting("faults", { offline: $("#f-offline").checked, delayMs: Number($("#f-delay").value) || 0 }));
 $("#rule-form").addEventListener("submit", (e) => { e.preventDefault(); const f = new FormData(e.target); setting("faults", { addRule: { kind: f.get("kind"), match: f.get("match"), remaining: Number(f.get("remaining")) } }); });
 $("#rule-clear").addEventListener("click", () => setting("faults", { clearRules: true }));
 for (const b of $$("button[data-clock]")) b.addEventListener("click", () => setting("clock", { offsetSec: Number(b.dataset.clock) }));
 $("#clock-apply").addEventListener("click", () => setting("clock", { offsetSec: Number($("#clock-sec").value) || 0 }));
-$("#cfg-wrong").addEventListener("click", () => setting("config", { serverId: "srv_other_install" }));
-$("#cfg-restore").addEventListener("click", () => setting("config", { restore: true }));
 
 // ---- 원시 요청 ----------------------------------------------------------------
 $("#raw-form").addEventListener("submit", async (e) => {

@@ -165,18 +165,9 @@ pub struct SignupAcceptedResponse {
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct DeviceRegistrationDto {
-    pub name: String,
-    pub os: String,
-    pub app_version: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
 pub struct LoginRequest {
     pub login_id: String,
     pub password: String,
-    pub device: DeviceRegistrationDto,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -185,17 +176,6 @@ pub struct SessionDto {
     pub access_token: String,
     pub refresh_token: String,
     pub expires_at: i64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct UserSummaryDto {
-    pub id: String,
-    pub login_id: String,
-    pub name: String,
-    pub department_id: String,
-    /// `false` while an administrator has switched the user's skill access off (ADR-0011).
-    pub skill_access: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -214,18 +194,8 @@ pub struct UserMeResponse {
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct SignedLeaseDto {
-    pub payload_b64: String,
-    pub signature_b64: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
 pub struct AuthLoginResponse {
     pub session: SessionDto,
-    pub user: UserSummaryDto,
-    pub device_id: String,
-    pub lease: SignedLeaseDto,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -237,16 +207,8 @@ pub struct PasswordChangeRequest {
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct SessionStatusRequest {
-    pub app_version: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
 pub struct SessionStatusResponse {
     pub status: ApiUserStatus,
-    pub user: UserSummaryDto,
-    pub lease: SignedLeaseDto,
     pub next_check_seconds: u32,
 }
 
@@ -499,21 +461,8 @@ pub struct UserStatusHistoryItemDto {
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct DeviceSummaryDto {
-    pub id: String,
-    pub name: String,
-    pub os: String,
-    pub app_version: String,
-    pub last_seen_at: String,
-    #[serde(default)]
-    pub revoked_at: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
 pub struct SessionSummaryDto {
     pub id: String,
-    pub device_id: String,
     pub expires_at: String,
 }
 
@@ -550,7 +499,6 @@ pub struct AdminUserDetailResponse {
     pub skill_access_changed_at: Option<String>,
     pub roles: Vec<ApiAdminRole>,
     pub status_history: Vec<UserStatusHistoryItemDto>,
-    pub devices: Vec<DeviceSummaryDto>,
     pub active_sessions: Vec<SessionSummaryDto>,
 }
 
@@ -648,7 +596,6 @@ pub struct BulkApproveResponse {
 #[serde(rename_all = "camelCase")]
 pub struct AdminSettingsDto {
     pub version: i64,
-    pub lease_ttl_hours: u32,
     pub signup_enabled: bool,
     pub max_pending_signups: u32,
     pub terms_version: String,
@@ -663,7 +610,6 @@ pub struct AdminSettingsDto {
 #[serde(rename_all = "camelCase")]
 pub struct AdminSettingsUpdateRequest {
     pub version: i64,
-    pub lease_ttl_hours: u32,
     pub signup_enabled: bool,
     pub max_pending_signups: u32,
     pub terms_version: String,
@@ -1095,7 +1041,7 @@ pub struct ApprovalHistoryEntryDto {
 }
 
 /// A target's whole flow, oldest first. Deliberately omits signup purpose, contact details,
-/// devices, and sessions, because auditors may read it.
+/// and sessions, because auditors may read it.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ApprovalHistoryDetailResponse {

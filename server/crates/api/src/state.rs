@@ -7,7 +7,6 @@ use adehone_domain::{
     SystemClock,
 };
 use adehone_storage::LocalFsBlobStore;
-use ed25519_dalek::{SigningKey, VerifyingKey};
 use sqlx::SqlitePool;
 use tokio::sync::Semaphore;
 use zeroize::Zeroizing;
@@ -19,8 +18,6 @@ pub struct AppState {
     pub db: SqlitePool,
     pub blobs: LocalFsBlobStore,
     pub master_keys: MasterKeyRing,
-    pub lease_signing_key: SigningKey,
-    pub lease_kid: String,
     pub server_id: String,
     pub hmac_secret: Zeroizing<[u8; 32]>,
     pub dummy_password_hash: String,
@@ -60,8 +57,6 @@ impl AppState {
             db,
             blobs,
             master_keys: keys.master_keys,
-            lease_signing_key: keys.lease_signing_key,
-            lease_kid: keys.lease_kid,
             server_id: keys.server_id,
             hmac_secret: keys.login_hmac_secret,
             dummy_password_hash,
@@ -71,10 +66,6 @@ impl AppState {
             )),
             started_at: Instant::now(),
         })
-    }
-
-    pub fn lease_verifying_key(&self) -> VerifyingKey {
-        self.lease_signing_key.verifying_key()
     }
 }
 

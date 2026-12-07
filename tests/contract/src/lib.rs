@@ -12,7 +12,6 @@ use adehone_api::{bootstrap_system_admin, build_router, keystore, AppState};
 use adehone_domain::{Clock, ManualClock};
 use adehone_storage::{init_sqlite_pool, LocalFsBlobStore};
 use axum::body::Body;
-use ed25519_dalek::VerifyingKey;
 use http::{HeaderMap, Method, Request, StatusCode};
 use http_body_util::BodyExt;
 use hyper_util::client::legacy::Client;
@@ -31,7 +30,6 @@ pub struct TestServer {
     pub key_file: PathBuf,
     pub clock: Arc<ManualClock>,
     pub server_id: String,
-    pub lease_verifying_key: VerifyingKey,
     state: Arc<AppState>,
     temp_dir: TempDir,
     handle: JoinHandle<()>,
@@ -49,7 +47,11 @@ async fn start(
         .await
         .expect("init blobs");
     let key_file = root.join("master.key");
-    if keystore::lease_public_key(&db).await.is_err() {
+    let initialized: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM server_identity")
+        .fetch_one(&db)
+        .await
+        .expect("read server identity");
+    if initialized == 0 {
         keystore::initialize(&db, &key_file, &blob_dir, clock.now_unix())
             .await
             .expect("initialize keys");
@@ -105,7 +107,6 @@ impl TestServer {
             key_file: temp_dir.path().join("master.key"),
             clock,
             server_id: state.server_id.clone(),
-            lease_verifying_key: state.lease_verifying_key(),
             state,
             temp_dir,
             handle,
@@ -121,7 +122,6 @@ impl TestServer {
         self.addr = addr;
         self.db = db;
         self.server_id = state.server_id.clone();
-        self.lease_verifying_key = state.lease_verifying_key();
         self.state = state;
         self.handle = handle;
     }

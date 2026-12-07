@@ -58,9 +58,8 @@ function open() {
       return json({
         ...user,
         purpose: "",
-        devices: [],
         lockedUntil: "2099-01-01T00:00:00Z",
-        activeSessions: changed ? [] : [{ id: "ses_1", deviceId: "dev_1", expiresAt: "9999999999" }],
+        activeSessions: changed ? [] : [{ id: "ses_1", expiresAt: "9999999999" }],
       });
     }
     if (url.includes("/approvals/summary")) return json({ pendingUsers: 0 });

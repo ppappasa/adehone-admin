@@ -328,7 +328,6 @@ pub(crate) async fn purge_signup_tx(
         "DELETE FROM user_status_history WHERE user_id = ?",
         "DELETE FROM password_change_tokens WHERE user_id = ?",
         "DELETE FROM app_sessions WHERE user_id = ?",
-        "DELETE FROM devices WHERE user_id = ?",
         "DELETE FROM admin_sessions WHERE user_id = ?",
         "DELETE FROM admin_roles WHERE user_id = ?",
         "DELETE FROM users WHERE id = ?",

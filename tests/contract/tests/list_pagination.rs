@@ -184,11 +184,6 @@ async fn test_list_001_app_skill_catalog_serves_every_row_once() {
             &LoginRequest {
                 login_id: "alice.kim".into(),
                 password: "AliceStrongPass!99".into(),
-                device: DeviceRegistrationDto {
-                    name: "MacBook".into(),
-                    os: "macOS 15".into(),
-                    app_version: "1.0.0".into(),
-                },
             },
         )
         .await;

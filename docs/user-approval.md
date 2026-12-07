@@ -27,12 +27,11 @@
 │ │  로그인 / 가입하기     │ │         │   모든 요청에서 사용자 상태 검사           │
 │ └───────────┬────────────┘ │         │ 관리 API    /admin/api/*                   │
 │ ┌───────────▼────────────┐ │         ├───────────────────────────────────────────┤
-│ │ 사용 권한 게이트       │ │         │ account   가입·상태 전이·정보 변경·삭제    │
-│ │ (메인 프로세스)        │ │         │ session   토큰 발급·갱신·폐기              │
-│ │  세션 + 사용 허가증    │ │         │ lease     사용 허가증 서명                 │
+│ │ 사용 제한 (메인 프로세스)│ │         │ account   가입·상태 전이·정보 변경·삭제    │
+│ │  로그인 세션           │ │         │ session   토큰 발급·갱신·폐기              │
 │ └───────────┬────────────┘ │         │ audit · skill · artifact · policy          │
 │        작업 화면·에이전트  │         ├───────────────────────────────────────────┤
-└────────────────────────────┘         │ DB · 파일 저장소 · 서명 키                 │
+└────────────────────────────┘         │ DB · 파일 저장소 · 마스터 키               │
  관리자 브라우저 ──── /console ───────▶│ 관리 콘솔                                  │
                                        └───────────────────────────────────────────┘
 ```
@@ -80,10 +79,9 @@
 시작 → 저장된 세션 있음? ─ 아니오 → 로그인 화면 → POST login ─ 성공 ──┐
            │ 예                                      └ 실패 → 안내     │
            ▼                                                          ▼
-      POST session/status ─ ACTIVE ─▶ 허가증 갱신 ───────────▶ 작업 화면
+      POST session/status ─ ACTIVE ───────────────────▶ 작업 화면
            ├ 철회·삭제·세션 폐기 ─▶ 세션 삭제 → 로그인 화면
-           └ 서버 연결 불가 ─▶ 허가증 유효? ─ 예 → 작업 화면(오프라인 표시)
-                                            └ 아니오 → 연결 필요 화면
+           └ 서버 연결 불가 ─▶ 로그아웃하지 않고 작업 화면(연결 끊김 표시)
 ```
 
 ### 승인 철회
@@ -93,7 +91,7 @@
 4. 새 에이전트·터미널·자동화를 차단하고, 실행 중인 작업은 정상 종료를 요청한다. 로컬 소스와 파일은 삭제하지 않는다. 단, 내려받아 둔 공유 스킬·아티팩트의 캐시와 평문은 삭제한다.
 5. 철회된 사용자의 공유 스킬은 유지하되, 콘솔에서 소유자 변경 또는 차단을 선택할 수 있다.
 
-상태 확인 주기는 기본 1분이며 서버가 `nextCheckSeconds`로 조정한다. SQLite 쓰기 경합을 줄이기 위해 `session/status`는 읽기 위주로 처리하며, `devices.last_seen_at`은 마지막 기록으로부터 일정 간격(예: 5분) 이상 경과한 경우에만 갱신한다.
+상태 확인 주기는 기본 1분이며 서버가 `nextCheckSeconds`로 조정한다. `session/status`는 쓰기 없이 읽기만 한다.
 
 ### 삭제
 - 사용자가 소유한 스킬·아티팩트의 처리(이관 또는 폐기)를 먼저 선택해야 한다.
@@ -122,9 +120,9 @@
 | GET `/v1/adehone/signup-form` | - | - | `{fields, departments, terms, passwordPolicy}` |
 | POST `/v1/adehone/signups` | 멱등키 | `{loginId, password, name, departmentId, purpose, extra?, termsVersion}` | 202 `{status:"PENDING"}` |
 | POST `/v1/adehone/signups/resubmit` | 아이디·비밀번호 | `{loginId, currentPassword, newPassword?, name, departmentId, purpose, extra?, termsVersion}` (반려 상태만 가능) | 202 `{status:"PENDING"}` |
-| POST `/v1/adehone/auth/login` | - | `{loginId, password, device:{name, os, appVersion}}` | 200 `{session, user, deviceId, lease}`. `user`는 `{id, loginId, name, departmentId, skillAccess}` |
-| POST `/v1/adehone/auth/password` | Bearer 또는 일회용 `changeToken` | `{currentPassword, newPassword}` | 200 `{session, user, deviceId, lease}`, 다른 세션 폐기 |
-| POST `/v1/adehone/session/status` | Bearer | `{appVersion}` | 200 `{status:"ACTIVE", user, lease, nextCheckSeconds}` |
+| POST `/v1/adehone/auth/login` | - | `{loginId, password}` | 200 `{session}` |
+| POST `/v1/adehone/auth/password` | Bearer 또는 일회용 `changeToken` | `{currentPassword, newPassword}` | 200 `{session}`, 다른 세션 폐기 |
+| POST `/v1/adehone/session/status` | Bearer | - | 200 `{status:"ACTIVE", nextCheckSeconds}` |
 | GET `/v1/adehone/me` | Bearer | - | 내 정보, 승인 일시, `skillAccess` |
 | POST `/v1/adehone/auth/refresh` | refresh 토큰 | `{refreshToken}` | 200 `{session}` |
 | POST `/v1/adehone/auth/logout` | Bearer | `{refreshToken}` | 204 |
@@ -137,7 +135,7 @@
 | 403 | `account_pending` | 관리자 승인을 기다리고 있습니다 |
 | 403 | `account_rejected` | 반려 사유 표시(`details.reason`), 재신청 |
 | 403 | `account_revoked` | 사용 승인이 철회되었습니다 |
-| 403 | `password_change_required` | `details.changeToken`(짧은 수명의 일회용 토큰, 로그인 요청의 `device` 바인딩) 반환. `auth/password`만 호출 가능 |
+| 403 | `password_change_required` | `details.changeToken`(짧은 수명의 일회용 토큰) 반환. `auth/password`만 호출 가능 |
 | 401 | `session_revoked` | 세션이 종료되었습니다. 다시 로그인해 주세요 |
 | 409 | `login_id_unavailable` | 사용할 수 없는 아이디입니다 |
 | 429 | `too_many_attempts` | `Retry-After` 뒤 다시 시도 |
@@ -145,7 +143,6 @@
 - `403 account_*`는 **비밀번호가 맞을 때만** 반환한다. 틀리면 존재 여부와 관계없이 `invalid_credentials`이며, 없는 아이디도 같은 해시 연산을 수행한다.
 - 삭제된 계정도 `invalid_credentials`를 반환한다.
 - `signups/resubmit`은 `currentPassword`로 본인 확인을 거치며, 비밀번호 실패 횟수 잠금·레이트리밋을 로그인과 동일하게 적용한다.
-- **기기 등록 규칙**: 연계 버전은 로그인 때 `device: {name, os, appVersion}`만 보낸다. 키도 설치 ID도 만들거나 보관하지 않는다([ADR-0012](adr/0012-device-identity-without-public-key.md)). 서버는 `(user_id, name, os)`가 같은 미폐기 기기가 있으면 기존 `deviceId`를 재사용하고 `appVersion`·`last_seen_at`만 갱신한다. 다르거나 기기가 폐기된 경우 새 `deviceId`를 발급한다. `name`·`os`는 앞뒤 공백을 지우고 1~100자여야 하며 어기면 `400 validation_error`(`details.field`)다. 이름·OS가 같은 PC 두 대는 한 기기로 합쳐지고, PC 이름을 바꾸면 새 기기가 된다. 기기는 표시·감사용이며 승인은 계정 단위다.
 - `session/status`는 폐기된 토큰에도 사유를 알려 주기 위해 토큰 해시를 폐기 후 30일간 보관한다. 이 경로에서만 `403 account_revoked`를 반환한다.
 - 가입 API의 409로 아이디 존재 여부를 알 수 있다. 사용성을 위해 허용하되 IP별 횟수를 제한한다(IP별 제한은 아직 구현하지 않았다. 11장).
 
@@ -153,40 +150,30 @@
 
 ```
 session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
-user    = { id, loginId, name, departmentId }
 ```
 
 - 토큰은 불투명 문자열이다. 액세스 토큰은 10분이며 refresh 토큰은 사용할 때마다 바꾼다.
 - 응답을 받지 못한 재시도를 위해 직전 refresh 토큰은 **60초 동안** 같은 후속 토큰을 돌려준다. 그 뒤의 재사용은 해당 세션 계열을 폐기한다.
 - 클라이언트는 `401 session_revoked` 또는 `403 account_revoked`를 받을 때만 로그아웃한다. 서버 장애(5xx)나 연결 실패로는 로그아웃하지 않는다.
-- `user.id`는 정보가 바뀌어도 유지한다.
 
-## 7. 사용 허가증 (lease)
+## 7. 오프라인 동작
 
-서버가 Ed25519로 서명한 짧은 문서다. 서버가 잠시 멈췄을 때 전 사용자의 업무가 중단되지 않게 한다.
+오프라인 사용 허가증은 없다([ADR-0013](adr/0013-remove-offline-lease-and-device.md)). 서버에 연결할 수 없어도 연계 버전은 로그아웃하지 않고 작업을 계속할 수 있다.
 
-```json
-{ "v": 1, "kid": "k1", "userId": "...", "deviceId": "...", "serverId": "...",
-  "issuedAt": 1796000000, "expiresAt": 1796086400 }
-```
+- 철회·삭제는 연계 버전이 서버와 다시 통신할 때 반영된다. 네트워크에서 분리된 PC에는 반영되지 않는다.
+- 서버 API는 어떤 경우에도 매 요청 DB에서 사용자 상태를 확인한다.
+- 오프라인 연장 기능이 필요해지면 그때 새로 설계한다.
 
-- 유효 시간은 기본 24시간, 콘솔에서 0~168시간으로 설정한다. 0이면 항상 온라인이어야 한다.
-- **허가증이 남은 PC를 네트워크에서 분리하면 철회가 만료 때까지 반영되지 않는다.** 유효 시간이 그 최대 시간이다.
-- 허가증은 앱 사용과 이미 받은 콘텐츠의 사용만 허용한다. 서버 API는 허가증을 인증 수단으로 받지 않는다.
-- 서명 공개키는 서버 주소와 함께 연계 버전의 설치 설정에 포함한다(`adehone-admin show-lease-public-key`로 출력). 키 교체를 위해 여러 키를 허용한다.
-- 시스템 시계를 되돌리는 우회를 줄이기 위해 마지막으로 확인한 서버 시각보다 시계가 이전이면 온라인 확인을 요구한다.
-
-## 8. 연계 버전의 게이트 요구사항
+## 8. 연계 버전의 실행 제한 요구사항
 
 로그인 화면과 함께 지켜야 할 조건이다.
 
 1. **판정은 메인 프로세스에서 한다.** 화면만 가리면 다른 진입점으로 우회된다.
-2. 모든 진입점에 같은 게이트를 적용한다: 데스크톱 창, 화면 없는 서버 실행, 백그라운드 프로세스, CLI와 로컬 RPC, 모바일·원격 연결, 예약 자동화, 딥링크.
-3. 게이트 통과 전에는 자동화·봇·커넥터를 시작하지 않는다.
+2. 모든 진입점에 같은 제한을 적용한다: 데스크톱 창, 화면 없는 서버 실행, 백그라운드 프로세스, CLI와 로컬 RPC, 모바일·원격 연결, 예약 자동화, 딥링크.
+3. 로그인 확인 전에는 자동화·봇·커넥터를 시작하지 않는다.
 4. 비밀번호는 로그인 요청에만 쓰고 저장·기록하지 않는다. 토큰은 OS 보안 저장소에 저장하고, 사용할 수 없으면 메모리에만 둔다.
-5. 서버 주소와 인증서를 검증한다. 주소가 바뀌면 세션, 허가증, 내려받은 콘텐츠를 폐기한다.
+5. 서버 주소와 인증서를 검증한다. 주소가 바뀌면 세션과 내려받은 콘텐츠를 폐기한다.
 6. 로그아웃 또는 다른 사용자 로그인 시 이전 사용자의 실행 작업을 종료한다. PC의 작업 데이터는 사용자별로 분리한다.
-7. 화면 없는 서버 실행은 대화형 로그인이 없으므로 관리자 발급 **기기 등록 코드**로 승인된 사용자에 연결한다(후속 단계. 그 전에는 실행을 차단).
 
 **한계**
 - 사용자 PC에서 실행되므로 수정된 빌드까지 막을 수는 없다. 확실히 보호되는 것은 관리자 서버의 자원(스킬, 아티팩트, 정책)이다.
@@ -209,11 +196,11 @@ user    = { id, loginId, name, departmentId }
 | 사용자 승인 | 신청 정보 열람, 승인, 반려(사유 필수), 일괄 승인, 대기 건수 표시 |
 | 스킬 승인 | 대기 중인 공유 요청 열람, 파일·스크립트 확인, 가장 최근 `ACTIVE` 버전 대비 추가·변경·삭제 파일, 공유 범위 선택, 승인, 반려(사유 필수), 대기 건수 표시 |
 | 처리 이력 | 사용자·스킬의 처리 내역 최신 순 목록, 대상·처리 종류 필터, 상세 흐름, 이력 삭제(시스템 관리자) |
-| 사용자 목록 | 상태·부서·이름 검색, 최근 접속, 앱 버전 |
-| 사용자 상세 | 정보 변경, 승인 철회(사유 필수), 재승인, 삭제, 비밀번호 초기화, 잠금 해제, 세션·기기 강제 종료, 상태 이력, 소유 스킬 |
+| 사용자 목록 | 상태·부서·이름 검색, 최근 접속 |
+| 사용자 상세 | 정보 변경, 승인 철회(사유 필수), 재승인, 삭제, 비밀번호 초기화, 잠금 해제, 세션 강제 종료, 상태 이력, 소유 스킬 |
 | 부서 | 추가, 이름 변경, 사용 중지, 사용자 이동 |
 | 관리자 | 역할 부여·회수 |
-| 설정 | 가입 항목, 약관, 비밀번호 정책, 허가증 유효 시간, 가입 접수 중지, 자동 삭제 여부와 보존 기간, 대리 승인자 지정 |
+| 설정 | 가입 항목, 약관, 비밀번호 정책, 가입 접수 중지, 자동 삭제 여부와 보존 기간, 대리 승인자 지정 |
 | 감사 로그 | 행위자·대상·기간 검색 (내보내기는 이후 단계, [architecture.md](architecture.md) 8장) |
 
 ### 처리 이력
@@ -228,7 +215,7 @@ user    = { id, loginId, name, departmentId }
 - 사용자 처리 종류는 상태 전이로 판단한다: `PENDING→ACTIVE` 승인, `REVOKED→ACTIVE` 재승인, `→REJECTED` 반려, `→REVOKED` 철회, `→DELETED` 삭제. 일괄 승인은 승인으로 표시한다.
 - 비밀번호 초기화, 잠금 해제, 세션 종료, 소유자 변경은 승인 처리가 아니므로 감사 로그에만 남긴다.
 - 목록 위에 대상 필터(전체·사용자·스킬)와 처리 종류 필터를 둔다. 대상·기간 검색도 제공한다. 필터는 서버에서 적용하고 `(시각, ID)` 복합 커서로 나눠 받는다.
-- 상세 패널에서는 승인·반려 같은 처리를 하지 않는다. 변경 동작은 아래의 이력 삭제(시스템 관리자)뿐이다. 아이디, 이름(스킬은 번들 이름과 버전), 부서, 현재 상태, 처리별 처리자·시각·사유를 보여 준다. 사용 목적, 연락처, 기기·세션은 보여 주지 않는다. 해당 대상을 관리할 권한이 있으면 사용자·스킬 화면으로 이동하는 링크를 둔다.
+- 상세 패널에서는 승인·반려 같은 처리를 하지 않는다. 변경 동작은 아래의 이력 삭제(시스템 관리자)뿐이다. 아이디, 이름(스킬은 번들 이름과 버전), 부서, 현재 상태, 처리별 처리자·시각·사유를 보여 준다. 사용 목적, 연락처, 세션은 보여 주지 않는다. 해당 대상을 관리할 권한이 있으면 사용자·스킬 화면으로 이동하는 링크를 둔다.
 - 삭제된 사용자는 개인정보가 지워졌으므로 `삭제된 사용자`로 표시한다.
 
 ### 보존 기간과 이력 삭제
@@ -383,7 +370,7 @@ user    = { id, loginId, name, departmentId }
 | GET `/auth/me` | 현재 관리자 정보, 역할, 대리 승인 종류, CSRF 토큰 |
 | POST `/auth/reauth` | 민감 작업(삭제·역할 변경) 전 비밀번호 재확인 |
 | GET `/users?status=&departmentId=&q=&cursor=` | 사용자 목록 |
-| GET `/users/{id}` | 상세, 상태 이력, 기기·세션, 스킬 사용 권한 |
+| GET `/users/{id}` | 상세, 상태 이력, 세션, 스킬 사용 권한 |
 | PATCH `/users/{id}` | 이름·부서·연락처 변경 |
 | POST `/users/{id}/approve` · `/reject` · `/revoke` · `/reinstate` | 상태 전이 |
 | POST `/users/bulk-approve` | 일괄 승인 (`items:[{userId, version}]`, 건별 결과 반환) |
@@ -392,7 +379,6 @@ user    = { id, loginId, name, departmentId }
 | POST `/users/{id}/password-reset` | 24시간 유효한 임시 비밀번호 1회 표시(콘솔은 팝업으로 보여 주고 저장하지 않는다), 변경 강제, 세션 폐기 |
 | POST `/users/{id}/unlock` | 잠금 해제 |
 | DELETE `/users/{id}/sessions[/{sessionId}]` | 강제 로그아웃 |
-| DELETE `/users/{id}/devices/{deviceId}` | 기기 폐기 및 해당 기기 세션 종료 |
 | GET·POST·PATCH `/departments` | 부서 |
 | PUT `/users/{id}/roles` | 관리자 역할 |
 | GET `/delegates` | 유효한 대리 지정 목록. 시스템 관리자 |
@@ -445,11 +431,9 @@ user    = { id, loginId, name, departmentId }
 | `departments` | id, name, active |
 | `admin_roles` | user_id, role, granted_by, granted_at |
 | `approval_delegates` | id, user_id, kind(`user`·`skill`), expires_at?, granted_by, granted_at. 사용자·종류마다 하나 |
-| `devices` | id, user_id, name, os, app_version, last_seen_at, revoked_at (옛 `public_key_b64` 열은 남아 있고 새 기기에는 빈 값, ADR-0012) |
-| `app_sessions` | id, user_id, device_id, access_hash, refresh_hash, family_id, expires_at, revoked_at, revoke_reason |
-| `password_change_tokens` | id, user_id, token_hash, pending_device_json, expires_at, used_at |
+| `app_sessions` | id, user_id, access_hash, refresh_hash, family_id, expires_at, revoked_at, revoke_reason |
+| `password_change_tokens` | id, user_id, token_hash, expires_at, used_at |
 | `admin_sessions` | id, user_id, token_hash, csrf_hash, reauth_at, expires_at |
-| `lease_keys` | kid, public_key, private_key(암호화), state |
 | `reserved_login_ids` | login_id_hmac, deleted_at |
 
 스킬 공유 범위의 기본값은 지정 없음(`org`)이며 모든 승인 사용자가 접근한다. 범위를 좁히는 사용자 그룹과 부서의 관계는 추후 정한다([architecture.md](architecture.md) D20). 스킬 처리 이력 테이블은 [architecture.md](architecture.md) 5장의 `skill_review_history`다.
@@ -466,7 +450,7 @@ user    = { id, loginId, name, departmentId }
 | 신청 내용을 이용한 관리자 XSS | 콘솔은 일반 텍스트로만 출력, CSP 적용 |
 | 토큰 탈취 | 액세스 10분, refresh 회전, 재사용 감지 시 해당 family 폐기. 저장은 해시만 |
 | 감사 로그의 비밀 노출 | 비밀번호·토큰·임시 비밀번호는 기록 금지 |
-| 서버 위장 | TLS 인증서 검증, 허가증 공개키 사전 배포 |
+| 서버 위장 | TLS 인증서 검증 |
 | 장기 보관 | 반려·미처리 신청과 반려·취소된 스킬 버전은 기본 90일 뒤 삭제(설정에서 끄거나 기간 변경, 9장) |
 | 문제 사용자의 스킬 반출 | 스킬 사용 권한을 꺼 새 요청을 거부, 내려받기마다 감사 로그. 이미 받은 평문은 회수할 수 없음([ADR-0011](adr/0011-plaintext-delivery-and-skill-access-permission.md)) |
 | 대리 권한의 남용·확대 | 승인 전용 API만 허용, 지정·해제는 시스템 관리자와 재확인, 대리자 계정은 사용자 관리자가 변경 불가, 모든 처리를 처리자와 함께 기록([ADR-0009](adr/0009-deputy-approvers.md)) |
@@ -475,19 +459,18 @@ user    = { id, loginId, name, departmentId }
 
 ## 12. 인수 기준
 
-1·2·5~9번과 12~14번은 서버 항목이라 시험 클라이언트로 확인한다. 3·4·10·11번은 연계 버전이 준비된 뒤 확인한다.
+1·2·4~8번과 11~13번은 서버 항목이라 시험 클라이언트로 확인한다. 3·9·10번은 연계 버전이 준비된 뒤 확인한다.
 
 1. 승인 전 계정은 올바른 비밀번호로도 토큰을 받지 못한다.
 2. 철회 직후 같은 액세스 토큰의 다음 스킬 API 요청이 거부된다.
 3. 온라인 상태의 연계 버전은 철회 후 60초 안팎에 잠긴다.
-4. 오프라인 상태의 연계 버전은 허가증 만료 후 사용할 수 없다.
-5. 부서·이름을 변경해도 로그인 상태와 스킬 소유권이 유지된다.
-6. 삭제된 사용자의 아이디로 다시 가입할 수 없고, 스킬은 선택한 대로 이관·폐기된다.
-7. 같은 신청을 두 관리자가 동시에 처리하면 한 명만 성공한다.
-8. 마지막 시스템 관리자와 자기 계정은 철회·삭제할 수 없다.
-9. 앱 토큰으로 관리 API를 호출하면 거부된다.
-10. 연계 버전의 CLI, 서버 실행, 자동화, 모바일 등 모든 진입점에서 미승인 사용자는 실행할 수 없다.
-11. 철회를 확인한 PC에는 내려받은 스킬·아티팩트의 캐시와 평문이 남지 않는다.
-12. 스킬 사용 권한을 끈 사용자는 스킬 API 전체에서 `403 skill_access_denied`를 받고, 켜면 곧바로 복구된다. 다른 사용자와 로그인·아티팩트는 영향이 없다.
-13. 권한은 사유(끌 때)와 함께 감사 로그와 같은 트랜잭션으로 저장되고, 자기 계정·관리자 역할 계정(사용자 관리자가 변경하는 경우)·`ACTIVE`가 아닌 계정은 변경할 수 없다.
-14. 철회 후 재승인, 비밀번호 초기화를 거쳐도 꺼진 권한이 유지된다.
+4. 부서·이름을 변경해도 로그인 상태와 스킬 소유권이 유지된다.
+5. 삭제된 사용자의 아이디로 다시 가입할 수 없고, 스킬은 선택한 대로 이관·폐기된다.
+6. 같은 신청을 두 관리자가 동시에 처리하면 한 명만 성공한다.
+7. 마지막 시스템 관리자와 자기 계정은 철회·삭제할 수 없다.
+8. 앱 토큰으로 관리 API를 호출하면 거부된다.
+9. 연계 버전의 CLI, 서버 실행, 자동화, 모바일 등 모든 진입점에서 미승인 사용자는 실행할 수 없다.
+10. 철회를 확인한 PC에는 내려받은 스킬·아티팩트의 캐시와 평문이 남지 않는다.
+11. 스킬 사용 권한을 끈 사용자는 스킬 API 전체에서 `403 skill_access_denied`를 받고, 켜면 곧바로 복구된다. 다른 사용자와 로그인·아티팩트는 영향이 없다.
+12. 권한은 사유(끌 때)와 함께 감사 로그와 같은 트랜잭션으로 저장되고, 자기 계정·관리자 역할 계정(사용자 관리자가 변경하는 경우)·`ACTIVE`가 아닌 계정은 변경할 수 없다.
+13. 철회 후 재승인, 비밀번호 초기화를 거쳐도 꺼진 권한이 유지된다.

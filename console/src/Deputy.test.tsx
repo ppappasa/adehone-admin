@@ -111,7 +111,6 @@ function fakeApi(
     if (url.includes("/admin/api/settings")) {
       return json({
         version: 1,
-        leaseTtlHours: 24,
         signupEnabled: true,
         maxPendingSignups: 100,
         termsVersion: "v1",
@@ -341,7 +340,6 @@ describe("Deputy console", () => {
       if (url.includes("/admin/api/settings")) {
         return json({
           version: 1,
-          leaseTtlHours: 24,
           signupEnabled: true,
           maxPendingSignups: 100,
           termsVersion: "v1",

@@ -122,5 +122,4 @@ Next steps:
        sudo systemctl start $APP
        curl -fsS http://127.0.0.1:8080/readyz
   4. Put TLS in front of it: $PREFIX/nginx-$APP.conf.example
-  5. Give the linked edition its settings from:  sudo $APP-ctl show-lease-public-key
 EOF

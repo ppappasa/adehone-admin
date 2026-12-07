@@ -22,7 +22,6 @@ function json(body: unknown, status = 200) {
 
 const SETTINGS = {
   version: 3,
-  leaseTtlHours: 24,
   signupEnabled: true,
   maxPendingSignups: 100,
   termsVersion: "v1",
@@ -109,7 +108,6 @@ describe("Server policy settings apply without a save button", () => {
     const days = (await screen.findByLabelText("보존 기간 (일)")) as HTMLInputElement;
     const toggle = screen.getByRole("switch", { name: "자동 삭제" });
     const signup = screen.getByRole("switch", { name: "신규 가입 접수" });
-    const lease = screen.getByLabelText(/오프라인 허가증 유효 시간/) as HTMLInputElement;
     /** Real focus moves, flushed like any other user action. */
     const focus = (field: HTMLElement) => act(() => field.focus());
     const leave = (field: HTMLElement) => act(() => field.blur());
@@ -119,7 +117,7 @@ describe("Server policy settings apply without a save button", () => {
       fireEvent.change(field, { target: { value } });
       leave(field);
     };
-    return { ...api, days, toggle, signup, lease, focus, leave, finish };
+    return { ...api, days, toggle, signup, focus, leave, finish };
   }
 
   it("applies a switch at once, shows that it is saving, and announces no success", async () => {
@@ -145,7 +143,7 @@ describe("Server policy settings apply without a save button", () => {
   });
 
   it("applies a number only once it is finished, and never an invalid or half-typed one", async () => {
-    const { days, lease, focus, leave, finish, saves } = await openSettings();
+    const { days, focus, leave, finish, saves } = await openSettings();
     focus(days);
     fireEvent.change(days, { target: { value: "9" } });
     expect(saves()).toHaveLength(0);
@@ -161,20 +159,16 @@ describe("Server policy settings apply without a save button", () => {
       expect(await screen.findByText(/보존 기간은 1부터 3650까지/)).toBeTruthy();
       expect(days.value).toBe("90");
     }
-    // An emptied lease field must not become zero hours.
-    finish(lease, "");
-    expect(await screen.findByText(/허가증 유효 시간은 0부터 168까지/)).toBeTruthy();
-    expect(lease.value).toBe("24");
     expect(saves()).toHaveLength(0);
 
-    focus(lease);
-    fireEvent.change(lease, { target: { value: "48" } });
-    fireEvent.keyDown(lease, { key: "Enter", isComposing: true });
+    focus(days);
+    fireEvent.change(days, { target: { value: "120" } });
+    fireEvent.keyDown(days, { key: "Enter", isComposing: true });
     expect(saves()).toHaveLength(0);
-    fireEvent.keyDown(lease, { key: "Enter" });
-    leave(lease);
+    fireEvent.keyDown(days, { key: "Enter" });
+    leave(days);
     await waitFor(() => expect(saves()).toHaveLength(1));
-    expect(saves()[0]?.body).toMatchObject({ leaseTtlHours: 48 });
+    expect(saves()[0]?.body).toMatchObject({ retentionDays: 120 });
   });
 
   it("asks before widening deletion, and restores the value when cancelled", async () => {
@@ -202,7 +196,7 @@ describe("Server policy settings apply without a save button", () => {
   });
 
   it("applies the terms version and text together, after both are left", async () => {
-    const { lease, focus, saves } = await openSettings();
+    const { days, focus, saves } = await openSettings();
     const version = screen.getByLabelText("약관 버전") as HTMLInputElement;
     const text = screen.getByLabelText("약관 문구") as HTMLTextAreaElement;
     focus(version);
@@ -210,7 +204,7 @@ describe("Server policy settings apply without a save button", () => {
     focus(text);
     fireEvent.change(text, { target: { value: "새 약관" } });
     expect(saves()).toHaveLength(0);
-    focus(lease);
+    focus(days);
     await waitFor(() => expect(saves()).toHaveLength(1));
     expect(saves()[0]?.body).toMatchObject({ termsVersion: "v2", termsText: "새 약관" });
   });

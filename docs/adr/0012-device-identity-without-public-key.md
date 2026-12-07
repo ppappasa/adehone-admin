@@ -1,7 +1,7 @@
 # ADR-0012: Identify devices by user, name and OS, and remove `device.publicKey` and the HPKE code
 
 **Date**: 2026-12-07
-**Status**: accepted
+**Status**: superseded by [ADR-0013](0013-remove-offline-lease-and-device.md)
 **Deciders**: adehone-admin project owner and design (`docs/user-approval.md` §6)
 
 Completes the follow-up left by [ADR-0011](0011-plaintext-delivery-and-skill-access-permission.md).

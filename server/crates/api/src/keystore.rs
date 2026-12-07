@@ -1,7 +1,7 @@
 //! Persistent server secrets (`docs/adr/0005-persistent-server-keys.md`).
 //!
-//! The master key lives only in a key file outside the database and blob store. The lease signing
-//! key and the login-ID HMAC secret are stored in the database, wrapped by that master key.
+//! The master key lives only in a key file outside the database and blob store. The login-ID HMAC
+//! secret is stored in the database, wrapped by that master key.
 //! [`initialize`] is the only place that creates secrets; [`load`] never does.
 
 use std::collections::BTreeMap;
@@ -10,13 +10,11 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use adehone_crypto::{
-    generate_content_key, generate_lease_signing_key, generate_prefixed_id, ContentKey,
-    MasterKeyRing, WrappedKey,
+    generate_content_key, generate_prefixed_id, ContentKey, MasterKeyRing, WrappedKey,
 };
 use adehone_domain::format_unix_utc;
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
-use ed25519_dalek::SigningKey;
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 use thiserror::Error;
@@ -57,24 +55,13 @@ pub enum KeyStoreError {
 /// Every long-lived secret and identifier the running server needs.
 pub struct ServerKeys {
     pub master_keys: MasterKeyRing,
-    pub lease_signing_key: SigningKey,
-    pub lease_kid: String,
     pub server_id: String,
     pub login_hmac_secret: Zeroizing<[u8; 32]>,
 }
 
-/// Public half of the lease key, shipped in the linked edition's install configuration.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LeasePublicKey {
-    pub server_id: String,
-    pub kid: String,
-    pub public_key: String,
-}
-
 #[derive(Debug)]
 pub struct InitReport {
-    pub lease: LeasePublicKey,
+    pub server_id: String,
     /// `false` when an existing key file was reused instead of creating one.
     pub created_key_file: bool,
 }
@@ -89,10 +76,6 @@ struct KeyFile {
 
 fn check_aad(kid: &str) -> Vec<u8> {
     format!("adehone:v1:master-key-check:{kid}").into_bytes()
-}
-
-fn lease_key_aad(kid: &str) -> Vec<u8> {
-    format!("adehone:v1:lease-key:{kid}").into_bytes()
 }
 
 fn login_hmac_aad(server_id: &str) -> Vec<u8> {
@@ -301,10 +284,6 @@ pub async fn initialize(
     let master = read_key_file(key_file)?;
 
     let server_id = generate_prefixed_id("srv");
-    let lease_kid = generate_prefixed_id("lk");
-    let signing_key = generate_lease_signing_key();
-    let signing_seed: ContentKey = Zeroizing::new(signing_key.to_bytes());
-    let public_key = B64.encode(signing_key.verifying_key().as_bytes());
     let login_hmac = generate_content_key();
     let now_iso = format_unix_utc(now_unix);
 
@@ -341,16 +320,6 @@ pub async fn initialize(
         .await?;
     }
     sqlx::query(
-        r#"INSERT INTO lease_keys (kid, public_key_b64, encrypted_private_key_json, state, created_at)
-           VALUES (?, ?, ?, 'ACTIVE', ?)"#,
-    )
-    .bind(&lease_kid)
-    .bind(&public_key)
-    .bind(wrap(&master.ring, &signing_seed, &lease_key_aad(&lease_kid))?)
-    .bind(&now_iso)
-    .execute(&mut *tx)
-    .await?;
-    sqlx::query(
         r#"INSERT INTO audit_logs
            (id, created_at, actor_id, action, target_type, target_id, client_ip, result, metadata_json)
            VALUES (?, ?, NULL, 'system.init_keys', 'server', ?, 'cli', 'SUCCESS', NULL)"#,
@@ -363,11 +332,7 @@ pub async fn initialize(
     tx.commit().await?;
 
     Ok(InitReport {
-        lease: LeasePublicKey {
-            server_id,
-            kid: lease_kid,
-            public_key,
-        },
+        server_id,
         created_key_file,
     })
 }
@@ -412,45 +377,13 @@ pub async fn load(
     let master = read_key_file(key_file)?.ring;
     verify_master_keys(db, &master).await?;
 
-    let (lease_kid, public_key, wrapped_seed) = sqlx::query_as::<_, (String, String, String)>(
-        r#"SELECT kid, public_key_b64, encrypted_private_key_json
-           FROM lease_keys WHERE state = 'ACTIVE'"#,
-    )
-    .fetch_optional(db)
-    .await?
-    .ok_or(KeyStoreError::CorruptKeyMaterial)?;
-    let seed = unwrap(&master, &wrapped_seed, &lease_key_aad(&lease_kid))?;
-    let lease_signing_key = SigningKey::from_bytes(&seed);
-    // The exported public key must be the one that verifies what this server signs.
-    if B64.encode(lease_signing_key.verifying_key().as_bytes()) != public_key {
-        return Err(KeyStoreError::CorruptKeyMaterial);
-    }
     let login_hmac_secret = unwrap(&master, &wrapped_hmac, &login_hmac_aad(&server_id))?;
 
     Ok(ServerKeys {
         master_keys: master,
-        lease_signing_key,
-        lease_kid,
         server_id,
         login_hmac_secret,
     })
-}
-
-/// Reads the active lease public key. Needs no master key.
-pub async fn lease_public_key(db: &SqlitePool) -> Result<LeasePublicKey, KeyStoreError> {
-    sqlx::query_as::<_, (String, String, String)>(
-        r#"SELECT i.server_id, k.kid, k.public_key_b64
-           FROM server_identity i JOIN lease_keys k ON k.state = 'ACTIVE'
-           WHERE i.id = 1"#,
-    )
-    .fetch_optional(db)
-    .await?
-    .map(|(server_id, kid, public_key)| LeasePublicKey {
-        server_id,
-        kid,
-        public_key,
-    })
-    .ok_or(KeyStoreError::NotInitialized)
 }
 
 #[cfg(test)]

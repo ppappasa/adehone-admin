@@ -478,7 +478,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Returns detailed user info, status history, devices, and active sessions. */
+        /** Returns detailed user info, status history, and active sessions. */
         get: operations["admin_user_detail"];
         put?: never;
         post?: never;
@@ -504,23 +504,6 @@ export interface paths {
         put?: never;
         post: operations["admin_user_approve"];
         delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/api/users/{id}/devices/{device_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Revokes a device and terminates all app sessions bound to that device. */
-        delete: operations["admin_user_revoke_device"];
         options?: never;
         head?: never;
         patch?: never;
@@ -782,7 +765,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Authenticates an approved user and issues an opaque session + Ed25519 offline lease. */
+        /** Authenticates an approved user and issues an opaque session. */
         post: operations["v1_auth_login"];
         delete?: never;
         options?: never;
@@ -818,7 +801,7 @@ export interface paths {
         put?: never;
         /**
          * Changes password via either an active Bearer session or a one-time `changeToken`,
-         * @description revoking all other sessions and returning a fresh session + lease.
+         * @description revoking all other sessions and returning a fresh session.
          */
         post: operations["v1_auth_password"];
         delete?: never;
@@ -874,7 +857,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Checks session & approval status (~1 min interval), returning renewed Ed25519 lease.
+         * Checks session & approval status (~1 min interval).
          * @description Distinguishes `403 account_revoked` (for tokens revoked within 30 days) from `401 session_revoked`.
          */
         post: operations["v1_session_status"];
@@ -1141,8 +1124,6 @@ export interface components {
             /** @description Whether rejected and unprocessed signups are deleted once the retention period passes. */
             autoDeleteEnabled: boolean;
             /** Format: int32 */
-            leaseTtlHours: number;
-            /** Format: int32 */
             maxPendingSignups: number;
             /**
              * Format: int32
@@ -1157,8 +1138,6 @@ export interface components {
         };
         AdminSettingsUpdateRequest: {
             autoDeleteEnabled: boolean;
-            /** Format: int32 */
-            leaseTtlHours: number;
             /** Format: int32 */
             maxPendingSignups: number;
             /** Format: int32 */
@@ -1340,7 +1319,6 @@ export interface components {
             approvedBy?: string | null;
             createdAt: string;
             departmentId: string;
-            devices: components["schemas"]["DeviceSummaryDto"][];
             extra?: unknown;
             /** Format: int64 */
             failedCount: number;
@@ -1426,7 +1404,7 @@ export interface components {
         };
         /**
          * @description A target's whole flow, oldest first. Deliberately omits signup purpose, contact details,
-         *     devices, and sessions, because auditors may read it.
+         *     and sessions, because auditors may read it.
          */
         ApprovalHistoryDetailResponse: {
             entries: components["schemas"]["ApprovalHistoryEntryDto"][];
@@ -1552,10 +1530,7 @@ export interface components {
             nextCursor?: string | null;
         };
         AuthLoginResponse: {
-            deviceId: string;
-            lease: components["schemas"]["SignedLeaseDto"];
             session: components["schemas"]["SessionDto"];
-            user: components["schemas"]["UserSummaryDto"];
         };
         BulkApproveItemDto: {
             userId: string;
@@ -1611,19 +1586,6 @@ export interface components {
             active?: boolean | null;
             name?: string | null;
         };
-        DeviceRegistrationDto: {
-            appVersion: string;
-            name: string;
-            os: string;
-        };
-        DeviceSummaryDto: {
-            appVersion: string;
-            id: string;
-            lastSeenAt: string;
-            name: string;
-            os: string;
-            revokedAt?: string | null;
-        };
         /** @description Unified error response payload shared across `/v1/adehone/*` and `/admin/api/*`. */
         ErrorBody: {
             code: string;
@@ -1635,7 +1597,6 @@ export interface components {
             version: string;
         };
         LoginRequest: {
-            device: components["schemas"]["DeviceRegistrationDto"];
             loginId: string;
             password: string;
         };
@@ -1668,24 +1629,14 @@ export interface components {
             expiresAt: number;
             refreshToken: string;
         };
-        SessionStatusRequest: {
-            appVersion: string;
-        };
         SessionStatusResponse: {
-            lease: components["schemas"]["SignedLeaseDto"];
             /** Format: int32 */
             nextCheckSeconds: number;
             status: components["schemas"]["ApiUserStatus"];
-            user: components["schemas"]["UserSummaryDto"];
         };
         SessionSummaryDto: {
-            deviceId: string;
             expiresAt: string;
             id: string;
-        };
-        SignedLeaseDto: {
-            payloadB64: string;
-            signatureB64: string;
         };
         SignupAcceptedResponse: {
             status: components["schemas"]["ApiUserStatus"];
@@ -1822,14 +1773,6 @@ export interface components {
             id: string;
             reason?: string | null;
             toStatus: string;
-        };
-        UserSummaryDto: {
-            departmentId: string;
-            id: string;
-            loginId: string;
-            name: string;
-            /** @description `false` while an administrator has switched the user's skill access off (ADR-0011). */
-            skillAccess: boolean;
         };
     };
     responses: never;
@@ -2504,7 +2447,7 @@ export interface operations {
                     "application/json": components["schemas"]["AdminSettingsDto"];
                 };
             };
-            /** @description Invalid lease TTL or fields */
+            /** @description Invalid fields */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -3470,29 +3413,6 @@ export interface operations {
             };
         };
     };
-    admin_user_revoke_device: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description User ID */
-                id: string;
-                /** @description Device ID */
-                device_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Device revoked */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
     admin_user_password_reset: {
         parameters: {
             query?: never;
@@ -4173,7 +4093,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Authenticated session and lease */
+            /** @description Authenticated session */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4353,13 +4273,9 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SessionStatusRequest"];
-            };
-        };
+        requestBody?: never;
         responses: {
-            /** @description Active status with renewed lease */
+            /** @description Active status */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -232,11 +232,6 @@ async fn app_login(server: &TestServer, login_id: &str, password: &str) -> TestC
                 &LoginRequest {
                     login_id: login_id.into(),
                     password: password.into(),
-                    device: DeviceRegistrationDto {
-                        name: "Test Mac".into(),
-                        os: "macOS 15".into(),
-                        app_version: "1.0.0".into(),
-                    },
                 },
             )
             .await,

@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-`adehone-admin` is the on-premises admin server and embedded web console for the future **adehone server-linked edition** ("연계 버전"). It provides user signup/approval, session & offline lease management, encrypted skill & artifact sharing, audit logging, and admin governance.
+`adehone-admin` is the on-premises admin server and embedded web console for the future **adehone server-linked edition** ("연계 버전"). It provides user signup/approval, session management, encrypted skill & artifact sharing, audit logging, and admin governance.
 
 - **Backend**: Rust (`axum`, `tokio`, `serde`, `utoipa`, `sqlx` + SQLite WAL)
 - **Console**: React 19 + TypeScript + Vite + Tailwind CSS 4 (Proposal 1 finalized: `ui-design-anthropic` precision governance ledger + Orca inline status icons, desktop-browser-only 3-pane responsive layout; see `docs/design-console.md` and `docs/architecture.md` §4.6), embedded as static assets in the single Rust binary
@@ -14,7 +14,7 @@ Read these before designing or implementing features:
 
 - `docs/architecture.md` — System architecture, tech choices, Orca bundle spec (§4.5), console design rules (§4.6), data model, stages 0–6, open decisions D1–D22
 - `docs/design-console.md` — Finalized Proposal 1 admin console design specification (desktop-only responsive 3-pane layout, light/dark CSS tokens, inline status icon language, copy & security checklist)
-- `docs/user-approval.md` — User lifecycle state machine, `/v1/adehone/*` auth/signup API, Ed25519 lease, `/admin/api/*` endpoints, RBAC, acceptance criteria (§12)
+- `docs/user-approval.md` — User lifecycle state machine, `/v1/adehone/*` auth/signup API, `/admin/api/*` endpoints, RBAC, acceptance criteria (§12)
 - `docs/content-sharing.md` — Skill & artifact sharing API, envelope encryption at rest (AES-256-GCM), plaintext delivery over TLS, skill access permission, threat model
 - `docs/adr/README.md` — Architectural Decision Records
 - `TESTS.md` — Test asset map, cross-boundary contract evidence, and required `TEST-*` points

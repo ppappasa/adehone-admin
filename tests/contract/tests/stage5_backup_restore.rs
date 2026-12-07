@@ -21,7 +21,7 @@ fn all_files(dir: &Path) -> Vec<PathBuf> {
 }
 
 /// TEST-BAK-001: a backup of a live installation restores onto fresh storage; the restored
-/// server signs admins in, accepts the existing device session, and decrypts the stored skill
+/// server signs admins in, accepts the existing session, and decrypts the stored skill
 /// with only the separately kept key file. The backup itself never holds the key.
 #[tokio::test]
 async fn test_bak_001_backup_and_restore_rehearsal() {
@@ -143,7 +143,6 @@ async fn test_bak_001_backup_and_restore_rehearsal() {
     // The real rehearsal: fresh storage, key file from its separate backup.
     let restored = TestServer::spawn_restored(&backup_dir, &server.key_file).await;
     assert_eq!(restored.server_id, server.server_id);
-    assert_eq!(restored.lease_verifying_key, server.lease_verifying_key);
     assert_eq!(
         restored.client().get("/readyz").await.status,
         StatusCode::OK

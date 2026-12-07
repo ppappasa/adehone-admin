@@ -182,7 +182,7 @@ describe("Temporary password dialog", () => {
       const url = String(input);
       if (url.includes("/password-reset")) return response();
       if (url === "/admin/api/users/usr_alice") {
-        return json({ ...alice, purpose: "", activeSessions: [], devices: [] });
+        return json({ ...alice, purpose: "", activeSessions: [] });
       }
       if (url.includes("/approvals/summary")) return json({ pendingUsers: 0 });
       if (url.startsWith("/admin/api/users")) {
