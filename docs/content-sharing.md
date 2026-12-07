@@ -185,7 +185,7 @@ API의 "스킬"은 번들 하나(스킬 1개 이상)다. `{id}`는 매니페스�
 | 콘텐츠 키 | 버전(아티팩트는 `revision`)마다 서버가 새로 생성(256-bit), AES-256-GCM | 서버 DB에 마스터 키로 감싸 저장(`kid` 포함) |
 | 서버 마스터 키 | 콘텐츠 키 보호(KEK) | DB·파일 저장소와 분리, 백업도 분리 |
 
-클라이언트는 이 키를 만들거나 받지 않는다. 기기 키 쌍과 HPKE는 쓰지 않는다. 로그인이 보내는 `device.publicKey`는 기기를 구분하는 값으로만 쓴다.
+클라이언트는 이 키를 만들거나 받지 않는다. 기기 키 쌍과 HPKE는 쓰지 않으며 로그인도 기기 키를 보내지 않는다([ADR-0012](adr/0012-device-identity-without-public-key.md)).
 
 **암호화 봉투 규격**
 - **콘텐츠 암호화**: AES-256-GCM, 96-bit 랜덤 nonce, AAD에 `adehone:v1:skill:{skillId}:{versionId}` 또는 `adehone:v1:artifact:{artifactId}:{revision}`을 바인딩해 암호문 파일 치환 공격을 막는다.

@@ -13,3 +13,4 @@
 | [0009](0009-deputy-approvers.md) | Let system administrators appoint deputy approvers with approval-only permission | accepted | 2026-12-04 |
 | [0010](0010-console-failure-notices-and-busy-buttons.md) | Announce only failures in the console, and show a running request on its button | accepted | 2026-12-04 |
 | [0011](0011-plaintext-delivery-and-skill-access-permission.md) | Deliver content to approved users as plaintext over TLS, keep encryption at rest, and let administrators switch off a user's skill access | accepted | 2026-12-07 |
+| [0012](0012-device-identity-without-public-key.md) | Identify devices by user, name and OS, and remove `device.publicKey` and the HPKE code | accepted | 2026-12-07 |

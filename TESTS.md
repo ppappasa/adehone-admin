@@ -31,7 +31,7 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Stage 0–1: `domain` state machine & RBAC guards | unit | rule protection | Default server tests | None | `server/crates/domain/src/lib.rs` | required |
 | Stage 1: Auth, session rotation, lease, admin cookie/CSRF HTTP API | integration, contract | rule protection, critical path | Provider contract tests | SQLite tempdir | `tests/contract/tests/stage1_user_approval.rs` | required |
 | Stage 0–1: Admin console (login, approvals, users, depts, settings, audit, XSS/CSRF/CSP) | unit, smoke | critical path, specialized protection | Consumer contract tests, Console production build & CSP check | None | `console/src/App.test.tsx`, `console/scripts/check-csp.mjs` | required |
-| Stage 2: `crypto` AES-GCM, KEK wrap, HPKE, Ed25519, Argon2id | unit | rule protection, specialized protection | Default server tests | None | `server/crates/crypto/src/lib.rs` | required |
+| Stage 2: `crypto` AES-GCM, KEK wrap, Ed25519, Argon2id | unit | rule protection, specialized protection | Default server tests | None | `server/crates/crypto/src/lib.rs` | required |
 | Stage 2: Skill upload, encrypted storage, plaintext delivery, share links | integration, contract | critical path, rule protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage2_skill_sharing.rs` | required |
 | Skill access permission, download audit, upgrade of existing users (ADR-0011) | integration, contract | rule protection, critical path, regression protection | Provider contract tests, Default server tests | SQLite + blob tempdir | `tests/contract/tests/skill_access.rs`, `server/crates/storage/tests/upgrade_skill_access.rs` | required |
 | Console skill access switch and list badge | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillAccess.test.tsx` | required |
@@ -228,18 +228,33 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `cargo test -p adehone-contract-tests --test stage1_user_approval`
 - Evidence: Exit 0 — passed (2026-12-01)
 
-### TEST-CRYPTO-001 — Envelope Encryption, AAD Binding & HPKE Roundtrip
+### TEST-AUTH-009 — Device Identity Is User, Name and OS
+
+- State: covered
+- Purpose: rule protection, regression protection
+- Source: `docs/adr/0012-device-identity-without-public-key.md`, `docs/user-approval.md` §6
+- Representative input: A user logs in with the same name and os, another name, another os, after the administrator revoked the device, and with a blank, empty or 101-character name or os
+- Observable expectation: Same name and os reuses the `deviceId`; another name or os, or a revoked device, gets a new one; bad values return `400 validation_error`
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real auth handler and `DELETE /admin/api/users/{id}/devices/{deviceId}` on SQLite
+- Test file: `tests/contract/tests/device_identity.rs`
+- Test node: `test_auth_009_device_identity_is_user_name_os`
+- Command: `cargo test -p adehone-contract-tests --test device_identity`
+- Evidence: Exit 0 — passed (2026-12-07)
+
+### TEST-CRYPTO-001 — Envelope Encryption, AAD Binding & Key Wrapping
 
 - State: covered
 - Purpose: rule protection, specialized protection
 - Source: `docs/content-sharing.md` §4
-- Representative input: Encrypt content with AES-256-GCM + target AAD, wrap content key under master key (`kid`), rotate master key ring, seal to an X25519 device key with HPKE (the primitive stays in the crate; the server no longer calls it, ADR-0011), sign/verify Ed25519 lease, hash/verify Argon2id password; attempt decryption with tampered ciphertext, swapped target ID/version AAD, or wrong device key
+- Representative input: Encrypt content with AES-256-GCM + target AAD, wrap content key under master key (`kid`), rotate master key ring, sign/verify Ed25519 lease, hash/verify Argon2id password; attempt decryption with tampered ciphertext, or swapped target ID/version AAD
 - Observable expectation: Valid roundtrip recovers exact plaintext; any tamper, AAD swap, or wrong key fails authentication; `kid` rotation unwraps keys under previous master key
 - Level: unit
 - Execution group: Default server tests
 - Boundary: Real `server/crates/crypto` implementation
 - Test file: `server/crates/crypto/src/lib.rs`
-- Test node: `tests::envelope_encryption_aad_binding_and_hpke_roundtrip`, `tests::ed25519_lease_sign_and_verify`, `tests::argon2id_and_hmac_work`
+- Test node: `tests::envelope_encryption_aad_binding_and_key_wrapping`, `tests::ed25519_lease_sign_and_verify`, `tests::argon2id_and_hmac_work`
 - Command: `cargo test -p adehone-crypto`
 - Evidence: Exit 0 — 3 passed, 0 failed (2026-12-01)
 
@@ -814,6 +829,21 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `cargo test -p adehone-contract-tests --test stage6_skill_approval`
 - Evidence: Exit 0 — passed (2026-12-03)
 
+### TEST-MIG-003 — Upgrade Keeps Existing Devices
+
+- State: covered
+- Purpose: regression protection
+- Source: `docs/adr/0012-device-identity-without-public-key.md`, migration `0008_device_identity.sql`
+- Representative input: A database at migration 0007 holding a device with a public key, opened by the current server
+- Observable expectation: The device row is unchanged; a device row with an empty key is accepted
+- Level: integration
+- Execution group: Default server tests
+- Boundary: Real migrations on a file SQLite database
+- Test file: `server/crates/storage/tests/upgrade_device_identity.rs`
+- Test node: `test_mig_003_upgrade_keeps_existing_devices`
+- Command: `cargo test -p adehone-storage --test upgrade_device_identity`
+- Evidence: Exit 0 — passed (2026-12-07)
+
 ### TEST-UI-006 — Console Skill Approval and Skill History
 
 - State: covered
@@ -1135,7 +1165,6 @@ Use only when automation is genuinely unavailable.
 | P1 | `packaging/install.sh`, `adehone-admin.service`, `packaging/Dockerfile` | Written and syntax-checked only; never executed (no Linux/systemd or Docker on the development machine) | Run the clean-host rehearsal in §5 and record the log | missing |
 | P2 | `TEST-UI-001` | Server-side embedding, CSP header and cache headers are tested; only the sign-in, user approval and decision history screens have been loaded in headless Chrome against a debug build (2026-12-03, no console errors), not the packaged binary or the other screens | Open `/console/` from the packaged binary in a browser and confirm no CSP violations in the console log | in progress |
 | P2 | Client IP behind the proxy | `X-Forwarded-For` is not read, so audit logs have no client IP; the packaged nginx example sets the header already | Implement trusted-proxy handling from `docs/architecture.md` §5 | missing |
-| P2 | `device.publicKey` and the HPKE functions | The server no longer seals anything to a device key (ADR-0011), yet login still requires a non-empty `device.publicKey` and `server/crates/crypto` still carries the HPKE functions and the `hpke` dependency | Replace the field with an installation ID in one contract change and remove the HPKE code and the test fixtures that generate keys | missing |
 | P2 | Per-user download view | Downloads are audited (`skill.download`, `artifact.download`) but the console shows no per-user summary, so spotting a user to block means reading the audit log | Add a per-user download count and recent list to the user detail | missing |
 | P2 | Background cleanup (GC) | Only rejected and unprocessed signups and rejected or withdrawn skill versions are cleaned up (`TEST-RET-002`, `TEST-RET-005`). Expired uploads, idempotency keys, tokens, and unreferenced ciphertext are never removed; backups skip ciphertext already gone only for deleted records | Implement the jobs listed in `docs/architecture.md` §5 | missing |
 | P2 | Admin console system menu | `docs/architecture.md` §8 lists backup status; `/admin/api/system/status` has none | Record the last backup in the database and expose it through the contract | missing |

@@ -122,7 +122,7 @@
 | GET `/v1/adehone/signup-form` | - | - | `{fields, departments, terms, passwordPolicy}` |
 | POST `/v1/adehone/signups` | 멱등키 | `{loginId, password, name, departmentId, purpose, extra?, termsVersion}` | 202 `{status:"PENDING"}` |
 | POST `/v1/adehone/signups/resubmit` | 아이디·비밀번호 | `{loginId, currentPassword, newPassword?, name, departmentId, purpose, extra?, termsVersion}` (반려 상태만 가능) | 202 `{status:"PENDING"}` |
-| POST `/v1/adehone/auth/login` | - | `{loginId, password, device:{name, os, appVersion, publicKey}}` | 200 `{session, user, deviceId, lease}`. `user`는 `{id, loginId, name, departmentId, skillAccess}` |
+| POST `/v1/adehone/auth/login` | - | `{loginId, password, device:{name, os, appVersion}}` | 200 `{session, user, deviceId, lease}`. `user`는 `{id, loginId, name, departmentId, skillAccess}` |
 | POST `/v1/adehone/auth/password` | Bearer 또는 일회용 `changeToken` | `{currentPassword, newPassword}` | 200 `{session, user, deviceId, lease}`, 다른 세션 폐기 |
 | POST `/v1/adehone/session/status` | Bearer | `{appVersion}` | 200 `{status:"ACTIVE", user, lease, nextCheckSeconds}` |
 | GET `/v1/adehone/me` | Bearer | - | 내 정보, 승인 일시, `skillAccess` |
@@ -145,7 +145,7 @@
 - `403 account_*`는 **비밀번호가 맞을 때만** 반환한다. 틀리면 존재 여부와 관계없이 `invalid_credentials`이며, 없는 아이디도 같은 해시 연산을 수행한다.
 - 삭제된 계정도 `invalid_credentials`를 반환한다.
 - `signups/resubmit`은 `currentPassword`로 본인 확인을 거치며, 비밀번호 실패 횟수 잠금·레이트리밋을 로그인과 동일하게 적용한다.
-- **기기 등록 규칙**: 연계 버전은 PC당 하나의 값을 `device.publicKey`로 보내고 같은 PC에서는 같은 값을 쓴다. 서버는 이 값으로 암호화를 하지 않고 기기를 구분하는 데만 쓴다([ADR-0011](adr/0011-plaintext-delivery-and-skill-access-permission.md). 추후 설치 ID로 바꾼다). 로그인 시 같은 `(user_id, public_key)`의 미폐기 기기가 있으면 기존 `deviceId`를 재사용하고 메타(`name`, `os`, `appVersion`)만 갱신한다. 새 PC이거나 기기가 폐기·초기화된 경우 새 `deviceId`를 발급한다.
+- **기기 등록 규칙**: 연계 버전은 로그인 때 `device: {name, os, appVersion}`만 보낸다. 키도 설치 ID도 만들거나 보관하지 않는다([ADR-0012](adr/0012-device-identity-without-public-key.md)). 서버는 `(user_id, name, os)`가 같은 미폐기 기기가 있으면 기존 `deviceId`를 재사용하고 `appVersion`·`last_seen_at`만 갱신한다. 다르거나 기기가 폐기된 경우 새 `deviceId`를 발급한다. `name`·`os`는 앞뒤 공백을 지우고 1~100자여야 하며 어기면 `400 validation_error`(`details.field`)다. 이름·OS가 같은 PC 두 대는 한 기기로 합쳐지고, PC 이름을 바꾸면 새 기기가 된다. 기기는 표시·감사용이며 승인은 계정 단위다.
 - `session/status`는 폐기된 토큰에도 사유를 알려 주기 위해 토큰 해시를 폐기 후 30일간 보관한다. 이 경로에서만 `403 account_revoked`를 반환한다.
 - 가입 API의 409로 아이디 존재 여부를 알 수 있다. 사용성을 위해 허용하되 IP별 횟수를 제한한다(IP별 제한은 아직 구현하지 않았다. 11장).
 
@@ -445,7 +445,7 @@ user    = { id, loginId, name, departmentId }
 | `departments` | id, name, active |
 | `admin_roles` | user_id, role, granted_by, granted_at |
 | `approval_delegates` | id, user_id, kind(`user`·`skill`), expires_at?, granted_by, granted_at. 사용자·종류마다 하나 |
-| `devices` | id, user_id, name, os, app_version, public_key, last_seen_at, revoked_at |
+| `devices` | id, user_id, name, os, app_version, last_seen_at, revoked_at (옛 `public_key_b64` 열은 남아 있고 새 기기에는 빈 값, ADR-0012) |
 | `app_sessions` | id, user_id, device_id, access_hash, refresh_hash, family_id, expires_at, revoked_at, revoke_reason |
 | `password_change_tokens` | id, user_id, token_hash, pending_device_json, expires_at, used_at |
 | `admin_sessions` | id, user_id, token_hash, csrf_hash, reauth_at, expires_at |
