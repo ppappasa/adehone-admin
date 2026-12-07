@@ -481,7 +481,7 @@ pub async fn admin_users_list(
     Ok(Json(AdminUserListResponse { items, next_cursor }))
 }
 
-/// Returns detailed user info, status history, devices, and active sessions.
+/// Returns detailed user info, status history, and active sessions.
 #[utoipa::path(
     get,
     path = "/admin/api/users/{id}",
@@ -608,30 +608,9 @@ async fn load_user_detail(
         )
         .collect();
 
-    let dev_rows = sqlx::query_as::<_, (String, String, String, String, String, Option<String>)>(
-        "SELECT id, name, os, app_version, last_seen_at, revoked_at FROM devices WHERE user_id = ?",
-    )
-    .bind(user_id)
-    .fetch_all(&state.db)
-    .await
-    .map_err(|_| ApiError::internal("detail devices"))?;
-    let devices = dev_rows
-        .into_iter()
-        .map(
-            |(id, name, os, app_version, last_seen_at, revoked_at)| DeviceSummaryDto {
-                id,
-                name,
-                os,
-                app_version,
-                last_seen_at,
-                revoked_at,
-            },
-        )
-        .collect();
-
     let now_unix = state.clock.now_unix();
-    let sess_rows = sqlx::query_as::<_, (String, String, String)>(
-        "SELECT id, device_id, expires_at FROM app_sessions WHERE user_id = ? AND revoked_at IS NULL",
+    let sess_rows = sqlx::query_as::<_, (String, String)>(
+        "SELECT id, expires_at FROM app_sessions WHERE user_id = ? AND revoked_at IS NULL",
     )
     .bind(user_id)
     .fetch_all(&state.db)
@@ -639,12 +618,8 @@ async fn load_user_detail(
     .map_err(|_| ApiError::internal("detail sessions"))?;
     let active_sessions = sess_rows
         .into_iter()
-        .filter(|(_, _, exp)| exp.parse::<i64>().unwrap_or(0) > now_unix)
-        .map(|(id, device_id, expires_at)| SessionSummaryDto {
-            id,
-            device_id,
-            expires_at,
-        })
+        .filter(|(_, exp)| exp.parse::<i64>().unwrap_or(0) > now_unix)
+        .map(|(id, expires_at)| SessionSummaryDto { id, expires_at })
         .collect();
 
     let (skill_access_changed_at, skill_access_reason): (Option<String>, Option<String>) =
@@ -680,7 +655,6 @@ async fn load_user_detail(
         skill_access_changed_at,
         roles,
         status_history,
-        devices,
         active_sessions,
     })
 }
@@ -1802,77 +1776,6 @@ pub async fn admin_user_revoke_session(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Revokes a device and terminates all app sessions bound to that device.
-#[utoipa::path(
-    delete,
-    path = "/admin/api/users/{id}/devices/{device_id}",
-    tag = "admin-users",
-    params(
-        ("id" = String, Path, description = "User ID"),
-        ("device_id" = String, Path, description = "Device ID")
-    ),
-    responses((status = 204, description = "Device revoked"))
-)]
-pub async fn admin_user_revoke_device(
-    State(state): State<Arc<AppState>>,
-    admin: AdminAuth,
-    Path((user_id, device_id)): Path<(String, String)>,
-) -> Result<StatusCode, ApiError> {
-    admin.require_role(&[AdminRole::SystemAdmin, AdminRole::UserAdmin])?;
-    let now_unix = state.clock.now_unix();
-    let now_iso = format_unix_utc(now_unix);
-    let mut tx = state
-        .db
-        .begin()
-        .await
-        .map_err(|_| ApiError::internal("begin revoke device tx"))?;
-    // Writing first takes the write lock before the target's permissions are read.
-    sqlx::query("UPDATE users SET version = version WHERE id = ?")
-        .bind(&user_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(|_| ApiError::internal("lock target user"))?;
-    let target_roles = load_user_roles_tx(&mut tx, &user_id).await?;
-    require_may_modify_tx(&mut tx, &admin, &user_id, &target_roles, now_unix).await?;
-
-    sqlx::query(
-        "UPDATE devices SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL",
-    )
-    .bind(&now_iso)
-    .bind(&device_id)
-    .bind(&user_id)
-    .execute(&mut *tx)
-    .await
-    .map_err(|_| ApiError::internal("revoke device"))?;
-
-    sqlx::query(
-        "UPDATE app_sessions SET revoked_at = ?, revoke_reason = 'device_revoked', grace_response_enc = NULL WHERE device_id = ? AND user_id = ? AND revoked_at IS NULL",
-    )
-    .bind(now_unix.to_string())
-    .bind(&device_id)
-    .bind(&user_id)
-    .execute(&mut *tx)
-    .await
-    .map_err(|_| ApiError::internal("revoke device sessions"))?;
-
-    record_audit_tx(
-        &mut tx,
-        now_unix,
-        Some(&admin.user_id),
-        "user.device_revoke",
-        "device",
-        Some(&device_id),
-        None,
-        "SUCCESS",
-        None,
-    )
-    .await?;
-    tx.commit()
-        .await
-        .map_err(|_| ApiError::internal("commit revoke device"))?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
 /// Replaces a user's admin roles (SystemAdmin + recent reauth required; self & last-SystemAdmin protected).
 #[utoipa::path(
     put,
@@ -2194,7 +2097,7 @@ pub async fn admin_settings_get(
     request_body = AdminSettingsUpdateRequest,
     responses(
         (status = 200, description = "Server policy settings updated", body = AdminSettingsDto),
-        (status = 400, description = "Invalid lease TTL or fields", body = ErrorBody),
+        (status = 400, description = "Invalid fields", body = ErrorBody),
         (status = 409, description = "Version conflict", body = ErrorBody)
     )
 )]
@@ -2204,12 +2107,6 @@ pub async fn admin_settings_update(
     Json(req): Json<AdminSettingsUpdateRequest>,
 ) -> Result<Json<AdminSettingsDto>, ApiError> {
     admin.require_role(&[AdminRole::SystemAdmin])?;
-    if req.lease_ttl_hours > 168 {
-        return Err(ApiError::bad_request(
-            "validation_error",
-            "leaseTtlHours must be between 0 and 168",
-        ));
-    }
     if !(1..=MAX_RETENTION_DAYS).contains(&req.retention_days) {
         return Err(ApiError::bad_request(
             "validation_error",
@@ -2260,7 +2157,6 @@ pub async fn admin_settings_update(
 
     let dto = AdminSettingsDto {
         version: next_version,
-        lease_ttl_hours: req.lease_ttl_hours,
         signup_enabled: req.signup_enabled,
         max_pending_signups: req.max_pending_signups.clamp(1, 10_000),
         terms_version: req.terms_version.trim().to_owned(),
@@ -2295,7 +2191,6 @@ pub async fn admin_settings_update(
         None,
         "SUCCESS",
         Some(&json!({
-            "leaseTtlHours": dto.lease_ttl_hours,
             "signupEnabled": dto.signup_enabled,
             "autoDeleteEnabled": dto.auto_delete_enabled,
             "retentionDays": dto.retention_days,

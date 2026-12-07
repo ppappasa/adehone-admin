@@ -27,12 +27,11 @@ export class TraceLog {
  * 장애 주입 설정. 화면과 시나리오가 같은 객체를 바꾼다.
  *  offline: 모든 요청이 연결 실패
  *  delayMs: 요청 전 지연
- *  tamperLease: 응답의 허가증 서명을 깨뜨림
  *  rules: [{kind:"drop"|"5xx", match:"/auth/refresh", remaining:1}]
  *    drop = 서버는 처리했지만 응답이 유실됨, 5xx = 서버에 보내지 않고 503
  */
 export function newFaults() {
-  return { offline: false, delayMs: 0, tamperLease: false, rules: [] };
+  return { offline: false, delayMs: 0, rules: [] };
 }
 
 function takeRule(faults, kind, path) {
@@ -48,11 +47,6 @@ function pickHeaders(headers = {}) {
   const out = {};
   for (const name of SHOWN_RESPONSE_HEADERS) if (headers[name] !== undefined) out[name] = headers[name];
   return out;
-}
-
-function flipSignature(lease) {
-  const sig = lease.signatureB64;
-  return { ...lease, signatureB64: (sig[0] === "A" ? "B" : "A") + sig.slice(1) };
 }
 
 export class Transport {
@@ -120,10 +114,6 @@ export class Transport {
       note.push("장애 주입: 응답 유실(서버는 처리함)");
       record(`${res.status} → 유실`, res);
       throw new NetworkError("응답 유실(주입)", true);
-    }
-    if (this.faults.tamperLease && res.json?.lease?.signatureB64) {
-      note.push("장애 주입: 허가증 서명 변조");
-      res.json = { ...res.json, lease: flipSignature(res.json.lease) };
     }
     record(res.status, res);
     return res;

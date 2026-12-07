@@ -14,7 +14,7 @@
     <p class="sub">연계 버전 클라이언트를 흉내 내어 가입·로그인 요청을 관리자 서버로 보냅니다. 시험 전용 도구입니다.</p>
   </div>
   <dl class="target" id="target"></dl>
-  <div class="badges"><span id="phase" class="badge"></span><span id="gate" class="badge"></span></div>
+  <div class="badges"><span id="phase" class="badge"></span></div>
 </header>
 
 <main class="layout">
@@ -100,7 +100,6 @@
       <h3>연결</h3>
       <div class="row wrap">
         <label class="check"><input type="checkbox" id="f-offline"> 서버에 연결할 수 없음(오프라인)</label>
-        <label class="check"><input type="checkbox" id="f-tamper"> 응답의 허가증 서명을 깨뜨림</label>
         <label class="check">지연(ms) <input id="f-delay" type="number" min="0" max="30000" class="narrow"></label>
         <button id="f-apply">적용</button>
       </div>
@@ -118,9 +117,6 @@
         <label class="check">직접(초) <input id="clock-sec" type="number" class="narrow"></label><button id="clock-apply">적용</button>
       </div>
       <p class="hint" id="clock-info"></p>
-      <h3>설치 설정</h3>
-      <div class="row wrap"><button id="cfg-wrong">다른 serverId로 바꾸기</button><button id="cfg-restore">원래대로</button></div>
-      <p class="hint" id="cfg-info"></p>
     </div>
 
     <div class="tabpane" data-pane="raw" hidden>

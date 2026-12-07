@@ -108,16 +108,6 @@ async fn audits(admin: &TestClient) -> Vec<AuditLogItemDto> {
         .items
 }
 
-async fn status_of(client: &TestClient) -> SessionStatusResponse {
-    client
-        .post_json(
-            "/v1/adehone/session/status",
-            &json!({ "appVersion": "1.0.0" }),
-        )
-        .await
-        .json()
-}
-
 async fn console_login(server: &TestServer, login_id: &str, password: &str) -> TestClient {
     let resp = server
         .client()
@@ -159,10 +149,8 @@ async fn test_skill_006_permission_gates_every_skill_route_and_is_audited() {
         .json();
 
     // Allowed by default, and the app can see it.
-    assert!(bob.user.skill_access);
     let me: UserMeResponse = bob_client.get("/v1/adehone/me").await.json();
     assert!(me.skill_access);
-    assert!(status_of(&bob_client).await.user.skill_access);
     let bob_row = row(&admin, "bob.dev").await;
     assert!(bob_row.skill_access);
     let bob_detail = detail(&admin, &bob_row.id).await;
@@ -260,7 +248,6 @@ async fn test_skill_006_permission_gates_every_skill_route_and_is_audited() {
     // Nothing else changes: the same session keeps working, artifacts stay open, others are unaffected.
     let me: UserMeResponse = bob_client.get("/v1/adehone/me").await.json();
     assert!(!me.skill_access);
-    assert!(!status_of(&bob_client).await.user.skill_access);
     assert_eq!(
         bob_client.get("/v1/adehone/artifacts").await.status,
         StatusCode::OK
@@ -273,16 +260,17 @@ async fn test_skill_006_permission_gates_every_skill_route_and_is_audited() {
             &LoginRequest {
                 login_id: "bob.dev".into(),
                 password: "BobSkillPass!2026".into(),
-                device: DeviceRegistrationDto {
-                    name: "Bob Mac".into(),
-                    os: "macOS 15".into(),
-                    app_version: "1.0.0".into(),
-                },
             },
         )
         .await
         .json();
-    assert!(!relogin.user.skill_access);
+    let relogin_me: UserMeResponse = server
+        .client()
+        .with_bearer(relogin.session.access_token)
+        .get("/v1/adehone/me")
+        .await
+        .json();
+    assert!(!relogin_me.skill_access);
 
     // The console shows the state, the reason and the time; the version moved by one.
     let bob_row_off = row(&admin, "bob.dev").await;
@@ -335,7 +323,8 @@ async fn test_skill_006_permission_gates_every_skill_route_and_is_audited() {
     assert!(bob_detail.skill_access);
     assert_eq!(bob_detail.skill_access_reason, None);
     assert_eq!(bob_detail.skill_access_changed_at, None);
-    assert!(status_of(&bob_client).await.user.skill_access);
+    let me_on: UserMeResponse = bob_client.get("/v1/adehone/me").await.json();
+    assert!(me_on.skill_access);
     let delivered = bob_client.get(&content_url).await;
     assert_eq!(delivered.status, StatusCode::OK);
     assert_eq!(delivered.body.as_slice(), archive.as_slice());
@@ -558,7 +547,7 @@ async fn test_skill_008_download_is_audited_before_plaintext_is_returned() {
         .iter()
         .find(|a| a.action == "skill.download")
         .expect("download audited");
-    assert_eq!(download.actor_id.as_deref(), Some(bob.user.id.as_str()));
+    assert_eq!(download.actor_id.as_deref(), Some(bob.id.as_str()));
     assert_eq!(download.target_id.as_deref(), Some(version_id.as_str()));
     let meta = download.metadata.as_ref().unwrap();
     assert_eq!(meta["skillId"], skill_id);

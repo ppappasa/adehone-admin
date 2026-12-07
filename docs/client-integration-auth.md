@@ -5,9 +5,9 @@
 - 필드와 형식의 기준: [`contract/openapi.json`](../contract/openapi.json)
 - 이 문서: 클라이언트가 지켜야 할 동작과, 계약에 드러나지 않는 서버 동작
 - 설계 근거: [user-approval.md](user-approval.md) 3~8장, [architecture.md](architecture.md) 7장
-- 확인 기준: `develop` `fc9847a`, 2026-12-04. 주요 동작은 임시 서버를 실제로 호출해 확인했다. 설계문서와 다르거나 보완이 필요한 점은 12장에 모았다.
+- 확인 기준: `develop` `fc9847a`, 2026-12-04. 주요 동작은 임시 서버를 실제로 호출해 확인했다. 설계문서와 다르거나 보완이 필요한 점은 10장에 모았다.
 
-범위는 가입, 로그인, 세션, 사용 허가증이다. 스킬·아티팩트 API는 [content-sharing.md](content-sharing.md)를 본다.
+범위는 가입, 로그인, 세션이다. 스킬·아티팩트 API는 [content-sharing.md](content-sharing.md)를 본다.
 
 ## 1. 설치 시 제공할 값
 
@@ -17,19 +17,10 @@
 |---|---|---|
 | 서버 origin (`https://...`) | 설치 환경 | 모든 요청의 대상 |
 | 신뢰할 인증서(사설 CA) | 설치 환경 | TLS 검증 |
-| `serverId`, `kid`, `publicKey` | 서버에서 `adehone-admin show-lease-public-key` | 사용 허가증 검증 |
-
-```json
-{
-  "serverId": "srv_n11E32xSOPXziM9UkY1S0Q",
-  "kid": "lk_5FtlYrxxfFwDIKglt79G_w",
-  "publicKey": "kzHTjolu9kcPMBpJVgXWFepoA06HSFDhY4GdnbYdNyk="
-}
-```
 
 - 서버는 루프백에서 HTTP만 받는다. 클라이언트는 앞단 프록시가 종단하는 **HTTPS**로만 접속한다.
 - origin은 설정값과 정확히 비교하고, 리다이렉트를 따라가지 않는다.
-- 서버 origin이 바뀌면 세션, 허가증, 콘텐츠 키를 폐기한다.
+- 서버 origin이 바뀌면 세션과 콘텐츠 키를 폐기한다.
 - 서버가 사내망이나 VPN에서만 접속된다고 가정하지 않는다.
 
 ## 2. 공통 규약
@@ -41,7 +32,6 @@
 | 값 | 단위·형식 |
 |---|---|
 | `session.expiresAt` | Unix **밀리초** |
-| 허가증의 `issuedAt`, `expiresAt` | Unix **초** |
 | `me.approvedAt` 등 문자열 시각 | `YYYY-MM-DDTHH:MM:SSZ` |
 | `retryAfterSeconds`, `Retry-After`, `nextCheckSeconds` | 초 |
 
@@ -63,9 +53,9 @@
                      반려                                    승인
         login → 403 account_rejected(reason)                   │
         POST signups/resubmit → 202 PENDING                    ▼
-[로그인]  POST auth/login ─▶ 200 {session, user, deviceId, lease}
+[로그인]  POST auth/login ─▶ 200 {session}
               └ 403 password_change_required ─▶ POST auth/password ─▶ 200 (같은 형식)
-[사용 중] POST session/status (약 60초마다) ─▶ 허가증 갱신
+[사용 중] POST session/status (약 60초마다) ─▶ 계정 상태 확인
           POST auth/refresh (액세스 토큰 만료 전)
 [종료]    POST auth/logout
 ```
@@ -164,26 +154,18 @@
 | 400 | `validation_error`, `terms_version_mismatch` | 5.2와 같다 |
 | 429 | `too_many_attempts` | `Retry-After` 뒤 다시 시도 |
 
-부서는 반드시 `signup-form`에서 방금 받은 목록의 값을 보낸다(12장 4번).
+부서는 반드시 `signup-form`에서 방금 받은 목록의 값을 보낸다(10장 4번).
 
 ## 6. 로그인과 비밀번호
 
 ### 6.1 `POST /v1/adehone/auth/login`
 
 ```json
-{
-  "loginId": "jane.doe", "password": "…",
-  "device": { "name": "Dev Mac", "os": "macOS 15", "appVersion": "1.0.0" }
-}
+{ "loginId": "jane.doe", "password": "…" }
 ```
 
 ```json
-{
-  "session": { "accessToken": "…", "refreshToken": "…", "expiresAt": 1796376244000 },
-  "user": { "id": "usr_...", "loginId": "jane.doe", "name": "제인", "departmentId": "dep_...", "skillAccess": true },
-  "deviceId": "dev_...",
-  "lease": { "payloadB64": "…", "signatureB64": "…" }
-}
+{ "session": { "accessToken": "…", "refreshToken": "…", "expiresAt": 1796376244000 } }
 ```
 
 | 응답 | `code` | `details` | 처리 |
@@ -211,9 +193,9 @@
 { "currentPassword": "…", "newPassword": "…" }
 ```
 
-- `changeToken`은 10분 동안 한 번만 쓸 수 있고, 로그인 요청의 `device`에 묶인다. 다른 API에는 쓸 수 없다.
+- `changeToken`은 10분 동안 한 번만 쓸 수 있다. 다른 API에는 쓸 수 없다.
 - 임시 비밀번호는 관리자가 따로 전달하며 24시간 유효하다. 강제 변경의 `currentPassword`는 임시 비밀번호다.
-- 성공하면 **기존 세션이 모두 폐기**된다. 응답의 새 세션과 허가증으로 바꾼다.
+- 성공하면 **기존 세션이 모두 폐기**된다. 응답의 새 세션으로 바꾼다.
 
 | 응답 | `code` | 처리 |
 |---|---|---|
@@ -230,7 +212,7 @@
 | 항목 | 값 |
 |---|---|
 | 액세스 토큰 | 10분 |
-| refresh 토큰 | 사용할 때마다 교체. 현재 만료 시각은 없다(12장 3번) |
+| refresh 토큰 | 사용할 때마다 교체. 현재 만료 시각은 없다(10장 3번) |
 | 보관 | OS 보안 저장소. 쓸 수 없으면 메모리에만 둔다. 서버 origin에 묶는다 |
 
 ### 7.2 `POST /v1/adehone/auth/refresh` (인증 헤더 없음)
@@ -239,7 +221,7 @@
 
 **클라이언트 필수 규칙**
 
-1. **갱신은 한 번에 하나만 보낸다.** 프로세스와 창을 통틀어 직렬화하고, 기다리던 요청은 그 결과를 함께 쓴다. 같은 토큰으로 동시에 보내면 `200`을 받고도 쓸 수 없는 토큰이 올 수 있다(12장 1번).
+1. **갱신은 한 번에 하나만 보낸다.** 프로세스와 창을 통틀어 직렬화하고, 기다리던 요청은 그 결과를 함께 쓴다. 같은 토큰으로 동시에 보내면 `200`을 받고도 쓸 수 없는 토큰이 올 수 있다(10장 1번).
 2. 받은 새 토큰 쌍은 이전 것을 지우기 전에 저장한다.
 3. 응답을 받지 못했으면 **60초 안에** 같은 refresh 토큰으로 다시 보낸다. 같은 후속 토큰을 받는다.
 4. 60초가 지난 뒤 직전 토큰을 다시 쓰면 도난으로 보고 **그 세션 계열 전체를 폐기**한다.
@@ -248,15 +230,14 @@
 
 ### 7.3 `POST /v1/adehone/session/status`
 
-요청 `{"appVersion":"1.0.0"}`
+요청 본문은 없다.
 
 ```json
-{ "status": "ACTIVE", "user": { "...": "..." }, "lease": { "...": "..." }, "nextCheckSeconds": 60 }
+{ "status": "ACTIVE", "nextCheckSeconds": 60 }
 ```
 
-- 시작할 때와 `nextCheckSeconds`(현재 60초)마다 호출한다.
-- 응답의 `user`와 `lease`로 교체한다. 이름과 부서는 바뀔 수 있고 `user.id`는 유지된다.
-- `user.skillAccess`가 `false`면 관리자가 이 사용자의 스킬 사용을 끈 것이다. 스킬 화면을 닫고 캐시한 스킬 내용을 지운다. 이 상태에서 스킬 API(`/v1/adehone/skills*`, `/v1/adehone/skill-shares*`)를 부르면 `403 skill_access_denied`이며, 로그아웃하지 않는다. 로그인, 갱신, 아티팩트는 영향이 없다. 스킬 전달 방식은 [content-sharing.md](content-sharing.md)를 본다.
+- 시작할 때와 `nextCheckSeconds`(현재 60초)마다 호출한다. 철회·삭제된 계정은 오류로 알려 준다.
+- 사용자 정보와 스킬 사용 권한은 응답에 없다. 필요하면 7.4의 `GET /me`를 쓴다. 관리자가 스킬 사용을 끄면 스킬 API(`/v1/adehone/skills*`, `/v1/adehone/skill-shares*`)가 `403 skill_access_denied`이며, 로그아웃하지 않는다. 로그인, 갱신, 아티팩트는 영향이 없다. 이때 스킬 화면을 닫고 캐시한 스킬 내용을 지운다. 스킬 전달 방식은 [content-sharing.md](content-sharing.md)를 본다.
 - 철회된 계정은 `403 account_revoked`다(폐기 후 30일 동안). 이 사유를 알려 주는 경로는 로그인과 이 API다.
 
 ### 7.4 `GET /v1/adehone/me`
@@ -268,7 +249,7 @@
 액세스 토큰 인증과 본문 `{"refreshToken":"…"}`이 필요하며 `204`다. 현재 세션 하나를 끝낸다.
 
 - 액세스 토큰이 만료되었으면 `401`이므로, 갱신한 뒤 로그아웃한다.
-- **서버 호출이 실패해도** 로컬의 토큰, 허가증, 콘텐츠 키와 평문은 지운다.
+- **서버 호출이 실패해도** 로컬의 토큰, 콘텐츠 키와 평문은 지운다.
 
 ## 8. `401`과 `403` 처리 절차
 
@@ -281,97 +262,52 @@
          ├ 401 ─▶ 갖고 있던 액세스 토큰으로 session/status 한 번
          │          ├ 403 account_revoked ─▶ 철회 처리
          │          └ 그 밖의 401         ─▶ 세션 삭제, 로그인 화면
-         └ 5xx·연결 실패 ─▶ 로그아웃하지 않는다. 허가증 판단(9장)
+         └ 5xx·연결 실패 ─▶ 로그아웃하지 않는다
 ```
 
 - `401 invalid_credentials`, `401 invalid_change_token`은 세션 종료가 아니다.
 - `403 skill_access_denied`도 세션 종료가 아니다. 스킬 기능만 닫는다(7.3).
-- `403 account_revoked`: 세션과 허가증을 지우고, 공유 스킬·아티팩트의 콘텐츠 키와 복호화한 평문을 삭제한다. 새 에이전트·터미널·자동화를 막고 실행 중인 작업에는 정상 종료를 요청한다. 사용자의 로컬 소스와 파일은 지우지 않는다.
+- `403 account_revoked`: 세션을 지우고, 공유 스킬·아티팩트의 콘텐츠 키와 복호화한 평문을 삭제한다. 새 에이전트·터미널·자동화를 막고 실행 중인 작업에는 정상 종료를 요청한다. 사용자의 로컬 소스와 파일은 지우지 않는다.
 - `5xx`와 연결 실패로는 로그아웃하지 않는다.
 
-## 9. 사용 허가증 (lease)
+## 9. 클라이언트 동작
 
-서버에 연결할 수 없을 때 계속 사용할 수 있는지 판단하는 서명 문서다. **API 인증에는 쓰지 않는다.**
-
-```json
-{ "payloadB64": "<base64>", "signatureB64": "<base64>" }
-```
-
-`payloadB64`를 풀면 다음 JSON이다.
-
-```json
-{ "v": 1, "kid": "lk_...", "userId": "usr_...", "deviceId": "dev_...", "serverId": "srv_...",
-  "issuedAt": 1796375644, "expiresAt": 1796462044 }
-```
-
-**검증 순서**
-
-1. 두 값을 표준 base64(패딩 포함)로 푼다. 서명은 64바이트다.
-2. 설치 설정의 `publicKey`(원시 32바이트의 base64)로 **풀어낸 payload 바이트 그대로** Ed25519 서명을 확인한다. JSON을 다시 직렬화해 확인하지 않는다.
-3. `v`는 1, `kid`와 `serverId`는 설치 설정, `userId`와 `deviceId`는 현재 로그인한 값과 같아야 한다.
-4. `expiresAt`이 현재보다 뒤여야 한다.
-5. 마지막으로 확인한 서버 시각보다 PC 시계가 이전이면 온라인 확인을 요구한다.
-
-- 유효 시간은 기본 24시간이며 관리자가 0~168시간으로 정한다. **0이면 `expiresAt`이 `issuedAt`과 같아** 항상 온라인이어야 한다.
-- 오프라인으로 분리한 PC에는 허가증이 만료될 때까지 철회가 반영되지 않는다.
-
-**검증 시험용 값** (1장의 예시 키로 서명한 값. 만료 판단은 제외하고 서명만 확인한다)
-
-```json
-{
-  "payloadB64": "eyJ2IjoxLCJraWQiOiJsa181RnRsWXJ4eGZGd0RJS2dsdDc5R193IiwidXNlcklkIjoidXNyX3RGZ1pQbjZwMllLb1VHWTR3SUNLNWciLCJkZXZpY2VJZCI6ImRldl9LeXE4eHJEWVluYlhhQ29RQXZrd1BnIiwic2VydmVySWQiOiJzcnZfbjExRTMyeFNPUFh6aU05VWtZMVMwUSIsImlzc3VlZEF0IjoxNzk2Mzc1NjQ0LCJleHBpcmVzQXQiOjE3OTY0NjIwNDR9",
-  "signatureB64": "jgldHwjRdikNBJTz8nWBM/DDqI2LD5Dq718ixcYATtL0xDdJbhmLUmvTXdG6dbT93jX/RP9axDwPB8H/KvFUDg=="
-}
-```
-
-## 10. 기기
-
-- 클라이언트는 키도 ID도 만들거나 보관하지 않는다. 로그인 때 `device: {name, os, appVersion}`만 보내고 `name`은 PC 이름, `os`는 OS 이름과 버전을 쓴다([ADR-0012](adr/0012-device-identity-without-public-key.md)).
-- `name`·`os`는 앞뒤 공백을 지운 뒤 1~100자여야 한다. 어기면 `400 validation_error`이고 `details.field`는 `device.name` 또는 `device.os`다.
-- 같은 사용자가 같은 `name`·`os`로 다시 로그인하면 같은 `deviceId`를 받고 버전만 갱신한다. 이름·OS가 같은 PC 두 대는 한 기기로 합쳐지고, PC 이름을 바꾸면 새 기기가 된다.
-- 새 PC이거나 관리자가 기기를 폐기했으면 새 `deviceId`를 받는다.
-
-## 11. 클라이언트 동작
-
-### 11.1 시작
+### 9.1 시작
 
 ```
 저장한 세션이 있는가
   ├ 없음 ─▶ 로그인 화면
   └ 있음 ─▶ (필요하면 갱신) session/status
-              ├ 200            ─▶ 허가증 갱신, 작업 화면
+              ├ 200            ─▶ 작업 화면
               ├ 401, 403       ─▶ 8장
-              └ 5xx, 연결 실패 ─▶ 허가증이 유효하면 작업 화면(오프라인 표시), 아니면 연결 필요 화면
+              └ 5xx, 연결 실패 ─▶ 로그아웃하지 않고 작업 화면(연결 끊김 표시)
 ```
 
-### 11.2 게이트 요구사항
+### 9.2 실행 제한 요구사항
 
 [user-approval.md](user-approval.md) 8장을 따른다. 요지는 다음과 같다.
 
 - 판정은 메인 프로세스에서 한다.
-- 데스크톱 창, 화면 없는 실행, 백그라운드, CLI·로컬 RPC, 모바일·원격, 예약 자동화, 딥링크에 같은 게이트를 적용한다.
+- 데스크톱 창, 화면 없는 실행, 백그라운드, CLI·로컬 RPC, 모바일·원격, 예약 자동화, 딥링크에 같은 제한을 적용한다.
 - 통과하기 전에는 자동화·봇·커넥터를 시작하지 않는다.
 - 로그아웃이나 다른 사용자 로그인 때 이전 사용자의 작업을 끝내고, 데이터를 사용자별로 분리한다.
-- 화면 없는 실행을 위한 기기 등록 코드는 아직 없다. 그 전에는 실행을 차단한다.
 
-### 11.3 관리자의 처리가 클라이언트에 보이는 모습
+### 9.3 관리자의 처리가 클라이언트에 보이는 모습
 
 | 관리자 처리 | 실행 중인 클라이언트 | 이후 로그인 |
 |---|---|---|
 | 가입 승인 | - | `200` |
 | 가입 반려 | - | `account_rejected`(사유) |
-| 정보 변경 | 세션 유지, 다음 `session/status`의 `user`에 반영 | 변경한 정보 |
+| 정보 변경 | 세션 유지 | 변경한 정보 |
 | 승인 철회 | `session/status`는 `account_revoked`, 다른 API와 갱신은 `session_revoked` | `account_revoked` |
 | 재승인 | 철회 전 토큰은 계속 `account_revoked`. **다시 로그인해야 한다** | `200` |
 | 삭제 | `session_revoked` | `invalid_credentials`, 재가입 불가 |
 | 비밀번호 초기화 | `session_revoked` | 임시 비밀번호 → `password_change_required` |
 | 잠금 해제 | - | 바로 가능 |
 | 세션 강제 종료 | `session_revoked` | `200` |
-| 기기 폐기 | `session_revoked` | `200`, 새 `deviceId` |
-| 허가증 유효 시간 변경 | 다음에 받는 허가증부터 적용 | - |
 | 가입 접수 중지 | - | 로그인에는 영향 없음. 새 가입은 `signup_disabled` |
 
-## 12. 설계문서와 다르거나 서버 보완이 필요한 점
+## 10. 설계문서와 다르거나 서버 보완이 필요한 점
 
 | # | 중요도 | 현재 동작 | 클라이언트 대응 | 서버 보완안 |
 |---|---|---|---|---|
@@ -385,11 +321,10 @@
 | 8 | 낮음 | 가입 접수를 중지해도 재신청은 접수된다 | - | 의도인지 결정 |
 | 9 | 낮음 | 가입 항목은 고정이다. 설계의 항목별 표시·필수 설정(사번·이메일 등)은 없고 `extra`는 검사하지 않는다 | 5.1 | 항목 설정 범위 결정 |
 | 10 | 낮음 | IP별 가입·로그인 제한이 없고, 가입의 `409`로 아이디 존재를 알 수 있다 | - | [user-approval.md](user-approval.md) 11장 |
-| 11 | 낮음 | 허가증 서명 키는 하나이며 교체 명령이 없다 | `kid`가 다르면 거부 | 교체 절차와 여러 키 배포 |
 
 [user-approval.md](user-approval.md) 6장의 오류 표에는 `validation_error`, `invalid_department`, `terms_version_mismatch`, `signup_disabled`, `idempotency_conflict`, `invalid_change_token`, `unauthorized`(인증 헤더 없음)가 빠져 있다.
 
-## 13. 클라이언트 인수 시험
+## 11. 클라이언트 인수 시험
 
 실제 서버를 대상으로 확인한다.
 
@@ -399,9 +334,7 @@
 4. 액세스 토큰이 만료되어도 로그아웃하지 않고 갱신한다.
 5. 여러 요청이 동시에 만료를 만나도 갱신 요청은 한 번이다.
 6. 갱신 응답을 잃고 60초 안에 다시 보내면 세션이 유지된다.
-7. 철회하면 온라인 클라이언트는 60초 안팎에 잠기고, 콘텐츠 키와 평문이 남지 않는다.
-8. 서버를 끄면 허가증이 유효한 동안만 사용할 수 있고, 시계를 되돌려도 연장되지 않는다.
-9. 서명, `serverId`, `kid`, 사용자, 기기가 다른 허가증을 거부한다.
-10. 로그아웃과 사용자 전환 뒤 이전 사용자의 세션과 작업이 남지 않는다.
-11. CLI, 화면 없는 실행, 자동화, 모바일 등 모든 진입점에서 미승인 사용자는 실행할 수 없다.
-12. 관리자가 스킬 사용 권한을 끄면 스킬 API만 `403 skill_access_denied`를 받고 로그아웃·게이트 차단 없이 로그인, 갱신, 아티팩트는 계속 쓸 수 있으며, `session/status`의 `user.skillAccess`가 `false`로 바뀐다. 켜면 곧바로 복구된다.
+7. 철회하면 클라이언트는 60초 안팎에 잠기고, 콘텐츠 키와 평문이 남지 않는다.
+8. 로그아웃과 사용자 전환 뒤 이전 사용자의 세션과 작업이 남지 않는다.
+9. CLI, 화면 없는 실행, 자동화, 모바일 등 모든 진입점에서 미승인 사용자는 실행할 수 없다.
+10. 관리자가 스킬 사용 권한을 끄면 스킬 API만 `403 skill_access_denied`를 받고 로그아웃 없이 로그인, 갱신, 아티팩트는 계속 쓸 수 있으며, `/me`의 `skillAccess`가 `false`로 바뀐다. 켜면 곧바로 복구된다.

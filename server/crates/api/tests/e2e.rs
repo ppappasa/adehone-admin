@@ -284,11 +284,6 @@ fn test_pkg_003_install_serve_backup_restore_with_the_shipped_binary() {
     let login = admin_login(&server_b);
     assert_eq!(login.status, 200, "restored admin can sign in");
     assert!(login.header("set-cookie").is_some());
-    assert_eq!(
-        String::from_utf8_lossy(&a.run(&["show-lease-public-key"], None).stdout),
-        String::from_utf8_lossy(&b.run(&["show-lease-public-key"], None).stdout),
-        "the restored server keeps the lease key the clients were configured with"
-    );
 }
 
 #[test]

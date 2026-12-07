@@ -306,7 +306,7 @@ async fn test_skill_002_plaintext_delivery_revocation_blocking_and_shares() {
         Some("no-store")
     );
 
-    // The key endpoint no longer exists: nothing is sealed to a device any more (ADR-0011).
+    // The key endpoint no longer exists: nothing is sealed to a key any more (ADR-0011).
     assert_eq!(
         bob_client
             .post_json(
@@ -329,7 +329,7 @@ async fn test_skill_002_plaintext_delivery_revocation_blocking_and_shares() {
         .iter()
         .find(|a| a.action == "skill.download")
         .expect("download audited");
-    assert_eq!(download.actor_id.as_deref(), Some(bob.user.id.as_str()));
+    assert_eq!(download.actor_id.as_deref(), Some(bob.id.as_str()));
     assert!(!audits.items.iter().any(|a| a.action == "skill.key_issue"));
 
     // Share link requires login (D1), resolves for Bob, and disappears once revoked

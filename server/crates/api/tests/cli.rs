@@ -62,13 +62,6 @@ fn test_key_003_serving_requires_initialized_keys() {
     assert!(!again.status.success());
     assert!(stderr(&again).contains("already initialized"));
 
-    let shown = run(dir.path(), &["show-lease-public-key"]);
-    assert!(shown.status.success(), "{}", stderr(&shown));
-    let public: serde_json::Value = serde_json::from_slice(&shown.stdout).unwrap();
-    for field in ["serverId", "kid", "publicKey"] {
-        assert!(init_stdout.contains(public[field].as_str().unwrap()));
-    }
-
     std::fs::remove_file(dir.path().join("master.key")).unwrap();
     let missing = run(dir.path(), &[]);
     assert!(!missing.status.success());

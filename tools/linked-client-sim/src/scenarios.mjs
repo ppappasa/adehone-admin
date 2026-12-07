@@ -1,7 +1,6 @@
-// 시나리오 실행기. docs/client-integration-auth.md 13장의 인수 시험과 알려진 서버 결함(12장)을 확인한다.
+// 시나리오 실행기. docs/client-integration-auth.md 11장의 인수 시험과 알려진 서버 결함(10장)을 확인한다.
 // 각 시나리오는 새 사용자를 만들어 쓰므로 순서와 무관하게 실행된다.
 import { LinkedClient } from "./client.mjs";
-import { verifyLease } from "./lease.mjs";
 import { Transport, TraceLog, newFaults } from "./transport.mjs";
 import { randomSuffix } from "./util.mjs";
 
@@ -17,7 +16,7 @@ export function createContext({ admin, adminApi }) {
     newClient(label = "client", { clock } = {}) {
       const faults = newFaults();
       const transport = new Transport({ origin: admin.origin, trace, faults, who: label });
-      const client = new LinkedClient({ config: admin.lease, transport, clock, label, deviceName: `Simulator ${label}` });
+      const client = new LinkedClient({ transport, clock, label });
       client.faults = faults;
       return client;
     },
@@ -59,7 +58,7 @@ const ok = (cond, msg) => { if (!cond) throw new Check(msg); };
 // 시나리오 한 건: {id, spec, title, known?, run(ctx) → 메모 문자열}. known이 있으면 실패해도 "알려진 결함"으로 본다.
 export const scenarios = [
   {
-    id: "S01", spec: "13-1", title: "승인 전에는 토큰이 없고 대기·반려·재신청이 이어진다",
+    id: "S01", spec: "11-1", title: "승인 전에는 토큰이 없고 대기·반려·재신청이 이어진다",
     async run(ctx) {
       const { client, loginId, values } = await ctx.provision({ approve: false });
       let r = await client.login(loginId, PASSWORD);
@@ -77,12 +76,12 @@ export const scenarios = [
       expect(await client.login(loginId, PASSWORD), 403, "account_pending", "재신청 뒤 대기");
       expect(await ctx.adminApi.act(loginId, "approve"), 200, null, "승인");
       expect(await client.login(loginId, PASSWORD), 200, null, "승인 뒤 로그인");
-      ok(client.gate().allowed, "승인 뒤 게이트가 열리지 않음");
+      ok(client.state.phase === "active", "승인 뒤 로그인 상태가 아님");
       return "대기 403, 반려 403+사유, 재신청 202, 승인 뒤 200";
     },
   },
   {
-    id: "S02", spec: "13-2", title: "가입 응답을 잃고 다시 제출해도 신청은 하나다",
+    id: "S02", spec: "11-2", title: "가입 응답을 잃고 다시 제출해도 신청은 하나다",
     async run(ctx) {
       const client = ctx.newClient();
       const values = await ctx.signupValues();
@@ -97,13 +96,13 @@ export const scenarios = [
     },
   },
   {
-    id: "S03", spec: "13-3", title: "임시 비밀번호로 로그인하면 강제 변경을 거쳐 들어간다",
+    id: "S03", spec: "11-3", title: "임시 비밀번호로 로그인하면 강제 변경을 거쳐 들어간다",
     async run(ctx) {
       const { client, loginId } = await ctx.provision();
       const reset = await ctx.adminApi.resetPassword(loginId);
       expect(reset, 200, null, "비밀번호 초기화");
       const temp = reset.json.temporaryPassword;
-      const other = ctx.newClient("device-2");
+      const other = ctx.newClient("pc-2");
       expect(await other.login(loginId, PASSWORD), 401, "invalid_credentials", "초기화 뒤 기존 비밀번호");
       const r = await other.login(loginId, temp);
       expect(r, 403, "password_change_required", "임시 비밀번호 로그인");
@@ -111,14 +110,14 @@ export const scenarios = [
       expect(await other.changePassword("bad-bad-bad-bad", "Meadow-Lantern-77"), 401, "invalid_credentials", "틀린 현재 비밀번호");
       ok(other.state.phase === "passwordChange", "invalid_credentials로 변경 단계가 풀림");
       expect(await other.changePassword(temp, "Meadow-Lantern-77"), 200, null, "강제 변경");
-      ok(other.state.phase === "active" && other.gate().allowed, "변경 뒤 작업 화면에 못 들어감");
+      ok(other.state.phase === "active", "변경 뒤 작업 화면에 못 들어감");
       const stale = await client.me();
       ok(stale.status === 401 || stale.status === 403, "초기화 전 세션이 살아 있음");
       return "403 password_change_required → 변경 200 → active, 이전 세션 종료";
     },
   },
   {
-    id: "S04", spec: "13-4", title: "액세스 토큰이 만료되어도 로그아웃하지 않고 갱신한다",
+    id: "S04", spec: "11-4", title: "액세스 토큰이 만료되어도 로그아웃하지 않고 갱신한다",
     async run(ctx) {
       const { client, loginId } = await ctx.provision();
       const before = client.state.session.accessToken;
@@ -133,7 +132,7 @@ export const scenarios = [
     },
   },
   {
-    id: "S05", spec: "13-5", title: "여러 요청이 동시에 만료를 만나도 갱신은 한 번이다",
+    id: "S05", spec: "11-5", title: "여러 요청이 동시에 만료를 만나도 갱신은 한 번이다",
     async run(ctx) {
       const { client, loginId } = await ctx.provision();
       const mark = ctx.trace.lastId;
@@ -147,7 +146,7 @@ export const scenarios = [
     },
   },
   {
-    id: "S06", spec: "13-6", title: "갱신 응답을 잃고 60초 안에 다시 보내도 세션이 유지된다",
+    id: "S06", spec: "11-6", title: "갱신 응답을 잃고 60초 안에 다시 보내도 세션이 유지된다",
     async run(ctx) {
       const { client, loginId } = await ctx.provision();
       const mark = ctx.trace.lastId;
@@ -162,7 +161,7 @@ export const scenarios = [
     },
   },
   {
-    id: "S07", spec: "13-7", title: "철회하면 클라이언트가 잠기고 재승인 뒤에는 다시 로그인해야 한다",
+    id: "S07", spec: "11-7", title: "철회하면 클라이언트가 잠기고 재승인 뒤에는 다시 로그인해야 한다",
     async run(ctx) {
       const a = await ctx.provision({ label: "via-api" });
       const b = await ctx.provision({ label: "via-status" });
@@ -173,86 +172,27 @@ export const scenarios = [
       // b: 주기 점검(session/status)이 403 account_revoked
       expect(await b.client.sessionStatus(), 403, "account_revoked", "session/status");
       for (const p of [a, b]) {
-        ok(p.client.state.phase === "revoked" && !p.client.state.session && !p.client.state.lease, "세션·허가증이 남음");
-        ok(!p.client.gate().allowed, "철회 뒤 게이트가 열려 있음");
+        ok(p.client.state.phase === "revoked" && !p.client.state.session, "세션이 남음");
         expect(await p.client.login(p.loginId, PASSWORD), 403, "account_revoked", "철회 뒤 로그인");
       }
       expect(await ctx.adminApi.act(a.loginId, "reinstate"), 200, null, "재승인");
       expect(await a.client.login(a.loginId, PASSWORD), 200, null, "재승인 뒤 로그인");
-      ok(a.client.gate().allowed, "재로그인 뒤 게이트가 닫혀 있음");
+      ok(a.client.state.phase === "active", "재로그인 뒤 로그인 상태가 아님");
       return "me()와 status() 두 경로 모두 revoked로 잠김, 재승인 뒤 새 로그인";
     },
   },
   {
-    id: "S08", spec: "13-8", title: "서버가 끊기면 허가증이 유효한 동안만 쓰고, 시계를 되돌려도 연장되지 않는다",
-    async run(ctx) {
-      let skewMs = 0;
-      const client = ctx.newClient("offline-client", { clock: () => Date.now() + skewMs });
-      const values = await ctx.signupValues();
-      expect(await client.signup(values), 202, null, "가입");
-      expect(await ctx.adminApi.act(values.loginId, "approve"), 200, null, "승인");
-      expect(await client.login(values.loginId, PASSWORD), 200, null, "로그인");
-      client.faults.offline = true;
-      const st = await client.sessionStatus();
-      ok(st.status === 0, "오프라인이 주입되지 않음");
-      ok(client.state.phase === "active", "연결 실패로 로그아웃됨");
-      let gate = client.gate();
-      ok(gate.allowed && gate.mode === "offline", `오프라인 허용 안 됨: ${JSON.stringify(gate)}`);
-      skewMs = 25 * 3600_000; // 허가증 유효 시간(기본 24시간)을 넘김
-      gate = client.gate();
-      ok(!gate.allowed && gate.reason === "lease_expired", `만료 뒤에도 허용됨: ${JSON.stringify(gate)}`);
-      skewMs = -30 * 60_000; // 마지막 서버 시각보다 PC 시계를 뒤로 돌림
-      gate = client.gate();
-      ok(!gate.allowed && gate.reason === "lease_clock_rollback", `시계를 되돌리자 허용됨: ${JSON.stringify(gate)}`);
-      skewMs = 0;
-      client.faults.offline = false;
-      expect(await client.sessionStatus(), 200, null, "복구 뒤 status");
-      ok(client.gate().mode === "online", "복구 뒤 온라인으로 돌아오지 않음");
-      return "오프라인 허용 → 만료 시 차단 → 시계 되돌림 차단 → 복구";
-    },
-  },
-  {
-    id: "S09", spec: "13-9", title: "서명·serverId·kid·사용자·기기가 다른 허가증을 거부한다",
-    async run(ctx) {
-      const a = await ctx.provision({ label: "a" });
-      const b = await ctx.provision({ label: "b" });
-      const lease = a.client.state.lease;
-      const base = { config: ctx.admin.lease, userId: a.client.state.user.id, deviceId: a.client.state.deviceId, nowMs: Date.now() };
-      ok(verifyLease(lease, base).ok, "정상 허가증이 거부됨");
-      const cases = [
-        ["서명 변조", { ...lease, signatureB64: (lease.signatureB64[0] === "A" ? "B" : "A") + lease.signatureB64.slice(1) }, base, "bad_signature"],
-        ["payload 변조", { ...lease, payloadB64: Buffer.from(Buffer.from(lease.payloadB64, "base64").toString().replace('"v":1', '"v":2')).toString("base64") }, base, "bad_signature"],
-        ["serverId 다름", lease, { ...base, config: { ...base.config, serverId: "srv_other" } }, "server_mismatch"],
-        ["kid 다름", lease, { ...base, config: { ...base.config, kid: "lk_other" } }, "kid_mismatch"],
-        ["다른 사용자의 허가증", b.client.state.lease, base, "user_mismatch"],
-        ["다른 기기", lease, { ...base, deviceId: "dev_other" }, "device_mismatch"],
-        ["만료", lease, { ...base, nowMs: Date.now() + 25 * 3600_000 }, "expired"],
-        ["형식 오류", { payloadB64: "!!", signatureB64: "!!" }, base, "malformed"],
-      ];
-      for (const [name, l, opts, reason] of cases) {
-        const r = verifyLease(l, opts);
-        ok(!r.ok && r.reason === reason, `${name}: ${reason} 기대, 실제 ${JSON.stringify(r)}`);
-      }
-      // 서버가 보낸 허가증이 변조되면 로그인 자체를 취소해야 한다
-      const c = ctx.newClient("tampered");
-      c.faults.tamperLease = true;
-      const r = await c.login(a.loginId, PASSWORD);
-      ok(r.code === "lease_invalid" && c.state.phase === "loggedOut", "변조된 허가증으로 로그인됨");
-      return `${cases.length}가지 변조 거부, 변조 응답은 로그인 취소`;
-    },
-  },
-  {
-    id: "S10", spec: "13-10", title: "로그아웃과 사용자 전환 뒤 이전 사용자의 세션이 남지 않는다",
+    id: "S10", spec: "11-8", title: "로그아웃과 사용자 전환 뒤 이전 사용자의 세션이 남지 않는다",
     async run(ctx) {
       const a = await ctx.provision({ label: "shared-pc" });
       const b = await ctx.provision({ approve: true, login: false, label: "unused" });
       const oldRefresh = a.client.state.session.refreshToken;
       expect(await a.client.logout(), 204, null, "로그아웃");
-      ok(a.client.state.phase === "loggedOut" && !a.client.state.session && !a.client.state.lease, "로그아웃 뒤 상태가 남음");
+      ok(a.client.state.phase === "loggedOut" && !a.client.state.session, "로그아웃 뒤 상태가 남음");
       const stale = await ctx.newClient("probe").call("POST", "/v1/adehone/auth/refresh", { body: { refreshToken: oldRefresh } });
       expect(stale, 401, "session_revoked", "로그아웃한 refresh 토큰");
       expect(await a.client.login(b.loginId, PASSWORD), 200, null, "다른 사용자 로그인");
-      ok(a.client.state.user.loginId === b.loginId, "이전 사용자가 남음");
+      ok(a.client.state.loginId === b.loginId, "이전 사용자가 남음");
       // 서버를 거치지 않는 로그아웃: 호출이 실패해도 로컬 정보는 지운다
       a.client.faults.offline = true;
       await a.client.logout();
@@ -315,17 +255,17 @@ export const scenarios = [
     },
   },
   {
-    id: "S14", spec: "6.2", title: "로그인 상태에서 비밀번호를 바꾸면 다른 기기의 세션이 끝난다",
+    id: "S14", spec: "6.2", title: "로그인 상태에서 비밀번호를 바꾸면 다른 로그인 세션이 끝난다",
     async run(ctx) {
       const { client: a, loginId } = await ctx.provision({ label: "pc-1" });
       const b = ctx.newClient("pc-2");
-      expect(await b.login(loginId, PASSWORD), 200, null, "두 번째 기기 로그인");
+      expect(await b.login(loginId, PASSWORD), 200, null, "두 번째 로그인");
       expect(await a.changePassword(PASSWORD, "Meadow-Lantern-77"), 200, null, "비밀번호 변경");
-      ok(a.state.phase === "active" && a.gate().allowed, "변경한 기기가 로그인 상태를 잃음");
+      ok(a.state.phase === "active", "변경한 쪽이 로그인 상태를 잃음");
       await b.me();
-      ok(b.state.phase === "loggedOut", `다른 기기 상태 ${b.state.phase}`);
+      ok(b.state.phase === "loggedOut", `다른 세션 상태 ${b.state.phase}`);
       expect(await ctx.newClient("old-pw").login(loginId, PASSWORD), 401, "invalid_credentials", "이전 비밀번호");
-      return "변경한 기기는 새 세션, 다른 기기는 8장 절차로 로그인 화면";
+      return "변경한 쪽은 새 세션, 다른 세션은 8장 절차로 로그인 화면";
     },
   },
 
@@ -333,8 +273,8 @@ export const scenarios = [
     id: "S15", spec: "7.3", title: "스킬 사용 권한을 끄면 스킬 API만 막히고 로그아웃되지 않으며 켜면 곧바로 복구된다",
     async run(ctx) {
       const { client, loginId } = await ctx.provision();
-      ok(client.state.user.skillAccess === true, "로그인 응답의 skillAccess가 true가 아님");
       expect(await client.authed("GET", "/v1/adehone/skills"), 200, null, "기본 상태의 스킬 목록");
+      ok((await client.me()).json.skillAccess === true, "/me의 skillAccess가 true가 아님");
 
       const bad = await ctx.adminApi.setSkillAccess(loginId, false);
       ok(bad.status === 400 && bad.json?.code === "validation_error", `사유 없이 끄기: 400 validation_error 기대, 실제 ${bad.status} ${bad.json?.code ?? ""}`);
@@ -343,24 +283,23 @@ export const scenarios = [
       for (const [method, path] of [["GET", "/v1/adehone/skills"], ["GET", "/v1/adehone/skills/none"], ["GET", "/v1/adehone/skill-shares/none"]]) {
         expect(await client.authed(method, path), 403, "skill_access_denied", `${method} ${path}`);
       }
-      ok(client.state.phase === "active" && client.gate().allowed, "skill_access_denied로 로그아웃되거나 게이트가 닫힘");
-      expect(await client.me(), 200, null, "/me");
+      ok(client.state.phase === "active", "skill_access_denied로 로그아웃됨");
+      const me = await client.me();
+      expect(me, 200, null, "/me");
+      ok(me.json.skillAccess === false, "/me가 skillAccess=false를 알리지 않음");
       expect(await client.authed("GET", "/v1/adehone/artifacts"), 200, null, "아티팩트 목록");
-
-      const status = await client.sessionStatus();
-      expect(status, 200, null, "session/status");
-      ok(status.json.user.skillAccess === false && client.state.user.skillAccess === false, "session/status가 skillAccess=false를 알리지 않음");
+      expect(await client.sessionStatus(), 200, null, "session/status");
 
       expect(await ctx.adminApi.setSkillAccess(loginId, true), 200, null, "켜기");
       expect(await client.authed("GET", "/v1/adehone/skills"), 200, null, "켠 뒤의 스킬 목록");
-      ok((await client.sessionStatus()).json.user.skillAccess === true, "켠 뒤 session/status의 skillAccess가 true가 아님");
-      return "끄기 → 스킬 API 403 skill_access_denied, 세션·게이트·아티팩트 유지, status로 통지 → 켜기 → 복구";
+      ok((await client.me()).json.skillAccess === true, "켠 뒤 /me의 skillAccess가 true가 아님");
+      return "끄기 → 스킬 API 403 skill_access_denied, 세션·아티팩트 유지, /me로 확인 → 켜기 → 복구";
     },
   },
 
-  // ---- 서버의 알려진 결함(12장). 고쳐지면 통과로 바뀐다 ----------------------------------------
+  // ---- 서버의 알려진 결함(10장). 고쳐지면 통과로 바뀐다 ----------------------------------------
   {
-    id: "K1", spec: "12-1", known: "결함 #1", title: "같은 refresh 토큰으로 동시에 갱신해도 받은 토큰은 모두 쓸 수 있다",
+    id: "K1", spec: "10-1", known: "결함 #1", title: "같은 refresh 토큰으로 동시에 갱신해도 받은 토큰은 모두 쓸 수 있다",
     async run(ctx) {
       let dead = 0, total = 0;
       for (let round = 0; round < 3; round++) {
@@ -379,7 +318,7 @@ export const scenarios = [
     },
   },
   {
-    id: "K2", spec: "12-2", known: "결함 #2", title: "로그인 상태의 비밀번호 변경도 현재 비밀번호 오입력 횟수를 센다",
+    id: "K2", spec: "10-2", known: "결함 #2", title: "로그인 상태의 비밀번호 변경도 현재 비밀번호 오입력 횟수를 센다",
     async run(ctx) {
       const { client } = await ctx.provision();
       const codes = [];
@@ -389,7 +328,7 @@ export const scenarios = [
     },
   },
   {
-    id: "K4", spec: "12-4", known: "결함 #4", title: "재신청도 없는 부서를 400 invalid_department로 거부한다",
+    id: "K4", spec: "10-4", known: "결함 #4", title: "재신청도 없는 부서를 400 invalid_department로 거부한다",
     async run(ctx) {
       const { client, loginId, values } = await ctx.provision({ approve: false });
       expect(await ctx.adminApi.act(loginId, "reject", { reason: "시험" }), 200, null, "반려");

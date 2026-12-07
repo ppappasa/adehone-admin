@@ -30,7 +30,7 @@ api ──▶ domain ──▶ crypto
 - `skill-package`: Pure Rust verification of Orca bundle format (`schemaVersion 1`). No DB, no HTTP, no disk extraction. Tested directly against `contract/` reference fixtures.
 - `crypto`: Pure cryptographic primitives (AES-256-GCM, HPKE, Ed25519, Argon2id, HMAC, `zeroize`). No DB or HTTP.
 - `storage`: Repository traits + SQLite (`sqlx`) and local filesystem blob implementations. Keep SQL portable (avoid SQLite-only syntax where ANSI SQL works) so PostgreSQL can be added cleanly later.
-- `domain`: Business rules and state machines (`account`, `session`, `lease`, `key`, `skill`, `artifact`, `policy`, `audit`). Only `account` mutates user status.
+- `domain`: Business rules and state machines (`account`, `session`, `key`, `skill`, `artifact`, `policy`, `audit`). Only `account` mutates user status.
 - `api`: `axum` routers (`/v1/adehone/*`, `/admin/api/*`, `/console`, `/healthz`, `/readyz`), DTOs, `utoipa` OpenAPI schema export, extractors, error mapping.
 
 ## 2. `utoipa` + `be-api-ecc` Workflow
@@ -52,7 +52,7 @@ To satisfy both `docs/architecture.md` §4.4 (`utoipa`) and `.claude/skills/be-a
   ```
   (`details` omitted when `None`). Implement `IntoResponse` on a single `ApiError` enum mapped from domain errors via `thiserror`.
 - **Typed extractors**:
-  - `AppAuth`: extracts Bearer token, verifies hash + `ACTIVE` status + non-revoked device in DB.
+  - `AppAuth`: extracts Bearer token, verifies hash + `ACTIVE` status in DB.
   - `AdminAuth`: extracts cookie session, validates idle timeout + `X-CSRF-Token` (on non-GET), carries granted `AdminRole` set and `reauth_at`.
   - Never accept `AppAuth` on `/admin/api/*` or `AdminAuth` on `/v1/adehone/*`.
 - **Optimistic locking**: Every mutating admin/user/settings/artifact request takes `version` (or `expectedRevision`). Execute `UPDATE ... WHERE id = ? AND version = ?` and return `409` if `rows_affected() == 0`.
@@ -70,7 +70,7 @@ To satisfy both `docs/architecture.md` §4.4 (`utoipa`) and `.claude/skills/be-a
   - Enable `PRAGMA journal_mode = WAL;`, `PRAGMA foreign_keys = ON;`, `PRAGMA synchronous = NORMAL;`, `PRAGMA busy_timeout = 5000;`.
   - Keep write transactions short; never hold an SQLite transaction across network I/O, Argon2id hashing, or 40 MiB archive decryption/validation.
 - **Read-mostly `POST /v1/adehone/session/status`**:
-  - Avoid writing `devices.last_seen_at` on every 60-second heartbeat; update only when `now - last_seen_at >= 5 minutes` (or `NULL`).
+  - `session/status` is read-only; do not write on every 60-second heartbeat.
 - **Atomic audit logging**:
   - Pass `&mut Transaction<'_, Sqlite>` (or repository unit-of-work) so domain mutations + `user_status_history` + `audit_logs` commit or roll back together.
 - **Background GC**:

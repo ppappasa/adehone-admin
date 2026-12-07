@@ -76,28 +76,15 @@ async fn initializes_once_and_reloads_identical_secrets() {
         .await
         .ok()
         .unwrap();
-    assert_eq!(first.server_id, report.lease.server_id);
+    assert_eq!(first.server_id, report.server_id);
     assert_eq!(first.server_id, second.server_id);
-    assert_eq!(first.lease_kid, second.lease_kid);
-    assert_eq!(
-        first.lease_signing_key.to_bytes(),
-        second.lease_signing_key.to_bytes()
-    );
     assert_eq!(*first.login_hmac_secret, *second.login_hmac_secret);
-    assert_eq!(lease_public_key(&install.db).await.unwrap(), report.lease);
 
     assert!(matches!(
         install.init().await,
         Err(KeyStoreError::AlreadyInitialized)
     ));
     assert_eq!(fs::read(&install.key_file).unwrap(), file_before);
-
-    // The database holds only wrapped secrets.
-    let (stored,): (String,) = sqlx::query_as("SELECT encrypted_private_key_json FROM lease_keys")
-        .fetch_one(&install.db)
-        .await
-        .unwrap();
-    assert!(!stored.contains(&B64.encode(first.lease_signing_key.to_bytes())));
 }
 
 #[tokio::test]
@@ -112,8 +99,7 @@ async fn reuses_an_existing_key_file_and_separates_installations() {
         .unwrap();
     assert!(!second.created_key_file);
     assert_eq!(fs::read(&install.key_file).unwrap(), file_before);
-    assert_ne!(first.lease.server_id, second.lease.server_id);
-    assert_ne!(first.lease.public_key, second.lease.public_key);
+    assert_ne!(first.server_id, second.server_id);
 }
 
 #[tokio::test]
@@ -206,7 +192,7 @@ async fn rejects_damaged_stored_material() {
     install.init().await.unwrap();
     for statement in [
         "UPDATE server_identity SET server_id = 'srv_swapped'",
-        "UPDATE lease_keys SET public_key_b64 = 'AAAA'",
+        "UPDATE server_identity SET wrapped_login_hmac_json = 'x'",
     ] {
         sqlx::query(statement).execute(&install.db).await.unwrap();
         assert!(matches!(

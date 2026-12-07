@@ -465,7 +465,6 @@ export interface ConsoleMessages {
     inspectorEmpty: string;
     deptLabel: string;
     sessionsLabel: string;
-    devicesLabel: string;
     purposeLabel: string;
     reinstate: string;
     reinstateFailed: (loginId: string) => string;
@@ -650,20 +649,16 @@ export interface ConsoleMessages {
     policySectionTitle: string;
     signupEnabledLabel: string;
     signupEnabledHelp: string;
-    leaseTtlLabel: string;
-    leaseTtlHelp: string;
     termsVersionLabel: string;
     termsTextLabel: string;
     autoApplyHint: string;
     termsApplyHint: string;
-    invalidLease: string;
     invalidRetention: string;
     invalidTerms: string;
     saving: string;
     loadFailed: string;
     unsentNote: (count: number) => string;
     signupFailed: string;
-    leaseFailed: string;
     termsFailed: string;
     autoDeleteFailed: string;
     retentionFailed: string;
@@ -933,7 +928,7 @@ const KO_MESSAGES: ConsoleMessages = {
   },
   users: {
     title: "사용자 관리",
-    subtitle: "사용자 계정 상태, 기기·허가증, 관리자 역할을 조회하고 철회·세션 종료를 실행합니다.",
+    subtitle: "사용자 계정 상태와 관리자 역할을 조회하고 철회·세션 종료를 실행합니다.",
     inspectorResizeLabel: "사용자 상세 패널 너비 조절",
     telemetryTotal: "조회 사용자",
     telemetryActive: "사용 승인",
@@ -951,7 +946,6 @@ const KO_MESSAGES: ConsoleMessages = {
     inspectorEmpty: "목록에서 사용자를 선택하면 상세 정보와 통제 동작이 표시됩니다.",
     deptLabel: "부서",
     sessionsLabel: "활성 세션",
-    devicesLabel: "등록 기기",
     purposeLabel: "가입 목적",
     reinstate: "재승인",
     reinstateFailed: (loginId) => `${loginId} 계정을 재승인하지 못했습니다.`,
@@ -1132,7 +1126,7 @@ const KO_MESSAGES: ConsoleMessages = {
   },
   settings: {
     title: "운영 정책 설정",
-    subtitle: "콘솔 표시 언어·화면 모드, 신규 가입 접수 여부, 오프라인 허가증 유효 시간, 약관 문구, 데이터 보존을 관리합니다.",
+    subtitle: "콘솔 표시 언어·화면 모드, 신규 가입 접수 여부, 약관 문구, 데이터 보존을 관리합니다.",
     languageSectionTitle: "콘솔 표시",
     languageLabel: "언어 설정",
     languageHelp: "관리 콘솔 화면과 오류 메시지 표시 언어를 선택합니다. (기본값: 한국어)",
@@ -1144,23 +1138,19 @@ const KO_MESSAGES: ConsoleMessages = {
     themeAria: "모드 설정",
     themeLight: "라이트 모드",
     themeDark: "다크 모드",
-    policySectionTitle: "접근·허가증 정책",
+    policySectionTitle: "접근 정책",
     signupEnabledLabel: "신규 가입 접수",
     signupEnabledHelp: "비활성화하면 신규 가입이 차단됩니다.",
-    leaseTtlLabel: "오프라인 허가증 유효 시간 (0~168시간)",
-    leaseTtlHelp: "0이면 항상 온라인 확인이 필요합니다.",
     termsVersionLabel: "약관 버전",
     termsTextLabel: "약관 문구",
     autoApplyHint: "변경하면 바로 적용됩니다.",
     termsApplyHint: "약관 버전과 문구는 두 입력란을 모두 벗어나면 함께 적용됩니다.",
-    invalidLease: "허가증 유효 시간은 0부터 168까지의 정수로 입력하세요. 저장하지 않았습니다.",
     invalidRetention: "보존 기간은 1부터 3650까지의 정수로 입력하세요. 저장하지 않았습니다.",
     invalidTerms: "약관 버전과 문구는 비워 둘 수 없습니다. 저장하지 않았습니다.",
     saving: "저장 중...",
     loadFailed: "운영 정책 설정을 불러오지 못했습니다.",
     unsentNote: (count) => `이어서 바꾼 설정 ${count}건도 보내지 않았습니다.`,
     signupFailed: "신규 가입 접수 설정을 바꾸지 못했습니다.",
-    leaseFailed: "오프라인 허가증 유효 시간을 바꾸지 못했습니다.",
     termsFailed: "약관을 바꾸지 못했습니다.",
     autoDeleteFailed: "자동 삭제 설정을 바꾸지 못했습니다.",
     retentionFailed: "보존 기간을 바꾸지 못했습니다.",
@@ -1431,7 +1421,7 @@ const EN_MESSAGES: ConsoleMessages = {
   },
   users: {
     title: "Users",
-    subtitle: "Inspect user states, devices, leases, and admin roles, or revoke access and sessions.",
+    subtitle: "Inspect user states and admin roles, or revoke access and sessions.",
     inspectorResizeLabel: "Resize user detail panel",
     telemetryTotal: "Listed Users",
     telemetryActive: "Active",
@@ -1449,7 +1439,6 @@ const EN_MESSAGES: ConsoleMessages = {
     inspectorEmpty: "Select a user row to inspect details and controls.",
     deptLabel: "Department",
     sessionsLabel: "Active Sessions",
-    devicesLabel: "Devices",
     purposeLabel: "Signup Purpose",
     reinstate: "Reinstate",
     reinstateFailed: (loginId) => `Could not reinstate ${loginId}.`,
@@ -1630,7 +1619,7 @@ const EN_MESSAGES: ConsoleMessages = {
   },
   settings: {
     title: "System & Policy Settings",
-    subtitle: "Configure console language, appearance mode, signup availability, offline lease TTL, terms, and data retention.",
+    subtitle: "Configure console language, appearance mode, signup availability, terms, and data retention.",
     languageSectionTitle: "Console Display",
     languageLabel: "Language",
     languageHelp: "Select the display language for console UI and error messages. (Default: Korean)",
@@ -1642,23 +1631,19 @@ const EN_MESSAGES: ConsoleMessages = {
     themeAria: "Appearance Mode",
     themeLight: "Light mode",
     themeDark: "Dark mode",
-    policySectionTitle: "Access & Lease Policy",
+    policySectionTitle: "Access Policy",
     signupEnabledLabel: "Allow New Signups",
     signupEnabledHelp: "When disabled, new signup requests are blocked.",
-    leaseTtlLabel: "Offline Lease TTL (0–168 hours)",
-    leaseTtlHelp: "0 requires online verification on every launch.",
     termsVersionLabel: "Terms Version",
     termsTextLabel: "Terms Text",
     autoApplyHint: "Changes apply as you make them.",
     termsApplyHint: "The terms version and text are applied together once you leave both fields.",
-    invalidLease: "Enter a whole number of lease hours from 0 to 168. Not saved.",
     invalidRetention: "Enter a whole number of days from 1 to 3650. Not saved.",
     invalidTerms: "The terms version and text cannot be empty. Not saved.",
     saving: "Saving...",
     loadFailed: "Could not load the policy settings.",
     unsentNote: (count) => `${count} later change(s) were not sent either.`,
     signupFailed: "Could not change new signups.",
-    leaseFailed: "Could not change the offline lease TTL.",
     termsFailed: "Could not change the terms.",
     autoDeleteFailed: "Could not change automatic deletion.",
     retentionFailed: "Could not change the retention period.",

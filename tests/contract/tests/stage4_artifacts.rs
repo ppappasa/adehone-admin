@@ -115,7 +115,7 @@ async fn test_art_001_plaintext_delivery_revision_binding_and_idempotency() {
     let artifact: ArtifactMetadataDto = first.json();
     assert_eq!(
         (artifact.revision, artifact.owner_id.as_str()),
-        (1, alice.user.id.as_str())
+        (1, alice.id.as_str())
     );
     assert_eq!(artifact.title.as_deref(), Some("주간 보고"));
     assert!(artifact.id.starts_with("art_"));
@@ -303,7 +303,7 @@ async fn test_art_002_authorization_lifecycle_and_input_limits() {
 
     // A SystemAdmin/SkillAdmin may edit, and the audit trail says so.
     sqlx::query("INSERT INTO admin_roles (user_id, role, granted_at) VALUES (?, 'SKILL_ADMIN', '2026-12-01T00:00:00Z')")
-        .bind(&bob.user.id)
+        .bind(&bob.id)
         .execute(&server.db)
         .await
         .unwrap();
@@ -312,14 +312,14 @@ async fn test_art_002_authorization_lifecycle_and_input_limits() {
     let edited: ArtifactMetadataDto = edited.json();
     assert_eq!(
         (edited.revision, edited.owner_id.as_str()),
-        (2, alice.user.id.as_str())
+        (2, alice.id.as_str())
     );
     let log = audit_logs(&admin).await;
     let entry = log.iter().find(|a| a.action == "artifact.update").unwrap();
-    assert_eq!(entry.actor_id.as_deref(), Some(bob.user.id.as_str()));
+    assert_eq!(entry.actor_id.as_deref(), Some(bob.id.as_str()));
     assert_eq!(entry.metadata.as_ref().unwrap()["asAdmin"], true);
     sqlx::query("DELETE FROM admin_roles WHERE user_id = ?")
-        .bind(&bob.user.id)
+        .bind(&bob.id)
         .execute(&server.db)
         .await
         .unwrap();
@@ -470,7 +470,7 @@ async fn test_art_003_listing_pagination() {
                VALUES (?, ?, 'seed.md', 'text/markdown', 1, 'seed', '{}', ?, ?)"#,
         )
         .bind(format!("art_seed_{:02}", (i * 37) % 55))
-        .bind(&alice.user.id)
+        .bind(&alice.id)
         .bind(format!("2026-11-{:02}T00:00:00Z", 1 + i / 10))
         .bind(format!("2026-11-{:02}T00:00:00Z", 1 + i / 10))
         .execute(&server.db)
@@ -584,11 +584,6 @@ async fn admin_app_list(server: &TestServer) -> ArtifactListResponse {
             &LoginRequest {
                 login_id: "sysadmin".into(),
                 password: "CorpRootKey!2026".into(),
-                device: DeviceRegistrationDto {
-                    name: "Admin Mac".into(),
-                    os: "macOS 15".into(),
-                    app_version: "1.0.0".into(),
-                },
             },
         )
         .await;

@@ -200,7 +200,6 @@ describe("Console security and Stage 1 UX invariants", () => {
         return new Response(
           JSON.stringify({
             version: 1,
-            leaseTtlHours: 24,
             signupEnabled: true,
             maxPendingSignups: 100,
             termsVersion: "2026-01",

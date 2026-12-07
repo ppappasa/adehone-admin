@@ -4,9 +4,9 @@ use adehone_contract_tests::skill_fixtures::{
     approve_version, build_valid_bundle_archive, setup_admin_and_users,
 };
 use adehone_contract_tests::{TestClient, TestServer};
-use adehone_crypto::{verify_lease, SignedLease};
 use adehone_skill_package::sha256_hex;
 use http::StatusCode;
+use serde_json::json;
 
 async fn admin_login(server: &TestServer) -> TestClient {
     let resp = server
@@ -27,15 +27,8 @@ async fn admin_login(server: &TestServer) -> TestClient {
         .with_admin_session(cookie, Some(me.csrf_token))
 }
 
-fn lease_of(dto: &SignedLeaseDto) -> SignedLease {
-    SignedLease {
-        payload_b64: dto.payload_b64.clone(),
-        signature_b64: dto.signature_b64.clone(),
-    }
-}
-
-/// TEST-KEY-001: after a restart over the same files, stored skills still decrypt, leases still
-/// verify with the shipped public key, and deleted login IDs stay reserved.
+/// TEST-KEY-001: after a restart over the same files, stored skills still decrypt, sessions
+/// stay valid, and deleted login IDs stay reserved.
 #[tokio::test]
 async fn test_key_001_restart_preserves_encrypted_data_identity_and_reservations() {
     let mut server = TestServer::spawn().await;
@@ -88,14 +81,11 @@ async fn test_key_001_restart_preserves_encrypted_data_identity_and_reservations
     assert_eq!(deleted.status, StatusCode::NO_CONTENT);
 
     let server_id = server.server_id.clone();
-    let shipped_public_key = server.lease_verifying_key;
-    verify_lease(&shipped_public_key, &lease_of(&alice.lease)).expect("lease before restart");
     let ready: ReadyzResponse = server.client().get("/readyz").await.json();
 
     server.restart().await;
 
     assert_eq!(server.server_id, server_id);
-    assert_eq!(server.lease_verifying_key, shipped_public_key);
     let ready_after = server.client().get("/readyz").await;
     assert_eq!(ready_after.status, StatusCode::OK);
     assert_eq!(
@@ -123,18 +113,11 @@ async fn test_key_001_restart_preserves_encrypted_data_identity_and_reservations
     assert_eq!(view.status, StatusCode::OK);
 
     let status = alice_client
-        .post_json(
-            "/v1/adehone/session/status",
-            &SessionStatusRequest {
-                app_version: "1.0.0".into(),
-            },
-        )
+        .post_json("/v1/adehone/session/status", &json!({}))
         .await;
     assert_eq!(status.status, StatusCode::OK);
     let status: SessionStatusResponse = status.json();
-    let lease = verify_lease(&shipped_public_key, &lease_of(&status.lease))
-        .expect("lease after restart verifies with the shipped key");
-    assert_eq!(lease.server_id, server_id);
+    assert_eq!(status.status, ApiUserStatus::Active);
 
     let form: SignupFormResponse = server.client().get("/v1/adehone/signup-form").await.json();
     let reuse = server

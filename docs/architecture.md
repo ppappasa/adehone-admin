@@ -35,9 +35,9 @@
 │  스킬 메뉴            ├── /v1/adehone/* ─▶│ │ 사용자 API  가입·로그인·세션·상태 │ │
 │  아티팩트 메뉴        │                   │ │ 공유 API    스킬·아티팩트·키 발급 │ │
 │  복호화·격리 뷰어     │                   │ │ 관리 API    /admin/api            │ │
-│  사용 권한 게이트     │                   │ │ 관리 콘솔   /console              │ │
+│  로그인 상태 확인     │                   │ │ 관리 콘솔   /console              │ │
 └──────────┬────────────┘                   │ └───────────────┬──────────────────┘ │
-           │ 에이전트                       │ account · session · lease · key      │
+           │ 에이전트                       │ account · session · key            │
            ▼                                │ · skill · artifact · policy · audit  │
    LLM 제공사 (외부)                        │ DB(메타데이터·감싼 키)               │
                                             │ + 파일 저장소(암호문) + 마스터 키    │
@@ -94,7 +94,7 @@
 | DB | SQLite(WAL), sqlx | 1차는 SQLite만. 저장 계층을 분리해 PostgreSQL은 이후 추가. `busy_timeout` 설정, `session/status` 읽기 위주 처리로 쓰기 경합 완화. 운영 부하·백업 검증 필요 |
 | 파일 저장소 | 로컬 파일시스템(암호문의 SHA-256 이름) | 인터페이스를 두어 S3 호환 저장소로 교체 가능 |
 | 비밀번호 | Argon2id | |
-| 암호화 | 저장 AES-256-GCM(서버 안), 허가증 Ed25519. 승인된 사용자에게는 TLS로 평문 전달 | [content-sharing.md](content-sharing.md) 4장, [ADR-0011](adr/0011-plaintext-delivery-and-skill-access-permission.md). 라이브러리의 감사 이력·버전은 도입 시 확인 |
+| 암호화 | 저장 AES-256-GCM(서버 안), 로그인 세션은 불투명 토큰. 승인된 사용자에게는 TLS로 평문 전달 | [content-sharing.md](content-sharing.md) 4장, [ADR-0011](adr/0011-plaintext-delivery-and-skill-access-permission.md). 라이브러리의 감사 이력·버전은 도입 시 확인 |
 | 콘솔 | React + TypeScript + Vite, 서버에 내장 | CDN·외부 폰트 사용 금지. 디자인은 4.6 |
 | 배포 | 단일 실행 파일, 필요하면 컨테이너 이미지 | 고객사 서버 환경에 맞춤 |
 
@@ -105,7 +105,7 @@ adehone-admin/
 ├─ server/                  Cargo workspace
 │  └─ crates/
 │     ├─ api/              연계 버전(/v1/adehone), 콘솔(/admin/api)
-│     ├─ domain/           account, session, lease, key, skill, artifact, policy, audit
+│     ├─ domain/           account, session, key, skill, artifact, policy, audit
 │     ├─ storage/          db, blob
 │     ├─ crypto/           콘텐츠 키, 키 감싸기, 서명
 │     └─ skill-package/    Orca 번들 형식 검증 (Rust 구현)
@@ -199,7 +199,7 @@ upstream Orca가 형식을 바꾸면 병합할 때 `schemaVersion`과 기준 데
 
 | 테이블 | 주요 컬럼 |
 |---|---|
-| `users`, `departments`, `devices`, `app_sessions`, `admin_sessions` 등 | [user-approval.md](user-approval.md) 10장 |
+| `users`, `departments`, `app_sessions`, `admin_sessions` 등 | [user-approval.md](user-approval.md) 10장 |
 | `skills` | id(=packageId, 서버 발급), owner_id, name(=bundleName), visibility(공유 범위. `org` = 범위 지정 없음), status, deleted_at |
 | `skill_versions` | id(=versionId), skill_id, bundle_digest, archive_sha256, blob_sha256, size, manifest, wrapped_key, release_notes, status(`PENDING`·`ACTIVE`·`REJECTED`·`WITHDRAWN`·`BLOCKED`), published_by, reject_reason, closed_at, created_at |
 | `skill_review_history` | skill_id, version_id?, action, scope?, reason, actor_id, created_at (추가만 가능. 보존 기간 삭제와 이력 삭제만 예외) |
@@ -229,7 +229,6 @@ upstream Orca가 형식을 바꾸면 병합할 때 `schemaVersion`과 기준 데
 | 값 | 보관 위치 |
 |---|---|
 | 마스터 키 | 키 파일(`ADEHONE_MASTER_KEY_FILE`, 권한 0600). 파일 저장소 안에는 둘 수 없다 |
-| 허가증 서명 키 | DB `lease_keys`에 마스터 키로 감싸 저장 |
 | 삭제 아이디 HMAC 비밀값, `serverId` | DB `server_identity` (비밀값은 감싸 저장) |
 
 설치 순서:
@@ -241,7 +240,6 @@ upstream Orca가 형식을 바꾸면 병합할 때 `schemaVersion`과 기준 데
 
 패키지(`packaging/build-package.sh`가 만드는 tar.gz)의 `install.sh`가 1~2를 대신하고 서비스 사용자·디렉터리·systemd 유닛을 구성한다. 첫 관리자 생성 전에는 서비스를 시작하지 않는다. 결정 배경은 [ADR-0006](adr/0006-single-binary-packaging-and-key-separated-backup.md), 운영자용 절차는 `packaging/INSTALL.md`.
 
-- `adehone-admin show-lease-public-key`는 연계 버전 설치 설정에 넣을 `serverId`, `kid`, 공개키를 출력한다.
 - 키 파일이 없거나, 다른 사용자가 읽을 수 있거나, DB의 확인값과 맞지 않으면 서버는 시작하지 않는다. `/readyz`도 확인값을 검사한다.
 - 백업은 DB·파일 저장소와 키 파일을 **서로 다른 곳**에 둔다. 키 파일을 잃으면 저장한 스킬은 복구할 수 없다.
 - `adehone-admin backup <폴더>`는 실행 중에도 일관된 DB 스냅샷과 그것이 참조하는 암호문(체크섬 검증)을 만들고 키 파일은 포함하지 않는다. `verify-backup <폴더>`로 오프라인 검증, `restore <폴더>`는 키 파일이 이미 있고 대상 DB·파일 저장소가 비어 있을 때만 복구하며, 키가 복구한 데이터를 여는지 확인하지 못하면 만든 파일을 모두 되돌린다.
@@ -301,7 +299,7 @@ upstream Orca가 형식을 바꾸면 병합할 때 `schemaVersion`과 기준 데
 | 단계 | 서버 | 서버 완료 기준 (단독 확인) | 연계 버전에서 할 일 |
 |---|---|---|---|
 | 0 | API 계약, 골격, 시험 클라이언트, 패키지 검증의 Rust 구현 | Orca 코드로 만든 기준 데이터와 일치 | **에이전트별 세션 전용 스킬 로딩 검증**, 사설 CA 방식 확인 |
-| 1 | 가입·승인·로그인·철회, 사용자 콘솔, 감사 로그 | [user-approval.md](user-approval.md) 12장의 서버 항목 | 로그인·가입 화면, 사용 권한 게이트 |
+| 1 | 가입·승인·로그인·철회, 사용자 콘솔, 감사 로그 | [user-approval.md](user-approval.md) 12장의 서버 항목 | 로그인·가입 화면 |
 | 2 | 스킬 API, 암호화 저장, 평문 전달 | 저장 파일이 암호문, 철회 사용자와 스킬 사용 권한을 끈 사용자의 내려받기 거부 | 스킬 메뉴, 세션 전용 디렉터리 |
 | 3 | 콘솔의 스킬·링크 관리 | 버전 차단·링크 폐기 반영 | 차단 상태 반영 |
 | 4 | 아티팩트 API | 미승인 사용자 열람 거부 | 아티팩트 메뉴, 격리 뷰어 |
@@ -320,7 +318,7 @@ upstream Orca가 형식을 바꾸면 병합할 때 `schemaVersion`과 기준 데
 | D4 | 고객사 서버 환경(컨테이너 가능 여부, OS, 사설 CA) | Linux, 사설 CA 있음 |
 | D5 | **스킬** 게시 전 관리자 승인이 필수인가(사용자 승인과 별개) | **필수**. 버전마다 승인하며 기본 공유 범위는 지정 없음(모든 승인 사용자). 게시자 본인 승인 허용. [ADR-0007](adr/0007-skill-share-approval-and-scope.md) |
 | D6 | WSL·SSH·원격 런타임에서 공유 스킬을 써야 하는가 | 1차 미지원(평문이 원격에 생김) |
-| D7 | 서버 장애 시 허용할 오프라인 사용 시간 | 24시간 (= 오프라인 PC의 최대 철회 지연) |
+| D7 | 서버 장애 시 허용할 오프라인 사용 시간 | 제한하지 않는다. 오프라인 허가증은 두지 않는다. [ADR-0013](adr/0013-remove-offline-lease-and-device.md) |
 | D8 | 철회 시 실행 중인 작업 처리 | 화면 즉시 잠금, 신규 실행 차단, 정상 종료 요청 |
 | D9 | 로컬 버전 사용자가 연계 버전으로 옮길 때 데이터를 이전하는가 | 별도 설치. 설정·로컬 스킬을 자동 이전하지 않음 |
 | D10 | 사용 중 평문 스킬 파일을 허용하는가 | 세션 동안만 허용하고 종료 시 삭제 |

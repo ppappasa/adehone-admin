@@ -44,7 +44,6 @@ sudo ./install.sh
    curl -fsS http://127.0.0.1:8080/readyz       # DB·파일 저장소·마스터 키
    ```
 4. 관리 콘솔: `https://<서버>/console/`
-5. 연계 버전 설치 설정에 넣을 값: `sudo adehone-admin-ctl show-lease-public-key` (`serverId`, `kid`, 공개키)
 
 ## TLS
 
@@ -83,7 +82,7 @@ sudo adehone-admin-ctl verify-backup /mnt/backup/adehone-<날짜>
    sudo adehone-admin-ctl restore /mnt/backup/adehone-<날짜>
    sudo systemctl start adehone-admin
    ```
-4. 로그인과 스킬 열람을 확인하고, `show-lease-public-key`가 이전과 같은지 봅니다(같아야 연계 버전 설정을 바꾸지 않습니다).
+4. 로그인과 스킬 열람을 확인합니다.
 
 복구 리허설은 운영 전과 정기적으로 새 호스트에서 해 보세요.
 

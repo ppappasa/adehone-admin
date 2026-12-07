@@ -1434,10 +1434,6 @@ function Console({
                           <dd className="tabular-nums text-[var(--text-primary)]">
                             {countLabel(selectedUser.activeSessions.length, "건", "active", language)}
                           </dd>
-                          <dt className="text-[var(--text-muted)]">{t.users.devicesLabel}</dt>
-                          <dd className="tabular-nums text-[var(--text-primary)]">
-                            {countLabel(selectedUser.devices.length, "대", "devices", language)}
-                          </dd>
                           <dt className="text-[var(--text-muted)]">{t.users.skillAccessLabel}</dt>
                           <dd data-testid="skill-access-state" className="text-[var(--text-primary)]">
                             {selectedUser.skillAccess ? (

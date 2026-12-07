@@ -206,7 +206,7 @@ export function AuditActionIcon({ action }: { action: string }) {
       />
     );
   }
-  if (normalized.includes("key") || normalized.includes("lease") || normalized.includes("password")) {
+  if (normalized.includes("key") || normalized.includes("password")) {
     return (
       <KeyRound
         className={`${ICON_CLASS} text-[var(--status-info)]`}

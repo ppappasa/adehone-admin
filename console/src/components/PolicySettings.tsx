@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState, type FocusEvent } from "react
 import type { AdminApiClient, AdminSettingsDto } from "../lib/api-client";
 import { describeFailure, explainFailure, type Failure } from "../lib/admin-errors";
 import { getMessages, type ConsoleLanguage } from "../lib/i18n";
-import { isImeComposing } from "../lib/ime";
 import { isValidRetentionDays, widensDeletion } from "../lib/retention";
 import { ActionConfirmModal } from "./ActionConfirmModal";
 import { RetentionSettings } from "./RetentionSettings";
@@ -16,7 +15,6 @@ export interface PolicySettingsProps {
 
 type Patch = Partial<Omit<AdminSettingsDto, "version">>;
 
-const MAX_LEASE_TTL_HOURS = 168;
 
 const INPUT =
   "rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] py-1.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none";
@@ -54,7 +52,6 @@ export function PolicySettings({ api, lang = "ko", onError }: PolicySettingsProp
 
   function failedTitle(patch: Patch): string {
     if ("signupEnabled" in patch) return t.settings.signupFailed;
-    if ("leaseTtlHours" in patch) return t.settings.leaseFailed;
     if ("autoDeleteEnabled" in patch) return t.settings.autoDeleteFailed;
     if ("retentionDays" in patch) return t.settings.retentionFailed;
     return t.settings.termsFailed;
@@ -78,13 +75,7 @@ export function PolicySettings({ api, lang = "ko", onError }: PolicySettingsProp
   }
 
   function problemWith(patch: Patch): string | null {
-    const { leaseTtlHours: lease, retentionDays: days, termsVersion, termsText } = patch;
-    if (
-      lease !== undefined &&
-      !(Number.isInteger(lease) && lease >= 0 && lease <= MAX_LEASE_TTL_HOURS)
-    ) {
-      return t.settings.invalidLease;
-    }
+    const { retentionDays: days, termsVersion, termsText } = patch;
     if (days !== undefined && !isValidRetentionDays(days)) return t.settings.invalidRetention;
     if (termsVersion?.trim() === "" || termsText?.trim() === "") return t.settings.invalidTerms;
     return null;
@@ -151,7 +142,6 @@ export function PolicySettings({ api, lang = "ko", onError }: PolicySettingsProp
   if (!draft) return null;
 
   const terms = () => commit({ termsVersion: draft.termsVersion, termsText: draft.termsText });
-  const lease = () => commit({ leaseTtlHours: draft.leaseTtlHours });
 
   return (
     <div>
@@ -183,32 +173,6 @@ export function PolicySettings({ api, lang = "ko", onError }: PolicySettingsProp
               edit({ signupEnabled: next });
               commit({ signupEnabled: next });
             }}
-          />
-        </div>
-        <div className="flex items-center justify-between gap-4 px-4 py-3.5 text-[13px]">
-          <div>
-            <label htmlFor="settings-lease-ttl" className="font-semibold text-[var(--text-primary)]">
-              {t.settings.leaseTtlLabel}
-            </label>
-            <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">{t.settings.leaseTtlHelp}</p>
-          </div>
-          <input
-            id="settings-lease-ttl"
-            type="number"
-            min={0}
-            max={MAX_LEASE_TTL_HOURS}
-            value={Number.isNaN(draft.leaseTtlHours) ? "" : draft.leaseTtlHours}
-            onChange={(e) =>
-              // An empty field is not zero hours, which would force every client online.
-              edit({ leaseTtlHours: e.target.value === "" ? Number.NaN : Number(e.target.value) })
-            }
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !isImeComposing(e)) lease();
-            }}
-            onBlur={(e) => {
-              if (hasLeft(e)) lease();
-            }}
-            className={`tabular-nums w-24 px-2.5 text-right ${INPUT}`}
           />
         </div>
         {/* The version and the text it names are applied together, once both are left. */}

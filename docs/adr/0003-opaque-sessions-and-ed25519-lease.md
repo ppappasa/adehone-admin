@@ -1,7 +1,7 @@
 # ADR-0003: Use opaque DB-verified sessions, separate admin cookies, and Ed25519 offline leases
 
 **Date**: 2026-12-01
-**Status**: accepted
+**Status**: accepted. The offline lease (Decision 2) is superseded by [ADR-0013](0013-remove-offline-lease-and-device.md). Sessions and the separate admin cookies remain in effect.
 **Deciders**: adehone-admin design (`docs/user-approval.md` §4, §6, §7, §9, D7)
 
 ## Context

@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 // 연계 클라이언트 시뮬레이터 CLI. 사용법은 README.md 참고.
-import fs from "node:fs";
 import { AdminApi } from "../src/admin-api.mjs";
 import { startTempAdmin } from "../src/admin-server.mjs";
 import { removeInstance, status, stop, writeInstance } from "../src/instance.mjs";
@@ -19,7 +18,6 @@ const HELP = `사용법: node bin/sim.mjs <명령> [옵션]
   --admin-bin <경로>     adehone-admin 실행 파일 (기본 target/debug/adehone-admin 또는 ADEHONE_ADMIN_BIN)
   --keep                 up: 이전 시험 데이터를 지우지 않고 이어서 쓴다
   --admin-origin <url>   sim: 연결할 관리자 서버 origin
-  --lease-key-file <f>   sim: show-lease-public-key 출력(JSON)
   --status-interval <초> 주기 점검 간격을 바꾼다 (기본 서버의 nextCheckSeconds=60)
   --only S01,S05         scenarios: 일부만 실행
   --strict-known         scenarios: 알려진 결함도 실패로 본다
@@ -56,7 +54,7 @@ async function main() {
     const { startSimServer } = await import("../src/sim-server.mjs");
     const admin = await startTempAdmin({ bin: opts["admin-bin"], port: num(opts["admin-port"], 18095), fresh: !opts.keep });
     cleanup.push(() => admin.stop());
-    const sim = await startSimServer({ origin: admin.origin, config: admin.lease, port: num(opts["sim-port"], 18090), statusIntervalSec: num(opts["status-interval"]), admin });
+    const sim = await startSimServer({ origin: admin.origin, port: num(opts["sim-port"], 18090), statusIntervalSec: num(opts["status-interval"]), admin });
     cleanup.push(() => sim.stop());
     const simPort = num(opts["sim-port"], 18090);
     writeInstance({ pid: process.pid, simPort, adminPort: admin.port, startedAt: new Date().toISOString() });
@@ -74,9 +72,8 @@ async function main() {
 
   if (cmd === "sim") {
     const { startSimServer } = await import("../src/sim-server.mjs");
-    if (!opts["admin-origin"] || !opts["lease-key-file"]) throw new Error("--admin-origin 과 --lease-key-file 이 필요합니다");
-    const config = JSON.parse(fs.readFileSync(opts["lease-key-file"], "utf8"));
-    const sim = await startSimServer({ origin: opts["admin-origin"], config, port: num(opts["sim-port"], 18090), statusIntervalSec: num(opts["status-interval"]) });
+    if (!opts["admin-origin"]) throw new Error("--admin-origin 이 필요합니다");
+    const sim = await startSimServer({ origin: opts["admin-origin"], port: num(opts["sim-port"], 18090), statusIntervalSec: num(opts["status-interval"]) });
     cleanup.push(() => sim.stop());
     console.log(`시뮬레이터 화면 ${sim.url}  →  ${opts["admin-origin"]}  (종료: Ctrl+C)`);
     return;

@@ -1,7 +1,6 @@
 use adehone_api::dto::*;
 use adehone_api::error::ErrorBody;
 use adehone_contract_tests::{TestClient, TestServer};
-use adehone_crypto::{verify_lease, SignedLease};
 use http::StatusCode;
 use serde_json::json;
 
@@ -33,14 +32,6 @@ async fn admin_login(
     (client, me, set_cookie)
 }
 
-fn sample_device(name: &str) -> DeviceRegistrationDto {
-    DeviceRegistrationDto {
-        name: name.into(),
-        os: "macOS 15".into(),
-        app_version: "1.0.0".into(),
-    }
-}
-
 async fn first_department_and_terms(server: &TestServer) -> (String, String) {
     let resp = server.client().get("/v1/adehone/signup-form").await;
     assert_eq!(resp.status, StatusCode::OK);
@@ -64,7 +55,7 @@ async fn find_user_by_login(admin: &TestClient, login_id: &str) -> AdminUserList
         .expect("user should exist")
 }
 
-/// TEST-AUTH-001: Unapproved accounts never receive tokens; reject + resubmit + approve + Ed25519 lease + device reuse.
+/// TEST-AUTH-001: Unapproved accounts never receive tokens; reject + resubmit + approve, then session + status.
 #[tokio::test]
 async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
     let server = TestServer::spawn().await;
@@ -87,7 +78,6 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
             &LoginRequest {
                 login_id: "nobody.here".into(),
                 password: "SomePassword!2026".into(),
-                device: sample_device("MacBook"),
             },
         )
         .await;
@@ -148,7 +138,6 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
             &LoginRequest {
                 login_id: "alice.kim".into(),
                 password: "WrongPassword!999".into(),
-                device: sample_device("MacBook"),
             },
         )
         .await;
@@ -163,7 +152,6 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
             &LoginRequest {
                 login_id: "alice.kim".into(),
                 password: "AliceStrongPass!99".into(),
-                device: sample_device("MacBook"),
             },
         )
         .await;
@@ -202,7 +190,6 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
             &LoginRequest {
                 login_id: "alice.kim".into(),
                 password: "AliceStrongPass!99".into(),
-                device: sample_device("MacBook"),
             },
         )
         .await;
@@ -214,7 +201,7 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
         Some("Please specify team project")
     );
 
-    // Resubmit -> back to PENDING -> approve -> login succeeds with valid Ed25519 lease
+    // Resubmit -> back to PENDING -> approve -> login succeeds with a session
     let resubmit = server
         .client()
         .post_json(
@@ -252,24 +239,21 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
             &LoginRequest {
                 login_id: "alice.kim".into(),
                 password: "AliceStrongPass!99".into(),
-                device: sample_device("MacBook"),
             },
         )
         .await;
     assert_eq!(login_ok.status, StatusCode::OK);
     let auth: AuthLoginResponse = login_ok.json();
-    let verified_lease = verify_lease(
-        &server.lease_verifying_key,
-        &SignedLease {
-            payload_b64: auth.lease.payload_b64.clone(),
-            signature_b64: auth.lease.signature_b64.clone(),
-        },
-    )
-    .expect("Ed25519 lease signature must verify");
-    assert_eq!(verified_lease.user_id, auth.user.id);
-    assert_eq!(verified_lease.device_id, auth.device_id);
+    let status: SessionStatusResponse = server
+        .client()
+        .with_bearer(&auth.session.access_token)
+        .post_json("/v1/adehone/session/status", &json!({}))
+        .await
+        .json();
+    assert_eq!(status.status, ApiUserStatus::Active);
+    assert_eq!(status.next_check_seconds, 60);
 
-    // Re-login with same name and os reuses existing deviceId
+    // A second login is independent: it gets its own tokens and the first stays valid.
     let relogin = server
         .client()
         .post_json(
@@ -277,14 +261,20 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
             &LoginRequest {
                 login_id: "alice.kim".into(),
                 password: "AliceStrongPass!99".into(),
-                device: sample_device("MacBook"),
             },
         )
         .await;
     assert_eq!(relogin.status, StatusCode::OK);
+    let second: AuthLoginResponse = relogin.json();
+    assert_ne!(second.session.access_token, auth.session.access_token);
     assert_eq!(
-        relogin.json::<AuthLoginResponse>().device_id,
-        auth.device_id
+        server
+            .client()
+            .with_bearer(&auth.session.access_token)
+            .get("/v1/adehone/me")
+            .await
+            .status,
+        StatusCode::OK
     );
 }
 
@@ -340,7 +330,6 @@ async fn test_auth_002_immediate_revocation_and_refresh_family_protection() {
             &LoginRequest {
                 login_id: "bob.lee".into(),
                 password: "BobStrongPass!2026".into(),
-                device: sample_device("Bob PC"),
             },
         )
         .await;
@@ -411,7 +400,6 @@ async fn test_auth_002_immediate_revocation_and_refresh_family_protection() {
             &LoginRequest {
                 login_id: "bob.lee".into(),
                 password: "BobStrongPass!2026".into(),
-                device: sample_device("Bob PC"),
             },
         )
         .await
@@ -462,12 +450,7 @@ async fn test_auth_002_immediate_revocation_and_refresh_family_protection() {
     let status_resp = server
         .client()
         .with_bearer(&auth2.session.access_token)
-        .post_json(
-            "/v1/adehone/session/status",
-            &SessionStatusRequest {
-                app_version: "1.0.0".into(),
-            },
-        )
+        .post_json("/v1/adehone/session/status", &json!({}))
         .await;
     assert_eq!(status_resp.status, StatusCode::FORBIDDEN);
     assert_eq!(status_resp.json::<ErrorBody>().code, "account_revoked");
@@ -541,7 +524,6 @@ async fn test_auth_003_and_004_profile_update_and_user_deletion() {
             &LoginRequest {
                 login_id: "carol.park".into(),
                 password: "CarolStrongPass!99".into(),
-                device: sample_device("Carol Mac"),
             },
         )
         .await
@@ -652,7 +634,6 @@ async fn test_auth_005_006_007_concurrency_rbac_and_isolation() {
             &LoginRequest {
                 login_id: "sysadmin1".into(),
                 password: "SysAdminPass1!26".into(),
-                device: sample_device("Admin Laptop"),
             },
         )
         .await
@@ -900,7 +881,6 @@ async fn test_auth_008_forced_password_change_temp_expiry_and_lockout() {
             &LoginRequest {
                 login_id: "erin.han".into(),
                 password: "ErinInitialPass!9".into(),
-                device: sample_device("Erin PC"),
             },
         )
         .await
@@ -915,7 +895,6 @@ async fn test_auth_008_forced_password_change_temp_expiry_and_lockout() {
                 &LoginRequest {
                     login_id: "erin.han".into(),
                     password: "WrongPassword!000".into(),
-                    device: sample_device("Attacker"),
                 },
             )
             .await;
@@ -928,7 +907,6 @@ async fn test_auth_008_forced_password_change_temp_expiry_and_lockout() {
             &LoginRequest {
                 login_id: "erin.han".into(),
                 password: "ErinInitialPass!9".into(),
-                device: sample_device("Erin PC"),
             },
         )
         .await;
@@ -980,7 +958,6 @@ async fn test_auth_008_forced_password_change_temp_expiry_and_lockout() {
             &LoginRequest {
                 login_id: "erin.han".into(),
                 password: reset1.temporary_password,
-                device: sample_device("Erin PC"),
             },
         )
         .await;
@@ -1004,7 +981,6 @@ async fn test_auth_008_forced_password_change_temp_expiry_and_lockout() {
             &LoginRequest {
                 login_id: "erin.han".into(),
                 password: reset2.temporary_password.clone(),
-                device: sample_device("Erin PC"),
             },
         )
         .await;
@@ -1029,7 +1005,7 @@ async fn test_auth_008_forced_password_change_temp_expiry_and_lockout() {
         StatusCode::UNAUTHORIZED
     );
 
-    // changeToken succeeds once on /v1/adehone/auth/password -> returns fresh session + lease
+    // changeToken succeeds once on /v1/adehone/auth/password -> returns fresh session
     let changed = server
         .client()
         .with_bearer(&change_token)

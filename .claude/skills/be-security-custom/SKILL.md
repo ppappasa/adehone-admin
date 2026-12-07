@@ -29,10 +29,10 @@ Rust was chosen for `adehone-admin`, which means auth, session, CSRF, RBAC, cryp
   - Never trust `X-Forwarded-For` unless the peer socket IP is inside an explicitly configured trusted proxy list.
 - **Temp passwords & forced change**:
   - Enforce 24h expiration (`temp_password_expires_at`) on admin-reset temporary passwords.
-  - `password_change_required` issues a short-lived one-time `changeToken` bound to the login request's `device` payload; it can call `POST /v1/adehone/auth/password` and nothing else.
+  - `password_change_required` issues a short-lived one-time `changeToken`; it can call `POST /v1/adehone/auth/password` and nothing else.
 - **Zero secret logging**: Never write passwords, temp passwords, access/refresh tokens, CSRF tokens, change tokens, content keys, or private keys to logs, error messages, or `audit_logs`.
 
-## 2. Sessions, Tokens & Leases
+## 2. Sessions & Tokens
 
 - **App sessions (`/v1/adehone/*`)**:
   - Opaque random tokens; store only cryptographic hashes (`SHA-256`) in DB.
@@ -44,9 +44,7 @@ Rust was chosen for `adehone-admin`, which means auth, session, CSRF, RBAC, cryp
   - Cookie flags: `HttpOnly; Secure; SameSite=Strict`. Idle timeout: 30 minutes.
   - Every mutating `/admin/api/*` request requires a valid `X-CSRF-Token` matching `csrf_hash`.
   - Destructive/privileged actions (`DELETE /users/{id}`, `PUT /users/{id}/roles`) require recent password re-authentication (`reauth_at` within 5 minutes via `POST /admin/api/auth/reauth`).
-- **Offline lease (`lease`)**:
-  - Ed25519 signed document (`v`, `kid`, `userId`, `deviceId`, `serverId`, `issuedAt`, `expiresAt`).
-  - Never accept a lease as server API authentication.
+- **No offline lease or device identity** (ADR-0013): the login response is `{session}` only, and a server outage never logs a client out.
 
 ## 3. Authorization & State Machine Invariants
 
@@ -71,7 +69,7 @@ Rust was chosen for `adehone-admin`, which means auth, session, CSRF, RBAC, cryp
 
 - **Content encryption**: Fresh 256-bit key per skill version or artifact `revision`. AES-256-GCM with 96-bit CSPRNG nonce. Bind AAD to `adehone:v1:skill:{skillId}:{versionId}` or `adehone:v1:artifact:{artifactId}:{revision}`.
 - **Key wrapping**: Encrypt content keys under server master key (KEK) with AES-256-GCM + target AAD and persist `{kid, nonce, ciphertext}` so master key rotation works.
-- **Device key delivery (HPKE)**: RFC 9180 Base mode — `DHKEM(X25519, HKDF-SHA256)` / `HKDF-SHA256` / `AES-256-GCM`. Bind `serverId`, `deviceId`, target ID, and version/revision into `info`/`aad`. Issue keys only when user is `ACTIVE`, device is not revoked, and version is not blocked.
+- **Delivery**: Plaintext over TLS to `ACTIVE` users with skill access when the version is not blocked (ADR-0011). Every delivery is audited.
 - **Zeroization**: Wrap secret keys and plaintext byte buffers with `zeroize::Zeroizing` / `#[derive(ZeroizeOnDrop)]`.
 - **No plaintext on disk**: Server never writes decrypted archives or plaintext skill/artifact temp files to disk.
 
