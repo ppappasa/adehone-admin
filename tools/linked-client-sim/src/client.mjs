@@ -5,15 +5,13 @@
 import crypto from "node:crypto";
 import { verifyLease } from "./lease.mjs";
 import { NetworkError } from "./transport.mjs";
-import { b64, sleep } from "./util.mjs";
+import { sleep } from "./util.mjs";
 
 const REFRESH_LEAD_MS = 60_000; // 만료 약 1분 전에 갱신(7.2의 6번)
 const REFRESH_RETRY_WINDOW_MS = 60_000; // 응답을 잃으면 60초 안에 같은 토큰으로 재전송(7.2의 3번)
 
 function newDevice(name, appVersion) {
-  const { publicKey } = crypto.generateKeyPairSync("x25519"); // 개인키는 이 도구에서 쓰지 않는다
-  const x = publicKey.export({ format: "jwk" }).x;
-  return { name, os: "macOS (simulator)", appVersion, publicKey: b64(Buffer.from(x, "base64url")) };
+  return { name, os: "macOS (simulator)", appVersion }; // 서버가 (사용자, name, os)로 기기를 구분한다
 }
 
 export class LinkedClient {
@@ -260,7 +258,6 @@ export class LinkedClient {
       notice: s.notice,
       user: s.user,
       deviceId: s.deviceId,
-      devicePublicKey: this.device.publicKey,
       hasChangeToken: Boolean(s.changeToken),
       session: s.session ? { accessTokenLength: s.session.accessToken.length, expiresAt: s.session.expiresAt } : null,
       lease: lease?.ok ? { ...lease.payload, valid: true, expired: lease.expired } : lease ? { valid: false, reason: lease.reason } : null,
@@ -277,6 +274,6 @@ export class LinkedClient {
     this.state = this.#emptyState();
     this.signupAttempt = null;
     this.device = newDevice(this.device.name, this.appVersion);
-    this.#event("클라이언트 초기화(새 기기 키)");
+    this.#event("클라이언트 초기화");
   }
 }
