@@ -44,7 +44,7 @@ disable-model-invocation: true
 ## `up`
 
 1. `node tools/linked-client-sim/bin/sim.mjs status`로 이미 실행 중인지 본다. 실행 중이면 새로 띄우지 말고 그 상태를 알려 준다. "실행 기록이 없다"고 나오는 경우(예전에 직접 띄운 것)는 새로 띄우면 포트가 겹치므로 그 사실만 알린다.
-2. 아니면 `node tools/linked-client-sim/bin/sim.mjs up`을 **백그라운드로** 실행한다. `$ARGUMENTS`에서 `up` 뒤의 옵션(예: `--keep`으로 이전 데이터 이어 쓰기, `--admin-port`, `--sim-port`)이 있으면 그대로 붙인다.
+2. 아니면 `node tools/linked-client-sim/bin/sim.mjs up`을 **백그라운드로** 실행한다. 사용자가 위의 "요청한 동작"에서 `up` 뒤에 옵션(예: `--keep`으로 이전 데이터 이어 쓰기, `--admin-port`, `--sim-port`)을 붙였으면 그대로 붙인다.
 3. 백그라운드 출력에 `시뮬레이터 화면` 줄이 나올 때까지 몇 초 기다리며 읽는다. 나오지 않으면 출력 내용에서 원인(포트 사용 중, 실행 파일 없음 등)을 찾아 알린다.
 4. 출력에서 **시뮬레이터 주소, 콘솔 주소, 관리자 아이디, 임시 비밀번호**를 사용자에게 알려 준다. 이 비밀번호는 이번 임시 서버에서만 쓰는 값이다.
 5. 다음 할 일을 짧게 안내한다: 시뮬레이터에서 가입 → 콘솔에서 승인 → 시뮬레이터에서 로그인, 끝나면 `/test-board stop`.
@@ -55,7 +55,7 @@ disable-model-invocation: true
 
 ## `scenarios`
 
-`node tools/linked-client-sim/bin/sim.mjs scenarios`에 `$ARGUMENTS`의 나머지 옵션(예: `--only S05,S06`, `--strict-known`)을 붙여 실행한다. 몇 분 걸릴 수 있으니 시간 제한을 넉넉히 둔다. 결과는 **통과 / 알려진 결함 / 실패 개수**로 요약하고, 실패가 있으면 시나리오 ID와 한 줄 상세를 보여 준다. 알려진 결함은 서버 결함을 고정해 둔 것이라 실패가 아니다.
+`node tools/linked-client-sim/bin/sim.mjs scenarios`에, 사용자가 위의 "요청한 동작"에서 `scenarios` 뒤에 붙인 옵션(예: `--only S05,S06`, `--strict-known`)을 그대로 붙여 실행한다. 몇 분 걸릴 수 있으니 시간 제한을 넉넉히 둔다. 결과는 **통과 / 알려진 결함 / 실패 개수**로 요약하고, 실패가 있으면 시나리오 ID와 한 줄 상세를 보여 준다. 알려진 결함은 서버 결함을 고정해 둔 것이라 실패가 아니다.
 
 ## `stop`
 
