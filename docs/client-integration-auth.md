@@ -180,7 +180,7 @@
 ```json
 {
   "session": { "accessToken": "…", "refreshToken": "…", "expiresAt": 1796376244000 },
-  "user": { "id": "usr_...", "loginId": "jane.doe", "name": "제인", "departmentId": "dep_..." },
+  "user": { "id": "usr_...", "loginId": "jane.doe", "name": "제인", "departmentId": "dep_...", "skillAccess": true },
   "deviceId": "dev_...",
   "lease": { "payloadB64": "…", "signatureB64": "…" }
 }
@@ -256,11 +256,12 @@
 
 - 시작할 때와 `nextCheckSeconds`(현재 60초)마다 호출한다.
 - 응답의 `user`와 `lease`로 교체한다. 이름과 부서는 바뀔 수 있고 `user.id`는 유지된다.
+- `user.skillAccess`가 `false`면 관리자가 이 사용자의 스킬 사용을 끈 것이다. 스킬 화면을 닫고 캐시한 스킬 내용을 지운다. 이 상태에서 스킬 API(`/v1/adehone/skills*`, `/v1/adehone/skill-shares*`)를 부르면 `403 skill_access_denied`이며, 로그아웃하지 않는다. 로그인, 갱신, 아티팩트는 영향이 없다. 스킬 전달 방식은 [content-sharing.md](content-sharing.md)를 본다.
 - 철회된 계정은 `403 account_revoked`다(폐기 후 30일 동안). 이 사유를 알려 주는 경로는 로그인과 이 API다.
 
 ### 7.4 `GET /v1/adehone/me`
 
-`{id, loginId, name, departmentId, status, approvedAt?}`
+`{id, loginId, name, departmentId, status, approvedAt?, skillAccess}`
 
 ### 7.5 `POST /v1/adehone/auth/logout`
 
@@ -284,6 +285,7 @@
 ```
 
 - `401 invalid_credentials`, `401 invalid_change_token`은 세션 종료가 아니다.
+- `403 skill_access_denied`도 세션 종료가 아니다. 스킬 기능만 닫는다(7.3).
 - `403 account_revoked`: 세션과 허가증을 지우고, 공유 스킬·아티팩트의 콘텐츠 키와 복호화한 평문을 삭제한다. 새 에이전트·터미널·자동화를 막고 실행 중인 작업에는 정상 종료를 요청한다. 사용자의 로컬 소스와 파일은 지우지 않는다.
 - `5xx`와 연결 실패로는 로그아웃하지 않는다.
 
@@ -324,9 +326,9 @@
 
 ## 10. 기기
 
-- 클라이언트는 PC당 **X25519 키 쌍 하나**를 만들어 개인키를 OS 보안 저장소에 둔다.
-- `device.publicKey`는 원시 32바이트 공개키의 표준 base64다. 로그인은 값이 비어 있지 않은지만 확인하므로, **클라이언트가 형식을 보장해야 한다.** 잘못된 키는 나중에 콘텐츠 키 발급에서 `400 invalid_device_key`가 된다.
-- 같은 사용자와 같은 공개키로 다시 로그인하면 같은 `deviceId`를 받고 이름·OS·버전만 갱신한다.
+- 클라이언트는 PC마다 값 하나를 만들어 OS 보안 저장소에 두고, 같은 PC에서는 항상 같은 값을 `device.publicKey`로 보낸다.
+- 서버는 이 값으로 암호화를 하지 않고, 비어 있지 않은지만 확인하며 값을 해석하지 않는다([ADR-0011](adr/0011-plaintext-delivery-and-skill-access-permission.md)). 무작위 문자열이면 되고, X25519 공개키(32바이트의 표준 base64)를 써도 된다. 필드 이름은 추후 설치 ID로 바꿀 수 있다.
+- 같은 사용자와 같은 값으로 다시 로그인하면 같은 `deviceId`를 받고 이름·OS·버전만 갱신한다.
 - 새 PC이거나 관리자가 기기를 폐기했으면 새 `deviceId`를 받는다.
 
 ## 11. 클라이언트 동작
@@ -377,14 +379,13 @@
 | 2 | 높음 | 로그인한 상태의 비밀번호 변경에서 현재 비밀번호를 틀려도 횟수를 세거나 잠그지 않는다(8회 확인). 액세스 토큰이 유출되면 비밀번호를 계속 시험할 수 있다 | 자동 재시도 금지 | 로그인과 같은 실패 횟수·잠금 적용 |
 | 3 | 중간 | refresh 토큰에 만료 시각이 없어 폐기하기 전까지 유효하다. 직전 세대보다 오래된 토큰의 재사용은 `401`일 뿐 계열을 폐기하지 않는다 | 로그아웃 때 반드시 호출 | 절대 만료와 미사용 만료 결정 |
 | 4 | 중간 | 재신청은 부서를 검사하지 않는다. 없는 부서는 `500`, **비활성 부서는 접수**된다 | 방금 받은 부서 목록만 사용 | 가입과 같은 `invalid_department` 검사 |
-| 5 | 중간 | 로그인은 기기 공개키 형식을 검사하지 않는다 | 10장의 형식 보장 | 로그인에서 32바이트 검증 |
-| 6 | 중간 | 본문 해석 오류는 `{code, message}`가 아니라 일반 텍스트다(`TESTS.md`에 기록된 항목) | 2장의 예외 처리 | 공통 JSON 추출기 |
-| 7 | 중간 | 액세스 토큰 만료와 세션 폐기가 같은 `401 session_revoked`다. [user-approval.md](user-approval.md) 6장의 "이 코드를 받으면 로그아웃" 문장만으로는 만료 때 로그아웃하게 된다 | 8장의 절차 | 만료 코드를 나누거나 설계문서를 8장에 맞춤 |
-| 8 | 낮음 | 잠금이 끝난 뒤 한 번만 틀려도 다시 15분 잠긴다 | 남은 시간 안내 | 잠금 만료 때 횟수 초기화 여부 결정 |
-| 9 | 낮음 | 가입 접수를 중지해도 재신청은 접수된다 | - | 의도인지 결정 |
-| 10 | 낮음 | 가입 항목은 고정이다. 설계의 항목별 표시·필수 설정(사번·이메일 등)은 없고 `extra`는 검사하지 않는다 | 5.1 | 항목 설정 범위 결정 |
-| 11 | 낮음 | IP별 가입·로그인 제한이 없고, 가입의 `409`로 아이디 존재를 알 수 있다 | - | [user-approval.md](user-approval.md) 11장 |
-| 12 | 낮음 | 허가증 서명 키는 하나이며 교체 명령이 없다 | `kid`가 다르면 거부 | 교체 절차와 여러 키 배포 |
+| 5 | 중간 | 본문 해석 오류는 `{code, message}`가 아니라 일반 텍스트다(`TESTS.md`에 기록된 항목) | 2장의 예외 처리 | 공통 JSON 추출기 |
+| 6 | 중간 | 액세스 토큰 만료와 세션 폐기가 같은 `401 session_revoked`다. [user-approval.md](user-approval.md) 6장의 "이 코드를 받으면 로그아웃" 문장만으로는 만료 때 로그아웃하게 된다 | 8장의 절차 | 만료 코드를 나누거나 설계문서를 8장에 맞춤 |
+| 7 | 낮음 | 잠금이 끝난 뒤 한 번만 틀려도 다시 15분 잠긴다 | 남은 시간 안내 | 잠금 만료 때 횟수 초기화 여부 결정 |
+| 8 | 낮음 | 가입 접수를 중지해도 재신청은 접수된다 | - | 의도인지 결정 |
+| 9 | 낮음 | 가입 항목은 고정이다. 설계의 항목별 표시·필수 설정(사번·이메일 등)은 없고 `extra`는 검사하지 않는다 | 5.1 | 항목 설정 범위 결정 |
+| 10 | 낮음 | IP별 가입·로그인 제한이 없고, 가입의 `409`로 아이디 존재를 알 수 있다 | - | [user-approval.md](user-approval.md) 11장 |
+| 11 | 낮음 | 허가증 서명 키는 하나이며 교체 명령이 없다 | `kid`가 다르면 거부 | 교체 절차와 여러 키 배포 |
 
 [user-approval.md](user-approval.md) 6장의 오류 표에는 `validation_error`, `invalid_department`, `terms_version_mismatch`, `signup_disabled`, `idempotency_conflict`, `invalid_change_token`, `unauthorized`(인증 헤더 없음)가 빠져 있다.
 
@@ -403,3 +404,4 @@
 9. 서명, `serverId`, `kid`, 사용자, 기기가 다른 허가증을 거부한다.
 10. 로그아웃과 사용자 전환 뒤 이전 사용자의 세션과 작업이 남지 않는다.
 11. CLI, 화면 없는 실행, 자동화, 모바일 등 모든 진입점에서 미승인 사용자는 실행할 수 없다.
+12. 관리자가 스킬 사용 권한을 끄면 스킬 API만 `403 skill_access_denied`를 받고 로그아웃·게이트 차단 없이 로그인, 갱신, 아티팩트는 계속 쓸 수 있으며, `session/status`의 `user.skillAccess`가 `false`로 바뀐다. 켜면 곧바로 복구된다.

@@ -1,7 +1,7 @@
 # ADR-0004: Use AES-256-GCM envelope encryption and X25519 HPKE device key delivery
 
 **Date**: 2026-12-01
-**Status**: accepted
+**Status**: accepted. The HPKE key delivery (last bullet of the Decision) is superseded by [ADR-0011](0011-plaintext-delivery-and-skill-access-permission.md). The envelope encryption at rest remains in effect.
 **Deciders**: adehone-admin design (`docs/content-sharing.md` §4)
 
 ## Context
