@@ -1,7 +1,7 @@
 ---
 description: 시험판(연계 클라이언트 시뮬레이터와 임시 관리자 서버)을 시작·점검·종료하고 인수 시험을 실행한다
 argument-hint: up | status | scenarios [옵션] | stop | help
-allowed-tools: Bash(node tools/linked-client-sim/bin/sim.mjs:*), Bash(node --version), Bash(which sqlite3), Bash(ls:*), Bash(find server:*)
+allowed-tools: Bash(node tools/linked-client-sim/bin/sim.mjs:*), Bash(node --version), Bash(which sqlite3), Bash(ls:*), Bash(find server:*), Bash(lsof:*), Bash(ps:*)
 disable-model-invocation: true
 ---
 
@@ -17,7 +17,7 @@ disable-model-invocation: true
 
 | 동작 | 하는 일 |
 |---|---|
-| `up` | 시험용 관리자 서버(`127.0.0.1:18095`)와 시뮬레이터 화면(`127.0.0.1:18090`)을 백그라운드로 띄운다 |
+| `up` | 시험용 관리자 서버(`127.0.0.1:18095`)와 시뮬레이터 화면(`127.0.0.1:18090`)을 백그라운드로 띄운다. 두 포트에 이전 시험판이 떠 있으면 끄고 새로 띄운다 |
 | `status` | 띄워 둔 시험판이 실행 중인지 본다 |
 | `scenarios` | 인수 시험을 새 임시 서버(`18096`)에서 실행하고 결과를 요약한다. 켜 둔 `up`과 겹치지 않는다 |
 | `stop` | `up`으로 띄운 시험판을 종료한다 |
@@ -43,11 +43,19 @@ disable-model-invocation: true
 
 ## `up`
 
-1. `node tools/linked-client-sim/bin/sim.mjs status`로 이미 실행 중인지 본다. 실행 중이면 새로 띄우지 말고 그 상태를 알려 준다. "실행 기록이 없다"고 나오는 경우(예전에 직접 띄운 것)는 새로 띄우면 포트가 겹치므로 그 사실만 알린다.
-2. 아니면 `node tools/linked-client-sim/bin/sim.mjs up`을 **백그라운드로** 실행한다. 사용자가 위의 "요청한 동작"에서 `up` 뒤에 옵션(예: `--keep`으로 이전 데이터 이어 쓰기, `--admin-port`, `--sim-port`)을 붙였으면 그대로 붙인다.
+포트는 사용자가 준 `--sim-port`, `--admin-port` 값이고, 없으면 `18090`, `18095`다. 둘 중 하나라도 `18080`(시연 서버)이면 아무것도 끄거나 띄우지 않고 멈춘다.
+
+1. **이전 시험판 정리.** 두 포트에 떠 있는 것이 있으면 끈 다음 새로 띄운다. 묻지 않고 진행하되, 끈 것을 마지막에 알린다.
+   1. `node tools/linked-client-sim/bin/sim.mjs status --sim-port <시뮬레이터 포트>`로 본다. "실행 중"이면 같은 포트로 `node tools/linked-client-sim/bin/sim.mjs stop --sim-port <시뮬레이터 포트>`를 실행한다. 시뮬레이터가 꺼지면 함께 띄운 관리자 서버도 꺼진다.
+   2. 그래도(또는 "실행 기록이 없다"고 나와서) 포트가 쓰이고 있으면, 포트마다 `lsof -nP -t -iTCP:<포트> -sTCP:LISTEN`로 프로세스 번호를 찾고 `ps -o pid=,lstart=,command= -p <번호>`로 명령줄을 확인한다. 다른 작업 폴더에서 띄운 시험판도 여기에 해당한다.
+   3. 명령줄이 **시험판일 때만** 그 번호로 `kill <번호>`(SIGTERM)를 보낸다. 시험판은 `node …bin/sim.mjs up …`(시뮬레이터) 또는 `…/target/debug/adehone-admin`·`…/target/release/adehone-admin`(시험용 관리자 서버)이다. 시뮬레이터를 먼저 끄고, 관리자 서버 포트가 남아 있을 때만 관리자 서버를 끈다.
+   4. 그 밖의 프로세스(브라우저, 다른 개발 서버 등)는 끄지 않는다. 프로세스 번호와 명령줄을 알리고 멈춘다. 다른 포트(`--sim-port`, `--admin-port`)로 띄우거나 사용자가 직접 끄도록 안내한다.
+   5. 끈 뒤 최대 10초 동안 1초 간격으로 `lsof`를 다시 실행해 두 포트가 비었는지 본다. 그때까지 비지 않으면 남은 프로세스를 알리고 멈춘다. `kill -9`는 쓰지 않는다.
+2. `node tools/linked-client-sim/bin/sim.mjs up`을 **백그라운드로** 실행한다. 사용자가 위의 "요청한 동작"에서 `up` 뒤에 옵션(예: `--keep`으로 이전 데이터 이어 쓰기, `--admin-port`, `--sim-port`)을 붙였으면 그대로 붙인다.
 3. 백그라운드 출력에 `시뮬레이터 화면` 줄이 나올 때까지 몇 초 기다리며 읽는다. 나오지 않으면 출력 내용에서 원인(포트 사용 중, 실행 파일 없음 등)을 찾아 알린다.
 4. 출력에서 **시뮬레이터 주소, 콘솔 주소, 관리자 아이디, 임시 비밀번호**를 사용자에게 알려 준다. 이 비밀번호는 이번 임시 서버에서만 쓰는 값이다.
-5. 다음 할 일을 짧게 안내한다: 시뮬레이터에서 가입 → 콘솔에서 승인 → 시뮬레이터에서 로그인, 끝나면 `/test-board stop`.
+5. 1단계에서 이전 시험판을 껐다면 무엇을 껐는지(프로세스 번호, 띄운 폴더) 한 줄로 알린다. 이전 시험판의 데이터는 지우지 않았고, 이번 `up`은 `--keep`이 없으면 새 데이터로 시작한다.
+6. 다음 할 일을 짧게 안내한다: 시뮬레이터에서 가입 → 콘솔에서 승인 → 시뮬레이터에서 로그인, 끝나면 `/test-board stop`.
 
 ## `status`
 
@@ -61,7 +69,7 @@ disable-model-invocation: true
 
 `node tools/linked-client-sim/bin/sim.mjs stop`을 실행하고 결과를 전한다.
 
-- **프로세스를 이름으로 종료하지 않는다**(`pkill`, `killall` 금지). 이 도구가 띄운 것만 `stop`이 끈다.
+- **프로세스를 이름으로 종료하지 않는다**(`pkill`, `killall` 금지). 이 도구가 띄운 것만 `stop`이 끈다. 기록이 없는 이전 시험판을 포트로 찾아 끄는 것은 `up`의 1단계에서만 한다.
 - "기록이 없어 끄지 않았다"는 안내가 나오면, 안내된 `lsof` 명령과 그 의미만 사용자에게 알리고 **직접 종료하지 않는다**. 사용자가 프로세스 번호를 확인해 알려 주면 그때 그 번호로만 종료한다.
 
 ## 지킬 것
