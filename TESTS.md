@@ -1022,6 +1022,21 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `npm --prefix tools/linked-client-sim test`
 - Evidence: Exit 0 — 14 passed across the simulator suite (2026-12-07)
 
+### TEST-SIM-005 — Test Board Instance Control Units
+
+- State: covered
+- Purpose: specialized protection
+- Source: `tools/linked-client-sim/README.md`; `.claude/commands/test-board.md`
+- Representative input: No run record and nothing listening; a record whose process already exited; a record whose pid now belongs to an unrelated process; no record but a server answering on the port; command lines of `sim.mjs up`, `sim.mjs scenarios`, an editor and a sleeper
+- Observable expectation: `stop` ends only a process whose command line is `sim.mjs up`; a reused pid is never signalled and only the stale record is removed; an unrecorded server on the port is reported with a `lsof` hint and left running; stopping twice is harmless
+- Level: unit
+- Execution group: Linked-client simulator
+- Boundary: Real child processes and a real HTTP listener on loopback, records in a temp directory. The real CLI was also run end to end on spare ports: `up`, `status`, `stop` (admin server stopped with it), and `stop` against a server started before the record existed (left running). The slash command file itself was not run through Claude Code
+- Test file: `tools/linked-client-sim/test/instance.test.mjs`
+- Test node: all (`node:test`)
+- Command: `npm --prefix tools/linked-client-sim test`
+- Evidence: Exit 0 — 19 passed across the simulator suite (2026-12-07)
+
 ## 5. Manual Verification Exits
 
 Use only when automation is genuinely unavailable.

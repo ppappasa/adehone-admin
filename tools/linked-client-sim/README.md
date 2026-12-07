@@ -20,10 +20,26 @@ which sqlite3                                    # 토큰·잠금 만료를 흉�
 |---|---|
 | `node bin/sim.mjs up` | 시험용 관리자 서버(임시 폴더, `127.0.0.1:18095`)와 시뮬레이터 화면(`127.0.0.1:18090`)을 함께 띄운다. 관리자 아이디와 **임시 비밀번호**는 터미널에 나온다 |
 | `node bin/sim.mjs sim --admin-origin <url> --lease-key-file <json>` | 이미 떠 있는 서버에 화면만 연결한다. 키 파일은 `adehone-admin show-lease-public-key` 출력이다 |
+| `node bin/sim.mjs status` | `up`으로 띄운 시험판이 실행 중인지 본다 |
+| `node bin/sim.mjs stop` | `up`으로 띄운 시험판을 종료한다. **이 도구가 띄운 것만** 끈다(실행 기록의 pid가 시뮬레이터인지 확인한 뒤). 기록이 없는 서버는 끄지 않고 `lsof` 안내만 한다 |
 | `node bin/sim.mjs scenarios` | 시험용 서버를 새로 띄워 인수 시험(S01~S14)과 알려진 결함(K1·K2·K4)을 자동 실행한다. 실패가 있으면 종료 코드 1 |
 | `npm test` | 허가증 검증과 비밀값 가리기의 단위 시험 |
 
 옵션은 `node bin/sim.mjs --help`. 자주 쓰는 것: `--only S05,S06`, `--strict-known`, `--json`, `--status-interval 5`, `--keep`.
+
+### Claude Code에서 실행하기: `/test-board`
+
+저장소에 `/test-board` 명령(`.claude/commands/test-board.md`)이 들어 있다. 위 동작을 같은 이름으로 부른다.
+
+| 입력 | 내용 |
+|---|---|
+| `/test-board up` | 사전 점검 후 시험판을 백그라운드로 띄우고 주소와 임시 관리자 계정, 다음 할 일을 알려 준다 |
+| `/test-board status` | 실행 중인지 본다 |
+| `/test-board scenarios` | 인수 시험을 실행하고 통과·알려진 결함·실패로 요약한다 |
+| `/test-board stop` | 시험판을 종료한다 |
+| `/test-board help` | 동작 목록 |
+
+관리자 서버 실행 파일이 없으면 **자동으로 빌드하지 않고 먼저 묻는다**(콘솔 포함 / 콘솔 없이 / 빌드하지 않음). 실행 파일이 서버 소스보다 오래되었으면 다시 빌드할지 묻는다. 이 명령은 이 README의 동작을 부르는 껍데기이므로, 새 시험 종류는 이 도구의 동작이나 시나리오로 추가한다.
 
 ### 손으로 시험하기
 
@@ -50,6 +66,7 @@ which sqlite3                                    # 토큰·잠금 만료를 흉�
 | `src/sim-server.mjs`, `public/` | 시뮬레이터 화면과 `/sim/*` 중계 |
 | `public/format.mjs` | 요청 로그 한 건을 "보낸 요청"과 "받은 응답" 원문으로 만든다(화면과 단위 시험이 함께 사용) |
 | `public/password.mjs` | 서버 규칙에 맞는 가입 시험용 비밀번호를 만든다 |
+| `src/instance.mjs` | `up`의 실행 기록(`.sim-data/up-<포트>.json`), 상태 확인, 안전한 종료 |
 | `src/admin-server.mjs`, `src/admin-api.mjs` | 임시 관리자 서버 기동, 관리자 API 조작(승인·반려 등) |
 | `src/scenarios.mjs` | 13장 인수 시험과 알려진 결함 시나리오 |
 
