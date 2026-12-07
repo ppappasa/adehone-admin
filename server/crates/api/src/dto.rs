@@ -966,8 +966,9 @@ pub enum ApiApprovalTargetType {
 
 /// `REQUESTED`, `RESUBMITTED`, `WITHDRAWN` and `OWNER_DELETED` are the applicant's or publisher's
 /// own steps and appear only in a target's timeline; the history list holds administrator
-/// decisions. Users: `APPROVED`, `REJECTED`, `REVOKED`, `REINSTATED`, `DELETED`. Skills:
-/// `APPROVED`, `REJECTED`, `BLOCKED`, `UNBLOCKED`, `DELETED`.
+/// decisions. Users: `APPROVED`, `REJECTED`, `REVOKED`, `REINSTATED`, `DELETED`,
+/// `SKILL_ACCESS_REVOKED`, `SKILL_ACCESS_GRANTED`. Skills: `APPROVED`, `REJECTED`, `BLOCKED`,
+/// `UNBLOCKED`, `DELETED`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ApiApprovalAction {
@@ -982,6 +983,10 @@ pub enum ApiApprovalAction {
     Unblocked,
     Withdrawn,
     OwnerDeleted,
+    /// A user's skill access was switched off (ADR-0011).
+    SkillAccessRevoked,
+    /// A user's skill access was switched back on.
+    SkillAccessGranted,
 }
 
 /// One administrator decision. Identity fields of a deleted account are omitted.

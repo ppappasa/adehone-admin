@@ -120,6 +120,8 @@ export function approvalActionLabel(
     UNBLOCKED: "차단 해제",
     WITHDRAWN: "요청 취소",
     OWNER_DELETED: "게시자 삭제",
+    SKILL_ACCESS_REVOKED: "스킬 사용 차단",
+    SKILL_ACCESS_GRANTED: "스킬 사용 허용",
   };
   const en: Record<ApiApprovalAction, string> = {
     REQUESTED: targetType === "skill" ? "Share requested" : "Signup requested",
@@ -133,6 +135,8 @@ export function approvalActionLabel(
     UNBLOCKED: "Unblocked",
     WITHDRAWN: "Withdrawn",
     OWNER_DELETED: "Deleted by publisher",
+    SKILL_ACCESS_REVOKED: "Skill access blocked",
+    SKILL_ACCESS_GRANTED: "Skill access allowed",
   };
   return (lang === "en" ? en : ko)[action] ?? action;
 }
@@ -730,7 +734,7 @@ const KO_MESSAGES: ConsoleMessages = {
   },
   history: {
     title: "처리 이력",
-    subtitle: "사용자와 스킬의 승인, 반려, 철회, 차단, 삭제 내역을 확인합니다.",
+    subtitle: "사용자와 스킬의 승인, 반려, 철회, 차단, 삭제와 스킬 사용 권한 변경 내역을 확인합니다.",
     inspectorResizeLabel: "처리 이력 상세 패널 너비 조절",
     searchAria: "대상 아이디 또는 이름 검색",
     searchPlaceholder: "아이디, 이름, 스킬 이름 검색 (Enter)",
@@ -1222,7 +1226,7 @@ const EN_MESSAGES: ConsoleMessages = {
   },
   history: {
     title: "Decision History",
-    subtitle: "Review user and skill approvals, rejections, revocations, blocks, and deletions.",
+    subtitle: "Review user and skill approvals, rejections, revocations, blocks, deletions, and skill access changes.",
     inspectorResizeLabel: "Resize decision history detail panel",
     searchAria: "Search target login ID or name",
     searchPlaceholder: "Search login ID, name, or skill (Enter)",

@@ -181,15 +181,15 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 
 ## 9. 관리 기능
 
-`결재함`(사용자 승인, 스킬 승인, 처리 이력)과 보존 기간 설정까지 구현했다([architecture.md](architecture.md) 9장 6단계).
+`결재함`(사용자 승인, 스킬 승인), `운영`의 처리 이력과 보존 기간 설정까지 구현했다([architecture.md](architecture.md) 9장 6단계).
 
 콘솔은 처리에 **실패했을 때만** 알리고 성공은 다시 불러온 화면으로 보여 준다. 승인, 재승인, 비밀번호 초기화, 세션 강제 종료, 잠금 해제처럼 한 번 눌러 실행하는 동작은 요청 중에 버튼을 잠그고, 사용자 상세의 동작은 끝나면 상세를 다시 불러온다([design-console.md](design-console.md) 7장, [ADR-0010](adr/0010-console-failure-notices-and-busy-buttons.md)).
 
 | 메뉴 그룹 | 메뉴 |
 |---|---|
-| 결재함 | 사용자 승인(대기 건수), 스킬 승인(대기 건수), 처리 이력 |
+| 결재함 | 사용자 승인(대기 건수), 스킬 승인(대기 건수) |
 | 콘텐츠 통제 | 스킬, 공유 링크, 감사 로그 |
-| 운영 | 사용자, 부서 |
+| 운영 | 사용자, 부서, 처리 이력 |
 
 | 화면 | 기능 |
 |---|---|
@@ -209,10 +209,11 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 
 | 대상 | 목록에 표시하는 처리 | 상세 흐름에만 표시 | 원본 |
 |---|---|---|---|
-| 사용자 | 승인, 반려, 철회, 재승인, 삭제 | 가입 신청, 재신청 | `user_status_history` |
+| 사용자 | 승인, 반려, 철회, 재승인, 삭제, 스킬 사용 차단, 스킬 사용 허용 | 가입 신청, 재신청 | `user_status_history`, `user_skill_access_history` |
 | 스킬 | 승인, 반려, 차단, 차단 해제, 삭제 | 게시 요청, 요청 취소, 게시자 삭제 | `skill_review_history` |
 
 - 사용자 처리 종류는 상태 전이로 판단한다: `PENDING→ACTIVE` 승인, `REVOKED→ACTIVE` 재승인, `→REJECTED` 반려, `→REVOKED` 철회, `→DELETED` 삭제. 일괄 승인은 승인으로 표시한다.
+- 스킬 사용 권한을 끄고 켠 기록(아래 "스킬 사용 권한")은 사용자 처리로 함께 보여 준다. 끈 사유를 표시하고, 상세 흐름에서는 같은 계정의 승인·철회 단계와 시간 순서대로 놓인다([ADR-0014](adr/0014-skill-access-in-decision-history.md)).
 - 비밀번호 초기화, 잠금 해제, 세션 종료, 소유자 변경은 승인 처리가 아니므로 감사 로그에만 남긴다.
 - 목록 위에 대상 필터(전체·사용자·스킬)와 처리 종류 필터를 둔다. 대상·기간 검색도 제공한다. 필터는 서버에서 적용하고 `(시각, ID)` 복합 커서로 나눠 받는다.
 - 상세 패널에서는 승인·반려 같은 처리를 하지 않는다. 변경 동작은 아래의 이력 삭제(시스템 관리자)뿐이다. 아이디, 이름(스킬은 번들 이름과 버전), 부서, 현재 상태, 처리별 처리자·시각·사유를 보여 준다. 사용 목적, 연락처, 세션은 보여 주지 않는다. 해당 대상을 관리할 권한이 있으면 사용자·스킬 화면으로 이동하는 링크를 둔다.
@@ -256,7 +257,7 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 - 사유 입력과 최근 비밀번호 재확인이 필요하며, 대상의 `version`을 포함한다. 되돌릴 수 없다.
 - 자기 계정을 대상으로 한 처리 이력은 삭제할 수 없다(`403 self_action_forbidden`).
 - 남은 이력이 없는 승인 대상의 삭제 요청은 `404`다.
-- 사용자 이력을 삭제하면 사용자 상세의 상태 이력도 비워진다.
+- 사용자 이력을 삭제하면 사용자 상세의 상태 이력과 스킬 사용 권한 변경 기록도 비워진다. 현재 스킬 사용 권한 값은 바뀌지 않는다.
 - 지운 가입 신청의 아이디는 다시 가입에 쓸 수 있다.
 
 **공통**
@@ -315,9 +316,9 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | 켜기 | 사유는 선택. 콘솔은 확인 창을 연다 |
 | 같은 상태로 바꾸기 | `409 invalid_status_transition` |
 | 동시 처리 | `version`이 다르면 `409 version_conflict`. 변경하면 `version`이 1 늘어난다 |
-| 기록 | 변경과 감사 로그(`user.skill_access_revoke`, `user.skill_access_grant`, 사유 포함)는 같은 트랜잭션으로 저장한다 |
+| 기록 | 변경, 처리 이력(`user_skill_access_history`의 `SKILL_ACCESS_REVOKED`·`SKILL_ACCESS_GRANTED`), 감사 로그(`user.skill_access_revoke`, `user.skill_access_grant`, 사유 포함)는 같은 트랜잭션으로 저장한다 |
 | 유지 | 철회·재승인, 비밀번호 초기화, 정보 변경으로 값이 바뀌지 않는다. 철회 중에는 바꿀 수 없다(`ACTIVE`만 가능) |
-| 보임 | 사용자 목록에 차단 표시, 상세에 상태·사유·시각. 사용자에게는 사유를 보여 주지 않고 `skillAccess`만 알린다 |
+| 보임 | 사용자 목록에 차단 표시, 상세에 상태·사유·시각, 처리 이력 목록과 상세 흐름에 변경 기록. 사용자에게는 사유를 보여 주지 않고 `skillAccess`만 알린다 |
 
 - 효과: 앱 API의 스킬·스킬 공유 링크 요청이 `403 skill_access_denied`가 된다. 이미 받은 평문은 회수할 수 없고, 막는 것은 이후의 요청이다.
 - 문제 사용자를 알아내기 위해 스킬 내려받기는 `skill.download`로 감사 로그에 남는다. 사용자별 내려받기 요약 화면은 후속이다.
@@ -427,6 +428,7 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 |---|---|
 | `users` | id, login_id(유일), password_hash, name, department_id, purpose, extra, status, version, must_change_password, temp_password_expires_at, failed_count, locked_until, approved_by, approved_at, last_login_at, created_at, deleted_at, skill_access_revoked_at?, skill_access_revoked_reason? |
 | `user_status_history` | user_id, from, to, reason, actor_id, at (추가만 가능. 보존 기간 삭제와 이력 삭제만 예외) |
+| `user_skill_access_history` | user_id, action(`SKILL_ACCESS_REVOKED`·`SKILL_ACCESS_GRANTED`), reason, actor_id, at (추가만 가능. 이력 삭제와 가입 신청 삭제만 예외) |
 | `user_consents` | user_id, terms_version, agreed_at |
 | `departments` | id, name, active |
 | `admin_roles` | user_id, role, granted_by, granted_at |

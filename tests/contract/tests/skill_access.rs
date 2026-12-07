@@ -108,6 +108,16 @@ async fn audits(admin: &TestClient) -> Vec<AuditLogItemDto> {
         .items
 }
 
+async fn skill_access_steps(server: &TestServer, user_id: &str) -> i64 {
+    let (count,): (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM user_skill_access_history WHERE user_id = ?")
+            .bind(user_id)
+            .fetch_one(&server.db)
+            .await
+            .unwrap();
+    count
+}
+
 async fn console_login(server: &TestServer, login_id: &str, password: &str) -> TestClient {
     let resp = server
         .client()
@@ -490,6 +500,7 @@ async fn test_skill_007_permission_guards_persistence_and_atomic_audit() {
     .await
     .unwrap();
     let bob_row = row(&admin, "bob.dev").await;
+    let history_before = skill_access_steps(&server, &bob_row.id).await;
     let failed = set_access(
         &admin,
         &bob_row.id,
@@ -506,6 +517,11 @@ async fn test_skill_007_permission_guards_persistence_and_atomic_audit() {
     let unchanged = row(&admin, "bob.dev").await;
     assert!(unchanged.skill_access);
     assert_eq!(unchanged.version, bob_row.version);
+    assert_eq!(
+        skill_access_steps(&server, &bob_row.id).await,
+        history_before,
+        "a failing audit write leaves no history step"
+    );
     assert_eq!(
         bob_client.get("/v1/adehone/skills").await.status,
         StatusCode::OK
@@ -553,4 +569,110 @@ async fn test_skill_008_download_is_audited_before_plaintext_is_returned() {
     assert_eq!(meta["skillId"], skill_id);
     assert_eq!(meta["bytes"], archive.len());
     assert!(!serde_json::to_string(&log).unwrap().contains(MARKER));
+}
+
+/// TEST-SKILL-009: switching skill access off and on appears in the decision history list and in
+/// the account's timeline next to its status steps, and goes with the rest of the account's
+/// history when a system administrator deletes it.
+#[tokio::test]
+async fn test_skill_009_skill_access_switches_appear_in_decision_history() {
+    let server = TestServer::spawn().await;
+    let (admin, _alice, _bob) = setup_admin_and_users(&server).await;
+    let bob_row = row(&admin, "bob.dev").await;
+
+    let off = set_access(
+        &admin,
+        &bob_row.id,
+        bob_row.version,
+        false,
+        Some("  반출 의심  "),
+    )
+    .await;
+    assert_eq!(off.status, StatusCode::OK);
+    let on = set_access(&admin, &bob_row.id, bob_row.version + 1, true, None).await;
+    assert_eq!(on.status, StatusCode::OK);
+
+    // The list holds both switches as administrator decisions on the user.
+    let list: ApprovalHistoryListResponse = admin
+        .get("/admin/api/approvals/history?targetType=user&action=SKILL_ACCESS_REVOKED")
+        .await
+        .json();
+    assert_eq!(list.items.len(), 1, "{:?}", list.items);
+    let revoked = &list.items[0];
+    assert_eq!(revoked.target_id, bob_row.id);
+    assert_eq!(revoked.target_login_id.as_deref(), Some("bob.dev"));
+    assert_eq!(revoked.action, ApiApprovalAction::SkillAccessRevoked);
+    assert_eq!(revoked.reason.as_deref(), Some("반출 의심"));
+    assert_eq!(revoked.actor_login_id.as_deref(), Some("sysadmin"));
+    let all: ApprovalHistoryListResponse = admin
+        .get("/admin/api/approvals/history?targetType=user")
+        .await
+        .json();
+    let granted = all
+        .items
+        .iter()
+        .find(|i| i.action == ApiApprovalAction::SkillAccessGranted)
+        .expect("grant listed");
+    assert_eq!(granted.target_id, bob_row.id);
+    assert_eq!(granted.reason, None);
+
+    // The timeline shows them after the approval, oldest first.
+    let flow: ApprovalHistoryDetailResponse = admin
+        .get(&format!("/admin/api/approvals/history/user/{}", bob_row.id))
+        .await
+        .json();
+    let actions: Vec<_> = flow.entries.iter().map(|e| e.action).collect();
+    let approved = actions
+        .iter()
+        .position(|a| *a == ApiApprovalAction::Approved)
+        .expect("approval step");
+    assert_eq!(
+        &actions[approved + 1..],
+        &[
+            ApiApprovalAction::SkillAccessRevoked,
+            ApiApprovalAction::SkillAccessGranted
+        ],
+        "{actions:?}"
+    );
+    assert_eq!(
+        flow.entries[approved + 1].reason.as_deref(),
+        Some("반출 의심")
+    );
+
+    // Deleting the account's decision history removes the switches too; the audit log stays.
+    let reauth = admin
+        .post_json(
+            "/admin/api/auth/reauth",
+            &AdminReauthRequest {
+                password: "CorpRootKey!2026".into(),
+            },
+        )
+        .await;
+    assert_eq!(reauth.status, StatusCode::NO_CONTENT);
+    let deleted = admin
+        .delete_json(
+            &format!("/admin/api/approvals/history/user/{}", bob_row.id),
+            &ApprovalHistoryDeleteRequest {
+                version: flow.version,
+                reason: "보존 기간 경과".into(),
+            },
+        )
+        .await;
+    assert_eq!(
+        deleted.status,
+        StatusCode::NO_CONTENT,
+        "{}",
+        String::from_utf8_lossy(&deleted.body)
+    );
+    let after: ApprovalHistoryDetailResponse = admin
+        .get(&format!("/admin/api/approvals/history/user/{}", bob_row.id))
+        .await
+        .json();
+    assert!(after.entries.is_empty(), "{:?}", after.entries);
+    let switches = audits(&admin)
+        .await
+        .into_iter()
+        .filter(|a| a.action.starts_with("user.skill_access_"))
+        .count();
+    assert_eq!(switches, 2);
 }

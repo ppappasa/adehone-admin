@@ -1643,6 +1643,25 @@ pub async fn admin_user_skill_access(
         ));
     }
 
+    // The decision history timeline shows the switch next to the account's status steps.
+    sqlx::query(
+        r#"INSERT INTO user_skill_access_history (id, user_id, action, reason, actor_id, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)"#,
+    )
+    .bind(generate_prefixed_id("usk"))
+    .bind(&user_id)
+    .bind(if req.allowed {
+        "SKILL_ACCESS_GRANTED"
+    } else {
+        "SKILL_ACCESS_REVOKED"
+    })
+    .bind(&reason)
+    .bind(&admin.user_id)
+    .bind(format_unix_utc(now_unix))
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("insert skill access history"))?;
+
     record_audit_tx(
         &mut tx,
         now_unix,

@@ -326,6 +326,7 @@ pub(crate) async fn purge_signup_tx(
     for sql in [
         "DELETE FROM user_consents WHERE user_id = ?",
         "DELETE FROM user_status_history WHERE user_id = ?",
+        "DELETE FROM user_skill_access_history WHERE user_id = ?",
         "DELETE FROM password_change_tokens WHERE user_id = ?",
         "DELETE FROM app_sessions WHERE user_id = ?",
         "DELETE FROM admin_sessions WHERE user_id = ?",

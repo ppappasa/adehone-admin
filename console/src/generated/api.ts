@@ -1372,11 +1372,12 @@ export interface components {
         /**
          * @description `REQUESTED`, `RESUBMITTED`, `WITHDRAWN` and `OWNER_DELETED` are the applicant's or publisher's
          *     own steps and appear only in a target's timeline; the history list holds administrator
-         *     decisions. Users: `APPROVED`, `REJECTED`, `REVOKED`, `REINSTATED`, `DELETED`. Skills:
-         *     `APPROVED`, `REJECTED`, `BLOCKED`, `UNBLOCKED`, `DELETED`.
+         *     decisions. Users: `APPROVED`, `REJECTED`, `REVOKED`, `REINSTATED`, `DELETED`,
+         *     `SKILL_ACCESS_REVOKED`, `SKILL_ACCESS_GRANTED`. Skills: `APPROVED`, `REJECTED`, `BLOCKED`,
+         *     `UNBLOCKED`, `DELETED`.
          * @enum {string}
          */
-        ApiApprovalAction: "REQUESTED" | "RESUBMITTED" | "APPROVED" | "REJECTED" | "REVOKED" | "REINSTATED" | "DELETED" | "BLOCKED" | "UNBLOCKED" | "WITHDRAWN" | "OWNER_DELETED";
+        ApiApprovalAction: "REQUESTED" | "RESUBMITTED" | "APPROVED" | "REJECTED" | "REVOKED" | "REINSTATED" | "DELETED" | "BLOCKED" | "UNBLOCKED" | "WITHDRAWN" | "OWNER_DELETED" | "SKILL_ACCESS_REVOKED" | "SKILL_ACCESS_GRANTED";
         /** @enum {string} */
         ApiApprovalTargetType: "user" | "skill";
         /** @enum {string} */

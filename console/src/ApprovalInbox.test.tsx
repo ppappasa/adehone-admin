@@ -71,6 +71,47 @@ const ALICE_FLOW = {
   ],
 };
 
+/** An approved account whose skill access was switched off and back on (ADR-0011). */
+const BOB_FLOW = {
+  targetType: "user",
+  targetId: "usr_bob",
+  targetDeleted: false,
+  name: "Bob Lee",
+  version: 7,
+  user: { loginId: "bob.lee", departmentName: "Engineering", status: "ACTIVE" },
+  entries: [
+    { id: "ush_3", action: "REQUESTED", actorLoginId: "bob.lee", createdAt: "2026-12-01T08:00:00Z" },
+    { id: "ush_4", action: "APPROVED", actorLoginId: "console.admin", createdAt: "2026-12-01T09:00:00Z" },
+    {
+      id: "usk_1",
+      action: "SKILL_ACCESS_REVOKED",
+      actorLoginId: "console.admin",
+      reason: HOSTILE_REASON,
+      createdAt: "2026-12-03T09:00:00Z",
+    },
+    {
+      id: "usk_2",
+      action: "SKILL_ACCESS_GRANTED",
+      actorLoginId: "console.admin",
+      createdAt: "2026-12-04T09:00:00Z",
+    },
+  ],
+};
+
+const BOB_REVOKED = {
+  id: "usk_1",
+  targetType: "user",
+  targetId: "usr_bob",
+  targetDeleted: false,
+  targetLoginId: "bob.lee",
+  targetName: "Bob Lee",
+  action: "SKILL_ACCESS_REVOKED",
+  actorId: "usr_admin",
+  actorLoginId: "console.admin",
+  reason: HOSTILE_REASON,
+  createdAt: "2026-12-03T09:00:00Z",
+};
+
 /** A fake admin API; `calls` records every requested URL. */
 function fakeApi(options: { pending?: number; summaryStatus?: () => number } = {}) {
   const calls: string[] = [];
@@ -82,7 +123,11 @@ function fakeApi(options: { pending?: number; summaryStatus?: () => number } = {
       if (status !== 200) return json({ code: "unauthorized", message: "expired" }, status);
       return json({ pendingUsers: options.pending ?? 0 });
     }
+    if (url.includes("/approvals/history/user/usr_bob")) return json(BOB_FLOW);
     if (url.includes("/approvals/history/user/")) return json(ALICE_FLOW);
+    if (url.includes("/approvals/history") && url.includes("action=SKILL_ACCESS_REVOKED")) {
+      return json({ items: [BOB_REVOKED] });
+    }
     if (url.includes("/approvals/history")) {
       if (url.includes("cursor=")) return json({ items: [DELETED] });
       return json({ items: [REJECTED], nextCursor: "next-page" });
@@ -100,19 +145,19 @@ function menuLabels() {
 }
 
 describe("Approval inbox navigation", () => {
-  it("groups the inbox first and moves user management under operations", async () => {
+  it("groups the inbox first and puts user management and history under operations", async () => {
     const { client } = fakeApi();
     render(<App client={client} initialAdmin={adminWith("SYSTEM_ADMIN")} />);
 
     expect(menuLabels()).toEqual([
       "사용자 승인",
       "스킬 승인",
-      "처리 이력",
       "스킬",
       "공유 링크",
       "감사 로그",
       "사용자",
       "부서",
+      "처리 이력",
     ]);
     expect(screen.getByText("결재함")).toBeTruthy();
     expect(screen.queryByText("접근 통제")).toBeNull();
@@ -147,7 +192,8 @@ describe("Approval inbox navigation", () => {
     const { client, calls } = fakeApi({ pending: 5 });
     render(<App client={client} initialAdmin={adminWith("AUDITOR")} />);
 
-    expect(menuLabels()).toEqual(["처리 이력", "감사 로그"]);
+    expect(menuLabels()).toEqual(["감사 로그", "처리 이력"]);
+    fireEvent.click(screen.getByRole("button", { name: "처리 이력" }));
     fireEvent.click(await screen.findByText("alice.kim"));
     expect(await screen.findByText("처리 흐름")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "사용자 상세로 이동" })).toBeNull();
@@ -157,7 +203,7 @@ describe("Approval inbox navigation", () => {
   it("offers skill administrators the skill queue and history, never the user queue", () => {
     const { client } = fakeApi();
     render(<App client={client} initialAdmin={adminWith("SKILL_ADMIN")} />);
-    expect(menuLabels()).toEqual(["스킬 승인", "처리 이력", "스킬", "공유 링크"]);
+    expect(menuLabels()).toEqual(["스킬 승인", "스킬", "공유 링크", "처리 이력"]);
     expect(screen.getByRole("heading", { name: "스킬 승인" })).toBeTruthy();
   });
 });
@@ -197,6 +243,32 @@ describe("Decision history screen", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "사용자 상세로 이동" }));
     expect(screen.getByRole("heading", { name: "사용자 관리" })).toBeTruthy();
+  });
+
+  it("shows skill access switches in the ledger and in the account's timeline", async () => {
+    const { calls, container } = await openHistory();
+
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "처리 종류 필터" })).getByRole("button", {
+        name: "스킬 사용 차단",
+      })
+    );
+    await waitFor(() =>
+      expect(calls.some((u) => u.includes("action=SKILL_ACCESS_REVOKED"))).toBe(true)
+    );
+    fireEvent.click(await screen.findByText("bob.lee"));
+
+    expect(await screen.findByRole("heading", { name: "Bob Lee" })).toBeTruthy();
+    const steps = within(screen.getByRole("list")).getAllByRole("listitem");
+    expect(steps).toHaveLength(4);
+    expect(steps[2]?.textContent).toContain("스킬 사용 차단");
+    expect(steps[2]?.textContent).toContain(HOSTILE_REASON);
+    expect(steps[2]?.getAttribute("aria-current")).toBe("true");
+    expect(steps[3]?.textContent).toContain("스킬 사용 허용");
+    const dots = screen.getAllByTestId("timeline-dot").map((d) => d.className);
+    expect(dots[2]).toContain("bg-[var(--status-danger)]");
+    expect(dots[3]).toContain("bg-[var(--status-ok)]");
+    expect(container.querySelector("img")).toBeNull();
   });
 
   it("filters by decision, ignores Enter during Korean composition, and pages", async () => {
