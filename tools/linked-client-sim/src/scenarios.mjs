@@ -329,6 +329,35 @@ export const scenarios = [
     },
   },
 
+  {
+    id: "S15", spec: "7.3", title: "스킬 사용 권한을 끄면 스킬 API만 막히고 로그아웃되지 않으며 켜면 곧바로 복구된다",
+    async run(ctx) {
+      const { client, loginId } = await ctx.provision();
+      ok(client.state.user.skillAccess === true, "로그인 응답의 skillAccess가 true가 아님");
+      expect(await client.authed("GET", "/v1/adehone/skills"), 200, null, "기본 상태의 스킬 목록");
+
+      const bad = await ctx.adminApi.setSkillAccess(loginId, false);
+      ok(bad.status === 400 && bad.json?.code === "validation_error", `사유 없이 끄기: 400 validation_error 기대, 실제 ${bad.status} ${bad.json?.code ?? ""}`);
+      expect(await ctx.adminApi.setSkillAccess(loginId, false, "스킬 반출 의심"), 200, null, "끄기");
+
+      for (const [method, path] of [["GET", "/v1/adehone/skills"], ["GET", "/v1/adehone/skills/none"], ["GET", "/v1/adehone/skill-shares/none"]]) {
+        expect(await client.authed(method, path), 403, "skill_access_denied", `${method} ${path}`);
+      }
+      ok(client.state.phase === "active" && client.gate().allowed, "skill_access_denied로 로그아웃되거나 게이트가 닫힘");
+      expect(await client.me(), 200, null, "/me");
+      expect(await client.authed("GET", "/v1/adehone/artifacts"), 200, null, "아티팩트 목록");
+
+      const status = await client.sessionStatus();
+      expect(status, 200, null, "session/status");
+      ok(status.json.user.skillAccess === false && client.state.user.skillAccess === false, "session/status가 skillAccess=false를 알리지 않음");
+
+      expect(await ctx.adminApi.setSkillAccess(loginId, true), 200, null, "켜기");
+      expect(await client.authed("GET", "/v1/adehone/skills"), 200, null, "켠 뒤의 스킬 목록");
+      ok((await client.sessionStatus()).json.user.skillAccess === true, "켠 뒤 session/status의 skillAccess가 true가 아님");
+      return "끄기 → 스킬 API 403 skill_access_denied, 세션·게이트·아티팩트 유지, status로 통지 → 켜기 → 복구";
+    },
+  },
+
   // ---- 서버의 알려진 결함(12장). 고쳐지면 통과로 바뀐다 ----------------------------------------
   {
     id: "K1", spec: "12-1", known: "결함 #1", title: "같은 refresh 토큰으로 동시에 갱신해도 받은 토큰은 모두 쓸 수 있다",

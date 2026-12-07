@@ -22,7 +22,7 @@ which sqlite3                                    # 토큰·잠금 만료를 흉�
 | `node bin/sim.mjs sim --admin-origin <url> --lease-key-file <json>` | 이미 떠 있는 서버에 화면만 연결한다. 키 파일은 `adehone-admin show-lease-public-key` 출력이다 |
 | `node bin/sim.mjs status` | `up`으로 띄운 시험판이 실행 중인지 본다 |
 | `node bin/sim.mjs stop` | `up`으로 띄운 시험판을 종료한다. **이 도구가 띄운 것만** 끈다(실행 기록의 pid가 시뮬레이터인지 확인한 뒤). 기록이 없는 서버는 끄지 않고 `lsof` 안내만 한다 |
-| `node bin/sim.mjs scenarios` | 시험용 서버를 새로 띄워 인수 시험(S01~S14)과 알려진 결함(K1·K2·K4)을 자동 실행한다. 실패가 있으면 종료 코드 1 |
+| `node bin/sim.mjs scenarios` | 시험용 서버를 새로 띄워 인수 시험(S01~S15)과 알려진 결함(K1·K2·K4)을 자동 실행한다. 실패가 있으면 종료 코드 1 |
 | `npm test` | 허가증 검증과 비밀값 가리기의 단위 시험 |
 
 옵션은 `node bin/sim.mjs --help`. 자주 쓰는 것: `--only S05,S06`, `--strict-known`, `--json`, `--status-interval 5`, `--keep`.
@@ -88,6 +88,7 @@ which sqlite3                                    # 토큰·잠금 만료를 흉�
 | S12 | 5.2 | 가입 검증 오류 코드 구분, 일반 텍스트 400/415 |
 | S13 | 5.1 | 가입 접수 중지 |
 | S14 | 6.2 | 로그인 상태 비밀번호 변경 시 다른 기기 세션 종료 |
+| S15 | 7.3 | 스킬 사용 권한을 끄면 스킬 API만 `403 skill_access_denied`, 세션·게이트·아티팩트 유지, `session/status`로 통지, 켜면 복구 |
 | K1 | 12-1 | 같은 refresh 토큰 동시 갱신(서버 결함 #1) |
 | K2 | 12-2 | 로그인 상태 비밀번호 변경의 오입력 잠금(결함 #2) |
 | K4 | 12-4 | 재신청의 없는 부서(결함 #4) |
