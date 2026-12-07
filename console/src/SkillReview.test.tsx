@@ -356,7 +356,16 @@ describe("Skill decision history", () => {
         name: "사용자",
       })
     );
-    expect(chips("처리 종류 필터")).toEqual(["전체", "승인", "반려", "철회", "재승인", "삭제"]);
+    expect(chips("처리 종류 필터")).toEqual([
+      "전체",
+      "승인",
+      "반려",
+      "철회",
+      "재승인",
+      "삭제",
+      "스킬 사용 차단",
+      "스킬 사용 허용",
+    ]);
     // A block filter cannot survive switching to users.
     await waitFor(() =>
       expect(calls.at(-1)?.url).toBe("/admin/api/approvals/history?targetType=user")

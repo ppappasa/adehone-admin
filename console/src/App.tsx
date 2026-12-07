@@ -91,12 +91,12 @@ const SUMMARY_POLL_MS = 60_000;
 const NAV_ITEMS = [
   { id: "pending", group: "inbox", Icon: UserCheck, roles: USER_ROLES, deputies: ["user"] },
   { id: "reviews", group: "inbox", Icon: PackageCheck, roles: SKILL_ROLES, deputies: ["skill"] },
-  { id: "history", group: "inbox", Icon: History, roles: HISTORY_ROLES, deputies: ["user", "skill"] },
   { id: "skills", group: "content", Icon: Package, roles: SKILL_ROLES },
   { id: "shares", group: "content", Icon: Link2, roles: SKILL_ROLES },
   { id: "audit", group: "content", Icon: FileClock, roles: AUDIT_ROLES },
   { id: "users", group: "operations", Icon: Users, roles: USER_ROLES },
   { id: "departments", group: "operations", Icon: Building2, roles: USER_ROLES },
+  { id: "history", group: "operations", Icon: History, roles: HISTORY_ROLES, deputies: ["user", "skill"] },
 ] as const satisfies readonly {
   id: NavTab;
   group: NavGroupKey;

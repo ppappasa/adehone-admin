@@ -138,9 +138,9 @@ describe("Stage 3 console skill governance", () => {
     const nav = screen.getByRole("navigation", { name: "관리 메뉴" });
     expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual([
       "스킬 승인",
-      "처리 이력",
       "스킬",
       "공유 링크",
+      "처리 이력",
     ]);
     expect(calls.every((c) => /^\/admin\/api\/(skills|approvals\/(skills|summary))/.test(c.url))).toBe(
       true

@@ -38,7 +38,15 @@ export interface HistoryPanelProps {
 }
 
 const DECISIONS: Record<ApiApprovalTargetType, ApiApprovalAction[]> = {
-  user: ["APPROVED", "REJECTED", "REVOKED", "REINSTATED", "DELETED"],
+  user: [
+    "APPROVED",
+    "REJECTED",
+    "REVOKED",
+    "REINSTATED",
+    "DELETED",
+    "SKILL_ACCESS_REVOKED",
+    "SKILL_ACCESS_GRANTED",
+  ],
   skill: ["APPROVED", "REJECTED", "BLOCKED", "UNBLOCKED", "DELETED"],
 };
 const ALL_DECISIONS: ApiApprovalAction[] = [
@@ -49,6 +57,8 @@ const ALL_DECISIONS: ApiApprovalAction[] = [
   "BLOCKED",
   "UNBLOCKED",
   "DELETED",
+  "SKILL_ACCESS_REVOKED",
+  "SKILL_ACCESS_GRANTED",
 ];
 
 const INPUT =
