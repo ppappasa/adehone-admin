@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Lock, RefreshCw, Search } from "lucide-react";
+import { Package, RefreshCw, Search, UserRound } from "lucide-react";
 import {
   ApiClientError,
   type AdminApiClient,
@@ -9,13 +9,16 @@ import {
   type ApprovalHistoryItemDto,
 } from "../lib/api-client";
 import { describeFailure, errorMessage, type Failure } from "../lib/admin-errors";
-import { localDayBoundary } from "../lib/datetime";
+import { localDayBoundary, periodRange, type Period } from "../lib/datetime";
 import { approvalActionLabel, getMessages, type ConsoleLanguage } from "../lib/i18n";
 import { isImeComposing } from "../lib/ime";
 import { ActionConfirmModal } from "./ActionConfirmModal";
 import { MUTED_CHIP } from "./chips";
 import { DecisionTimeline } from "./DecisionTimeline";
+import { FilterMenu } from "./FilterMenu";
+import { PeriodFilter } from "./PeriodFilter";
 import { ResizableSplit } from "./ResizableSplit";
+import { SignupApplicationFacts } from "./SignupApplicationFacts";
 import {
   ApprovalActionInline,
   SkillVersionStatusInline,
@@ -61,6 +64,9 @@ const ALL_DECISIONS: ApiApprovalAction[] = [
   "SKILL_ACCESS_GRANTED",
 ];
 
+/** The screen opens on the last 30 days, so a long history does not load all at once. */
+const DEFAULT_PERIOD: Period = { kind: "30d" };
+
 const INPUT =
   "rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] py-1.5 text-[12.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none";
 
@@ -78,9 +84,8 @@ export function HistoryPanel({
     targetType: ApiApprovalTargetType | "";
     action: ApiApprovalAction | "";
     q: string;
-    from: string;
-    to: string;
-  }>({ targetType: "", action: "", q: "", from: "", to: "" });
+    period: Period;
+  }>({ targetType: "", action: "", q: "", period: DEFAULT_PERIOD });
   const [items, setItems] = useState<ApprovalHistoryItemDto[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [selected, setSelected] = useState<ApprovalHistoryItemDto | null>(null);
@@ -97,13 +102,15 @@ export function HistoryPanel({
   const loadList = useCallback(
     async (cursor?: string) => {
       const seq = ++listSeq.current;
+      // A preset counts from today at each load.
+      const { from, to } = periodRange(filters.period);
       try {
         const res = await api.listApprovalHistory({
           targetType: filters.targetType || undefined,
           action: filters.action || undefined,
           q: filters.q || undefined,
-          from: localDayBoundary(filters.from, "start"),
-          to: localDayBoundary(filters.to, "end"),
+          from: localDayBoundary(from, "start"),
+          to: localDayBoundary(to, "end"),
           cursor,
         });
         if (seq !== listSeq.current) return;
@@ -154,6 +161,10 @@ export function HistoryPanel({
     t.history.deletedAccount;
 
   function deleteDescription(target: ApprovalHistoryDetailResponse) {
+    return `${deleteScope(target)} ${t.history.deleteCount(target.entries.length)}`;
+  }
+
+  function deleteScope(target: ApprovalHistoryDetailResponse) {
     if (target.skill) {
       const approved = target.skill.versions.some(
         (v) => v.status === "ACTIVE" || v.status === "BLOCKED"
@@ -217,42 +228,44 @@ export function HistoryPanel({
   const shownTarget = filters.targetType || (targets.length === 1 ? targets[0] : "");
   const actions = shownTarget ? DECISIONS[shownTarget] : ALL_DECISIONS;
 
+  /** Users or skills, with the icons of their menus, so mixed rows tell apart at a glance. */
+  function kindCell(item: ApprovalHistoryItemDto) {
+    const Icon = item.targetType === "skill" ? Package : UserRound;
+    return (
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[var(--text-secondary)]">
+        <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={2.1} aria-hidden="true" />
+        <span>{item.targetType === "skill" ? t.history.targetSkills : t.history.targetUsers}</span>
+      </span>
+    );
+  }
+
+  /** A user as `loginId (name)`, a skill by its name. */
   function targetCell(item: ApprovalHistoryItemDto) {
     if (item.targetType === "skill") {
       return (
         <span className="inline-flex items-center gap-2">
-          <Lock
-            className="h-3.5 w-3.5 shrink-0 text-[var(--status-info)]"
-            strokeWidth={2.1}
-            aria-hidden="true"
-          />
           <span className="font-mono text-[12px] text-[var(--text-primary)]">
             {item.targetName}
           </span>
           {item.targetDeleted && <span className={MUTED_CHIP}>{t.skills.deletedBadge}</span>}
-          {item.publisherLoginId && (
-            <span className="text-[11.5px] text-[var(--text-muted)]">
-              {t.history.publisherPrefix(item.publisherLoginId)}
-            </span>
-          )}
         </span>
       );
     }
+    if (item.targetDeleted) {
+      return <span className="text-[var(--text-muted)]">{t.history.deletedAccount}</span>;
+    }
     return (
-      <>
-        <span
-          className={
-            item.targetDeleted
-              ? "text-[var(--text-muted)]"
-              : "font-mono text-[12px] text-[var(--text-primary)]"
-          }
-        >
-          {item.targetDeleted ? t.history.deletedAccount : (item.targetLoginId ?? item.targetId)}
+      <span>
+        <span className="font-mono text-[12px] text-[var(--text-primary)]">
+          {item.targetLoginId ?? item.targetId}
         </span>
         {item.targetName && (
-          <span className="ml-2 text-[var(--text-secondary)]">{item.targetName}</span>
+          <>
+            {" "}
+            <span className="text-[var(--text-secondary)]">({item.targetName})</span>
+          </>
         )}
-      </>
+      </span>
     );
   }
 
@@ -310,9 +323,81 @@ export function HistoryPanel({
     );
   }
 
-  function openTarget(target: ApprovalHistoryDetailResponse) {
+  function openerFor(target: ApprovalHistoryDetailResponse) {
     const open = target.targetType === "skill" ? onOpenSkill : onOpenUser;
-    if (!open || target.targetDeleted) return null;
+    return open && !target.targetDeleted ? open : null;
+  }
+
+  /**
+   * The flow lives in the user and skill detail panels. It stays here for whoever cannot open
+   * that panel (auditors, deputies) and for deleted targets, which have no panel any more.
+   */
+  const flowShownHere = (target: ApprovalHistoryDetailResponse) => openerFor(target) === null;
+
+  function selectedDecision(target: ApprovalHistoryDetailResponse, item: ApprovalHistoryItemDto) {
+    const entry = target.entries.find((e) => e.id === item.id);
+    const label = "text-[var(--text-muted)]";
+    const aboutSignup =
+      target.targetType === "user" && (item.action === "APPROVED" || item.action === "REJECTED");
+    const application = entry?.application;
+    const requestAction = application
+      ? target.entries.find((e) => e.id === application.requestId)?.action
+      : undefined;
+    return (
+      <section aria-label={t.history.selectedTitle} className="space-y-3">
+        <div>
+          <h3 className="text-[11.5px] font-semibold text-[var(--text-muted)]">
+            {t.history.selectedTitle}
+          </h3>
+          <div className="mt-2">
+            <ApprovalActionInline action={item.action} targetType={item.targetType} lang={lang} />
+          </div>
+          <dl className="mt-2 grid grid-cols-[72px_minmax(0,1fr)] gap-x-2 gap-y-1 text-[12px]">
+            <dt className={label}>{t.history.timeLabel}</dt>
+            <dd className="tabular-nums text-[var(--text-secondary)]">
+              <Timestamp value={item.createdAt} />
+            </dd>
+            <dt className={label}>{t.history.actorLabel}</dt>
+            <dd className="break-all font-mono text-[var(--text-primary)]">
+              {actorName(item.actorLoginId)}
+            </dd>
+            {item.versionId && (
+              <>
+                <dt className={label}>{t.history.versionLabel}</dt>
+                <dd className="break-all font-mono text-[var(--text-primary)]">{item.versionId}</dd>
+              </>
+            )}
+            <dt className={label}>{t.history.reasonLabel}</dt>
+            <dd className="whitespace-pre-wrap break-words text-[var(--text-primary)]">
+              {item.reason ?? "-"}
+            </dd>
+          </dl>
+        </div>
+        {aboutSignup && (
+          <div className="border-t border-[var(--border-default)] pt-3">
+            <h3 className="text-[11.5px] font-semibold text-[var(--text-muted)]">
+              {t.history.applicationTitle(
+                approvalActionLabel(requestAction ?? "REQUESTED", lang, "user")
+              )}
+            </h3>
+            <div className="mt-2">
+              {application ? (
+                <SignupApplicationFacts application={application} lang={lang} />
+              ) : (
+                <p className="text-[12px] text-[var(--text-muted)]">
+                  {target.targetDeleted ? t.history.applicationWiped : t.history.applicationMissing}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
+    );
+  }
+
+  function openTarget(target: ApprovalHistoryDetailResponse) {
+    const open = openerFor(target);
+    if (!open) return null;
     return (
       <button
         type="button"
@@ -324,12 +409,12 @@ export function HistoryPanel({
     );
   }
 
-  const chip = (active: boolean) =>
-    `rounded-[var(--radius-sm)] border px-2.5 py-1 text-[12px] ${
-      active
-        ? "border-[var(--border-strong)] bg-[var(--surface-hover)] font-semibold text-[var(--text-primary)]"
-        : "border-[var(--border-default)] bg-[var(--surface-sheet)] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
-    }`;
+  const targetLabel = (target: ApiApprovalTargetType | "") =>
+    target === "user"
+      ? t.history.targetUsers
+      : target === "skill"
+        ? t.history.targetSkills
+        : t.history.allActions;
 
   return (
     <section className="flex min-h-0 flex-1 flex-col">
@@ -355,8 +440,44 @@ export function HistoryPanel({
         </button>
       </div>
 
-      <div className="space-y-2 border-b border-[var(--border-default)] px-6 py-3">
+      <div className="border-b border-[var(--border-default)] px-6 py-3">
         <div className="flex flex-wrap items-center gap-2">
+          {targets.length > 1 && (
+            <FilterMenu
+              label={t.history.targetFilterLabel}
+              menuLabel={t.history.targetFilterAria}
+              value={filters.targetType}
+              options={(["", ...targets] as const).map((target) => ({
+                value: target,
+                label: targetLabel(target),
+              }))}
+              onChange={(target) => {
+                // A decision that the chosen target type never has would empty the list.
+                const keep =
+                  !target || !filters.action || DECISIONS[target].includes(filters.action);
+                applyFilters({ targetType: target, action: keep ? filters.action : "" });
+              }}
+            />
+          )}
+          <FilterMenu
+            label={t.history.actionFilterLabel}
+            menuLabel={t.history.actionFilterAria}
+            value={filters.action}
+            options={(["", ...actions] as const).map((action) => ({
+              value: action,
+              label: action ? approvalActionLabel(action, lang) : t.history.allActions,
+              content: action ? (
+                <ApprovalActionInline action={action} lang={lang} />
+              ) : undefined,
+            }))}
+            onChange={(action) => applyFilters({ action })}
+          />
+          <PeriodFilter
+            value={filters.period}
+            initial={DEFAULT_PERIOD}
+            onChange={(period) => applyFilters({ period })}
+            lang={lang}
+          />
           <div className="relative w-full max-w-[340px]">
             <Search
               className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[var(--text-muted)]"
@@ -381,69 +502,6 @@ export function HistoryPanel({
           >
             {t.common.query}
           </button>
-          <label className="flex items-center gap-1.5 text-[12px] text-[var(--text-muted)]">
-            <span>{t.history.fromLabel}</span>
-            <input
-              type="date"
-              value={filters.from}
-              onChange={(e) => applyFilters({ from: e.target.value })}
-              className={`${INPUT} px-2`}
-            />
-          </label>
-          <label className="flex items-center gap-1.5 text-[12px] text-[var(--text-muted)]">
-            <span>{t.history.toLabel}</span>
-            <input
-              type="date"
-              value={filters.to}
-              onChange={(e) => applyFilters({ to: e.target.value })}
-              className={`${INPUT} px-2`}
-            />
-          </label>
-        </div>
-        {targets.length > 1 && (
-          <div
-            role="group"
-            aria-label={t.history.targetFilterAria}
-            className="flex flex-wrap items-center gap-1.5"
-          >
-            {(["", ...targets] as const).map((target) => (
-              <button
-                key={target || "ALL"}
-                type="button"
-                aria-pressed={filters.targetType === target}
-                onClick={() => {
-                  // A decision that the chosen target type never has would empty the list.
-                  const keep =
-                    !target || !filters.action || DECISIONS[target].includes(filters.action);
-                  applyFilters({ targetType: target, action: keep ? filters.action : "" });
-                }}
-                className={chip(filters.targetType === target)}
-              >
-                {target === "user"
-                  ? t.history.targetUsers
-                  : target === "skill"
-                    ? t.history.targetSkills
-                    : t.history.allTargets}
-              </button>
-            ))}
-          </div>
-        )}
-        <div
-          role="group"
-          aria-label={t.history.actionFilterAria}
-          className="flex flex-wrap items-center gap-1.5"
-        >
-          {(["", ...actions] as const).map((action) => (
-            <button
-              key={action || "ALL"}
-              type="button"
-              aria-pressed={filters.action === action}
-              onClick={() => applyFilters({ action })}
-              className={chip(filters.action === action)}
-            >
-              {action ? approvalActionLabel(action, lang) : t.history.allActions}
-            </button>
-          ))}
         </div>
       </div>
 
@@ -456,18 +514,17 @@ export function HistoryPanel({
             <table className="w-full border-collapse text-left text-[12.5px]">
               <thead className="sticky top-0 z-10 border-b border-[var(--border-default)] bg-[var(--surface-subtle)] text-[11.5px] font-semibold text-[var(--text-muted)]">
                 <tr className="h-[38px]">
-                  <th className="px-4 py-2">{t.history.colTime}</th>
+                  <th className="w-[96px] px-4 py-2">{t.history.colKind}</th>
                   <th className="px-4 py-2">{t.history.colAction}</th>
                   <th className="px-4 py-2">{t.history.colTarget}</th>
-                  <th className="px-4 py-2">{t.history.colActor}</th>
-                  <th className="px-4 py-2">{t.history.colReason}</th>
+                  <th className="px-4 py-2">{t.history.colTime}</th>
                 </tr>
               </thead>
               <tbody>
                 {items.length === 0 ? (
-                  <tr className="border-b border-[var(--border-soft)]">
+                  <tr>
                     <td
-                      colSpan={5}
+                      colSpan={4}
                       className="px-4 py-10 text-center text-[12.5px] text-[var(--text-muted)]"
                     >
                       {t.history.empty}
@@ -485,9 +542,7 @@ export function HistoryPanel({
                           : "hover:bg-[var(--surface-hover)]"
                       }`}
                     >
-                      <td className="tabular-nums whitespace-nowrap px-4 py-2.5 text-[12px] text-[var(--text-muted)]">
-                        <Timestamp value={item.createdAt} />
-                      </td>
+                      <td className="px-4 py-2.5 text-[12px]">{kindCell(item)}</td>
                       <td className="px-4 py-2.5">
                         <ApprovalActionInline
                           action={item.action}
@@ -496,11 +551,8 @@ export function HistoryPanel({
                         />
                       </td>
                       <td className="whitespace-nowrap px-4 py-2.5">{targetCell(item)}</td>
-                      <td className="px-4 py-2.5 font-mono text-[12px] text-[var(--text-secondary)]">
-                        {actorName(item.actorLoginId)}
-                      </td>
-                      <td className="max-w-[220px] truncate px-4 py-2.5 text-[var(--text-secondary)]">
-                        {item.reason ?? "-"}
+                      <td className="tabular-nums whitespace-nowrap px-4 py-2.5 text-[12px] text-[var(--text-muted)]">
+                        <Timestamp value={item.createdAt} />
                       </td>
                     </tr>
                   ))
@@ -530,19 +582,23 @@ export function HistoryPanel({
               <div className="space-y-4">
                 {inspectorHeader(detail, selected)}
 
-                <div>
-                  <div className="text-[11.5px] font-semibold text-[var(--text-muted)]">
-                    {t.history.timelineTitle}
+                {selectedDecision(detail, selected)}
+
+                {flowShownHere(detail) && (
+                  <div className="border-t border-[var(--border-default)] pt-3">
+                    <div className="text-[11.5px] font-semibold text-[var(--text-muted)]">
+                      {t.history.timelineTitle}
+                    </div>
+                    <div className="mt-2">
+                      <DecisionTimeline
+                        entries={detail.entries}
+                        currentId={selected.id}
+                        targetType={detail.targetType}
+                        lang={lang}
+                      />
+                    </div>
                   </div>
-                  <div className="mt-2">
-                    <DecisionTimeline
-                      entries={detail.entries}
-                      currentId={selected.id}
-                      targetType={detail.targetType}
-                      lang={lang}
-                    />
-                  </div>
-                </div>
+                )}
 
                 {openTarget(detail)}
 

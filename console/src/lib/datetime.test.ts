@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { formatDateTime, formatDateTimeDetail, localDayBoundary } from "./datetime";
+import { formatDateTime, formatDateTimeDetail, localDayBoundary, periodRange } from "./datetime";
 
 beforeEach(() => {
   vi.stubEnv("TZ", "Asia/Seoul");
@@ -27,5 +27,18 @@ describe("console timestamps", () => {
     expect(localDayBoundary("2026-12-01", "start")).toBe("2026-11-30T15:00:00Z");
     expect(localDayBoundary("2026-12-01", "end")).toBe("2026-12-01T14:59:59Z");
     expect(localDayBoundary("", "start")).toBeUndefined();
+  });
+
+  it("turns a history period into local days, counting today, across a month boundary", () => {
+    const now = new Date(2026, 11, 3, 0, 30);
+    expect(periodRange({ kind: "all" }, now)).toEqual({ from: "", to: "" });
+    expect(periodRange({ kind: "today" }, now)).toEqual({ from: "2026-12-03", to: "2026-12-03" });
+    expect(periodRange({ kind: "7d" }, now)).toEqual({ from: "2026-11-27", to: "2026-12-03" });
+    expect(periodRange({ kind: "30d" }, now)).toEqual({ from: "2026-11-04", to: "2026-12-03" });
+    expect(periodRange({ kind: "90d" }, now)).toEqual({ from: "2026-09-05", to: "2026-12-03" });
+    expect(periodRange({ kind: "custom", from: "2026-12-01", to: "" }, now)).toEqual({
+      from: "2026-12-01",
+      to: "",
+    });
   });
 });

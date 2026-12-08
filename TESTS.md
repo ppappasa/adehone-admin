@@ -60,7 +60,7 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Interface or message boundary | Single contract source | Contract validation | Consumer evidence | Provider evidence | Integration evidence | Assessment |
 |---|---|---|---|---|---|---|
 | Linked-edition HTTP API (`/v1/adehone/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `tests/contract/` test client (`cargo test -p adehone-contract-tests`, exit 0, 2026-12-08) | `tests/contract/tests/stage1_user_approval.rs` + `stage2_skill_sharing.rs` + `stage3_skill_governance.rs` + `stage4_artifacts.rs` + `skill_access.rs` + `signup_department.rs` + `contract_suite.rs` (exit 0) | Stage 1–4 full flows covered | in progress |
-| Admin console HTTP API (`/admin/api/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `npm --prefix console run generate:api-types && typecheck && test` (exit 0, 84 passed, 2026-12-08) | `stage1_user_approval.rs` + `stage3_skill_governance.rs` + `skill_access.rs` + `stage6_approval_inbox.rs` + `stage6_retention.rs` + `stage6_skill_approval.rs` + `delegate_approval.rs` + `list_pagination.rs` (exit 0) | Stage 1, Stage 3 skill/link, Stage 6 summary/queue/decision/history, and deputy endpoints covered | covered |
+| Admin console HTTP API (`/admin/api/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `npm --prefix console run generate:api-types && typecheck && test` (exit 0, 96 passed, 2026-12-08) | `stage1_user_approval.rs` + `stage3_skill_governance.rs` + `skill_access.rs` + `stage6_approval_inbox.rs` + `stage6_retention.rs` + `stage6_skill_approval.rs` + `delegate_approval.rs` + `list_pagination.rs` (exit 0) | Stage 1, Stage 3 skill/link, Stage 6 summary/queue/decision/history, and deputy endpoints covered | covered |
 | Orca skill bundle v1 archive contract | `contract/fixtures/skill-package/expected.json` (`contract/generate-fixtures.mjs`) | `node contract/generate-fixtures.mjs` (exit 0, 13 fixtures) | Node.js fixture generator + Rust test client builder | `cargo test -p adehone-skill-package` (exit 0, 33 passed) | `stage2_skill_sharing.rs` live upload-finalize E2E (exit 0) | covered |
 
 ## 4. Required Test Points
@@ -605,20 +605,20 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `cargo test -p adehone-contract-tests --test stage6_approval_inbox`
 - Evidence: Exit 0 — passed (2026-12-03)
 
-### TEST-APR-003 — Target Timeline Exposes Minimal Identity
+### TEST-APR-003 — Target Timeline Carries Each Submission and Minimal Identity
 
 - State: covered
 - Purpose: specialized protection, rule protection
-- Source: `docs/user-approval.md` §9
-- Representative input: Timeline read by an Auditor; SkillAdmin; unknown target and type; permanent deletion of the target
-- Observable expectation: Steps in order; the serialized response carries no signup purpose, contact, or session fields; deleted accounts expose no login ID, name, or department, including where they were the actor
+- Source: `docs/user-approval.md` §9, `docs/adr/0016-signup-submissions-in-decision-history.md`
+- Representative input: Signup, rejection, resubmission with a different purpose and approval, read by an Auditor; SkillAdmin; unknown target and type; permanent deletion of the target
+- Observable expectation: Steps in order; each request step carries its own submission (name, department, purpose, time) and the decision after it carries the same one, so the rejection keeps the first purpose and the approval the second; the serialized response has no contact or session fields; deleted accounts expose no login ID, name, department or submission, including where they were the actor
 - Level: integration, contract
 - Execution group: Provider contract tests
 - Boundary: Real handlers over HTTP, exact serialized key set
 - Test file: `tests/contract/tests/stage6_approval_inbox.rs`
 - Test node: `test_apr_003_target_timeline_minimal_identity_and_deleted_accounts`
 - Command: `cargo test -p adehone-contract-tests --test stage6_approval_inbox`
-- Evidence: Exit 0 — passed (2026-12-03)
+- Evidence: Exit 0 — passed (2026-12-08)
 
 ### TEST-UI-003 — Console Approval Inbox
 
@@ -626,14 +626,14 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: rule protection, specialized protection
 - Source: `docs/design-console.md` §3, §8; `docs/architecture.md` §4.6
 - Representative input: Each admin role; server count of 73 with an empty list page; collapsed rail; count poll returning `401`; hostile reason text; Enter during Korean composition; load more; a poll that finds a new user or skill request while that queue is open, an unchanged count, and a failed list reload (issue #13); the `스킬 사용 차단` filter and an account flow holding a skill access block and allow (issue #14)
-- Observable expectation: Role-limited menu with `처리 이력` last in the `운영` group; badge shows the server count (dot when collapsed); expiry returns to sign-in; auditors get no counts or account links; reasons render as text; the chosen decision is marked in the timeline; an open user or skill queue reloads when the polled count changes, keeping checked rows that are still pending, does not reload while the count is unchanged, and a failed background reload keeps the list without a failure notice; skill access switches are filtered by `action=SKILL_ACCESS_REVOKED` and shown in the timeline after the approval with their reason and danger/ok colors
+- Observable expectation: Role-limited menu with `처리 이력` last in the `운영` group; badge shows the server count (dot when collapsed); expiry returns to sign-in; auditors get no counts or account links but keep the flow on the history screen with the chosen decision marked; system administrators see the chosen decision and the submission it decided (or a note when it predates recording) instead of the flow, and a deleted account's flow; reasons and submissions render as text; an open user or skill queue reloads when the polled count changes, keeping checked rows that are still pending, does not reload while the count is unchanged, and a failed background reload keeps the list without a failure notice; skill access switches are filtered by `action=SKILL_ACCESS_REVOKED` and shown in the timeline after the approval with their reason and danger/ok colors; the ledger columns are kind (user or skill, icon and words), decision, target (`loginId (name)`, `삭제된 사용자`, or the skill name) and time, leaving actor, reason and publisher to the detail; the user list's status filter uses the same button before the search and reloads on a choice; the target and decision filters are toolbar buttons (`대상: 전체`, `처리: 전체`) that open a menu of values with the current one checked, move with arrow keys, close on choice, Escape or a click elsewhere, and show the chosen value
 - Level: unit
 - Execution group: Consumer contract tests
 - Boundary: Vitest jsdom with a fake `fetch`. A manual headless Chrome pass against a locally built binary (1440 px, 1120 px, dark 1280 px) showed no console errors, 44 px rows, and no page overflow (2026-12-03); it is not automated
 - Test file: `console/src/ApprovalInbox.test.tsx`
-- Test node: `Approval inbox navigation`, `Decision history screen`, `Open queues follow the polled count (issue #13)`
+- Test node: `Approval inbox navigation`, `History filter menus`, `User status filter`, `Decision history screen`, `Open queues follow the polled count (issue #13)`
 - Command: `npm --prefix console test`
-- Evidence: Exit 0 — 84 passed across the console suite (2026-12-07); the three issue #13 tests fail on the code before the fix
+- Evidence: Exit 0 — 96 passed across the console suite (2026-12-08); the three issue #13 tests fail on the code before the fix
 
 ### TEST-UI-004 — Console Timestamps in Local Time
 
@@ -641,14 +641,14 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: rule protection
 - Source: `docs/design-console.md` §5
 - Representative input: Server UTC timestamps in `Asia/Seoul`, including a year boundary; missing and non-timestamp values; history date filters
-- Observable expectation: `YYYY-MM-DD HH:mm` in the local zone with seconds and offset on hover; no raw server string on the history screen; date filters send the UTC boundaries of the local day
+- Observable expectation: `YYYY-MM-DD HH:mm` in the local zone with seconds and offset on hover; no raw server string on the history screen; the period filter starts on the last 30 days counted from today, applies presets at once and picked days only on Apply (never a reversed range), and sends the UTC boundaries of the local days
 - Level: unit
 - Execution group: Consumer contract tests
 - Boundary: Vitest with a stubbed `TZ`; other screens share the same formatter but have no dedicated assertion
 - Test file: `console/src/lib/datetime.test.ts`, `console/src/ApprovalInbox.test.tsx`
-- Test node: `console timestamps`, `Decision history screen`
+- Test node: `console timestamps`, `Decision history screen`, `History period filter`
 - Command: `npm --prefix console test`
-- Evidence: Exit 0 — 29 passed across the console suite (2026-12-03)
+- Evidence: Exit 0 — 96 passed across the console suite (2026-12-08)
 
 ### TEST-RET-001 — Retention Settings: Defaults, Upgrade, Validation
 
@@ -671,14 +671,14 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: rule protection, specialized protection
 - Source: `docs/user-approval.md` §9, `docs/adr/0008-retention-and-decision-history-deletion.md`
 - Representative input: Rejected, unprocessed, resubmitted, approved, revoked, and recently rejected accounts; clock one second before and at 90 days; disabled; shortened period
-- Observable expectation: Only expired rejected or pending signups disappear with their history and consents; resubmission restarts the period; nothing while disabled; one system audit entry each without applicant details; the login ID is free again
+- Observable expectation: Only expired rejected or pending signups disappear with their history, consents and recorded submissions; resubmission restarts the period; nothing while disabled; one system audit entry each without applicant details; the login ID is free again
 - Level: integration
 - Execution group: Provider contract tests
 - Boundary: Retention pass invoked directly with a manual clock
 - Test file: `tests/contract/tests/stage6_retention.rs`
 - Test node: `test_ret_002_automatic_cleanup_scope_age_and_audit`
 - Command: `cargo test -p adehone-contract-tests --test stage6_retention`
-- Evidence: Exit 0 — passed (2026-12-03)
+- Evidence: Exit 0 — passed (2026-12-08)
 
 ### TEST-RET-003 — Manual History Deletion Guards and Atomicity
 
@@ -686,14 +686,14 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: rule protection, specialized protection
 - Source: `docs/user-approval.md` §9, `docs/adr/0008-retention-and-decision-history-deletion.md`
 - Representative input: Lapsed reauthentication; UserAdmin, Auditor, anonymous; blank reason; stale version; pending target; own account; unknown target and type; forced audit insert failure; rejected and approved targets
-- Observable expectation: Each guard refuses with the documented code; an audit failure deletes nothing; a rejected signup is removed with its data; an approved user keeps the account and can still sign in
+- Observable expectation: Each guard refuses with the documented code; an audit failure deletes nothing; a rejected signup is removed with its data; an approved user keeps the account and can still sign in, and its recorded submissions go with its history (ADR-0016)
 - Level: integration, contract
 - Execution group: Provider contract tests
 - Boundary: Real handlers, cookie/CSRF extractor, SQLite trigger
 - Test file: `tests/contract/tests/stage6_retention.rs`
 - Test node: `test_ret_003_manual_history_deletion_guards_and_effects`
 - Command: `cargo test -p adehone-contract-tests --test stage6_retention`
-- Evidence: Exit 0 — passed (2026-12-03)
+- Evidence: Exit 0 — passed (2026-12-08)
 
 ### TEST-RET-004 — Shipped Binary Runs Cleanup at Start
 
@@ -716,14 +716,14 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: rule protection, specialized protection
 - Source: `docs/design-console.md` §7, §8
 - Representative input: Switches; typed, composing and unfinished numbers; window switch; empty, zero, oversized and fractional periods; shorter and longer periods, cancel and confirm; terms edited across two fields; quick successive changes; delayed and refused responses; deletion as UserAdmin and SystemAdmin; pending and own targets
-- Observable expectation: There is no save button; a change is applied only once finished; invalid input is not sent and is restored; widening deletion asks for confirmation; terms are sent together; changes are serialized on the returned version and dropped after a refusal, whose notice counts the unsent ones; success is not announced; deletion needs reason and password; no completion copy before the server confirms
+- Observable expectation: There is no save button; a change is applied only once finished; invalid input is not sent and is restored; widening deletion asks for confirmation; terms are sent together; changes are serialized on the returned version and dropped after a refusal, whose notice counts the unsent ones; success is not announced; deletion needs reason and password and states how many history entries go with it; no completion copy before the server confirms
 - Level: unit
 - Execution group: Consumer contract tests
 - Boundary: Vitest jsdom with a fake `fetch`. A manual headless Chrome pass against a debug build changed switches, numbers and terms and confirmed a shorter period with no console errors (2026-12-04)
 - Test file: `console/src/Retention.test.tsx`
 - Test node: `Server policy settings apply without a save button`, `Decision history deletion`
 - Command: `npm --prefix console test`
-- Evidence: Exit 0 — 75 passed across the console suite (2026-12-04)
+- Evidence: Exit 0 — 96 passed across the console suite (2026-12-08)
 
 ### TEST-APR-004 — Unapproved Skill Versions Are Unreachable
 
@@ -881,7 +881,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: rule protection, specialized protection
 - Source: `docs/design-console.md` §6, §8
 - Representative input: Queue with a newer blocked version; hostile release notes and script; delayed and conflicting decisions; inactive publisher; stale request; skill history as SystemAdmin, SkillAdmin and Auditor
-- Observable expectation: Changes compare with the newest active version; content is inert and fetched on demand; no completion copy before confirmation; reason required to reject; roles see only permitted filters, links and deletion
+- Observable expectation: Changes compare with the newest active version; content is inert and fetched on demand; no completion copy before confirmation; reason required to reject; roles see only permitted filters, links and deletion; skill managers see the chosen decision on the history screen and the flow in the skill detail, auditors keep the flow on the history screen
 - Level: unit
 - Execution group: Consumer contract tests
 - Boundary: Vitest jsdom with a fake `fetch`. A manual headless Chrome pass against a debug build opened the queue, history, skill list and settings and approved and rejected one request each with no console errors (2026-12-03)
@@ -1219,6 +1219,51 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test node: `test_mig_005_upgrade_keeps_department_name_as_text`
 - Command: `cargo test -p adehone-storage --test upgrade_signup_department_text`
 - Evidence: Exit 0 — passed (2026-12-08)
+
+### TEST-MIG-006 — Upgrade Keeps the Latest Signup Submission
+
+- State: covered
+- Purpose: regression protection, rule protection
+- Source: `docs/adr/0016-signup-submissions-in-decision-history.md`, migration `0012_signup_applications.sql`
+- Representative input: A database at migration 0011 with a rejected-then-resubmitted-and-approved user, a pending user without a department, a deleted user, and an account with no request step
+- Observable expectation: Only the latest request step of each account still holding its personal data gets a submission with the current name, department and purpose and the step's time; earlier steps, deleted accounts and accounts without a request step get none
+- Level: integration
+- Execution group: Default server tests
+- Boundary: Real migrations on a file SQLite database
+- Test file: `server/crates/storage/tests/upgrade_signup_applications.rs`
+- Test node: `test_mig_006_upgrade_keeps_latest_signup_submission`
+- Command: `cargo test -p adehone-storage --test upgrade_signup_applications`
+- Evidence: Exit 0 — passed (2026-12-08)
+
+### TEST-UI-010 — Console Rail Width Is Adjustable Within Bounds
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/design-console.md` §2
+- Representative input: A 1280 px window; arrow key; drag past the upper and lower bounds; double-click; collapsing the rail; the narrow-desktop auto-collapse
+- Observable expectation: The expanded rail starts at the breakpoint width, moves in 16 px steps, stops at 200 px and at a quarter of the window (at most 360 px), is kept in the browser, returns to the breakpoint width on reset, disables the rail transition only while dragging, and has no handle when collapsed; the inspector split keeps its own behavior
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: Vitest jsdom with a stubbed `PointerEvent` and window width; the visual drag was not checked in a real browser
+- Test file: `console/src/App.test.tsx`, `console/src/components/ResizableSplit.test.tsx`
+- Test node: `toggles desktop rail collapse and respects narrow desktop auto-collapse`, `resizes the expanded rail within its bounds, remembers it, and resets to the breakpoint`, `ResizableSplit`
+- Command: `npm --prefix console test`
+- Evidence: Exit 0 — 96 passed across the console suite (2026-12-08)
+
+### TEST-UI-011 — Decision Flow in the User and Skill Detail Panels
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/user-approval.md` §9, `docs/adr/0016-signup-submissions-in-decision-history.md`
+- Representative input: Opening a user from the history screen; a two-step user flow with a hostile purpose; a skill with two steps; an empty pending list next to a filled history list
+- Observable expectation: In the user detail the flow sits right under the signup purpose and above the admin roles, with the action buttons last; the panel shows only the latest step; `전체 보기 (N건)` shows every step oldest first in a box limited to 320 px that scrolls; the request step shows its submission as text, outlined on the panel's own background; `접기` returns to the latest step; an empty-list notice has no line under it while rows with data keep theirs
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: Vitest jsdom with a fake `fetch`
+- Test file: `console/src/ApprovalInbox.test.tsx`, `console/src/SkillGovernance.test.tsx`, `console/src/SkillReview.test.tsx`
+- Test node: `opens the user detail with the latest step, and expands the whole flow in a bounded box`, `Empty lists`, `shows the skill's latest decision in its detail and expands the whole flow`, `shows the publisher, version and flow, and links skill managers to the skill`
+- Command: `npm --prefix console test`
+- Evidence: Exit 0 — 96 passed across the console suite (2026-12-08)
 
 ### TEST-UI-006 — Console Skill Access Switch
 

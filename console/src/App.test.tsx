@@ -168,9 +168,74 @@ describe("Console security and Stage 1 UX invariants", () => {
 
       // Manual expand overrides narrow desktop auto-collapse
       fireEvent.click(screen.getByRole("button", { name: "사이드바 펼치기" }));
-      expect(shell.style.getPropertyValue("--active-rail-width")).toBe("var(--rail-width)");
+      // The narrow-desktop breakpoint width until the administrator picks one.
+      expect(shell.style.getPropertyValue("--active-rail-width")).toBe("220px");
       expect(screen.getByRole("button", { name: "사이드바 접기" })).toBeTruthy();
     } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("resizes the expanded rail within its bounds, remembers it, and resets to the breakpoint", async () => {
+    window.localStorage.removeItem("console:rail-width");
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      new Response(JSON.stringify({ items: [] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+    const client = new AdminApiClient({ fetchImpl: fetchMock });
+    client.setCsrfToken(mockAdmin.csrfToken);
+    const innerWidth = window.innerWidth;
+    // A 1280px window allows at most a quarter of it, 320px.
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1280 });
+    // jsdom has no PointerEvent, which would drop the pointer position.
+    vi.stubGlobal(
+      "PointerEvent",
+      class extends MouseEvent {
+        pointerId: number;
+        constructor(type: string, init: PointerEventInit = {}) {
+          super(type, init);
+          this.pointerId = init.pointerId ?? 0;
+        }
+      }
+    );
+
+    try {
+      const { container } = render(<App client={client} initialAdmin={mockAdmin} />);
+      const shell = container.querySelector(".console-shell") as HTMLElement;
+      const width = () => shell.style.getPropertyValue("--active-rail-width");
+      const handle = screen.getByRole("separator", { name: "사이드바 너비 조절" });
+      expect(width()).toBe("220px");
+      expect(handle.getAttribute("aria-valuemin")).toBe("200");
+      expect(handle.getAttribute("aria-valuemax")).toBe("360");
+
+      fireEvent.keyDown(handle, { key: "ArrowRight" });
+      expect(width()).toBe("236px");
+      expect(window.localStorage.getItem("console:rail-width")).toBe("236");
+
+      // Dragging past either bound stops at it.
+      fireEvent.pointerDown(handle, { button: 0, clientX: 236, pointerId: 1 });
+      fireEvent.pointerMove(handle, { clientX: 900, pointerId: 1 });
+      expect(width()).toBe("320px");
+      expect(shell.className).toContain("console-shell-resizing");
+      fireEvent.pointerUp(handle, { clientX: 900, pointerId: 1 });
+      expect(shell.className).not.toContain("console-shell-resizing");
+      fireEvent.pointerDown(handle, { button: 0, clientX: 320, pointerId: 1 });
+      fireEvent.pointerUp(handle, { clientX: 0, pointerId: 1 });
+      expect(width()).toBe("200px");
+      expect(window.localStorage.getItem("console:rail-width")).toBe("200");
+
+      fireEvent.doubleClick(handle);
+      expect(width()).toBe("220px");
+      expect(window.localStorage.getItem("console:rail-width")).toBeNull();
+
+      // A collapsed rail has no handle.
+      fireEvent.click(screen.getByRole("button", { name: "사이드바 접기" }));
+      expect(screen.queryByRole("separator", { name: "사이드바 너비 조절" })).toBeNull();
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: innerWidth });
+      window.localStorage.removeItem("console:rail-width");
       vi.unstubAllGlobals();
     }
   });

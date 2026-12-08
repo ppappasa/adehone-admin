@@ -49,10 +49,14 @@ import {
 import { isImeComposing } from "./lib/ime";
 import { ActionConfirmModal } from "./components/ActionConfirmModal";
 import { BusyButton } from "./components/BusyButton";
+import { DecisionFlow } from "./components/DecisionFlow";
+import { FilterMenu } from "./components/FilterMenu";
 import { DelegateSettings } from "./components/DelegateSettings";
 import { FailureBanner } from "./components/FailureBanner";
 import { HistoryPanel } from "./components/HistoryPanel";
 import { ResizableSplit } from "./components/ResizableSplit";
+import { ResizeHandle } from "./components/ResizeHandle";
+import { useResizableWidth } from "./components/useResizableWidth";
 import { PolicySettings } from "./components/PolicySettings";
 import { ShareLinksPanel } from "./components/ShareLinksPanel";
 import { SkillReviewPanel } from "./components/SkillReviewPanel";
@@ -75,6 +79,14 @@ type NavTab =
   | "settings"
   | "audit";
 type NavGroupKey = "inbox" | "content" | "operations";
+
+/** The user list's status filter, `""` for every status. */
+const USER_STATUS_FILTERS = ["", "ACTIVE", "PENDING", "REJECTED", "REVOKED"] as const;
+
+const RAIL_MIN_WIDTH = 200;
+const RAIL_MAX_WIDTH = 360;
+const railLayoutMax = () =>
+  typeof window === "undefined" ? undefined : window.innerWidth * 0.25;
 
 const USER_ROLES: ApiAdminRole[] = ["SYSTEM_ADMIN", "USER_ADMIN"];
 const SKILL_ROLES: ApiAdminRole[] = ["SYSTEM_ADMIN", "SKILL_ADMIN"];
@@ -152,6 +164,17 @@ function Console({
   });
   const [manualRailCollapsed, setManualRailCollapsed] = useState<boolean | null>(null);
   const railCollapsed = manualRailCollapsed ?? isNarrowDesktop;
+  const rail = useResizableWidth({
+    storageKey: "console:rail-width",
+    // The breakpoint widths of `--rail-width`, until the administrator picks one.
+    defaultWidth: typeof window !== "undefined" && window.innerWidth >= 1440 ? 232 : 220,
+    minWidth: RAIL_MIN_WIDTH,
+    maxWidth: RAIL_MAX_WIDTH,
+    // Leaves the ledger and its inspector room on narrower desktops.
+    layoutMax: railLayoutMax,
+    growsToward: "right",
+    persistReset: false,
+  });
 
   const [admin, setAdmin] = useState<AdminMeResponse | null>(initialAdmin ?? null);
   const [checkingSession, setCheckingSession] = useState(initialAdmin === undefined);
@@ -700,12 +723,25 @@ function Console({
   const revokedUserCount = users.filter((u) => u.status === "REVOKED").length;
 
   const shellStyle = {
-    "--active-rail-width": railCollapsed ? "var(--rail-collapsed-width)" : "var(--rail-width)",
+    "--active-rail-width": railCollapsed ? "var(--rail-collapsed-width)" : `${rail.width}px`,
   } as CSSProperties;
 
   return (
-    <div className="console-shell" style={shellStyle}>
-      <aside className="flex h-full min-h-0 flex-col overflow-hidden border-r border-[var(--border-default)] bg-[var(--surface-rail)]">
+    <div
+      className={`console-shell ${rail.isDragging ? "console-shell-resizing" : ""}`}
+      style={shellStyle}
+    >
+      <aside className="relative flex h-full min-h-0 flex-col overflow-hidden border-r border-[var(--border-default)] bg-[var(--surface-rail)]">
+        {!railCollapsed && (
+          <ResizeHandle
+            separatorProps={rail.separatorProps}
+            isDragging={rail.isDragging}
+            ariaLabel={t.common.sidebarResize}
+            title={t.common.dragToResizeTitle}
+            placement="right-0"
+            lineAt="end"
+          />
+        )}
         <div
           className={`flex shrink-0 items-center border-b border-[var(--border-default)] px-3 py-3 ${
             railCollapsed ? "flex-col gap-2" : "justify-between"
@@ -1021,7 +1057,7 @@ function Console({
                       </thead>
                       <tbody>
                         {pendingUsers.length === 0 ? (
-                          <tr className="border-b border-[var(--border-soft)]">
+                          <tr>
                             <td
                               colSpan={5}
                               className="px-4 py-10 text-center text-[12.5px] text-[var(--text-muted)]"
@@ -1287,6 +1323,17 @@ function Console({
               </div>
 
               <div className="flex items-center gap-2 border-b border-[var(--border-default)] px-6 py-3">
+                <FilterMenu
+                  label={t.users.statusFilterLabel}
+                  menuLabel={t.users.statusFilterAria}
+                  value={statusFilter}
+                  options={USER_STATUS_FILTERS.map((status) => ({
+                    value: status,
+                    label: status ? userStatusLabel(status, false, language) : t.users.statusAll,
+                    content: status ? <UserStatusInline status={status} lang={language} /> : undefined,
+                  }))}
+                  onChange={setStatusFilter}
+                />
                 <div className="relative w-full max-w-[340px]">
                   <Search
                     className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[var(--text-muted)]"
@@ -1303,18 +1350,6 @@ function Console({
                     className="w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] py-1.5 pl-8 pr-3 text-[12.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
                   />
                 </div>
-                <select
-                  aria-label={t.users.statusFilterAria}
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                  className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3 py-1.5 text-[12.5px] text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
-                >
-                  <option value="">{t.users.allStatuses}</option>
-                  <option value="ACTIVE">{userStatusLabel("ACTIVE", false, language)}</option>
-                  <option value="PENDING">{userStatusLabel("PENDING", false, language)}</option>
-                  <option value="REJECTED">{userStatusLabel("REJECTED", false, language)}</option>
-                  <option value="REVOKED">{userStatusLabel("REVOKED", false, language)}</option>
-                </select>
                 <button
                   type="button"
                   onClick={() => void loadUsers()}
@@ -1342,7 +1377,7 @@ function Console({
                       </thead>
                       <tbody>
                         {users.length === 0 ? (
-                          <tr className="border-b border-[var(--border-soft)]">
+                          <tr>
                             <td
                               colSpan={5}
                               className="px-4 py-10 text-center text-[12.5px] text-[var(--text-muted)]"
@@ -1463,6 +1498,46 @@ function Console({
                           </p>
                         </div>
 
+                        <DecisionFlow
+                          api={api}
+                          targetType="user"
+                          targetId={selectedUser.id}
+                          reloadKey={selectedUser.version}
+                          lang={language}
+                          onError={setFailure}
+                        />
+
+                        <div className="border-t border-[var(--border-default)] pt-3">
+                          <h3 className="text-[11.5px] font-semibold text-[var(--text-muted)]">
+                            {t.users.adminRolesHeading}
+                          </h3>
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {ALL_ROLES.map((role) => {
+                              const checked = selectedUser.roles.includes(role);
+                              return (
+                                <button
+                                  key={role}
+                                  type="button"
+                                  onClick={() => {
+                                    const nextRoles = checked
+                                      ? selectedUser.roles.filter((r) => r !== role)
+                                      : [...selectedUser.roles, role];
+                                    setModalError(null);
+                                    setModalAction({ kind: "roles", user: selectedUser, nextRoles });
+                                  }}
+                                  className={
+                                    checked
+                                      ? "rounded-[var(--radius-sm)] border border-[var(--accent-primary)] bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--accent-ink)]"
+                                      : "rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-2 py-0.5 text-[11px] text-[var(--text-muted)] hover:bg-[var(--surface-hover)]"
+                                  }
+                                >
+                                  {roleLabel(role, language)}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
                         <div className="space-y-2 border-t border-[var(--border-default)] pt-3">
                           {selectedUser.status === "REVOKED" && (
                             <BusyButton
@@ -1568,36 +1643,6 @@ function Console({
                           </div>
                         </div>
 
-                        <div className="border-t border-[var(--border-default)] pt-3">
-                          <h3 className="text-[11.5px] font-semibold text-[var(--text-muted)]">
-                            {t.users.adminRolesHeading}
-                          </h3>
-                          <div className="mt-2 flex flex-wrap gap-1.5">
-                            {ALL_ROLES.map((role) => {
-                              const checked = selectedUser.roles.includes(role);
-                              return (
-                                <button
-                                  key={role}
-                                  type="button"
-                                  onClick={() => {
-                                    const nextRoles = checked
-                                      ? selectedUser.roles.filter((r) => r !== role)
-                                      : [...selectedUser.roles, role];
-                                    setModalError(null);
-                                    setModalAction({ kind: "roles", user: selectedUser, nextRoles });
-                                  }}
-                                  className={
-                                    checked
-                                      ? "rounded-[var(--radius-sm)] border border-[var(--accent-primary)] bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--accent-ink)]"
-                                      : "rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-2 py-0.5 text-[11px] text-[var(--text-muted)] hover:bg-[var(--surface-hover)]"
-                                  }
-                                >
-                                  {roleLabel(role, language)}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
                       </div>
                     )}
                   </aside>
@@ -1754,7 +1799,7 @@ function Console({
                       </thead>
                       <tbody>
                         {auditLogs.length === 0 ? (
-                          <tr className="border-b border-[var(--border-soft)]">
+                          <tr>
                             <td
                               colSpan={5}
                               className="px-4 py-10 text-center text-[12.5px] text-[var(--text-muted)]"

@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { AdminApiClient, type AdminMeResponse, type ApiAdminRole } from "./lib/api-client";
+import { localDayBoundary, periodRange } from "./lib/datetime";
 
 beforeEach(() => {
   vi.stubEnv("TZ", "Asia/Seoul");
@@ -52,6 +53,17 @@ const DELETED = {
   createdAt: "2026-12-01T09:00:00Z",
 };
 
+const HOSTILE_PURPOSE = `<b>bold</b> 사내 프로젝트 개발에 사용합니다`;
+
+/** What Alice sent with her signup (ADR-0016). */
+const ALICE_APPLICATION = {
+  requestId: "ush_1",
+  name: "Alice Kim",
+  department: "Engineering",
+  purpose: HOSTILE_PURPOSE,
+  submittedAt: "2026-12-01T08:00:00Z",
+};
+
 const ALICE_FLOW = {
   targetType: "user",
   targetId: "usr_alice",
@@ -60,14 +72,53 @@ const ALICE_FLOW = {
   version: 4,
   user: { loginId: "alice.kim", department: "Engineering", status: "REJECTED" },
   entries: [
-    { id: "ush_1", action: "REQUESTED", actorLoginId: "alice.kim", createdAt: "2026-12-01T08:00:00Z" },
+    {
+      id: "ush_1",
+      action: "REQUESTED",
+      actorLoginId: "alice.kim",
+      createdAt: "2026-12-01T08:00:00Z",
+      application: ALICE_APPLICATION,
+    },
     {
       id: "ush_2",
       action: "REJECTED",
       actorLoginId: "console.admin",
       reason: HOSTILE_REASON,
       createdAt: "2026-12-02T09:00:00Z",
+      application: ALICE_APPLICATION,
     },
+  ],
+};
+
+const ALICE_DETAIL = {
+  id: "usr_alice",
+  loginId: "alice.kim",
+  name: "Alice Kim",
+  department: "Engineering",
+  purpose: HOSTILE_PURPOSE,
+  status: "REJECTED",
+  locked: false,
+  version: 4,
+  roles: [],
+  activeSessions: [],
+  skillAccess: true,
+  createdAt: "2026-12-01T08:00:00Z",
+  statusHistory: [],
+  failedCount: 0,
+  mustChangePassword: false,
+};
+
+/** A deleted account keeps its steps but neither its identity nor its submissions. */
+const GONE_FLOW = {
+  targetType: "user",
+  targetId: "usr_gone",
+  targetDeleted: true,
+  version: 9,
+  user: { status: "DELETED" },
+  entries: [
+    { id: "ush_7", action: "REQUESTED", createdAt: "2026-11-01T08:00:00Z" },
+    { id: "ush_8", action: "APPROVED", actorLoginId: "console.admin", createdAt: "2026-11-02T08:00:00Z" },
+    { id: "ush_9", action: "DELETED", actorLoginId: "console.admin", createdAt: "2026-12-01T09:00:00Z" },
   ],
 };
 
@@ -98,6 +149,20 @@ const BOB_FLOW = {
   ],
 };
 
+/** Bob's approval predates submission records, so it carries none. */
+const BOB_APPROVED = {
+  id: "ush_4",
+  targetType: "user",
+  targetId: "usr_bob",
+  targetDeleted: false,
+  targetLoginId: "bob.lee",
+  targetName: "Bob Lee",
+  action: "APPROVED",
+  actorId: "usr_admin",
+  actorLoginId: "console.admin",
+  createdAt: "2026-12-01T09:00:00Z",
+};
+
 const BOB_REVOKED = {
   id: "usk_1",
   targetType: "user",
@@ -124,10 +189,15 @@ function fakeApi(options: { pending?: number; summaryStatus?: () => number } = {
       return json({ pendingUsers: options.pending ?? 0 });
     }
     if (url.includes("/approvals/history/user/usr_bob")) return json(BOB_FLOW);
+    if (url.includes("/approvals/history/user/usr_gone")) return json(GONE_FLOW);
     if (url.includes("/approvals/history/user/")) return json(ALICE_FLOW);
     if (url.includes("/approvals/history") && url.includes("action=SKILL_ACCESS_REVOKED")) {
       return json({ items: [BOB_REVOKED] });
     }
+    if (url.includes("/approvals/history") && url.includes("action=APPROVED")) {
+      return json({ items: [BOB_APPROVED] });
+    }
+    if (url === "/admin/api/users/usr_alice") return json(ALICE_DETAIL);
     if (url.includes("/approvals/history")) {
       if (url.includes("cursor=")) return json({ items: [DELETED] });
       return json({ items: [REJECTED], nextCursor: "next-page" });
@@ -135,6 +205,13 @@ function fakeApi(options: { pending?: number; summaryStatus?: () => number } = {
     return json({ items: [] });
   });
   return { calls, client: new AdminApiClient({ fetchImpl }) };
+}
+
+/** Opens a history filter (`처리`, `대상`) and picks one value from its menu. */
+function pickFilter(filter: string, value: string) {
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${filter}:`) }));
+  const menu = screen.getByRole("menu");
+  fireEvent.click(within(menu).getByRole("menuitemradio", { name: value }));
 }
 
 function menuLabels() {
@@ -194,7 +271,21 @@ describe("Approval inbox navigation", () => {
     expect(menuLabels()).toEqual(["감사 로그", "처리 이력"]);
     fireEvent.click(screen.getByRole("button", { name: "처리 이력" }));
     fireEvent.click(await screen.findByText("alice.kim"));
+    // Without access to the user screen, the flow stays here.
     expect(await screen.findByText("처리 흐름")).toBeTruthy();
+    const steps = within(screen.getByRole("list")).getAllByRole("listitem");
+    expect(steps.map((s) => s.getAttribute("aria-current"))).toEqual([null, "true"]);
+    expect(steps[0]?.textContent).toContain("가입 신청");
+    // The chosen step is labelled in words on a neutral background, not in a status-like color.
+    expect(within(steps[1]!).getByText("선택")).toBeTruthy();
+    expect(within(steps[0]!).queryByText("선택")).toBeNull();
+    expect(steps[1]?.innerHTML).not.toContain("--accent-soft");
+    // Each step's dot takes the decision's status color.
+    const dots = screen.getAllByTestId("timeline-dot").map((d) => d.className);
+    expect(dots[0]).toContain("bg-[var(--status-warn)]");
+    expect(dots[1]).toContain("bg-[var(--status-danger)]");
+    // Auditors read the submission too (ADR-0016), as inert text.
+    expect(within(steps[0]!).getByText(HOSTILE_PURPOSE)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "사용자 상세로 이동" })).toBeNull();
     expect(calls.some((u) => u.includes("/approvals/summary"))).toBe(false);
   });
@@ -207,51 +298,306 @@ describe("Approval inbox navigation", () => {
   });
 });
 
-describe("Decision history screen", () => {
-  async function openHistory() {
+describe("History filter menus", () => {
+  it("start at all, open a menu of values on click, and close on Escape or a click elsewhere", async () => {
+    const { client } = fakeApi();
+    render(<App client={client} initialAdmin={adminWith("SYSTEM_ADMIN")} />);
+    fireEvent.click(screen.getByRole("button", { name: "처리 이력" }));
+    await screen.findByText("alice.kim");
+
+    const target = screen.getByRole("button", { name: /^대상:/ });
+    const action = screen.getByRole("button", { name: /^처리:/ });
+    expect(target.textContent).toBe("대상:전체");
+    expect(action.textContent).toBe("처리:전체");
+    expect(screen.queryByRole("menu")).toBeNull();
+
+    fireEvent.click(action);
+    expect(action.getAttribute("aria-expanded")).toBe("true");
+    const menu = screen.getByRole("menu", { name: "처리 종류 필터" });
+    const items = within(menu).getAllByRole("menuitemradio");
+    expect(items[0]?.textContent).toBe("전체");
+    expect(items[0]?.getAttribute("aria-checked")).toBe("true");
+    expect(document.activeElement).toBe(items[0]);
+    // Each decision reads with its status icon, as in the ledger.
+    expect(items[1]?.querySelector("svg")).toBeTruthy();
+    fireEvent.keyDown(menu, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(items[1]);
+    fireEvent.keyDown(menu, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(action);
+
+    fireEvent.click(target);
+    expect(
+      within(screen.getByRole("menu", { name: "대상 필터" }))
+        .getAllByRole("menuitemradio")
+        .map((i) => i.textContent)
+    ).toEqual(["전체", "사용자", "스킬"]);
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+});
+
+describe("History period filter", () => {
+  const listCalls = (calls: string[]) =>
+    calls
+      .filter((u) => u.startsWith("/admin/api/approvals/history?") || u === "/admin/api/approvals/history")
+      .map((u) => new URL(u, "http://console").searchParams);
+
+  async function open() {
     const api = fakeApi();
-    const view = render(<App client={api.client} initialAdmin={adminWith("SYSTEM_ADMIN")} />);
+    render(<App client={api.client} initialAdmin={adminWith("SYSTEM_ADMIN")} />);
+    fireEvent.click(screen.getByRole("button", { name: "처리 이력" }));
+    await screen.findByText("alice.kim");
+    const button = () => screen.getByRole("button", { name: /^기간:/ });
+    return { ...api, button };
+  }
+
+  it("starts on the last 30 days and applies a preset at once", async () => {
+    const { calls, button } = await open();
+    expect(button().textContent).toBe("기간:최근 30일");
+    const { from, to } = periodRange({ kind: "30d" });
+    const first = listCalls(calls)[0]!;
+    expect(first.get("from")).toBe(localDayBoundary(from, "start"));
+    expect(first.get("to")).toBe(localDayBoundary(to, "end"));
+
+    fireEvent.click(button());
+    const popup = screen.getByRole("dialog", { name: "기간 필터" });
+    const presets = within(within(popup).getByRole("group", { name: "빠른 기간 선택" })).getAllByRole(
+      "button"
+    );
+    expect(presets.map((p) => p.textContent)).toEqual([
+      "전체",
+      "오늘",
+      "최근 7일",
+      "최근 30일",
+      "최근 90일",
+    ]);
+    expect(presets[3]?.getAttribute("aria-pressed")).toBe("true");
+    expect(document.activeElement).toBe(presets[3]);
+
+    fireEvent.click(presets[0]!);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(button().textContent).toBe("기간:전체");
+    await waitFor(() => {
+      const last = listCalls(calls).at(-1)!;
+      expect(last.has("from") || last.has("to")).toBe(false);
+    });
+  });
+
+  it("applies picked local days only on Apply, refuses a reversed range, and closes on Escape", async () => {
+    const { calls, button } = await open();
+    fireEvent.click(button());
+    let popup = screen.getByRole("dialog", { name: "기간 필터" });
+    // The picked days start from the current period.
+    const from = within(popup).getByLabelText("시작일") as HTMLInputElement;
+    const to = within(popup).getByLabelText("종료일") as HTMLInputElement;
+    expect(from.value).toBe(periodRange({ kind: "30d" }).from);
+
+    const before = calls.length;
+    fireEvent.change(from, { target: { value: "2026-12-02" } });
+    fireEvent.change(to, { target: { value: "2026-12-01" } });
+    expect(calls.length).toBe(before);
+    const apply = within(popup).getByRole("button", { name: "적용" }) as HTMLButtonElement;
+    expect(apply.disabled).toBe(true);
+    expect(within(popup).getByText("시작일이 종료일보다 늦습니다. 날짜를 다시 고르세요.")).toBeTruthy();
+
+    fireEvent.change(from, { target: { value: "2026-12-01" } });
+    expect(apply.disabled).toBe(false);
+    fireEvent.click(apply);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(button().textContent).toBe("기간:2026-12-01 ~ 2026-12-01");
+    // The chosen day is the administrator's local day, sent to the server in UTC.
+    await waitFor(() => {
+      const last = listCalls(calls).at(-1)!;
+      expect(last.get("from")).toBe(localDayBoundary("2026-12-01", "start"));
+      expect(last.get("to")).toBe(localDayBoundary("2026-12-01", "end"));
+    });
+
+    // Clearing empties the days and leaves nothing to apply; Escape keeps the period.
+    fireEvent.click(button());
+    popup = screen.getByRole("dialog", { name: "기간 필터" });
+    fireEvent.click(within(popup).getByRole("button", { name: "초기화" }));
+    expect((within(popup).getByLabelText("시작일") as HTMLInputElement).value).toBe("");
+    expect((within(popup).getByRole("button", { name: "적용" }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+    fireEvent.keyDown(popup, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(button());
+    expect(button().textContent).toBe("기간:2026-12-01 ~ 2026-12-01");
+  });
+});
+
+describe("User status filter", () => {
+  it("uses the history filter button, sits before the search, and reloads on a choice", async () => {
+    const { client, calls } = fakeApi();
+    render(<App client={client} initialAdmin={adminWith("SYSTEM_ADMIN")} />);
+    fireEvent.click(screen.getByRole("button", { name: "사용자" }));
+
+    const filter = await screen.findByRole("button", { name: /^상태:/ });
+    expect(filter.textContent).toBe("상태:전체");
+    expect(filter.getAttribute("aria-haspopup")).toBe("menu");
+    const search = screen.getByPlaceholderText(/검색/);
+    expect(
+      Boolean(filter.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING)
+    ).toBe(true);
+    expect(screen.queryByRole("combobox", { name: "상태 필터" })).toBeNull();
+
+    fireEvent.click(filter);
+    const menu = screen.getByRole("menu", { name: "상태 필터" });
+    const items = within(menu).getAllByRole("menuitemradio");
+    expect(items.map((i) => i.textContent)).toEqual(["전체", "사용 승인", "승인 대기", "반려됨", "승인 철회"]);
+    // Each status reads with its icon, as in the list.
+    expect(items[4]?.querySelector("svg")).toBeTruthy();
+    fireEvent.click(items[4]!);
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(filter.textContent).toBe("상태:승인 철회");
+    await waitFor(() =>
+      expect(calls.some((u) => u.startsWith("/admin/api/users?") && u.includes("status=REVOKED"))).toBe(
+        true
+      )
+    );
+  });
+});
+
+describe("Empty lists", () => {
+  it("draw no line under the empty notice, while rows with data keep theirs", async () => {
+    const { client } = fakeApi();
+    render(<App client={client} initialAdmin={adminWith("SYSTEM_ADMIN")} />);
+    const notice = await screen.findByText("승인 대기 중인 신청이 없습니다.");
+    expect(notice.closest("tr")?.className ?? "").not.toContain("border-b");
+
+    fireEvent.click(screen.getByRole("button", { name: "처리 이력" }));
+    const row = (await screen.findByText("alice.kim")).closest("tr");
+    expect(row?.className).toContain("border-b");
+  });
+});
+
+describe("Decision history screen", () => {
+  async function openHistory(role: ApiAdminRole = "SYSTEM_ADMIN") {
+    const api = fakeApi();
+    const view = render(<App client={api.client} initialAdmin={adminWith(role)} />);
     fireEvent.click(screen.getByRole("button", { name: "처리 이력" }));
     await screen.findByText("alice.kim");
     return { ...api, ...view };
   }
 
-  it("shows the target's flow with the chosen decision marked and reasons as plain text", async () => {
+  it("lists the kind, decision, target and time, telling users from skills", async () => {
+    await openHistory();
+    const table = screen.getByRole("table");
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((h) => h.textContent)
+    ).toEqual(["종류", "처리", "대상", "처리 시각"]);
+    const row = screen.getByText("alice.kim").closest("tr")!;
+    expect(Array.from(row.cells).map((c) => c.textContent)).toEqual([
+      "사용자",
+      "반려",
+      "alice.kim (Alice Kim)",
+      "2026-12-02 18:00",
+    ]);
+    // The kind reads with its menu icon, and the words carry it too.
+    expect(row.cells[0]?.querySelector("svg")).toBeTruthy();
+    // Who decided and why are in the detail, not the list.
+    expect(within(table).queryByText(HOSTILE_REASON)).toBeNull();
+
+    fireEvent.click(await screen.findByRole("button", { name: "더 보기" }));
+    const gone = (await screen.findByText("삭제된 사용자", { selector: "td span" })).closest("tr")!;
+    expect(gone.cells[2]?.textContent).toBe("삭제된 사용자");
+  });
+
+  it("shows the chosen decision and the submission it decided, as plain text, without the flow", async () => {
     const { container } = await openHistory();
     fireEvent.click(screen.getByText("alice.kim"));
 
     expect(await screen.findByRole("heading", { name: "Alice Kim" })).toBeTruthy();
-    // Ledger and timeline show local time to the minute, never the raw server string.
+    const decision = screen.getByRole("region", { name: "선택한 처리" });
+    expect(within(decision).getByText("반려")).toBeTruthy();
+    expect(within(decision).getByText(HOSTILE_REASON)).toBeTruthy();
+    expect(within(decision).getByText("가입 신청 내용")).toBeTruthy();
+    const submitted = within(decision).getByTestId("signup-application");
+    expect(within(submitted).getByText(HOSTILE_PURPOSE)).toBeTruthy();
+    // Ledger and detail show local time to the minute, never the raw server string.
     expect(screen.getAllByText("2026-12-02 18:00")).toHaveLength(2);
-    expect(screen.getByText("2026-12-01 17:00")).toBeTruthy();
+    expect(within(submitted).getByText("2026-12-01 17:00")).toBeTruthy();
     expect(container.textContent).not.toMatch(/\d{2}T\d{2}:\d{2}/);
     expect(screen.getAllByTitle("2026-12-02 18:00:00 (UTC+09:00)")).toHaveLength(2);
-    const steps = within(screen.getByRole("list")).getAllByRole("listitem");
-    expect(steps.map((s) => s.getAttribute("aria-current"))).toEqual([null, "true"]);
-    expect(steps[0]?.textContent).toContain("가입 신청");
-    expect(steps[1]?.textContent).toContain(HOSTILE_REASON);
-    // The chosen step is labelled in words on a neutral background, not in a status-like color.
-    expect(within(steps[1]!).getByText("선택")).toBeTruthy();
-    expect(within(steps[0]!).queryByText("선택")).toBeNull();
-    expect(steps[1]?.innerHTML).not.toContain("--accent-soft");
-    // Each step's dot takes the decision's status color.
-    const dots = screen.getAllByTestId("timeline-dot").map((d) => d.className);
-    expect(dots[0]).toContain("bg-[var(--status-warn)]");
-    expect(dots[1]).toContain("bg-[var(--status-danger)]");
-    expect(container.querySelector("img")).toBeNull();
+    // The flow moved to the user detail panel.
+    expect(screen.queryByText("처리 흐름")).toBeNull();
+    expect(container.querySelector("img, b")).toBeNull();
+  });
 
-    fireEvent.click(screen.getByRole("button", { name: "사용자 상세로 이동" }));
+  it("says when a decision's submission predates its recording", async () => {
+    await openHistory();
+    pickFilter("처리", "승인");
+    fireEvent.click(await screen.findByText("bob.lee"));
+    expect(
+      await screen.findByText("기록 기능을 도입하기 전의 신청이라 신청 내용이 남아 있지 않습니다.")
+    ).toBeTruthy();
+  });
+
+  it("keeps a deleted account's flow here, since it has no user detail", async () => {
+    await openHistory();
+    fireEvent.click(await screen.findByRole("button", { name: "더 보기" }));
+    fireEvent.click(await screen.findByText("삭제된 사용자", { selector: "td span" }));
+    expect(await screen.findByText("처리 흐름")).toBeTruthy();
+    const steps = within(screen.getByRole("list")).getAllByRole("listitem");
+    expect(steps).toHaveLength(3);
+    expect(steps[2]?.getAttribute("aria-current")).toBe("true");
+    expect(screen.queryByRole("button", { name: "사용자 상세로 이동" })).toBeNull();
+  });
+
+  it("opens the user detail with the latest step, and expands the whole flow in a bounded box", async () => {
+    const { container } = await openHistory();
+    fireEvent.click(screen.getByText("alice.kim"));
+    fireEvent.click(await screen.findByRole("button", { name: "사용자 상세로 이동" }));
     expect(screen.getByRole("heading", { name: "사용자 관리" })).toBeTruthy();
+
+    const flow = await screen.findByRole("region", { name: "처리 흐름" });
+    await waitFor(() => expect(within(flow).getAllByRole("listitem")).toHaveLength(1));
+    // The flow sits right under the signup purpose, and the admin roles right under the flow.
+    const follows = (a: Element, b: Element) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const purpose = screen.getByText("가입 목적");
+    const roles = screen.getByText("관리자 역할");
+    expect(follows(purpose, flow) && follows(flow, roles)).toBe(true);
+    expect(follows(roles, screen.getByRole("button", { name: "삭제" }))).toBe(true);
+    expect(within(flow).getByRole("listitem").textContent).toContain("반려");
+    expect(within(flow).getByRole("listitem").textContent).toContain(HOSTILE_REASON);
+
+    const toggle = within(flow).getByRole("button", { name: "전체 보기 (2건)" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    const steps = within(flow).getAllByRole("listitem");
+    expect(steps).toHaveLength(2);
+    expect(steps[0]?.textContent).toContain("가입 신청");
+    // The request step carries what was submitted with it, outlined on the panel's background.
+    expect(within(steps[0]!).getByText(HOSTILE_PURPOSE)).toBeTruthy();
+    const submitted = within(steps[0]!).getByTestId("signup-application").className;
+    expect(submitted).toContain("bg-[var(--surface-subtle)]");
+    expect(submitted).toContain("border-[var(--border-soft)]");
+    expect(submitted).not.toContain("--surface-sheet");
+    // Every submitted value reads in the same color.
+    const values = Array.from(within(steps[0]!).getByTestId("signup-application").querySelectorAll("dd"));
+    expect(values.map((dd) => dd.className.includes("text-[var(--text-primary)]"))).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    expect(within(flow).getByTestId("decision-flow-scroll").className).toContain("max-h-[320px]");
+    expect(within(flow).getByTestId("decision-flow-scroll").className).toContain("overflow-y-auto");
+
+    fireEvent.click(within(flow).getByRole("button", { name: "접기" }));
+    expect(within(flow).getAllByRole("listitem")).toHaveLength(1);
+    expect(container.querySelector("img, b")).toBeNull();
   });
 
   it("shows skill access switches in the ledger and in the account's timeline", async () => {
-    const { calls, container } = await openHistory();
+    // Auditors see the timeline on this screen.
+    const { calls, container } = await openHistory("AUDITOR");
 
-    fireEvent.click(
-      within(screen.getByRole("group", { name: "처리 종류 필터" })).getByRole("button", {
-        name: "스킬 사용 차단",
-      })
-    );
+    pickFilter("처리", "스킬 사용 차단");
     await waitFor(() =>
       expect(calls.some((u) => u.includes("action=SKILL_ACCESS_REVOKED"))).toBe(true)
     );
@@ -273,8 +619,11 @@ describe("Decision history screen", () => {
   it("filters by decision, ignores Enter during Korean composition, and pages", async () => {
     const { calls } = await openHistory();
 
-    fireEvent.click(screen.getByRole("button", { name: "반려" }));
+    pickFilter("처리", "반려");
     await waitFor(() => expect(calls.some((u) => u.includes("action=REJECTED"))).toBe(true));
+    // The menu closes on choice, and the button shows the chosen value.
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(screen.getByRole("button", { name: /^처리:/ }).textContent).toBe("처리:반려");
 
     const search = screen.getByLabelText("대상 아이디 또는 이름 검색");
     fireEvent.change(search, { target: { value: "김" } });
@@ -283,15 +632,6 @@ describe("Decision history screen", () => {
     fireEvent.keyDown(search, { key: "Enter" });
     await waitFor(() => expect(calls.some((u) => u.includes("q=%EA%B9%80"))).toBe(true));
 
-    fireEvent.change(screen.getByLabelText("시작일"), { target: { value: "2026-12-01" } });
-    // The chosen day is the administrator's local day, sent to the server in UTC.
-    await waitFor(() =>
-      expect(calls.some((u) => u.includes("from=2026-11-30T15%3A00%3A00Z"))).toBe(true)
-    );
-    fireEvent.change(screen.getByLabelText("종료일"), { target: { value: "2026-12-01" } });
-    await waitFor(() =>
-      expect(calls.some((u) => u.includes("to=2026-12-01T14%3A59%3A59Z"))).toBe(true)
-    );
 
     fireEvent.click(await screen.findByRole("button", { name: "더 보기" }));
     expect(await screen.findByText("삭제된 사용자")).toBeTruthy();
