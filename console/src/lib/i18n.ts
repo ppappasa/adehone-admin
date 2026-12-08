@@ -445,6 +445,14 @@ export interface ConsoleMessages {
     reauthLabel: string;
     reauthPlaceholder: string;
   };
+  terms: {
+    label: string;
+    view: string;
+    viewAria: (version: string) => string;
+    heading: (version: string) => string;
+    closeAria: string;
+    notKept: string;
+  };
   pending: {
     periodLabel: string;
     periodAria: string;
@@ -454,15 +462,10 @@ export interface ConsoleMessages {
     subtitle: string;
     bulkApprove: (count: number) => string;
     inspectorResizeLabel: string;
-    telemetryPending: string;
-    telemetrySelected: string;
-    telemetryPolicy: string;
-    telemetryPolicyVal: string;
-    telemetryAudit: string;
-    telemetryAuditVal: string;
     colSelect: string;
     colLoginId: string;
     colName: string;
+    colDepartment: string;
     colRequestedAt: string;
     colAction: string;
     selectAria: (loginId: string) => string;
@@ -471,7 +474,7 @@ export interface ConsoleMessages {
     reject: string;
     inspectorEmpty: string;
     requestedAt: string;
-    version: string;
+    department: string;
     purposeLabel: string;
     approveConfirm: string;
     rejectReasonBtn: string;
@@ -974,6 +977,14 @@ const KO_MESSAGES: ConsoleMessages = {
     reauthLabel: "관리자 비밀번호 재확인 (필수)",
     reauthPlaceholder: "현재 관리자 비밀번호",
   },
+  terms: {
+    label: "약관 동의",
+    view: "열람",
+    viewAria: (version) => `약관 ${version} 열람`,
+    heading: (version) => `약관 ${version}`,
+    closeAria: "약관 닫기",
+    notKept: "이 동의를 기록할 때 약관 본문을 보관하지 않아 볼 수 없습니다.",
+  },
   pending: {
     periodLabel: "기간",
     periodAria: "기간 필터",
@@ -983,25 +994,20 @@ const KO_MESSAGES: ConsoleMessages = {
     subtitle: "신규 가입 신청자의 신원과 사용 목적을 확인한 뒤 승인하거나 사유를 적어 반려합니다.",
     bulkApprove: (count) => `선택 일괄 승인 (${count})`,
     inspectorResizeLabel: "사용자 승인 상세 패널 너비 조절",
-    telemetryPending: "승인 대기",
-    telemetrySelected: "일괄 선택",
-    telemetryPolicy: "처리 원칙",
-    telemetryPolicyVal: "서버 확정 후 반영",
-    telemetryAudit: "감사 기록",
-    telemetryAuditVal: "트랜잭션 원자 기록",
     colSelect: "선택",
     colLoginId: "아이디",
     colName: "이름",
+    colDepartment: "부서",
     colRequestedAt: "신청 시각",
     colAction: "처리",
     selectAria: (loginId) => `${loginId} 선택`,
     empty: "승인 대기 중인 신청이 없습니다.",
     approve: "승인",
     reject: "반려",
-    inspectorEmpty: "신청 행을 선택하면 신청 목적과 상세 정보를 확인할 수 있습니다.",
+    inspectorEmpty: "신청 행을 선택하면 사용 목적과 상세 정보를 확인할 수 있습니다.",
     requestedAt: "신청 시각",
-    version: "버전",
-    purposeLabel: "신청 목적 (일반 텍스트)",
+    department: "부서",
+    purposeLabel: "사용 목적",
     approveConfirm: "승인 확정",
     rejectReasonBtn: "반려 사유 입력",
     approveFailed: (loginId) => `${loginId} 가입 신청을 승인하지 못했습니다.`,
@@ -1040,7 +1046,7 @@ const KO_MESSAGES: ConsoleMessages = {
     inspectorEmpty: "목록에서 사용자를 선택하면 상세 정보와 통제 동작이 표시됩니다.",
     deptLabel: "부서",
     sessionsLabel: "활성 세션",
-    purposeLabel: "가입 목적",
+    purposeLabel: "사용 목적",
     reinstate: "재승인",
     reinstateFailed: (loginId) => `${loginId} 계정을 재승인하지 못했습니다.`,
     resetPassword: "비밀번호 초기화",
@@ -1516,6 +1522,14 @@ const EN_MESSAGES: ConsoleMessages = {
     reauthLabel: "Admin Password Re-verification (Required)",
     reauthPlaceholder: "Current admin password",
   },
+  terms: {
+    label: "Terms Agreed",
+    view: "View",
+    viewAria: (version) => `View terms ${version}`,
+    heading: (version) => `Terms ${version}`,
+    closeAria: "Close terms",
+    notKept: "The terms text was not kept when this agreement was recorded.",
+  },
   pending: {
     periodLabel: "Period",
     periodAria: "Period filter",
@@ -1525,15 +1539,10 @@ const EN_MESSAGES: ConsoleMessages = {
     subtitle: "Verify each applicant's identity and purpose before approving or rejecting with a reason.",
     bulkApprove: (count) => `Bulk Approve Selected (${count})`,
     inspectorResizeLabel: "Resize user approval detail panel",
-    telemetryPending: "Pending",
-    telemetrySelected: "Selected",
-    telemetryPolicy: "Update Policy",
-    telemetryPolicyVal: "Server-confirmed",
-    telemetryAudit: "Audit Trail",
-    telemetryAuditVal: "Atomic transaction",
     colSelect: "Select",
     colLoginId: "Login ID",
     colName: "Name",
+    colDepartment: "Department",
     colRequestedAt: "Requested At",
     colAction: "Actions",
     selectAria: (loginId) => `Select ${loginId}`,
@@ -1542,8 +1551,8 @@ const EN_MESSAGES: ConsoleMessages = {
     reject: "Reject",
     inspectorEmpty: "Select a signup row to inspect its purpose and details.",
     requestedAt: "Requested At",
-    version: "Version",
-    purposeLabel: "Purpose (Plain Text)",
+    department: "Department",
+    purposeLabel: "Purpose",
     approveConfirm: "Confirm Approval",
     rejectReasonBtn: "Enter Rejection Reason",
     approveFailed: (loginId) => `Could not approve the signup of ${loginId}.`,
@@ -1582,7 +1591,7 @@ const EN_MESSAGES: ConsoleMessages = {
     inspectorEmpty: "Select a user row to inspect details and controls.",
     deptLabel: "Department",
     sessionsLabel: "Active Sessions",
-    purposeLabel: "Signup Purpose",
+    purposeLabel: "Purpose",
     reinstate: "Reinstate",
     reinstateFailed: (loginId) => `Could not reinstate ${loginId}.`,
     resetPassword: "Reset Password",

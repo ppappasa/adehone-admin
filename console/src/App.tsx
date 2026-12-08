@@ -52,6 +52,7 @@ import { BusyButton } from "./components/BusyButton";
 import { DecisionFlow } from "./components/DecisionFlow";
 import { FilterMenu } from "./components/FilterMenu";
 import { Pager, useCursorPager } from "./components/Pager";
+import { TermsAgreement } from "./components/TermsAgreement";
 import { PeriodFilter } from "./components/PeriodFilter";
 import { ListToolbar, ToolbarSearch } from "./components/ToolbarSearch";
 import { DelegateSettings } from "./components/DelegateSettings";
@@ -1076,41 +1077,6 @@ function Console({
                 </div>
               </div>
 
-              <div className="grid grid-cols-4 divide-x divide-[var(--border-default)] border-b border-[var(--border-default)] bg-[var(--surface-subtle)]">
-                <div className="px-5 py-2.5">
-                  <div className="text-[11.5px] text-[var(--text-muted)]">
-                    {t.pending.telemetryPending}
-                  </div>
-                  <div className="tabular-nums mt-0.5 text-[15px] font-bold text-[var(--status-warn)]">
-                    {countLabel(pendingCount ?? pendingUsers.length, "건", "pending", language)}
-                  </div>
-                </div>
-                <div className="px-5 py-2.5">
-                  <div className="text-[11.5px] text-[var(--text-muted)]">
-                    {t.pending.telemetrySelected}
-                  </div>
-                  <div className="tabular-nums mt-0.5 text-[15px] font-bold text-[var(--text-primary)]">
-                    {countLabel(selectedPendingIds.size, "건", "selected", language)}
-                  </div>
-                </div>
-                <div className="px-5 py-2.5">
-                  <div className="text-[11.5px] text-[var(--text-muted)]">
-                    {t.pending.telemetryPolicy}
-                  </div>
-                  <div className="mt-0.5 text-[13px] font-semibold text-[var(--text-primary)]">
-                    {t.pending.telemetryPolicyVal}
-                  </div>
-                </div>
-                <div className="px-5 py-2.5">
-                  <div className="text-[11.5px] text-[var(--text-muted)]">
-                    {t.pending.telemetryAudit}
-                  </div>
-                  <div className="mt-0.5 text-[13px] font-semibold text-[var(--status-ok)]">
-                    {t.pending.telemetryAuditVal}
-                  </div>
-                </div>
-              </div>
-
               <ListToolbar>
                 <PeriodFilter
                   label={t.pending.periodLabel}
@@ -1145,6 +1111,7 @@ function Console({
                             </th>
                             <th className="px-4 py-2">{t.pending.colLoginId}</th>
                             <th className="px-4 py-2">{t.pending.colName}</th>
+                            <th className="px-4 py-2">{t.pending.colDepartment}</th>
                             <th className="px-4 py-2">{t.pending.colRequestedAt}</th>
                             <th className="px-4 py-2">{t.pending.colAction}</th>
                           </tr>
@@ -1153,7 +1120,7 @@ function Console({
                           {pendingUsers.length === 0 ? (
                             <tr>
                               <td
-                                colSpan={5}
+                                colSpan={6}
                                 className="px-4 py-10 text-center text-[12.5px] text-[var(--text-muted)]"
                               >
                                 {t.pending.empty}
@@ -1200,6 +1167,9 @@ function Console({
                                   </td>
                                   <td className="px-4 py-2.5 font-medium text-[var(--text-primary)]">
                                     {u.name}
+                                  </td>
+                                  <td className="px-4 py-2.5 text-[var(--text-secondary)]">
+                                    {u.department ?? "-"}
                                   </td>
                                   <td className="tabular-nums px-4 py-2.5 text-[12px] text-[var(--text-muted)]">
                                     <Timestamp value={u.createdAt} />
@@ -1266,25 +1236,30 @@ function Console({
                           </p>
                         </div>
 
-                        <dl className="grid grid-cols-[88px_minmax(0,1fr)] gap-y-1.5 border-y border-[var(--border-default)] py-3 text-[12px]">
+                        <dl className="grid grid-cols-[88px_minmax(0,1fr)] gap-y-1.5 border-t border-[var(--border-default)] pt-3 text-[12px]">
                           <dt className="text-[var(--text-muted)]">{t.pending.requestedAt}</dt>
                           <dd className="tabular-nums text-[var(--text-primary)]">
                             <Timestamp value={selectedPendingDetail.createdAt} />
                           </dd>
-                          <dt className="text-[var(--text-muted)]">{t.pending.version}</dt>
-                          <dd className="tabular-nums font-mono text-[var(--text-secondary)]">
-                            v{selectedPendingDetail.version}
+                          <dt className="text-[var(--text-muted)]">{t.pending.department}</dt>
+                          <dd className="break-words text-[var(--text-primary)]">
+                            {selectedPendingDetail.department ?? "-"}
                           </dd>
-                        </dl>
-
-                        <div>
-                          <div className="text-[11.5px] font-semibold text-[var(--text-muted)]">
-                            {t.pending.purposeLabel}
-                          </div>
-                          <p className="mt-1.5 whitespace-pre-wrap rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] p-3 text-[12.5px] text-[var(--text-primary)]">
+                          {/* A long purpose wraps within the value column, left-aligned under its first line. */}
+                          <dt className="text-[var(--text-muted)]">{t.pending.purposeLabel}</dt>
+                          <dd
+                            data-testid="pending-purpose"
+                            className="min-w-0 whitespace-pre-wrap break-words text-left text-[var(--text-primary)]"
+                          >
                             {selectedPendingDetail.purpose || "-"}
-                          </p>
-                        </div>
+                          </dd>
+                          <TermsAgreement
+                            key={selectedPendingDetail.id}
+                            version={selectedPendingDetail.termsVersion}
+                            text={selectedPendingDetail.termsText}
+                            lang={language}
+                          />
+                        </dl>
 
                         <div className="flex flex-col gap-2 border-t border-[var(--border-default)] pt-4">
                           <BusyButton
@@ -1556,11 +1531,25 @@ function Console({
                           </p>
                         </div>
 
-                        <dl className="grid grid-cols-[88px_minmax(0,1fr)] gap-y-1.5 border-y border-[var(--border-default)] py-3 text-[12px]">
+                        <dl className="grid grid-cols-[88px_minmax(0,1fr)] gap-y-1.5 border-t border-[var(--border-default)] pt-3 text-[12px]">
                           <dt className="text-[var(--text-muted)]">{t.users.deptLabel}</dt>
                           <dd className="text-[var(--text-primary)]">
                             {selectedUser.department ?? "-"}
                           </dd>
+                          {/* A long purpose wraps within the value column, left-aligned under its first line. */}
+                          <dt className="text-[var(--text-muted)]">{t.users.purposeLabel}</dt>
+                          <dd
+                            data-testid="user-purpose"
+                            className="min-w-0 whitespace-pre-wrap break-words text-left text-[var(--text-primary)]"
+                          >
+                            {selectedUser.purpose || "-"}
+                          </dd>
+                          <TermsAgreement
+                            key={selectedUser.id}
+                            version={selectedUser.termsVersion}
+                            text={selectedUser.termsText}
+                            lang={language}
+                          />
                           <dt className="text-[var(--text-muted)]">{t.users.sessionsLabel}</dt>
                           <dd className="tabular-nums text-[var(--text-primary)]">
                             {countLabel(selectedUser.activeSessions.length, "건", "active", language)}
@@ -1585,15 +1574,6 @@ function Console({
                             </>
                           )}
                         </dl>
-
-                        <div>
-                          <div className="text-[11.5px] font-semibold text-[var(--text-muted)]">
-                            {t.users.purposeLabel}
-                          </div>
-                          <p className="mt-1.5 whitespace-pre-wrap rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] p-3 text-[12px] text-[var(--text-secondary)]">
-                            {selectedUser.purpose || "-"}
-                          </p>
-                        </div>
 
                         <DecisionFlow
                           api={api}

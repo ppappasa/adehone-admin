@@ -60,7 +60,7 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Interface or message boundary | Single contract source | Contract validation | Consumer evidence | Provider evidence | Integration evidence | Assessment |
 |---|---|---|---|---|---|---|
 | Linked-edition HTTP API (`/v1/adehone/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `tests/contract/` test client (`cargo test -p adehone-contract-tests`, exit 0, 2026-12-08) | `tests/contract/tests/stage1_user_approval.rs` + `stage2_skill_sharing.rs` + `stage3_skill_governance.rs` + `stage4_artifacts.rs` + `skill_access.rs` + `signup_department.rs` + `contract_suite.rs` (exit 0) | Stage 1–4 full flows covered | in progress |
-| Admin console HTTP API (`/admin/api/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `npm --prefix console run generate:api-types && typecheck && test` (exit 0, 114 passed, 2026-12-08) | `stage1_user_approval.rs` + `stage3_skill_governance.rs` + `skill_access.rs` + `stage6_approval_inbox.rs` + `stage6_retention.rs` + `stage6_skill_approval.rs` + `delegate_approval.rs` + `list_pagination.rs` (exit 0) | Stage 1, Stage 3 skill/link, Stage 6 summary/queue/decision/history, and deputy endpoints covered | covered |
+| Admin console HTTP API (`/admin/api/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `npm --prefix console run generate:api-types && typecheck && test` (exit 0, 117 passed, 2026-12-08) | `stage1_user_approval.rs` + `stage3_skill_governance.rs` + `skill_access.rs` + `stage6_approval_inbox.rs` + `stage6_retention.rs` + `stage6_skill_approval.rs` + `delegate_approval.rs` + `list_pagination.rs` (exit 0) | Stage 1, Stage 3 skill/link, Stage 6 summary/queue/decision/history, and deputy endpoints covered | covered |
 | Orca skill bundle v1 archive contract | `contract/fixtures/skill-package/expected.json` (`contract/generate-fixtures.mjs`) | `node contract/generate-fixtures.mjs` (exit 0, 13 fixtures) | Node.js fixture generator + Rust test client builder | `cargo test -p adehone-skill-package` (exit 0, 33 passed) | `stage2_skill_sharing.rs` live upload-finalize E2E (exit 0) | covered |
 
 ## 4. Required Test Points
@@ -286,6 +286,21 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real signup, resubmit and admin user handlers on SQLite
 - Test file: `tests/contract/tests/signup_department.rs`
 - Test node: `test_auth_011_department_is_optional_free_text`
+- Command: `cargo test -p adehone-contract-tests --test signup_department`
+- Evidence: Exit 0 — passed (2026-12-08)
+
+### TEST-AUTH-013 — User Detail Shows the Latest Terms Agreement and Its Text
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/user-approval.md` §9 (`GET /users/{id}`), `docs/design-console.md` §8 (user approvals)
+- Representative input: Two signups under the current terms; the bootstrap administrator; new terms (version and two-line text) set in the settings, a rejection and a resubmission of the first signup under them
+- Observable expectation: The user detail carries `termsVersion`, `termsText` and `termsAgreedAt` of the signup; the bootstrap administrator has none; after the resubmission they name the new terms and text and a time no earlier than the first; the applicant who did not resubmit keeps the old version and text
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real signup, resubmit, settings and admin user handlers on SQLite
+- Test file: `tests/contract/tests/signup_department.rs`
+- Test node: `test_auth_013_user_detail_carries_latest_terms_agreement`
 - Command: `cargo test -p adehone-contract-tests --test signup_department`
 - Evidence: Exit 0 — passed (2026-12-08)
 
@@ -1250,6 +1265,21 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `cargo test -p adehone-storage --test upgrade_signup_applications`
 - Evidence: Exit 0 — passed (2026-12-08)
 
+### TEST-MIG-007 — Upgrade Copies the Current Terms Text Into Agreements
+
+- State: covered
+- Purpose: regression protection
+- Source: `server/crates/storage/migrations/0013_consent_terms_text.sql`, `docs/user-approval.md` §10 (`user_consents`)
+- Representative input: Databases at migration 0012 with agreements to the current and to an older terms version, once with saved server settings and once without
+- Observable expectation: Agreements to the version in force get its text (from the saved settings, or the built-in terms without them); agreements to other versions keep none
+- Level: integration
+- Execution group: Default server tests
+- Boundary: Real migrations on a file SQLite database
+- Test file: `server/crates/storage/tests/upgrade_consent_terms_text.rs`
+- Test node: `test_mig_007_upgrade_copies_current_terms_text`
+- Command: `cargo test -p adehone-storage --test upgrade_consent_terms_text`
+- Evidence: Exit 0 — passed (2026-12-08)
+
 ### TEST-UI-010 — Console Rail Width Is Adjustable Within Bounds
 
 - State: covered
@@ -1399,6 +1429,21 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test node: none
 - Command: headless Chrome with `--remote-debugging-port`, a Node script measuring `th` heights and `.ledger-scroll` `scrollWidth`
 - Evidence: All seven lists `sideways=false`, no wrapped headers, with the inspector at 330 px and at 540 px (2026-12-08); screenshots checked for user approvals (one pending row), audit logs, skills, users and decision history: short columns (`결과`, `종류`, `처리`) take their content's width, every header is left-aligned, and the skill `버전` column is 120 px
+
+### TEST-UI-017 — User Approvals and Users Show the Department and Agreed Terms
+
+- State: covered
+- Purpose: rule protection, regression protection
+- Source: `docs/design-console.md` §8 (user approvals, users, terms agreement view)
+- Representative input: A pending signup with a department and agreed terms; on the user screen an account whose agreed text was kept (with markup in it), one without a kept copy, and one that never signed up
+- Observable expectation: The pending list has a `부서` column; both details show the department and the terms version with a `열람` button and no agreement time or row version (`v1`); both title the purpose `사용 목적` in the label font and show it on the next line without a box, and the version in the value font; in both details the purpose comes just before the terms row in the same list with no dividing line, beside its title like the other rows and wrapping left-aligned within the value column; on the user screen a single line separates the list from the decision flow; `열람` opens the text below as plain text on the sheet background (not the dark viewer) and closes on a second press or X; another user starts closed; a missing copy says the text was not kept; no agreement shows `-` without a button
+- Level: component
+- Execution group: Console tests
+- Boundary: Vitest jsdom with a fake `fetch`
+- Test file: `console/src/App.test.tsx`, `console/src/SkillAccess.test.tsx`
+- Test node: `shows the department in the pending list, and the department and agreed terms in its detail`; `Terms agreement on a user` (2 tests)
+- Command: `npm --prefix console run test`
+- Evidence: Exit 0 — 117 passed (2026-12-08)
 
 ## 5. Manual Verification Exits
 
