@@ -39,10 +39,10 @@
         <label>비밀번호 <input name="password" type="password" required></label>
         <label>비밀번호 확인 <input name="password2" type="password" required></label>
         <label>이름 <input name="name" required></label>
-        <label>부서 <select name="departmentId" required></select></label>
+        <label>부서(선택) <input name="department" maxlength="100" placeholder="예: 프론트엔드개발팀"></label>
         <label>사용 목적 <textarea name="purpose" rows="3" required>프로젝트 개발에 사용합니다</textarea></label>
         <div class="terms"><p id="terms-text"></p><label class="check"><input type="checkbox" name="terms"> 위 내용에 동의합니다 (<span id="terms-version"></span>)</label></div>
-        <div class="row"><button type="submit" class="primary">가입 신청</button><button type="button" id="reload-form">양식 다시 불러오기</button></div>
+        <div class="row"><button type="submit" class="primary">가입 신청</button><button type="button" id="reload-form">가입 설정 다시 불러오기</button></div>
         <p class="hint">응답을 잃어 같은 내용을 다시 제출하면 같은 <code>Idempotency-Key</code>를 씁니다.</p>
       </form>
     </div>
@@ -67,7 +67,7 @@
         <label>현재 비밀번호 <input name="currentPassword" type="password" required></label>
         <label>새 비밀번호(바꿀 때만) <input name="newPassword" type="password"></label>
         <label>이름 <input name="name" required></label>
-        <label>부서 <select name="departmentId" required></select></label>
+        <label>부서(선택) <input name="department" maxlength="100" placeholder="예: 프론트엔드개발팀"></label>
         <label>사용 목적 <textarea name="purpose" rows="3" required></textarea></label>
         <div class="row"><button type="submit" class="primary">재신청</button></div>
       </form>

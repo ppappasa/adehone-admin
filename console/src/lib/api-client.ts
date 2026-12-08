@@ -13,8 +13,6 @@ export type AdminUserDeleteRequest = components["schemas"]["AdminUserDeleteReque
 export type AdminPasswordResetResponse = components["schemas"]["AdminPasswordResetResponse"];
 export type BulkApproveRequest = components["schemas"]["BulkApproveRequest"];
 export type BulkApproveResponse = components["schemas"]["BulkApproveResponse"];
-export type DepartmentDto = components["schemas"]["DepartmentDto"];
-export type DepartmentListResponse = components["schemas"]["DepartmentListResponse"];
 export type AdminSettingsDto = components["schemas"]["AdminSettingsDto"];
 export type AdminSettingsUpdateRequest = components["schemas"]["AdminSettingsUpdateRequest"];
 export type AuditLogListResponse = components["schemas"]["AuditLogListResponse"];
@@ -151,13 +149,11 @@ export class AdminApiClient {
 
   async listUsers(params: {
     status?: string;
-    departmentId?: string;
     q?: string;
     cursor?: string;
   } = {}): Promise<AdminUserListResponse> {
     const qs = new URLSearchParams();
     if (params.status) qs.set("status", params.status);
-    if (params.departmentId) qs.set("departmentId", params.departmentId);
     if (params.q) qs.set("q", params.q);
     if (params.cursor) qs.set("cursor", params.cursor);
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
@@ -324,18 +320,6 @@ export class AdminApiClient {
       `/admin/api/approvals/history/${targetType}/${encodeURIComponent(targetId)}`,
       body
     );
-  }
-
-  async listDepartments(): Promise<DepartmentListResponse> {
-    return this.request<DepartmentListResponse>("GET", "/admin/api/departments");
-  }
-
-  async createDepartment(name: string): Promise<DepartmentDto> {
-    return this.request<DepartmentDto>("POST", "/admin/api/departments", { name });
-  }
-
-  async updateDepartment(id: string, body: { name?: string; active?: boolean }): Promise<DepartmentDto> {
-    return this.request<DepartmentDto>("PATCH", `/admin/api/departments/${encodeURIComponent(id)}`, body);
   }
 
   async getSettings(): Promise<AdminSettingsDto> {

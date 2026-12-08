@@ -161,11 +161,13 @@ pub async fn setup_admin_and_users(server: &TestServer) -> (TestClient, ActiveUs
         .client()
         .with_admin_session(cookie, Some(me.csrf_token));
 
-    let form: SignupFormResponse = server.client().get("/v1/adehone/signup-form").await.json();
-    let dept_id = form.departments[0].id.clone();
+    let form: SignupSettingsResponse = server
+        .client()
+        .get("/v1/adehone/signup-settings")
+        .await
+        .json();
 
     let create_active_user = |login_id: &'static str, name: &'static str, pw: &'static str| {
-        let dept = dept_id.clone();
         let terms = form.terms_version.clone();
         let adm = admin.clone();
         async move {
@@ -178,9 +180,8 @@ pub async fn setup_admin_and_users(server: &TestServer) -> (TestClient, ActiveUs
                             login_id: login_id.into(),
                             password: pw.into(),
                             name: name.into(),
-                            department_id: dept,
+                            department: Some("Engineering".into()),
                             purpose: "Internal engineering skill sharing workflow".into(),
-                            extra: None,
                             terms_version: terms,
                         },
                     )

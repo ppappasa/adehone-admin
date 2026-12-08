@@ -66,9 +66,9 @@ async fn unified_error_body_is_enforced_across_not_found_and_staged_routes() {
     let parsed_admin: ErrorBody = unauth_admin.json();
     assert_eq!(parsed_admin.code, "unauthorized");
 
-    // Public signup-form -> 200 OK
-    let signup_form = client.get("/v1/adehone/signup-form").await;
-    assert_eq!(signup_form.status, StatusCode::OK);
+    // Public signup-settings -> 200 OK
+    let signup_settings = client.get("/v1/adehone/signup-settings").await;
+    assert_eq!(signup_settings.status, StatusCode::OK);
 }
 
 #[test]

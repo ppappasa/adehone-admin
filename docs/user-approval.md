@@ -67,8 +67,8 @@
 ### 가입
 ```
 연계 버전                       서버                              관리자
- │ GET  signup-form              │                                  │
- │◀── 부서 목록, 약관, 규칙 ─────│                                  │
+ │ GET  signup-settings          │                                  │
+ │◀── 접수 여부, 약관 ───────────│                                  │
  │ POST signups                  │ 검증, 비밀번호 해시              │
  │◀── 202 PENDING ───────────────│ 상태 PENDING + 감사 로그 ───────▶│ 콘솔 승인 대기 목록
  │ "승인 후 로그인할 수 있습니다"│◀──────────── 승인 / 반려 ────────│
@@ -105,21 +105,20 @@
 | 아이디 | O | `^[a-z][a-z0-9._-]{3,31}$`. 소문자로 정규화, 유일, 변경 불가 |
 | 비밀번호 | O | 10~128자, 아이디 포함 금지, 흔한 비밀번호 목록 차단 |
 | 비밀번호 확인 | O | **화면에서만** 비교하고 서버로 보내지 않는다 |
-| 부서 | O | 관리자가 등록한 목록에서 선택(오타·중복 방지) |
+| 부서 | 선택 | 사용자가 직접 적는다. 앞뒤 공백 제외 최대 100자. 승인 판단용 정보일 뿐이며 그룹 지정은 관리자가 서버에서 한다([ADR-0015](adr/0015-signup-department-free-text.md)) |
 | 사용 목적 | O | 10~500자 |
 | 이름 | O [추가 제안] | 아이디만으로는 관리자가 신청자를 확인하기 어렵다 |
-| 사번·이메일·연락처 | 선택 [추가 제안] | 서버 설정으로 항목별 표시·필수 지정 |
 | 개인정보 수집 동의 | O [추가 제안] | 동의한 약관 버전과 시각 저장. 문구와 보존 기간은 고객사 법무 확인 |
 
-입력 항목은 `signup-form` 응답으로 제어하므로 고객사마다 항목이 달라도 연계 버전을 다시 배포하지 않는다. 화면은 응답에 정의된 항목 종류(text, select, textarea, checkbox)만 그린다.
+입력 항목은 계약으로 고정하고 연계 버전이 화면을 직접 그린다. 서버는 운영 중 바뀌는 값(접수 여부, 약관 문구와 버전)만 `signup-settings`로 내려 준다. 항목을 늘리려면 계약을 바꾸고 연계 버전을 다시 배포한다([ADR-0015](adr/0015-signup-department-free-text.md)).
 
 ## 6. 사용자 API
 
 | 메서드 · 경로 | 인증 | 요청 | 성공 |
 |---|---|---|---|
-| GET `/v1/adehone/signup-form` | - | - | `{fields, departments, terms, passwordPolicy}` |
-| POST `/v1/adehone/signups` | 멱등키 | `{loginId, password, name, departmentId, purpose, extra?, termsVersion}` | 202 `{status:"PENDING"}` |
-| POST `/v1/adehone/signups/resubmit` | 아이디·비밀번호 | `{loginId, currentPassword, newPassword?, name, departmentId, purpose, extra?, termsVersion}` (반려 상태만 가능) | 202 `{status:"PENDING"}` |
+| GET `/v1/adehone/signup-settings` | - | - | `{signupEnabled, termsVersion, termsText}` |
+| POST `/v1/adehone/signups` | 멱등키 | `{loginId, password, name, department?, purpose, termsVersion}` | 202 `{status:"PENDING"}` |
+| POST `/v1/adehone/signups/resubmit` | 아이디·비밀번호 | `{loginId, currentPassword, newPassword?, name, department?, purpose, termsVersion}` (반려 상태만 가능) | 202 `{status:"PENDING"}` |
 | POST `/v1/adehone/auth/login` | - | `{loginId, password}` | 200 `{session}` |
 | POST `/v1/adehone/auth/password` | Bearer 또는 일회용 `changeToken` | `{currentPassword, newPassword}` | 200 `{session}`, 다른 세션 폐기 |
 | POST `/v1/adehone/session/status` | Bearer | - | 200 `{status:"ACTIVE", nextCheckSeconds}` |
@@ -189,16 +188,15 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 |---|---|
 | 결재함 | 사용자 승인(대기 건수), 스킬 승인(대기 건수) |
 | 콘텐츠 통제 | 스킬, 공유 링크, 감사 로그 |
-| 운영 | 사용자, 부서, 처리 이력 |
+| 운영 | 사용자, 처리 이력 |
 
 | 화면 | 기능 |
 |---|---|
 | 사용자 승인 | 신청 정보 열람, 승인, 반려(사유 필수), 일괄 승인, 대기 건수 표시 |
 | 스킬 승인 | 대기 중인 공유 요청 열람, 파일·스크립트 확인, 가장 최근 `ACTIVE` 버전 대비 추가·변경·삭제 파일, 공유 범위 선택, 승인, 반려(사유 필수), 대기 건수 표시 |
 | 처리 이력 | 사용자·스킬의 처리 내역 최신 순 목록, 대상·처리 종류 필터, 상세 흐름, 이력 삭제(시스템 관리자) |
-| 사용자 목록 | 상태·부서·이름 검색, 최근 접속 |
+| 사용자 목록 | 상태·이름 검색, 최근 접속 |
 | 사용자 상세 | 정보 변경, 승인 철회(사유 필수), 재승인, 삭제, 비밀번호 초기화, 잠금 해제, 세션 강제 종료, 상태 이력, 소유 스킬 |
-| 부서 | 추가, 이름 변경, 사용 중지, 사용자 이동 |
 | 관리자 | 역할 부여·회수 |
 | 설정 | 가입 항목, 약관, 비밀번호 정책, 가입 접수 중지, 자동 삭제 여부와 보존 기간, 대리 승인자 지정 |
 | 감사 로그 | 행위자·대상·기간 검색 (내보내기는 이후 단계, [architecture.md](architecture.md) 8장) |
@@ -346,7 +344,7 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | 대기 중인 스킬 요청의 목록·상세·평문 열람(감사 기록), 승인·반려 | | O |
 | 처리 이력 조회 | 사용자 | 스킬 |
 
-- 그 밖의 관리 API는 모두 `403`이다. 정보 변경, 철회, 재승인, 비밀번호 초기화, 세션 종료, 삭제, 부서, 스킬 목록·차단·소유자 변경·삭제, 공유 링크, 감사 로그, 설정, 처리 이력 삭제는 할 수 없다.
+- 그 밖의 관리 API는 모두 `403`이다. 정보 변경, 철회, 재승인, 비밀번호 초기화, 세션 종료, 삭제, 스킬 목록·차단·소유자 변경·삭제, 공유 링크, 감사 로그, 설정, 처리 이력 삭제는 할 수 없다.
 - 대기 상태가 아닌 가입 신청의 상세, 대기 버전이 없는 스킬의 상세, 대기 중이 아닌 버전의 평문 열람도 `403`이다. 대리자의 스킬 상세에는 공유 링크를 담지 않는다.
 - 스킬 승인 대리자도 자기가 게시한 버전을 승인할 수 있다([ADR-0007](adr/0007-skill-share-approval-and-scope.md)).
 - 유효한 대리 지정이 있는 계정은 관리자 역할이 있는 계정과 같이 보호한다. 사용자 관리자는 그 계정을 변경할 수 없다(`403 privilege_escalation_forbidden`).
@@ -370,9 +368,9 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | POST `/auth/login` · `/auth/logout` | 콘솔 쿠키 세션 발급·종료 (관리자 역할 필수) |
 | GET `/auth/me` | 현재 관리자 정보, 역할, 대리 승인 종류, CSRF 토큰 |
 | POST `/auth/reauth` | 민감 작업(삭제·역할 변경) 전 비밀번호 재확인 |
-| GET `/users?status=&departmentId=&q=&cursor=` | 사용자 목록 |
+| GET `/users?status=&q=&cursor=` | 사용자 목록 |
 | GET `/users/{id}` | 상세, 상태 이력, 세션, 스킬 사용 권한 |
-| PATCH `/users/{id}` | 이름·부서·연락처 변경 |
+| PATCH `/users/{id}` | 이름·부서(글자) 변경. 부서를 빈 값으로 보내면 지운다 |
 | POST `/users/{id}/approve` · `/reject` · `/revoke` · `/reinstate` | 상태 전이 |
 | POST `/users/bulk-approve` | 일괄 승인 (`items:[{userId, version}]`, 건별 결과 반환) |
 | DELETE `/users/{id}` | 삭제(자산 이관 대상 또는 폐기 선택 포함) |
@@ -380,7 +378,6 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | POST `/users/{id}/password-reset` | 24시간 유효한 임시 비밀번호 1회 표시(콘솔은 팝업으로 보여 주고 저장하지 않는다), 변경 강제, 세션 폐기 |
 | POST `/users/{id}/unlock` | 잠금 해제 |
 | DELETE `/users/{id}/sessions[/{sessionId}]` | 강제 로그아웃 |
-| GET·POST·PATCH `/departments` | 부서 |
 | PUT `/users/{id}/roles` | 관리자 역할 |
 | GET `/delegates` | 유효한 대리 지정 목록. 시스템 관리자 |
 | POST `/delegates` | 대리자 지정 `{kind: user\|skill, loginId, expiresAt?}`. 시스템 관리자, 재확인 필요 |
@@ -426,11 +423,10 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 
 | 테이블 | 주요 컬럼 |
 |---|---|
-| `users` | id, login_id(유일), password_hash, name, department_id, purpose, extra, status, version, must_change_password, temp_password_expires_at, failed_count, locked_until, approved_by, approved_at, last_login_at, created_at, deleted_at, skill_access_revoked_at?, skill_access_revoked_reason? |
+| `users` | id, login_id(유일), password_hash, name, department?, purpose, status, version, must_change_password, temp_password_expires_at, failed_count, locked_until, approved_by, approved_at, last_login_at, created_at, deleted_at, skill_access_revoked_at?, skill_access_revoked_reason? |
 | `user_status_history` | user_id, from, to, reason, actor_id, at (추가만 가능. 보존 기간 삭제와 이력 삭제만 예외) |
 | `user_skill_access_history` | user_id, action(`SKILL_ACCESS_REVOKED`·`SKILL_ACCESS_GRANTED`), reason, actor_id, at (추가만 가능. 이력 삭제와 가입 신청 삭제만 예외) |
 | `user_consents` | user_id, terms_version, agreed_at |
-| `departments` | id, name, active |
 | `admin_roles` | user_id, role, granted_by, granted_at |
 | `approval_delegates` | id, user_id, kind(`user`·`skill`), expires_at?, granted_by, granted_at. 사용자·종류마다 하나 |
 | `app_sessions` | id, user_id, access_hash, refresh_hash, family_id, expires_at, revoked_at, revoke_reason |
@@ -438,7 +434,7 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | `admin_sessions` | id, user_id, token_hash, csrf_hash, reauth_at, expires_at |
 | `reserved_login_ids` | login_id_hmac, deleted_at |
 
-스킬 공유 범위의 기본값은 지정 없음(`org`)이며 모든 승인 사용자가 접근한다. 범위를 좁히는 사용자 그룹과 부서의 관계는 추후 정한다([architecture.md](architecture.md) D20). 스킬 처리 이력 테이블은 [architecture.md](architecture.md) 5장의 `skill_review_history`다.
+스킬 공유 범위의 기본값은 지정 없음(`org`)이며 모든 승인 사용자가 접근한다. 범위를 좁히는 사용자 그룹은 관리자가 서버에서 정하며, 한 사용자가 여러 그룹에 속할 수 있다. 세부는 추후 정한다([architecture.md](architecture.md) D20). 가입 때 적은 부서는 그룹과 관계없다. 스킬 처리 이력 테이블은 [architecture.md](architecture.md) 5장의 `skill_review_history`다.
 
 ## 11. 보안
 

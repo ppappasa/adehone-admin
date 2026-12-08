@@ -52,7 +52,7 @@ export class LinkedClient {
 
   // ---- 가입 -----------------------------------------------------------------
 
-  signupForm() { return this.call("GET", "/v1/adehone/signup-form"); }
+  signupSettings() { return this.call("GET", "/v1/adehone/signup-settings"); }
 
   /** 같은 본문을 다시 제출하면(응답 유실 등) 같은 Idempotency-Key를 쓴다(5.2). */
   async signup(values) {

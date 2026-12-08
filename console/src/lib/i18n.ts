@@ -253,7 +253,6 @@ export interface ConsoleMessages {
       skills: string;
       shares: string;
       audit: string;
-      departments: string;
       settings: string;
     };
     serverHealthy: string;
@@ -625,17 +624,6 @@ export interface ConsoleMessages {
     resultLabel: string;
     appendOnlyNotice: string;
   };
-  departments: {
-    title: string;
-    subtitle: string;
-    newPlaceholder: string;
-    add: string;
-    deactivate: string;
-    reactivate: string;
-    addFailed: (name: string) => string;
-    deactivateFailed: (name: string) => string;
-    reactivateFailed: (name: string) => string;
-  };
   settings: {
     title: string;
     subtitle: string;
@@ -721,7 +709,6 @@ const KO_MESSAGES: ConsoleMessages = {
       skills: "스킬",
       shares: "공유 링크",
       audit: "감사 로그",
-      departments: "부서",
       settings: "설정",
     },
     serverHealthy: "사내 서버 정상",
@@ -1117,17 +1104,6 @@ const KO_MESSAGES: ConsoleMessages = {
     appendOnlyNotice:
       "감사 로그는 추가만 가능하며, 비밀번호·토큰·복호화 키 원문은 저장되지 않습니다.",
   },
-  departments: {
-    title: "부서 관리",
-    subtitle: "가입 신청 시 사용자가 선택할 조직 부서 목록을 관리합니다.",
-    newPlaceholder: "새 부서 이름",
-    add: "추가",
-    deactivate: "사용 중지",
-    reactivate: "다시 활성화",
-    addFailed: (name) => `부서 '${name}'을(를) 추가하지 못했습니다.`,
-    deactivateFailed: (name) => `부서 '${name}'을(를) 사용 중지하지 못했습니다.`,
-    reactivateFailed: (name) => `부서 '${name}'을(를) 다시 활성화하지 못했습니다.`,
-  },
   settings: {
     title: "운영 정책 설정",
     subtitle: "콘솔 표시 언어·화면 모드, 신규 가입 접수 여부, 약관 문구, 데이터 보존을 관리합니다.",
@@ -1213,7 +1189,6 @@ const EN_MESSAGES: ConsoleMessages = {
       skills: "Skills",
       shares: "Share Links",
       audit: "Audit Logs",
-      departments: "Departments",
       settings: "Settings",
     },
     serverHealthy: "Server Healthy",
@@ -1609,17 +1584,6 @@ const EN_MESSAGES: ConsoleMessages = {
     resultLabel: "Result",
     appendOnlyNotice:
       "Audit logs are append-only; passwords, tokens, and decryption keys are never recorded.",
-  },
-  departments: {
-    title: "Departments",
-    subtitle: "Manage the organization department list shown on signup forms.",
-    newPlaceholder: "New department name",
-    add: "Add",
-    deactivate: "Deactivate",
-    reactivate: "Reactivate",
-    addFailed: (name) => `Could not add department '${name}'.`,
-    deactivateFailed: (name) => `Could not deactivate department '${name}'.`,
-    reactivateFailed: (name) => `Could not reactivate department '${name}'.`,
   },
   settings: {
     title: "System & Policy Settings",

@@ -47,7 +47,7 @@
 ## 3. 전체 흐름
 
 ```
-[가입]    GET signup-form ─▶ POST signups ─▶ 202 PENDING
+[가입]    GET signup-settings ─▶ POST signups ─▶ 202 PENDING
                                               │ 관리자(또는 사용자 승인 대리자)가 콘솔에서 처리
                        ┌──────────────────────┴───────────────┐
                      반려                                    승인
@@ -76,29 +76,22 @@
 
 ## 5. 가입
 
-### 5.1 `GET /v1/adehone/signup-form` (인증 없음)
+### 5.1 `GET /v1/adehone/signup-settings` (인증 없음)
+
+가입 화면의 입력 칸은 클라이언트가 이 문서와 계약대로 직접 그린다. 서버는 관리자가 운영 중에 바꾸는 값만 내려 준다([ADR-0015](adr/0015-signup-department-free-text.md)).
 
 ```json
 {
   "signupEnabled": true,
-  "fields": [
-    { "key": "loginId", "label": "아이디", "fieldType": "text", "required": true },
-    { "key": "name", "label": "이름", "fieldType": "text", "required": true },
-    { "key": "departmentId", "label": "부서", "fieldType": "select", "required": true },
-    { "key": "purpose", "label": "사용 목적", "fieldType": "textarea", "required": true },
-    { "key": "termsAccepted", "label": "개인정보 수집 동의", "fieldType": "checkbox", "required": true }
-  ],
-  "departments": [ { "id": "dep_...", "name": "Engineering", "active": true } ],
   "termsVersion": "2026-12-v1",
-  "termsText": "사내 개발 도구 사용 및 보안 정책 준수에 동의합니다.",
-  "passwordPolicy": { "minLength": 10, "maxLength": 128, "forbidLoginId": true }
+  "termsText": "사내 개발 도구 사용 및 보안 정책 준수에 동의합니다."
 }
 ```
 
 - `signupEnabled`가 `false`면 가입 화면을 열지 않고 접수 중지를 안내한다.
-- 비밀번호와 확인 입력은 `fields`에 없다. `passwordPolicy`로 그린다. **비밀번호 확인은 화면에서만 비교하고 보내지 않는다.**
-- `termsAccepted`는 요청 필드가 아니다. `termsText`를 보여 주고 동의를 받은 뒤, 표시한 `termsVersion`을 그대로 보낸다.
-- 알 수 없는 `fieldType`이나 `key`가 와도 중단하지 않는다.
+- `termsText`를 보여 주고 동의를 받은 뒤, 표시한 `termsVersion`을 그대로 보낸다. 동의 여부 자체는 보내지 않는다.
+- 입력 칸: 아이디, 비밀번호, 비밀번호 확인, 이름, 부서(선택), 사용 목적, 약관 동의. 규칙은 5.2의 표를 따른다. **비밀번호 확인은 화면에서만 비교하고 보내지 않는다.**
+- 부서는 사용자가 직접 적는다. 서버는 부서 목록을 내려 주지 않으며, 사용자를 묶는 그룹은 관리자가 서버에서 정한다.
 
 ### 5.2 `POST /v1/adehone/signups` (인증 없음)
 
@@ -107,8 +100,8 @@
 ```json
 {
   "loginId": "jane.doe", "password": "…", "name": "제인",
-  "departmentId": "dep_...", "purpose": "프로젝트 개발에 사용합니다",
-  "termsVersion": "2026-12-v1", "extra": {}
+  "department": "프론트엔드개발팀", "purpose": "프로젝트 개발에 사용합니다",
+  "termsVersion": "2026-12-v1"
 }
 ```
 
@@ -119,16 +112,14 @@
 | `loginId` | 서버가 앞뒤 공백을 없애고 소문자로 바꾼 뒤 `^[a-z][a-z0-9._-]{3,31}$`. 변경 불가 |
 | `password` | 10~128자, 아이디 포함 금지(대소문자 무시), 흔한 비밀번호 거부 |
 | `name` | 앞뒤 공백 제외 1~100자 |
-| `departmentId` | `signup-form`의 부서 `id` |
+| `department` | 선택. 사용자가 적은 부서 이름. 앞뒤 공백 제외 최대 100자. 비우거나 생략하면 부서 없음 |
 | `purpose` | 앞뒤 공백 제외 10~500자 |
 | `termsVersion` | 서버의 현재 값과 같아야 한다 |
-| `extra` | 선택. 임의의 JSON |
 
 | 응답 | `code` | 클라이언트 처리 |
 |---|---|---|
 | 400 | `validation_error` (`details.field`) | 해당 입력란에 안내 |
-| 400 | `invalid_department` | `signup-form`을 다시 불러와 부서를 다시 고르게 한다 |
-| 400 | `terms_version_mismatch` | 약관을 다시 불러와 동의를 다시 받는다 |
+| 400 | `terms_version_mismatch` | `signup-settings`를 다시 불러와 약관 동의를 다시 받는다 |
 | 403 | `signup_disabled` | 접수 중지 안내 |
 | 409 | `login_id_unavailable` | 다른 아이디를 입력하게 한다(삭제된 아이디 포함) |
 | 409 | `idempotency_conflict` | 새 키로 새 제출 |
@@ -141,11 +132,11 @@
 ```json
 {
   "loginId": "jane.doe", "currentPassword": "…", "newPassword": null,
-  "name": "제인", "departmentId": "dep_...", "purpose": "…", "termsVersion": "2026-12-v1"
+  "name": "제인", "department": "백엔드개발팀", "purpose": "…", "termsVersion": "2026-12-v1"
 }
 ```
 
-응답 `202 {"status":"PENDING"}`. `newPassword`를 생략하면 기존 비밀번호를 유지한다.
+응답 `202 {"status":"PENDING"}`. `newPassword`를 생략하면 기존 비밀번호를 유지한다. 이름, 부서, 사용 목적은 보낸 값으로 바뀐다. 부서를 생략하면 지워진다.
 
 | 응답 | `code` | 처리 |
 |---|---|---|
@@ -153,8 +144,6 @@
 | 409 | `invalid_status_transition` | 반려 상태가 아니다. 로그인으로 상태를 확인한다 |
 | 400 | `validation_error`, `terms_version_mismatch` | 5.2와 같다 |
 | 429 | `too_many_attempts` | `Retry-After` 뒤 다시 시도 |
-
-부서는 반드시 `signup-form`에서 방금 받은 목록의 값을 보낸다(10장 4번).
 
 ## 6. 로그인과 비밀번호
 
@@ -242,7 +231,7 @@
 
 ### 7.4 `GET /v1/adehone/me`
 
-`{id, loginId, name, departmentId, status, approvedAt?, skillAccess}`
+`{id, loginId, name, department?, status, approvedAt?, skillAccess}`
 
 ### 7.5 `POST /v1/adehone/auth/logout`
 
@@ -314,15 +303,15 @@
 | 1 | 높음 | 같은 refresh 토큰으로 동시에 갱신하면 여러 요청이 `200`을 받지만 저장되는 것은 하나뿐이다. 6건 동시 요청을 5회 반복해 최대 5건이 쓸 수 없는 토큰이었다 | 7.2의 직렬화 | 갱신이 반영되지 않은 요청에는 저장된 후속 토큰이나 `401`을 반환 |
 | 2 | 높음 | 로그인한 상태의 비밀번호 변경에서 현재 비밀번호를 틀려도 횟수를 세거나 잠그지 않는다(8회 확인). 액세스 토큰이 유출되면 비밀번호를 계속 시험할 수 있다 | 자동 재시도 금지 | 로그인과 같은 실패 횟수·잠금 적용 |
 | 3 | 중간 | refresh 토큰에 만료 시각이 없어 폐기하기 전까지 유효하다. 직전 세대보다 오래된 토큰의 재사용은 `401`일 뿐 계열을 폐기하지 않는다 | 로그아웃 때 반드시 호출 | 절대 만료와 미사용 만료 결정 |
-| 4 | 중간 | 재신청은 부서를 검사하지 않는다. 없는 부서는 `500`, **비활성 부서는 접수**된다 | 방금 받은 부서 목록만 사용 | 가입과 같은 `invalid_department` 검사 |
+| 4 | 해결 | 부서 목록이 없어지고 부서를 글자로 받으므로 해당 없다([ADR-0015](adr/0015-signup-department-free-text.md)) | - | - |
 | 5 | 중간 | 본문 해석 오류는 `{code, message}`가 아니라 일반 텍스트다(`TESTS.md`에 기록된 항목) | 2장의 예외 처리 | 공통 JSON 추출기 |
 | 6 | 중간 | 액세스 토큰 만료와 세션 폐기가 같은 `401 session_revoked`다. [user-approval.md](user-approval.md) 6장의 "이 코드를 받으면 로그아웃" 문장만으로는 만료 때 로그아웃하게 된다 | 8장의 절차 | 만료 코드를 나누거나 설계문서를 8장에 맞춤 |
 | 7 | 낮음 | 잠금이 끝난 뒤 한 번만 틀려도 다시 15분 잠긴다 | 남은 시간 안내 | 잠금 만료 때 횟수 초기화 여부 결정 |
 | 8 | 낮음 | 가입 접수를 중지해도 재신청은 접수된다 | - | 의도인지 결정 |
-| 9 | 낮음 | 가입 항목은 고정이다. 설계의 항목별 표시·필수 설정(사번·이메일 등)은 없고 `extra`는 검사하지 않는다 | 5.1 | 항목 설정 범위 결정 |
+| 9 | 해결 | 가입 항목을 계약으로 고정하고 `extra`를 없앴다([ADR-0015](adr/0015-signup-department-free-text.md)) | 5.1 | - |
 | 10 | 낮음 | IP별 가입·로그인 제한이 없고, 가입의 `409`로 아이디 존재를 알 수 있다 | - | [user-approval.md](user-approval.md) 11장 |
 
-[user-approval.md](user-approval.md) 6장의 오류 표에는 `validation_error`, `invalid_department`, `terms_version_mismatch`, `signup_disabled`, `idempotency_conflict`, `invalid_change_token`, `unauthorized`(인증 헤더 없음)가 빠져 있다.
+[user-approval.md](user-approval.md) 6장의 오류 표에는 `validation_error`, `terms_version_mismatch`, `signup_disabled`, `idempotency_conflict`, `invalid_change_token`, `unauthorized`(인증 헤더 없음)가 빠져 있다.
 
 ## 11. 클라이언트 인수 시험
 

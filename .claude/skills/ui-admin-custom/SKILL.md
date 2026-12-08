@@ -30,7 +30,7 @@ The admin console (`/console`) is an embedded static React SPA served directly b
   - `>= 1440px`: `232px` expanded left rail + fluid ledger table (`minmax(0, 1fr)`) + `330px` right inspector.
   - `1200px–1439px`: `220px` expanded left rail + fluid ledger table + `310px` right inspector.
   - `1024px–1199px`: Left rail **auto-collapses to `62px` icon-only rail** (manual user toggle overrides auto-collapse) + fluid ledger table (horizontal scroll allowed) + `280px` right inspector.
-  - Row-oriented forms (`departments`, `settings`): hide inspector and constrain sheet body to `max-w-[720px]`.
+  - Row-oriented forms (`settings`): hide inspector and constrain sheet body to `max-w-[720px]`.
 - **Tokens only (`console/src/styles/tokens.css`)**:
   - Never hardcode hex/rgb values in TSX components; use the semantic CSS custom properties (`--surface-canvas`, `--surface-rail`, `--surface-sheet`, `--surface-subtle`, `--surface-hover`, `--border-default`, `--border-soft`, `--text-primary`, `--text-secondary`, `--text-muted`, `--accent-primary`, `--accent-soft`, `--accent-ink`, `--monolith-bg`, `--monolith-border`, `--status-ok/-warn/-danger/-info` and their `-soft` pairs).
   - Restrict `--accent-primary` (`#E85D04` / dark `#F07B32`) strictly to the brand mark, selected table row 3px left bar, pending count badge, and the single primary confirming action per flow.
@@ -69,7 +69,7 @@ The admin console (`/console`) is an embedded static React SPA served directly b
   - `script-src 'self'` — zero inline scripts in built HTML. Verify built `console/dist/index.html` and CSS assets with `npm --prefix console run check:csp`.
   - Verify no external `http://` or `https://` URLs exist in built HTML or CSS.
 - **Plaintext rendering (XSS defense)**:
-  - Render all user-submitted fields (`name`, `purpose`, `extra`, `reason`, skill descriptions, script contents) strictly as **plain text**. Never use `dangerouslySetInnerHTML` for untrusted content.
+  - Render all user-submitted fields (`name`, `department`, `purpose`, `reason`, skill descriptions, script contents) strictly as **plain text**. Never use `dangerouslySetInnerHTML` for untrusted content.
   - Skill file/script inspection must render in a `--monolith-bg` plain-text `<pre>` block with explicit notice that the view is audit-logged.
 - **Cookie + CSRF API client**:
   - Use generated TypeScript types from `contract/openapi.json` (never hand-duplicate API DTOs).

@@ -1,6 +1,5 @@
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Building2,
   CheckCircle2,
   Clock,
   FileClock,
@@ -31,7 +30,6 @@ import {
   type ApiAdminRole,
   type ApiApprovalTargetType,
   type AuditLogListResponse,
-  type DepartmentDto,
 } from "./lib/api-client";
 import { describeFailure, errorMessage, type Failure } from "./lib/admin-errors";
 import {
@@ -72,7 +70,6 @@ type NavTab =
   | "reviews"
   | "history"
   | "users"
-  | "departments"
   | "skills"
   | "shares"
   | "settings"
@@ -95,7 +92,6 @@ const NAV_ITEMS = [
   { id: "shares", group: "content", Icon: Link2, roles: SKILL_ROLES },
   { id: "audit", group: "content", Icon: FileClock, roles: AUDIT_ROLES },
   { id: "users", group: "operations", Icon: Users, roles: USER_ROLES },
-  { id: "departments", group: "operations", Icon: Building2, roles: USER_ROLES },
   { id: "history", group: "operations", Icon: History, roles: HISTORY_ROLES, deputies: ["user", "skill"] },
 ] as const satisfies readonly {
   id: NavTab;
@@ -185,8 +181,6 @@ function Console({
   const [userSearch, setUserSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [selectedUser, setSelectedUser] = useState<AdminUserDetailResponse | null>(null);
-  const [departments, setDepartments] = useState<DepartmentDto[]>([]);
-  const [newDeptName, setNewDeptName] = useState("");
   const [auditLogs, setAuditLogs] = useState<AuditItem[]>([]);
   const [selectedAudit, setSelectedAudit] = useState<AuditItem | null>(null);
   const [tempPassword, setTempPassword] = useState<{
@@ -406,11 +400,6 @@ function Console({
     setUsers(res.items);
   }, [api, statusFilter, userSearch]);
 
-  const loadDepartments = useCallback(async () => {
-    const res = await api.listDepartments();
-    setDepartments(res.items);
-  }, [api]);
-
   const loadAudits = useCallback(async () => {
     const res = await api.listAuditLogs();
     setAuditLogs(res.items);
@@ -420,13 +409,12 @@ function Console({
     if (!admin) return;
     try {
       if (tab === "pending") await loadPending();
-      if (tab === "users") await Promise.all([loadUsers(), loadDepartments()]);
-      if (tab === "departments") await loadDepartments();
+      if (tab === "users") await loadUsers();
       if (tab === "audit") await loadAudits();
     } catch (e) {
       fail(e, t.common.screenLoadFailed(t.rail.tabs[tab]));
     }
-  }, [admin, tab, loadPending, loadUsers, loadDepartments, loadAudits, t, fail]);
+  }, [admin, tab, loadPending, loadUsers, loadAudits, t, fail]);
 
   useEffect(() => {
     if (admin) {
@@ -609,21 +597,6 @@ function Console({
     }
   }
 
-  async function handleCreateDepartment() {
-    const name = newDeptName.trim();
-    if (!name || running !== null) return;
-    await run("department:add", () =>
-      applyChange(
-        async () => {
-          await api.createDepartment(name);
-          setNewDeptName("");
-        },
-        t.departments.addFailed(name),
-        loadDepartments
-      )
-    );
-  }
-
   if (untrustedPreviewText !== undefined && !admin) {
     return (
       <main className="mx-auto max-w-[720px] px-6 py-10">
@@ -722,7 +695,6 @@ function Console({
     );
   }
 
-  const departmentNameMap = new Map(departments.map((d) => [d.id, d.name]));
   const activeUserCount = users.filter((u) => u.status === "ACTIVE" && !u.locked).length;
   const lockedUserCount = users.filter((u) => u.locked).length;
   const revokedUserCount = users.filter((u) => u.status === "REVOKED").length;
@@ -1455,8 +1427,7 @@ function Console({
                         <dl className="grid grid-cols-[88px_minmax(0,1fr)] gap-y-1.5 border-y border-[var(--border-default)] py-3 text-[12px]">
                           <dt className="text-[var(--text-muted)]">{t.users.deptLabel}</dt>
                           <dd className="text-[var(--text-primary)]">
-                            {departmentNameMap.get(selectedUser.departmentId) ??
-                              selectedUser.departmentId}
+                            {selectedUser.department ?? "-"}
                           </dd>
                           <dt className="text-[var(--text-muted)]">{t.users.sessionsLabel}</dt>
                           <dd className="tabular-nums text-[var(--text-primary)]">
@@ -1632,75 +1603,6 @@ function Console({
                   </aside>
                 }
               />
-            </section>
-          )}
-
-          {tab === "departments" && (
-            <section className="flex min-h-0 flex-1 flex-col">
-              <div className="shrink-0 border-b border-[var(--border-default)] px-6 py-4">
-                <h1 className="text-[19px] font-bold leading-tight tracking-[-0.025em] text-[var(--text-primary)]">
-                  {t.departments.title}
-                </h1>
-                <p className="mt-1 max-w-[68ch] text-[12.5px] text-[var(--text-secondary)]">
-                  {t.departments.subtitle}
-                </p>
-              </div>
-
-              <div className="min-h-0 flex-1 overflow-auto">
-                <div className="w-full max-w-[720px] p-6">
-                <div className="mb-4 flex gap-2">
-                  <input
-                    type="text"
-                    value={newDeptName}
-                    onChange={(e) => setNewDeptName(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !isImeComposing(e)) void handleCreateDepartment();
-                    }}
-                    placeholder={t.departments.newPlaceholder}
-                    className="flex-1 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3 py-2 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
-                  />
-                  <BusyButton
-                    {...whileRunning("department:add")}
-                    onClick={() => void handleCreateDepartment()}
-                    className="rounded-[var(--radius-md)] bg-[var(--accent-primary)] px-4 py-2 text-[12.5px] font-semibold text-[var(--accent-primary-fg)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
-                    disabled={!newDeptName.trim() || running !== null}
-                  >
-                    {t.departments.add}
-                  </BusyButton>
-                </div>
-
-                <div className="divide-y divide-[var(--border-soft)] rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)]">
-                  {departments.map((d) => (
-                    <div
-                      key={d.id}
-                      className="flex items-center justify-between px-4 py-3 text-[13px]"
-                    >
-                      <span className="inline-flex items-center gap-2 font-medium text-[var(--text-primary)]">
-                        <UserStatusIcon status={d.active ? "ACTIVE" : "REVOKED"} />
-                        <span>{d.name}</span>
-                      </span>
-                      <BusyButton
-                        {...whileRunning(`department:${d.id}`)}
-                        onClick={() =>
-                          void run(`department:${d.id}`, () =>
-                            applyChange(
-                              () => api.updateDepartment(d.id, { active: !d.active }),
-                              d.active
-                                ? t.departments.deactivateFailed(d.name)
-                                : t.departments.reactivateFailed(d.name),
-                              loadDepartments
-                            )
-                          )
-                        }
-                        className="rounded-[var(--radius-sm)] border border-[var(--border-default)] px-2.5 py-1 text-[12px] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] disabled:opacity-40"
-                      >
-                        {d.active ? t.departments.deactivate : t.departments.reactivate}
-                      </BusyButton>
-                    </div>
-                  ))}
-                </div>
-              </div>
-              </div>
             </section>
           )}
 

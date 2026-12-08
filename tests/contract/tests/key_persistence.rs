@@ -119,7 +119,11 @@ async fn test_key_001_restart_preserves_encrypted_data_identity_and_reservations
     let status: SessionStatusResponse = status.json();
     assert_eq!(status.status, ApiUserStatus::Active);
 
-    let form: SignupFormResponse = server.client().get("/v1/adehone/signup-form").await.json();
+    let form: SignupSettingsResponse = server
+        .client()
+        .get("/v1/adehone/signup-settings")
+        .await
+        .json();
     let reuse = server
         .client()
         .post_json(
@@ -128,9 +132,8 @@ async fn test_key_001_restart_preserves_encrypted_data_identity_and_reservations
                 login_id: "bob.dev".into(),
                 password: "AnotherStrongPass!26".into(),
                 name: "Someone Else".into(),
-                department_id: form.departments[0].id.clone(),
+                department: Some("Engineering".into()),
                 purpose: "Trying to reuse a deleted login id".into(),
-                extra: None,
                 terms_version: form.terms_version,
             },
         )

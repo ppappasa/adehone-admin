@@ -30,10 +30,11 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Stage 0: `storage` SQLite WAL & `LocalFsBlobStore` | integration | rule protection | Default server tests | SQLite + tempdir | `server/crates/storage/src/lib.rs` | required |
 | Stage 0–1: `domain` state machine & RBAC guards | unit | rule protection | Default server tests | None | `server/crates/domain/src/lib.rs` | required |
 | Stage 1: Auth, session rotation, admin cookie/CSRF HTTP API | integration, contract | rule protection, critical path | Provider contract tests | SQLite tempdir | `tests/contract/tests/stage1_user_approval.rs` | required |
-| Stage 0–1: Admin console (login, approvals, users, depts, settings, audit, XSS/CSRF/CSP) | unit, smoke | critical path, specialized protection | Consumer contract tests, Console production build & CSP check | None | `console/src/App.test.tsx`, `console/scripts/check-csp.mjs` | required |
+| Stage 0–1: Admin console (login, approvals, users, settings, audit, XSS/CSRF/CSP) | unit, smoke | critical path, specialized protection | Consumer contract tests, Console production build & CSP check | None | `console/src/App.test.tsx`, `console/scripts/check-csp.mjs` | required |
 | Stage 2: `crypto` AES-GCM, KEK wrap, Ed25519, Argon2id | unit | rule protection, specialized protection | Default server tests | None | `server/crates/crypto/src/lib.rs` | required |
 | Stage 2: Skill upload, encrypted storage, plaintext delivery, share links | integration, contract | critical path, rule protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage2_skill_sharing.rs` | required |
 | Skill access permission, download audit, upgrade of existing users, switches in decision history (ADR-0011, ADR-0014) | integration, contract | rule protection, critical path, regression protection | Provider contract tests, Default server tests | SQLite + blob tempdir | `tests/contract/tests/skill_access.rs`, `server/crates/storage/tests/upgrade_skill_access.rs`, `server/crates/storage/tests/upgrade_skill_access_history.rs` | required |
+| Signup settings, free-text department, removal of managed departments and `extra`, `users` rebuild with foreign keys checked (ADR-0015) | integration, contract | rule protection, regression protection | Provider contract tests, Default server tests | SQLite tempdir | `tests/contract/tests/signup_department.rs`, `server/crates/storage/tests/upgrade_signup_department_text.rs` | required |
 | Console skill access switch and list badge | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillAccess.test.tsx` | required |
 | Stage 3: Admin console skill inspection, version blocking, share link management API | integration, contract | rule protection, critical path, specialized protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage3_skill_governance.rs` | required |
 | Stage 3: Console skill & share link screens | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillGovernance.test.tsx` | required |
@@ -58,8 +59,8 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 
 | Interface or message boundary | Single contract source | Contract validation | Consumer evidence | Provider evidence | Integration evidence | Assessment |
 |---|---|---|---|---|---|---|
-| Linked-edition HTTP API (`/v1/adehone/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `tests/contract/` test client (`cargo test -p adehone-contract-tests`, exit 0, 2026-12-07) | `tests/contract/tests/stage1_user_approval.rs` + `stage2_skill_sharing.rs` + `stage3_skill_governance.rs` + `stage4_artifacts.rs` + `skill_access.rs` + `contract_suite.rs` (exit 0) | Stage 1–4 full flows covered | in progress |
-| Admin console HTTP API (`/admin/api/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `npm --prefix console run generate:api-types && typecheck && test` (exit 0, 80 passed, 2026-12-07) | `stage1_user_approval.rs` + `stage3_skill_governance.rs` + `skill_access.rs` + `stage6_approval_inbox.rs` + `stage6_retention.rs` + `stage6_skill_approval.rs` + `delegate_approval.rs` + `list_pagination.rs` (exit 0) | Stage 1, Stage 3 skill/link, Stage 6 summary/queue/decision/history, and deputy endpoints covered | covered |
+| Linked-edition HTTP API (`/v1/adehone/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `tests/contract/` test client (`cargo test -p adehone-contract-tests`, exit 0, 2026-12-08) | `tests/contract/tests/stage1_user_approval.rs` + `stage2_skill_sharing.rs` + `stage3_skill_governance.rs` + `stage4_artifacts.rs` + `skill_access.rs` + `signup_department.rs` + `contract_suite.rs` (exit 0) | Stage 1–4 full flows covered | in progress |
+| Admin console HTTP API (`/admin/api/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `npm --prefix console run generate:api-types && typecheck && test` (exit 0, 84 passed, 2026-12-08) | `stage1_user_approval.rs` + `stage3_skill_governance.rs` + `skill_access.rs` + `stage6_approval_inbox.rs` + `stage6_retention.rs` + `stage6_skill_approval.rs` + `delegate_approval.rs` + `list_pagination.rs` (exit 0) | Stage 1, Stage 3 skill/link, Stage 6 summary/queue/decision/history, and deputy endpoints covered | covered |
 | Orca skill bundle v1 archive contract | `contract/fixtures/skill-package/expected.json` (`contract/generate-fixtures.mjs`) | `node contract/generate-fixtures.mjs` (exit 0, 13 fixtures) | Node.js fixture generator + Rust test client builder | `cargo test -p adehone-skill-package` (exit 0, 33 passed) | `stage2_skill_sharing.rs` live upload-finalize E2E (exit 0) | covered |
 
 ## 4. Required Test Points
@@ -143,7 +144,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - State: covered
 - Purpose: rule protection
 - Source: `docs/user-approval.md` §12 #5
-- Representative input: Admin updates an `ACTIVE` user's `name` and `departmentId`
+- Representative input: Admin updates an `ACTIVE` user's `name` and `department` text
 - Observable expectation: Existing session remains valid, `user.id` is unchanged, owned skills remain owned by the user, and `audit_logs` records the change in the same transaction
 - Level: integration
 - Execution group: Provider contract tests
@@ -242,6 +243,36 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test node: `test_auth_009_login_and_status_responses_are_minimal`
 - Command: `cargo test -p adehone-contract-tests --test login_response`
 - Evidence: Exit 0 — passed (2026-12-07)
+
+### TEST-AUTH-010 — Signup Settings Carry Only Run-Time Values
+
+- State: covered
+- Purpose: rule protection, regression protection
+- Source: `docs/adr/0015-signup-department-free-text.md`, `docs/client-integration-auth.md` §5.1
+- Representative input: `GET /v1/adehone/signup-settings` without authentication; the removed `GET /v1/adehone/signup-form` and `GET /admin/api/departments`
+- Observable expectation: The response holds exactly `signupEnabled`, `termsVersion` and `termsText`, matching the administrator settings; the removed routes answer `404`
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real signup and settings handlers on SQLite
+- Test file: `tests/contract/tests/signup_department.rs`
+- Test node: `test_auth_010_signup_settings_carry_only_runtime_values`
+- Command: `cargo test -p adehone-contract-tests --test signup_department`
+- Evidence: Exit 0 — passed (2026-12-08)
+
+### TEST-AUTH-011 — Department Is Optional Free Text
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/adr/0015-signup-department-free-text.md`, `docs/client-integration-auth.md` §5.2–5.3, `docs/user-approval.md` §5
+- Representative input: Signups with a padded department, without the field, with `null`, with blanks, with 100 and 101 Hangul characters; a resubmission with a new department; administrator updates that change, omit and clear the department, and one over 100 characters
+- Observable expectation: Text is stored trimmed; missing, `null` and blank mean none; 101 characters answer `400 validation_error` with `details.field = "department"`; the resubmission replaces it; an omitted field keeps it and an empty one clears it
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real signup, resubmit and admin user handlers on SQLite
+- Test file: `tests/contract/tests/signup_department.rs`
+- Test node: `test_auth_011_department_is_optional_free_text`
+- Command: `cargo test -p adehone-contract-tests --test signup_department`
+- Evidence: Exit 0 — passed (2026-12-08)
 
 ### TEST-CRYPTO-001 — Envelope Encryption, AAD Binding & Key Wrapping
 
@@ -1007,22 +1038,22 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test file: `tools/linked-client-sim/src/scenarios.mjs`
 - Test node: `S01`–`S07`, `S10`–`S15`
 - Command: `node tools/linked-client-sim/bin/sim.mjs scenarios`
-- Evidence: Exit 0 — 13 scenarios passed (2026-12-07)
+- Evidence: Exit 0 — 13 scenarios passed, 2 known defects (2026-12-08)
 
 ### TEST-SIM-002 — Known Server Defects Stay Pinned Until Fixed
 
 - State: in progress
 - Purpose: regression protection
-- Source: `docs/client-integration-auth.md` §10 items 1, 2, 4
-- Representative input: Six concurrent refreshes with one refresh token; eight wrong current passwords through `auth/password` with a live session; resubmission with a nonexistent department
-- Observable expectation: Every `200` refresh response carries a usable token; the wrong-password series ends in `429 too_many_attempts`; resubmission answers `400 invalid_department`
+- Source: `docs/client-integration-auth.md` §10 items 1, 2 (item 4 no longer applies after ADR-0015; scenario K4 removed)
+- Representative input: Six concurrent refreshes with one refresh token; eight wrong current passwords through `auth/password` with a live session
+- Observable expectation: Every `200` refresh response carries a usable token; the wrong-password series ends in `429 too_many_attempts`
 - Level: E2E
 - Execution group: Linked-client simulator
-- Boundary: Same as `TEST-SIM-001`. These three scenarios currently report "known defect" (K1: 11 of 18 `200` responses unusable; K2: no lockout after 8 attempts; K4: `500`) and do not fail the run unless `--strict-known` is passed. After the server fix they report "fixed" and the §12 row is removed
+- Boundary: Same as `TEST-SIM-001`. These two scenarios currently report "known defect" (K1: 12 of 18 `200` responses unusable; K2: no lockout after 8 attempts) and do not fail the run unless `--strict-known` is passed. After the server fix they report "fixed" and the §12 row is removed
 - Test file: `tools/linked-client-sim/src/scenarios.mjs`
-- Test node: `K1`, `K2`, `K4`
-- Command: `node tools/linked-client-sim/bin/sim.mjs scenarios --only K1,K2,K4 --strict-known`
-- Evidence: Exit 1 — all three defects reproduced (2026-12-07). Becomes covered when the server fixes land
+- Test node: `K1`, `K2`
+- Command: `node tools/linked-client-sim/bin/sim.mjs scenarios --only K1,K2 --strict-known`
+- Evidence: Exit 1 — both defects reproduced (2026-12-08). Becomes covered when the server fixes land
 
 ### TEST-SIM-003 — Secret Masking and Input Units
 
@@ -1158,6 +1189,21 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test node: `test_mig_004_upgrade_recovers_skill_access_history_from_audit_log`
 - Command: `cargo test -p adehone-storage --test upgrade_skill_access_history`
 - Evidence: Exit 0 — passed (2026-12-07)
+
+### TEST-MIG-005 — Upgrade Keeps the Department Name as Text
+
+- State: covered
+- Purpose: regression protection, rule protection
+- Source: `docs/adr/0015-signup-department-free-text.md`, migration `0011_signup_department_text.sql`
+- Representative input: A database at migration 0010 with a department, a rejected user in it carrying `extra_json` and skill access fields, a user without a department, a status history row and a session
+- Observable expectation: Each user keeps every other column and gets the old department name as `department` (or none); history and sessions survive the rebuild of `users`; `departments`, `department_id` and `extra_json` are gone; the pool still refuses a row referencing a missing user
+- Level: integration
+- Execution group: Default server tests
+- Boundary: Real migrations on a file SQLite database, run on the migration connection with foreign keys off followed by `PRAGMA foreign_key_check`
+- Test file: `server/crates/storage/tests/upgrade_signup_department_text.rs`
+- Test node: `test_mig_005_upgrade_keeps_department_name_as_text`
+- Command: `cargo test -p adehone-storage --test upgrade_signup_department_text`
+- Evidence: Exit 0 — passed (2026-12-08)
 
 ### TEST-UI-006 — Console Skill Access Switch
 

@@ -134,7 +134,11 @@ fn transition(version: i64, reason: Option<&str>) -> AdminStateTransitionRequest
 }
 
 async fn signup(server: &TestServer, login_id: &str) {
-    let form: SignupFormResponse = server.client().get("/v1/adehone/signup-form").await.json();
+    let form: SignupSettingsResponse = server
+        .client()
+        .get("/v1/adehone/signup-settings")
+        .await
+        .json();
     expect(
         server
             .client()
@@ -144,9 +148,8 @@ async fn signup(server: &TestServer, login_id: &str) {
                     login_id: login_id.into(),
                     password: APPLICANT_PASSWORD.into(),
                     name: "Applicant".into(),
-                    department_id: form.departments[0].id.clone(),
+                    department: Some("Engineering".into()),
                     purpose: "Maintenance of the delivered project".into(),
-                    extra: None,
                     terms_version: form.terms_version,
                 },
             )
@@ -447,7 +450,7 @@ const SKILL_DEPUTY: [&str; 8] = [
 #[tokio::test]
 async fn test_del_002_deputies_reach_only_their_operations() {
     let w = world().await;
-    assert!(admin_operations().len() > 40, "the sweep sees the contract");
+    assert!(admin_operations().len() > 30, "the sweep sees the contract");
 
     appointed(&w.admin, "user", "alice.dev").await;
     appointed(&w.admin, "skill", "bob.dev").await;

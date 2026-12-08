@@ -1,6 +1,6 @@
 // 시뮬레이터 화면. 서버가 준 값은 모두 textContent로만 그린다.
 import { formatRequest, formatResponse, statusText } from "/format.mjs";
-import { containsLoginId, generatePassword } from "/password.mjs";
+import { containsLoginId, generatePassword, PASSWORD_POLICY } from "/password.mjs";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -23,7 +23,7 @@ function text(tag, value, className) {
 }
 
 let current = null; // 마지막 /sim/state
-let form = null; // 마지막 signup-form 응답
+let form = null; // 마지막 signup-settings 응답
 let traceAfter = 0;
 let selectedTrace = null;
 const traceRows = new Map();
@@ -108,15 +108,11 @@ function setIfIdle(sel, prop, value) { const el = $(sel); if (document.activeEle
 
 // ---- 가입 양식 -------------------------------------------------------------
 async function loadForm() {
-  const { result, state } = await api("signup-form");
-  current = state; showResult("GET signup-form", result);
+  const { result, state } = await api("signup-settings");
+  current = state; showResult("GET signup-settings", result);
   if (result.status !== 200) return;
   form = result.body;
   $("#signup-closed").hidden = form.signupEnabled;
-  for (const sel of [$("#signup-form [name=departmentId]"), $("#resubmit-form [name=departmentId]")]) {
-    sel.replaceChildren();
-    for (const d of form.departments.filter((d) => d.active)) { const o = text("option", d.name); o.value = d.id; sel.append(o); }
-  }
   $("#terms-text").textContent = form.termsText;
   $("#terms-version").textContent = form.termsVersion;
   applyPasswordMode();
@@ -131,14 +127,14 @@ $("#reload-form").addEventListener("click", loadForm);
 const signupPw = () => [$("#signup-form [name=password]"), $("#signup-form [name=password2]")];
 
 function fillGeneratedPassword() {
-  const value = generatePassword(form?.passwordPolicy, $("#signup-form [name=loginId]").value);
+  const value = generatePassword(PASSWORD_POLICY, $("#signup-form [name=loginId]").value);
   for (const input of signupPw()) input.value = value;
 }
 
 function applyPasswordMode() {
   const manual = $("#pw-validate").checked;
-  const policy = form?.passwordPolicy;
-  const rules = policy ? `길이 ${policy.minLength}~${policy.maxLength}자${policy.forbidLoginId ? ", 아이디 포함 금지" : ""}` : "서버가 정한 규칙";
+  const policy = PASSWORD_POLICY;
+  const rules = `길이 ${policy.minLength}~${policy.maxLength}자${policy.forbidLoginId ? ", 아이디 포함 금지" : ""}`;
   for (const input of signupPw()) { input.readOnly = !manual; input.type = manual ? "password" : "text"; }
   $("#pw-regen").hidden = manual;
   $("#pw-mode-note").textContent = manual
@@ -164,8 +160,10 @@ $("#signup-form").addEventListener("submit", async (e) => {
   if (!f.get("terms")) return showResult("가입", { status: 0, code: "client_check", body: "약관 동의가 필요합니다" });
   const body = {
     loginId: f.get("loginId"), password: $("#signup-form [name=password]").value, name: f.get("name"),
-    departmentId: f.get("departmentId"), purpose: f.get("purpose"), termsVersion: form?.termsVersion ?? "", extra: {},
+    purpose: f.get("purpose"), termsVersion: form?.termsVersion ?? "",
   };
+  const department = String(f.get("department") ?? "").trim();
+  if (department) body.department = department; // 선택 항목: 비워 두면 보내지 않는다
   const r = await run("POST signups", "signup", body, e.submitter);
   if (r?.status === 202) {
     $("#login-form [name=loginId]").value = body.loginId;
@@ -204,8 +202,10 @@ $("#resubmit-form").addEventListener("submit", async (e) => {
   if (!form) await loadForm();
   const body = {
     loginId: f.get("loginId"), currentPassword: f.get("currentPassword"), name: f.get("name"),
-    departmentId: f.get("departmentId"), purpose: f.get("purpose"), termsVersion: form?.termsVersion ?? "",
+    purpose: f.get("purpose"), termsVersion: form?.termsVersion ?? "",
   };
+  const department = String(f.get("department") ?? "").trim();
+  if (department) body.department = department;
   if (f.get("newPassword")) body.newPassword = f.get("newPassword");
   const r = await run("POST signups/resubmit", "resubmit", body, e.submitter);
   if (r?.status === 202) e.target.hidden = true;

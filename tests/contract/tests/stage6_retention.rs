@@ -46,8 +46,12 @@ async fn installation() -> (TestServer, TestClient) {
     (server, admin)
 }
 
-async fn signup_form(server: &TestServer) -> SignupFormResponse {
-    server.client().get("/v1/adehone/signup-form").await.json()
+async fn signup_form(server: &TestServer) -> SignupSettingsResponse {
+    server
+        .client()
+        .get("/v1/adehone/signup-settings")
+        .await
+        .json()
 }
 
 async fn signup(server: &TestServer, login_id: &str) -> StatusCode {
@@ -60,9 +64,8 @@ async fn signup(server: &TestServer, login_id: &str) -> StatusCode {
                 login_id: login_id.into(),
                 password: USER_PASSWORD.into(),
                 name: "Applicant Name".into(),
-                department_id: form.departments[0].id.clone(),
+                department: Some("Engineering".into()),
                 purpose: "Private purpose of this application".into(),
-                extra: None,
                 terms_version: form.terms_version,
             },
         )
@@ -80,7 +83,7 @@ async fn resubmit(server: &TestServer, login_id: &str) {
                 "loginId": login_id,
                 "currentPassword": USER_PASSWORD,
                 "name": "Applicant Name",
-                "departmentId": form.departments[0].id,
+                "department": "Engineering",
                 "purpose": "Private purpose of this application, revised",
                 "termsVersion": form.terms_version,
             }),

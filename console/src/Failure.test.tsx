@@ -69,7 +69,7 @@ const person = (id: string, loginId: string, status: "ACTIVE" | "PENDING") => ({
   id,
   loginId,
   name: loginId,
-  departmentId: "dep_1",
+  department: "Engineering",
   status,
   version: 1,
   locked: false,
@@ -126,7 +126,7 @@ describe("Failure banner", () => {
 
     // Choosing another row or screen does not take it away.
     fireEvent.click(screen.getByText("bob.lee", { selector: "td span" }));
-    fireEvent.click(screen.getByRole("button", { name: "부서" }));
+    fireEvent.click(screen.getByRole("button", { name: "감사 로그" }));
     fireEvent.click(screen.getByRole("button", { name: /^사용자 승인/ }));
     expect(screen.getByRole("alert")).toBeTruthy();
 

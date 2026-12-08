@@ -177,7 +177,7 @@ upstream Orca가 형식을 바꾸면 병합할 때 `schemaVersion`과 기준 데
 
 관리 콘솔(`/console`)의 공식 룩앤필은 `ui-design-anthropic` 기반 **1안(정밀 거버넌스 원장 + Orca 인라인 상태 아이콘 언어)**으로 확정한다. 전체 디자인 명세(데스크탑 전용 반응형 브레이크포인트, 라이트·다크 색상 토큰, 타이포그래피, 인라인 상태 아이콘 매핑, 컴포넌트·화면별 구성, 보안 체크리스트)는 [design-console.md](design-console.md), 확정 1안의 데스크탑 룩앤필 시안 HTML은 [adehone-admin-anthropic-desktop.html](design/reference/adehone-admin-anthropic-desktop.html)에 있다.
 
-- **대상 환경**: 데스크탑 브라우저 전용이며 모바일 세로 스택으로 접지 않는다. 창 폭(`>= 1440px` / `1200~1439px` / `1024~1199px`)에 맞춰 수평 3단 구조(좌측 레일 + 원장 테이블 + 우측 인스펙터)를 유지하고, `1024~1199px` 좁은 창에서는 좌측 레일이 `62px` 아이콘 전용 레일로 자동 축소된다(사용자 수동 토글 우선). 설정·부서 화면은 인스펙터 없이 `max-w-[720px]` 행 단위로 구성한다.
+- **대상 환경**: 데스크탑 브라우저 전용이며 모바일 세로 스택으로 접지 않는다. 창 폭(`>= 1440px` / `1200~1439px` / `1024~1199px`)에 맞춰 수평 3단 구조(좌측 레일 + 원장 테이블 + 우측 인스펙터)를 유지하고, `1024~1199px` 좁은 창에서는 좌측 레일이 `62px` 아이콘 전용 레일로 자동 축소된다(사용자 수동 토글 우선). 설정 화면은 인스펙터 없이 `max-w-[720px]` 행 단위로 구성한다.
 - **시각 정체성**: 쿨 슬레이트 캔버스(`#ECEFF3` / 다크 `#121418`), 좌측 레일(`#F3F5F8` / 다크 `#171A20`)과 다크 서버 상태 카드(`#1A1F28`), 흰색 메인 거버넌스 시트(`#FFFFFF` / 다크 `#1C2027`), 단일 강조색 시그널 오렌지(`#E85D04` / 다크 `#F07B32`)를 사용한다.
 - **인라인 상태 아이콘**: 각 행 식별자와 상태 문구 앞에 `lucide-react` `14px` 선형 상태 아이콘(`Clock`, `CheckCircle2`, `Lock`, `Ban`, `OctagonAlert`, `Terminal`, `KeyRound`)을 인라인 배치한다.
 - **색상·토큰 관리**: 컴포넌트에 임의의 hex/rgb 값을 직접 쓰지 않고 `console/src/styles/tokens.css`의 CSS 변수만 사용한다.
@@ -199,7 +199,7 @@ upstream Orca가 형식을 바꾸면 병합할 때 `schemaVersion`과 기준 데
 
 | 테이블 | 주요 컬럼 |
 |---|---|
-| `users`, `departments`, `app_sessions`, `admin_sessions` 등 | [user-approval.md](user-approval.md) 10장 |
+| `users`, `app_sessions`, `admin_sessions` 등 | [user-approval.md](user-approval.md) 10장 |
 | `skills` | id(=packageId, 서버 발급), owner_id, name(=bundleName), visibility(공유 범위. `org` = 범위 지정 없음), status, deleted_at |
 | `skill_versions` | id(=versionId), skill_id, bundle_digest, archive_sha256, blob_sha256, size, manifest, wrapped_key, release_notes, status(`PENDING`·`ACTIVE`·`REJECTED`·`WITHDRAWN`·`BLOCKED`), published_by, reject_reason, closed_at, created_at |
 | `skill_review_history` | skill_id, version_id?, action, scope?, reason, actor_id, created_at (추가만 가능. 보존 기간 삭제와 이력 삭제만 예외) |
@@ -235,7 +235,7 @@ upstream Orca가 형식을 바꾸면 병합할 때 `schemaVersion`과 기준 데
 
 1. 환경변수 `ADEHONE_DATABASE_URL`, `ADEHONE_BLOB_DIR`, `ADEHONE_MASTER_KEY_FILE`을 정한다. 상대 경로는 실행 위치에 따라 달라지므로 절대 경로를 쓴다.
 2. `adehone-admin init` — 키를 한 번만 생성한다. 기존 키 파일은 덮어쓰지 않고 재사용한다.
-3. `adehone-admin bootstrap-admin <아이디> <이름> <비밀번호> [부서]`
+3. `adehone-admin bootstrap-admin <아이디> <이름> <비밀번호> [부서]` (부서는 선택, 글자 그대로 저장)
 4. `adehone-admin` — 서버를 시작한다.
 
 패키지(`packaging/build-package.sh`가 만드는 tar.gz)의 `install.sh`가 1~2를 대신하고 서비스 사용자·디렉터리·systemd 유닛을 구성한다. 첫 관리자 생성 전에는 서비스를 시작하지 않는다. 결정 배경은 [ADR-0006](adr/0006-single-binary-packaging-and-key-separated-backup.md), 운영자용 절차는 `packaging/INSTALL.md`.
@@ -281,7 +281,7 @@ upstream Orca가 형식을 바꾸면 병합할 때 `schemaVersion`과 기준 데
 | 메뉴 | 1차 | 이후 |
 |---|---|---|
 | 결재함 | 사용자 승인, 스킬 승인(공유 범위 선택), 처리 이력(시스템 관리자 삭제 가능), 대기 건수, 자동 삭제·보존 기간 설정 | 그룹별 공유 범위, 승인 후 범위 변경 |
-| 사용자 | 가입 승인·반려, 정보 변경, 승인 철회·재승인, 삭제, 비밀번호 초기화, 세션 종료, 부서, 관리자 역할 | OIDC / LDAP 연동, 그룹, 사용자별 권한 |
+| 사용자 | 가입 승인·반려, 정보 변경, 승인 철회·재승인, 삭제, 비밀번호 초기화, 세션 종료, 관리자 역할 | OIDC / LDAP 연동, 그룹(관리자가 지정, 한 사용자가 여러 그룹), 사용자별 권한 |
 | 스킬 | 목록, 파일·스크립트 열람, 버전 차단, 삭제 | 카테고리, 필수 배포 |
 | 공유 링크 | 조회, 폐기, 만료 | 그룹별 공유 범위 |
 | 아티팩트 | - | 조회, 삭제, 보존 기간 |
@@ -290,7 +290,7 @@ upstream Orca가 형식을 바꾸면 병합할 때 `schemaVersion`과 기준 데
 
 콘솔의 공통 동작(실패 알림, 처리 중 표시, 임시 비밀번호 팝업)은 [design-console.md](design-console.md) 7장을 따른다.
 
-스킬 게시 전 승인은 필수다(D5). 콘솔 메뉴는 `결재함`(사용자 승인, 스킬 승인), `콘텐츠 통제`(스킬, 공유 링크, 감사 로그), `운영`(사용자, 부서, 처리 이력)으로 묶는다. 처리 이력에는 사용자별 스킬 사용 권한 변경도 나온다([ADR-0014](adr/0014-skill-access-in-decision-history.md)).
+스킬 게시 전 승인은 필수다(D5). 콘솔 메뉴는 `결재함`(사용자 승인, 스킬 승인), `콘텐츠 통제`(스킬, 공유 링크, 감사 로그), `운영`(사용자, 처리 이력)으로 묶는다. 처리 이력에는 사용자별 스킬 사용 권한 변경도 나온다([ADR-0014](adr/0014-skill-access-in-decision-history.md)).
 
 ## 9. 단계
 
@@ -331,6 +331,6 @@ upstream Orca가 형식을 바꾸면 병합할 때 `schemaVersion`과 기준 데
 | D17 | 한 PC에 로컬 버전과 연계 버전을 함께 설치하는가 | 가능. 앱 식별자·데이터 폴더·URL 스킴·보안 저장소 항목을 분리 |
 | D18 | 승인된 일반 사용자 사이에 세부 권한 차이(게시 가능 여부, 그룹별 공유 등)가 필요한가 | 1차는 모두 같은 권한. 그룹별 공유 범위는 이후(D20) |
 | D19 | 승인·철회와 무관하게 로컬 버전은 누구나 쓸 수 있어도 되는가 | 허용. 통제 대상은 연계 버전과 서버의 공유 자원 |
-| D20 | 사용자 그룹·부서를 어떻게 정의하고, 공유 범위·승인 후 범위 변경·사용자별 권한 부여에 어떻게 연결하는가 | 추후 논의. 그 전에는 공유 범위가 `지정 없음` 하나이며, 관리자 권한은 기존 4개 역할. 승인만 대신하는 대리 지정은 [ADR-0009](adr/0009-deputy-approvers.md) |
+| D20 | 사용자 그룹을 어떻게 정의하고, 공유 범위·승인 후 범위 변경·사용자별 권한 부여에 어떻게 연결하는가 | 추후 논의. 그룹은 관리자가 서버에서 정하고 한 사용자가 여러 그룹에 속할 수 있다. 가입 때 사용자가 적는 부서는 정보일 뿐 그룹과 관계없다([ADR-0015](adr/0015-signup-department-free-text.md)). 그 전에는 공유 범위가 `지정 없음` 하나이며, 관리자 권한은 기존 4개 역할. 승인만 대신하는 대리 지정은 [ADR-0009](adr/0009-deputy-approvers.md) |
 | D21 | 처리 이력과 반려된 데이터(가입 신청, 스킬 버전 암호문)를 얼마나 보관하는가 | 반려·미처리 가입 신청과 반려·취소된 스킬 버전은 이력까지 기본 90일 뒤 자동 삭제(설정 가능). 승인된 대상의 이력은 계속 보관하며 시스템 관리자가 수동 삭제할 수 있다. 감사 로그는 삭제하지 않는다. [ADR-0008](adr/0008-retention-and-decision-history-deletion.md) |
 | D22 | 승인된 사용자에게 어떻게 전달하고, 문제 사용자를 어떻게 막는가 | 서버 디스크는 암호화해 두고 TLS로 평문을 내려준다. 기기 키(HPKE) 전달은 쓰지 않는다. 관리자가 사용자별로 스킬 사용 권한을 끈다. 아티팩트에는 권한을 적용하지 않는다. [ADR-0011](adr/0011-plaintext-delivery-and-skill-access-permission.md) |

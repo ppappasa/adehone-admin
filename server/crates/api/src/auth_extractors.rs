@@ -31,7 +31,7 @@ pub struct AppAuth {
     pub user_id: String,
     pub login_id: String,
     pub name: String,
-    pub department_id: String,
+    pub department: Option<String>,
     pub family_id: String,
     /// `false` while an administrator has switched the user's skill access off (ADR-0011).
     pub skill_access: bool,
@@ -158,14 +158,14 @@ impl FromRequestParts<Arc<AppState>> for AppAuth {
                 String,
                 String,
                 String,
-                String,
+                Option<String>,
                 String,
                 Option<String>,
                 Option<String>,
             ),
         >(
             r#"SELECT s.id, s.user_id, s.family_id, s.expires_at,
-                      u.login_id, COALESCE(u.name, ''), COALESCE(u.department_id, ''), u.status,
+                      u.login_id, COALESCE(u.name, ''), u.department, u.status,
                       s.revoked_at, u.skill_access_revoked_at
                FROM app_sessions s
                JOIN users u ON u.id = s.user_id
@@ -183,7 +183,7 @@ impl FromRequestParts<Arc<AppState>> for AppAuth {
             expires_at,
             login_id,
             name,
-            department_id,
+            department,
             status,
             session_revoked_at,
             skill_access_revoked_at,
@@ -208,7 +208,7 @@ impl FromRequestParts<Arc<AppState>> for AppAuth {
             user_id,
             login_id,
             name,
-            department_id,
+            department,
             family_id,
             skill_access: skill_access_revoked_at.is_none(),
         })

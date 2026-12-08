@@ -72,61 +72,17 @@ impl From<ApiAdminRole> for AdminRole {
     }
 }
 
+/// Values the signup screen needs from the server. The client draws the signup form itself from
+/// the contract; only values an administrator changes at run time come from here (ADR-0015).
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct DepartmentDto {
-    pub id: String,
-    pub name: String,
-    pub active: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct DepartmentListResponse {
-    pub items: Vec<DepartmentDto>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct DepartmentCreateRequest {
-    pub name: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct DepartmentUpdateRequest {
-    #[serde(default)]
-    pub name: Option<String>,
-    #[serde(default)]
-    pub active: Option<bool>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct SignupFormFieldDto {
-    pub key: String,
-    pub label: String,
-    pub field_type: String,
-    pub required: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct PasswordPolicyDto {
-    pub min_length: u32,
-    pub max_length: u32,
-    pub forbid_login_id: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct SignupFormResponse {
+pub struct SignupSettingsResponse {
+    /// `false` while an administrator has paused new signups.
     pub signup_enabled: bool,
-    pub fields: Vec<SignupFormFieldDto>,
-    pub departments: Vec<DepartmentDto>,
+    /// Version of the privacy terms to show. Send it back unchanged with the signup.
     pub terms_version: String,
+    /// Text of the privacy terms the user agrees to.
     pub terms_text: String,
-    pub password_policy: PasswordPolicyDto,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -135,10 +91,11 @@ pub struct SignupRequest {
     pub login_id: String,
     pub password: String,
     pub name: String,
-    pub department_id: String,
-    pub purpose: String,
+    /// Department name as the user writes it. Optional, at most 100 characters after trimming.
+    /// Informational only; administrators group users on the server (ADR-0015).
     #[serde(default)]
-    pub extra: Option<Value>,
+    pub department: Option<String>,
+    pub purpose: String,
     pub terms_version: String,
 }
 
@@ -150,10 +107,11 @@ pub struct SignupResubmitRequest {
     #[serde(default)]
     pub new_password: Option<String>,
     pub name: String,
-    pub department_id: String,
-    pub purpose: String,
+    /// Department name as the user writes it. Optional, at most 100 characters after trimming.
+    /// Informational only; administrators group users on the server (ADR-0015).
     #[serde(default)]
-    pub extra: Option<Value>,
+    pub department: Option<String>,
+    pub purpose: String,
     pub terms_version: String,
 }
 
@@ -184,7 +142,8 @@ pub struct UserMeResponse {
     pub id: String,
     pub login_id: String,
     pub name: String,
-    pub department_id: String,
+    #[serde(default)]
+    pub department: Option<String>,
     pub status: ApiUserStatus,
     #[serde(default)]
     pub approved_at: Option<String>,
@@ -425,7 +384,8 @@ pub struct AdminUserListItemDto {
     pub id: String,
     pub login_id: String,
     pub name: String,
-    pub department_id: String,
+    #[serde(default)]
+    pub department: Option<String>,
     pub status: ApiUserStatus,
     pub version: i64,
     pub locked: bool,
@@ -472,10 +432,9 @@ pub struct AdminUserDetailResponse {
     pub id: String,
     pub login_id: String,
     pub name: String,
-    pub department_id: String,
-    pub purpose: String,
     #[serde(default)]
-    pub extra: Option<Value>,
+    pub department: Option<String>,
+    pub purpose: String,
     pub status: ApiUserStatus,
     pub version: i64,
     pub must_change_password: bool,
@@ -508,10 +467,9 @@ pub struct AdminUserUpdateRequest {
     pub version: i64,
     #[serde(default)]
     pub name: Option<String>,
+    /// New department text. An empty or blank value clears it; leave it out to keep it.
     #[serde(default)]
-    pub department_id: Option<String>,
-    #[serde(default)]
-    pub extra: Option<Value>,
+    pub department: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -1073,7 +1031,7 @@ pub struct ApprovalUserTargetDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub login_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub department_name: Option<String>,
+    pub department: Option<String>,
     pub status: ApiUserStatus,
 }
 
@@ -1085,7 +1043,7 @@ pub struct ApprovalSkillTargetDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner_login_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub department_name: Option<String>,
+    pub department: Option<String>,
     /// Versions the server still holds, newest first.
     pub versions: Vec<ApprovalSkillVersionDto>,
 }

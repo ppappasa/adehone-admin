@@ -37,7 +37,7 @@ const listItem = (r: Row) => ({
   id: r.id,
   loginId: r.loginId,
   name: r.loginId,
-  departmentId: "dep_1",
+  department: "Engineering",
   status: r.status,
   version: r.version,
   locked: false,

@@ -548,16 +548,15 @@ async fn user_history_detail(
     target_id: String,
 ) -> Result<ApprovalHistoryDetailResponse, ApiError> {
     let target = sqlx::query_as::<_, (String, Option<String>, String, Option<String>, i64)>(
-        r#"SELECT u.login_id, u.name, u.status, d.name, u.version
+        r#"SELECT u.login_id, u.name, u.status, u.department, u.version
            FROM users u
-           LEFT JOIN departments d ON d.id = u.department_id
            WHERE u.id = ?"#,
     )
     .bind(&target_id)
     .fetch_optional(&state.db)
     .await
     .map_err(|_| ApiError::internal("load history target"))?;
-    let Some((login_id, name, status, department_name, version)) = target else {
+    let Some((login_id, name, status, department, version)) = target else {
         return Err(ApiError::not_found());
     };
     let deleted = status == "DELETED";
@@ -571,7 +570,7 @@ async fn user_history_detail(
         version,
         user: Some(ApprovalUserTargetDto {
             login_id: (!deleted).then_some(login_id),
-            department_name: department_name.filter(|_| !deleted),
+            department: department.filter(|_| !deleted),
             status: UserStatus::from_db_str(&status)
                 .unwrap_or(UserStatus::Deleted)
                 .into(),
@@ -586,18 +585,16 @@ async fn skill_history_detail(
     target_id: String,
 ) -> Result<ApprovalHistoryDetailResponse, ApiError> {
     let target = sqlx::query_as::<_, (String, i64, bool, String, String, Option<String>)>(
-        r#"SELECT s.name, s.version, s.deleted_at IS NOT NULL, u.login_id, u.status, d.name
+        r#"SELECT s.name, s.version, s.deleted_at IS NOT NULL, u.login_id, u.status, u.department
                FROM skills s
                JOIN users u ON u.id = s.owner_id
-               LEFT JOIN departments d ON d.id = u.department_id
                WHERE s.id = ?"#,
     )
     .bind(&target_id)
     .fetch_optional(&state.db)
     .await
     .map_err(|_| ApiError::internal("load skill history target"))?;
-    let Some((name, version, deleted, owner_login_id, owner_status, department_name)) = target
-    else {
+    let Some((name, version, deleted, owner_login_id, owner_status, department)) = target else {
         return Err(ApiError::not_found());
     };
     let owner_deleted = owner_status == "DELETED";
@@ -633,7 +630,7 @@ async fn skill_history_detail(
                 ApiSkillStatus::Active
             },
             owner_login_id: (!owner_deleted).then_some(owner_login_id),
-            department_name: department_name.filter(|_| !owner_deleted),
+            department: department.filter(|_| !owner_deleted),
             versions,
         }),
         entries,
