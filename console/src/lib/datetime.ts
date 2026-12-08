@@ -47,3 +47,27 @@ export function localDayBoundary(day: string, edge: "start" | "end"): string | u
     edge === "start" ? new Date(y, m - 1, d, 0, 0, 0) : new Date(y, m - 1, d, 23, 59, 59);
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString().replace(/\.\d{3}Z$/, "Z");
 }
+
+/** History period filter: a range relative to today, or days the administrator picked. */
+export type PeriodPreset = "all" | "today" | "7d" | "30d" | "90d";
+export type Period = { kind: PeriodPreset } | { kind: "custom"; from: string; to: string };
+
+const PRESET_DAYS: Record<Exclude<PeriodPreset, "all">, number> = {
+  today: 1,
+  "7d": 7,
+  "30d": 30,
+  "90d": 90,
+};
+
+/**
+ * The local calendar days (`YYYY-MM-DD`, empty when open) a period covers. Presets count today,
+ * so `7d` is today and the six days before it. They are worked out on each call, so a screen
+ * left open past midnight moves with the date on its next load.
+ */
+export function periodRange(period: Period, now: Date = new Date()): { from: string; to: string } {
+  if (period.kind === "custom") return { from: period.from, to: period.to };
+  if (period.kind === "all") return { from: "", to: "" };
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  start.setDate(start.getDate() - (PRESET_DAYS[period.kind] - 1));
+  return { from: localToday(start), to: localToday(now) };
+}

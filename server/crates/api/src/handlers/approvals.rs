@@ -187,6 +187,7 @@ impl HistoryRow {
             actor_login_id: self.actor_login_id,
             reason: self.reason,
             created_at: self.created_at,
+            application: None,
         })
     }
 }
@@ -560,7 +561,8 @@ async fn user_history_detail(
         return Err(ApiError::not_found());
     };
     let deleted = status == "DELETED";
-    let entries = load_entries(state, Target::User, &target_id).await?;
+    let mut entries = load_entries(state, Target::User, &target_id).await?;
+    attach_applications(state, &target_id, &mut entries).await?;
 
     Ok(ApprovalHistoryDetailResponse {
         target_type: ApiApprovalTargetType::User,
@@ -578,6 +580,55 @@ async fn user_history_detail(
         skill: None,
         entries,
     })
+}
+
+/// Puts each submission on its request step and on the decision that followed it (ADR-0016).
+/// A decision with no recorded submission before it gets none rather than a later one.
+async fn attach_applications(
+    state: &AppState,
+    user_id: &str,
+    entries: &mut [ApprovalHistoryEntryDto],
+) -> Result<(), ApiError> {
+    let rows = sqlx::query_as::<_, (String, String, Option<String>, String, String)>(
+        r#"SELECT history_id, name, department, purpose, created_at
+           FROM signup_applications
+           WHERE user_id = ?"#,
+    )
+    .bind(user_id)
+    .fetch_all(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("load signup applications"))?;
+    let mut submitted: std::collections::HashMap<String, SignupApplicationDto> = rows
+        .into_iter()
+        .map(|(request_id, name, department, purpose, submitted_at)| {
+            (
+                request_id.clone(),
+                SignupApplicationDto {
+                    request_id,
+                    name,
+                    department,
+                    purpose,
+                    submitted_at,
+                },
+            )
+        })
+        .collect();
+
+    let mut latest: Option<SignupApplicationDto> = None;
+    for entry in entries.iter_mut() {
+        match entry.action {
+            ApiApprovalAction::Requested | ApiApprovalAction::Resubmitted => {
+                latest = submitted.remove(&entry.id);
+                entry.application = latest.clone();
+            }
+            ApiApprovalAction::Approved | ApiApprovalAction::Rejected => {
+                // A decision closes its request; a later decision is about a new one.
+                entry.application = latest.take();
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 async fn skill_history_detail(
@@ -757,6 +808,7 @@ async fn delete_user_history_tx(
             return Err(ApiError::not_found());
         }
         for sql in [
+            "DELETE FROM signup_applications WHERE user_id = ?",
             "DELETE FROM user_status_history WHERE user_id = ?",
             "DELETE FROM user_skill_access_history WHERE user_id = ?",
         ] {

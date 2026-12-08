@@ -336,27 +336,30 @@ describe("Skill decision history", () => {
     return { calls };
   }
 
-  const chips = (group: string) =>
-    within(screen.getByRole("group", { name: group }))
-      .getAllByRole("button")
+  /** The values a history filter (`처리`, `대상`) offers; leaves its menu closed. */
+  const choices = (filter: string) => {
+    const button = screen.getByRole("button", { name: new RegExp(`^${filter}:`) });
+    fireEvent.click(button);
+    const values = within(screen.getByRole("menu"))
+      .getAllByRole("menuitemradio")
       .map((b) => b.textContent);
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    return values;
+  };
+  const pick = (filter: string, value: string) => {
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${filter}:`) }));
+    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitemradio", { name: value }));
+  };
 
   it("filters by target and offers only the decisions that target can have", async () => {
     const { calls } = await openHistory(["SYSTEM_ADMIN"]);
-    expect(chips("대상 필터")).toEqual(["전체 대상", "사용자", "스킬"]);
-    expect(chips("처리 종류 필터")).toContain("차단 해제");
+    expect(choices("대상")).toEqual(["전체", "사용자", "스킬"]);
+    expect(choices("처리")).toContain("차단 해제");
 
-    fireEvent.click(
-      within(screen.getByRole("group", { name: "처리 종류 필터" })).getByRole("button", {
-        name: "차단",
-      })
-    );
-    fireEvent.click(
-      within(screen.getByRole("group", { name: "대상 필터" })).getByRole("button", {
-        name: "사용자",
-      })
-    );
-    expect(chips("처리 종류 필터")).toEqual([
+    pick("처리", "차단");
+    pick("대상", "사용자");
+    expect(screen.getByRole("button", { name: /^처리:/ }).textContent).toBe("처리:전체");
+    expect(choices("처리")).toEqual([
       "전체",
       "승인",
       "반려",
@@ -367,28 +370,47 @@ describe("Skill decision history", () => {
       "스킬 사용 허용",
     ]);
     // A block filter cannot survive switching to users.
-    await waitFor(() =>
-      expect(calls.at(-1)?.url).toBe("/admin/api/approvals/history?targetType=user")
-    );
+    await waitFor(() => {
+      const query = new URL(calls.at(-1)!.url, "http://console").searchParams;
+      expect(query.get("targetType")).toBe("user");
+      expect(query.has("action")).toBe(false);
+    });
   });
 
   it("shows the publisher, version and flow, and links skill managers to the skill", async () => {
     await openHistory(["SKILL_ADMIN"]);
-    expect(screen.queryByRole("group", { name: "대상 필터" })).toBeNull();
-    expect(screen.getByText("게시자 alice.dev")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^대상:/ })).toBeNull();
+    // The ledger names the skill only; the publisher is in the detail.
+    const row = screen.getByText("corp.guard").closest("tr")!;
+    expect(Array.from(row.cells).map((c) => c.textContent)).toEqual([
+      "스킬",
+      "반려",
+      "corp.guard",
+      expect.stringMatching(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/),
+    ]);
     fireEvent.click(screen.getByText("corp.guard"));
 
     expect(await screen.findByRole("heading", { name: "corp.guard" })).toBeTruthy();
-    const steps = within(screen.getByRole("list")).getAllByRole("listitem");
-    expect(steps[0]?.textContent).toContain("게시 요청");
-    expect(steps[1]?.textContent).toContain("ver_rejected");
+    const decision = screen.getByRole("region", { name: "선택한 처리" });
+    expect(decision.textContent).toContain("반려");
+    expect(decision.textContent).toContain("설명 부족");
     expect(screen.getByText("Engineering")).toBeTruthy();
+    expect(screen.getAllByText("alice.dev").length).toBeGreaterThan(0);
+    // The flow moved to the skill detail; skill decisions have no signup submission.
+    expect(screen.queryByText("처리 흐름")).toBeNull();
+    expect(screen.queryByTestId("signup-application")).toBeNull();
     // Only system administrators delete history.
     expect(screen.queryByRole("button", { name: "처리 이력 삭제" })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "스킬 상세로 이동" }));
     expect(await screen.findByRole("heading", { name: "스킬" })).toBeTruthy();
     expect(await screen.findByRole("article", { name: "버전 ver_new" })).toBeTruthy();
+    const flow = await screen.findByRole("region", { name: "처리 흐름" });
+    await waitFor(() => expect(within(flow).getAllByRole("listitem")).toHaveLength(1));
+    fireEvent.click(within(flow).getByRole("button", { name: "전체 보기 (2건)" }));
+    const steps = within(flow).getAllByRole("listitem");
+    expect(steps[0]?.textContent).toContain("게시 요청");
+    expect(steps[1]?.textContent).toContain("ver_rejected");
   });
 
   it("lets auditors read without links, and states what deletion removes", async () => {
@@ -396,6 +418,10 @@ describe("Skill decision history", () => {
     fireEvent.click(screen.getByText("corp.guard"));
     await screen.findByRole("heading", { name: "corp.guard" });
     expect(screen.queryByRole("button", { name: "스킬 상세로 이동" })).toBeNull();
+    // Without the skill screen, the flow stays here.
+    expect(within(screen.getByRole("list")).getAllByRole("listitem")[0]?.textContent).toContain(
+      "게시 요청"
+    );
     expect(screen.queryByRole("button", { name: "처리 이력 삭제" })).toBeNull();
     cleanup();
 

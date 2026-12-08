@@ -1289,6 +1289,13 @@ pub async fn admin_user_delete(
     .await
     .map_err(|_| ApiError::internal("tombstone user"))?;
 
+    // The submitted applications are personal data too; the decision steps themselves stay.
+    sqlx::query("DELETE FROM signup_applications WHERE user_id = ?")
+        .bind(&user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("delete signup applications"))?;
+
     sqlx::query("DELETE FROM admin_roles WHERE user_id = ?")
         .bind(&user_id)
         .execute(&mut *tx)

@@ -175,7 +175,8 @@ async fn rows(server: &TestServer, sql: &str, id: &str) -> i64 {
 }
 
 /// Account row, status history, and consent rows left for a user.
-async fn footprint(server: &TestServer, id: &str) -> (i64, i64, i64) {
+/// Rows of an account: (users, status history, consents, signup submissions).
+async fn footprint(server: &TestServer, id: &str) -> (i64, i64, i64, i64) {
     (
         rows(server, "SELECT COUNT(*) FROM users WHERE id = ?", id).await,
         rows(
@@ -187,6 +188,12 @@ async fn footprint(server: &TestServer, id: &str) -> (i64, i64, i64) {
         rows(
             server,
             "SELECT COUNT(*) FROM user_consents WHERE user_id = ?",
+            id,
+        )
+        .await,
+        rows(
+            server,
+            "SELECT COUNT(*) FROM signup_applications WHERE user_id = ?",
             id,
         )
         .await,
@@ -320,13 +327,13 @@ async fn test_ret_002_automatic_cleanup_scope_age_and_audit() {
     let admin = sysadmin(&server).await;
     set_retention(&admin, false, 90).await;
     assert_eq!(server.run_retention().await.signups_deleted, 0);
-    assert_eq!(footprint(&server, &rejected).await, (1, 2, 1));
+    assert_eq!(footprint(&server, &rejected).await, (1, 2, 1, 1));
 
     set_retention(&admin, true, 90).await;
     let audit_before = rows(&server, "SELECT COUNT(*) FROM audit_logs WHERE id != ?", "").await;
     assert_eq!(server.run_retention().await.signups_deleted, 2);
-    assert_eq!(footprint(&server, &rejected).await, (0, 0, 0));
-    assert_eq!(footprint(&server, &unprocessed).await, (0, 0, 0));
+    assert_eq!(footprint(&server, &rejected).await, (0, 0, 0, 0));
+    assert_eq!(footprint(&server, &unprocessed).await, (0, 0, 0, 0));
     for (id, label) in [
         (&resubmitted, "resubmitted"),
         (&approved, "approved"),
@@ -367,8 +374,8 @@ async fn test_ret_002_automatic_cleanup_scope_age_and_audit() {
     // A shorter period applies on the next pass; the resubmission counts from its own date.
     set_retention(&admin, true, 30).await;
     assert_eq!(server.run_retention().await.signups_deleted, 2);
-    assert_eq!(footprint(&server, &resubmitted).await, (0, 0, 0));
-    assert_eq!(footprint(&server, &recent).await, (0, 0, 0));
+    assert_eq!(footprint(&server, &resubmitted).await, (0, 0, 0, 0));
+    assert_eq!(footprint(&server, &recent).await, (0, 0, 0, 0));
     assert_eq!(footprint(&server, &approved).await.0, 1);
 }
 
@@ -495,7 +502,7 @@ async fn test_ret_003_manual_history_deletion_guards_and_effects() {
             .status,
         StatusCode::INTERNAL_SERVER_ERROR
     );
-    assert_eq!(footprint(&server, &rejected).await, (1, 2, 1));
+    assert_eq!(footprint(&server, &rejected).await, (1, 2, 1, 1));
     sqlx::query("DROP TRIGGER block_audit")
         .execute(&server.db)
         .await
@@ -509,7 +516,7 @@ async fn test_ret_003_manual_history_deletion_guards_and_effects() {
             .status,
         StatusCode::NO_CONTENT
     );
-    assert_eq!(footprint(&server, &rejected).await, (0, 0, 0));
+    assert_eq!(footprint(&server, &rejected).await, (0, 0, 0, 0));
     assert_eq!(signup(&server, "spam.user").await, StatusCode::ACCEPTED);
 
     // Approved account: only the history goes, and the user keeps working.
@@ -521,7 +528,7 @@ async fn test_ret_003_manual_history_deletion_guards_and_effects() {
             .status,
         StatusCode::NO_CONTENT
     );
-    assert_eq!(footprint(&server, &approved).await, (1, 0, 1));
+    assert_eq!(footprint(&server, &approved).await, (1, 0, 1, 0));
     let login = server
         .client()
         .post_json(

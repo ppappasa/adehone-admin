@@ -49,7 +49,7 @@ export function ShareTable({
       </thead>
       <tbody>
         {shares.length === 0 && (
-          <tr className={isCard ? "" : "border-b border-[var(--border-soft)]"}>
+          <tr>
             <td
               colSpan={columns}
               className="px-4 py-10 text-center text-[12.5px] text-[var(--text-muted)]"

@@ -265,7 +265,7 @@ describe("Decision history deletion", () => {
     render(<App client={api.client} initialAdmin={adminWith(...roles)} />);
     fireEvent.click(screen.getByRole("button", { name: "처리 이력" }));
     fireEvent.click((await screen.findAllByText(loginId, { selector: "td span" }))[0]!);
-    await screen.findByText("처리 흐름");
+    await screen.findByRole("region", { name: "선택한 처리" });
     return api;
   }
 
@@ -296,6 +296,8 @@ describe("Decision history deletion", () => {
     fireEvent.click(deleteButton()!);
     const dialog = screen.getByRole("dialog");
     expect(dialog.textContent).toContain("가입 신청 정보와 처리 이력을 모두 삭제합니다");
+    // The flow is not on this screen any more, so the dialog says how much goes.
+    expect(dialog.textContent).toMatch(/처리 이력 \d+건이 함께 삭제됩니다/);
     const confirm = within(dialog).getByRole("button", { name: "삭제 확정" }) as HTMLButtonElement;
     fireEvent.change(within(dialog).getByLabelText("사유 (필수)"), { target: { value: "스팸" } });
     expect(confirm.disabled).toBe(true);

@@ -219,6 +219,7 @@ export interface ConsoleMessages {
     logout: string;
     sidebarExpand: string;
     sidebarCollapse: string;
+    sidebarResize: string;
     navAriaLabel: string;
     dragToResizeTitle: string;
     defaultInspectorResizeLabel: string;
@@ -272,12 +273,23 @@ export interface ConsoleMessages {
     fromLabel: string;
     toLabel: string;
     actionFilterAria: string;
+    actionFilterLabel: string;
+    targetFilterLabel: string;
+    periodFilterLabel: string;
+    periodFilterAria: string;
+    periodPresetsAria: string;
+    periodAll: string;
+    periodToday: string;
+    periodLastDays: (days: number) => string;
+    periodCustom: string;
+    periodApply: string;
+    periodClear: string;
+    periodOrderError: string;
     allActions: string;
+    colKind: string;
     colTime: string;
     colAction: string;
     colTarget: string;
-    colActor: string;
-    colReason: string;
     empty: string;
     inspectorEmpty: string;
     deletedAccount: string;
@@ -285,6 +297,19 @@ export interface ConsoleMessages {
     departmentLabel: string;
     timelineTitle: string;
     selectedMarker: string;
+    selectedTitle: string;
+    timeLabel: string;
+    reasonLabel: string;
+    nameLabel: string;
+    purposeLabel: string;
+    submittedAtLabel: string;
+    applicationTitle: (kind: string) => string;
+    applicationMissing: string;
+    applicationWiped: string;
+    flowShowAll: (count: number) => string;
+    flowCollapse: string;
+    flowEmpty: string;
+    deleteCount: (count: number) => string;
     actorLabel: string;
     openUser: string;
     loadFailed: string;
@@ -302,7 +327,6 @@ export interface ConsoleMessages {
     allTargets: string;
     targetUsers: string;
     targetSkills: string;
-    publisherPrefix: (loginId: string) => string;
     publisherLabel: string;
     versionLabel: string;
     openSkill: string;
@@ -458,7 +482,8 @@ export interface ConsoleMessages {
     telemetryRevoked: string;
     searchPlaceholder: string;
     statusFilterAria: string;
-    allStatuses: string;
+    statusFilterLabel: string;
+    statusAll: string;
     colLoginId: string;
     colName: string;
     colStatus: string;
@@ -674,6 +699,7 @@ const KO_MESSAGES: ConsoleMessages = {
     logout: "로그아웃",
     sidebarExpand: "사이드바 펼치기",
     sidebarCollapse: "사이드바 접기",
+    sidebarResize: "사이드바 너비 조절",
     navAriaLabel: "관리 메뉴",
     dragToResizeTitle: "드래그하여 너비 조절 (더블클릭 시 기본값 복원)",
     defaultInspectorResizeLabel: "상세 패널 너비 조절",
@@ -728,19 +754,43 @@ const KO_MESSAGES: ConsoleMessages = {
     fromLabel: "시작일",
     toLabel: "종료일",
     actionFilterAria: "처리 종류 필터",
+    actionFilterLabel: "처리",
+    targetFilterLabel: "대상",
+    periodFilterLabel: "기간",
+    periodFilterAria: "기간 필터",
+    periodPresetsAria: "빠른 기간 선택",
+    periodAll: "전체",
+    periodToday: "오늘",
+    periodLastDays: (days) => `최근 ${days}일`,
+    periodCustom: "직접 지정",
+    periodApply: "적용",
+    periodClear: "초기화",
+    periodOrderError: "시작일이 종료일보다 늦습니다. 날짜를 다시 고르세요.",
     allActions: "전체",
+    colKind: "종류",
     colTime: "처리 시각",
     colAction: "처리",
     colTarget: "대상",
-    colActor: "처리자",
-    colReason: "사유",
     empty: "조건에 맞는 처리 이력이 없습니다.",
-    inspectorEmpty: "처리 이력 행을 선택하면 대상의 전체 흐름을 확인할 수 있습니다.",
+    inspectorEmpty: "처리 이력 행을 선택하면 그 처리의 내용을 확인할 수 있습니다.",
     deletedAccount: "삭제된 사용자",
     loginIdLabel: "아이디",
     departmentLabel: "부서",
     timelineTitle: "처리 흐름",
     selectedMarker: "선택",
+    selectedTitle: "선택한 처리",
+    timeLabel: "처리 시각",
+    reasonLabel: "사유",
+    nameLabel: "이름",
+    purposeLabel: "사용 목적",
+    submittedAtLabel: "신청 시각",
+    applicationTitle: (kind) => `${kind} 내용`,
+    applicationMissing: "기록 기능을 도입하기 전의 신청이라 신청 내용이 남아 있지 않습니다.",
+    applicationWiped: "삭제된 사용자라 신청 내용이 남아 있지 않습니다.",
+    flowShowAll: (count) => `전체 보기 (${count}건)`,
+    flowCollapse: "접기",
+    flowEmpty: "처리 이력이 없습니다.",
+    deleteCount: (count) => `처리 이력 ${count}건이 함께 삭제됩니다.`,
     actorLabel: "처리자",
     openUser: "사용자 상세로 이동",
     loadFailed: "처리 이력을 불러오지 못했습니다.",
@@ -760,7 +810,6 @@ const KO_MESSAGES: ConsoleMessages = {
     allTargets: "전체 대상",
     targetUsers: "사용자",
     targetSkills: "스킬",
-    publisherPrefix: (loginId) => `게시자 ${loginId}`,
     publisherLabel: "게시자",
     versionLabel: "버전",
     openSkill: "스킬 상세로 이동",
@@ -927,7 +976,8 @@ const KO_MESSAGES: ConsoleMessages = {
     telemetryRevoked: "승인 철회",
     searchPlaceholder: "아이디 또는 이름 검색",
     statusFilterAria: "상태 필터",
-    allStatuses: "전체 상태",
+    statusFilterLabel: "상태",
+    statusAll: "전체",
     colLoginId: "아이디",
     colName: "이름",
     colStatus: "상태",
@@ -1154,6 +1204,7 @@ const EN_MESSAGES: ConsoleMessages = {
     logout: "Log out",
     sidebarExpand: "Expand sidebar",
     sidebarCollapse: "Collapse sidebar",
+    sidebarResize: "Resize sidebar",
     navAriaLabel: "Admin navigation",
     dragToResizeTitle: "Drag to resize (double-click to reset)",
     defaultInspectorResizeLabel: "Resize detail panel",
@@ -1208,19 +1259,43 @@ const EN_MESSAGES: ConsoleMessages = {
     fromLabel: "From",
     toLabel: "To",
     actionFilterAria: "Decision type filter",
+    actionFilterLabel: "Decision",
+    targetFilterLabel: "Target",
+    periodFilterLabel: "Period",
+    periodFilterAria: "Period filter",
+    periodPresetsAria: "Quick periods",
+    periodAll: "All",
+    periodToday: "Today",
+    periodLastDays: (days) => `Last ${days} days`,
+    periodCustom: "Custom range",
+    periodApply: "Apply",
+    periodClear: "Clear",
+    periodOrderError: "The start date is after the end date. Pick the dates again.",
     allActions: "All",
+    colKind: "Type",
     colTime: "Decided At",
     colAction: "Decision",
     colTarget: "Target",
-    colActor: "Decided By",
-    colReason: "Reason",
     empty: "No decisions match these filters.",
-    inspectorEmpty: "Select a decision row to review the target's whole flow.",
+    inspectorEmpty: "Select a decision row to review that decision.",
     deletedAccount: "Deleted user",
     loginIdLabel: "Login ID",
     departmentLabel: "Department",
     timelineTitle: "Flow",
     selectedMarker: "Selected",
+    selectedTitle: "Selected decision",
+    timeLabel: "Time",
+    reasonLabel: "Reason",
+    nameLabel: "Name",
+    purposeLabel: "Purpose",
+    submittedAtLabel: "Submitted",
+    applicationTitle: (kind) => `${kind}: submitted details`,
+    applicationMissing: "This request predates submission records, so its details are not kept.",
+    applicationWiped: "The user was deleted, so the submitted details are gone.",
+    flowShowAll: (count) => `Show all (${count})`,
+    flowCollapse: "Collapse",
+    flowEmpty: "No decisions yet.",
+    deleteCount: (count) => `${count} history ${count === 1 ? "entry is" : "entries are"} deleted with it.`,
     actorLabel: "By",
     openUser: "Open user details",
     loadFailed: "Failed to load decision history.",
@@ -1240,7 +1315,6 @@ const EN_MESSAGES: ConsoleMessages = {
     allTargets: "All targets",
     targetUsers: "Users",
     targetSkills: "Skills",
-    publisherPrefix: (loginId) => `Published by ${loginId}`,
     publisherLabel: "Publisher",
     versionLabel: "Version",
     openSkill: "Open skill details",
@@ -1408,7 +1482,8 @@ const EN_MESSAGES: ConsoleMessages = {
     telemetryRevoked: "Revoked",
     searchPlaceholder: "Search by login ID or name",
     statusFilterAria: "Status filter",
-    allStatuses: "All statuses",
+    statusFilterLabel: "Status",
+    statusAll: "All",
     colLoginId: "Login ID",
     colName: "Name",
     colStatus: "Status",

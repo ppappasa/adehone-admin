@@ -20,6 +20,7 @@ import {
 import { isImeComposing } from "../lib/ime";
 import { ActionConfirmModal } from "./ActionConfirmModal";
 import { DANGER_CHIP, MUTED_CHIP, WARN_CHIP } from "./chips";
+import { DecisionFlow } from "./DecisionFlow";
 import { PlaintextViewer } from "./PlaintextViewer";
 import { ResizableSplit } from "./ResizableSplit";
 import { ShareTable } from "./ShareTable";
@@ -378,7 +379,7 @@ export function SkillsPanel({
               </thead>
               <tbody>
                 {skills.length === 0 && (
-                  <tr className="border-b border-[var(--border-soft)]">
+                  <tr>
                     <td
                       colSpan={3}
                       className="px-4 py-10 text-center text-[12.5px] text-[var(--text-muted)]"
@@ -671,6 +672,18 @@ export function SkillsPanel({
                     onRevoke={(share) => choose({ kind: "revokeShare", skill: detail.skill, share })}
                   />
                 </div>
+
+                <DecisionFlow
+                  api={api}
+                  targetType="skill"
+                  targetId={detail.skill.id}
+                  // A decision changes a version's status or deletes the skill.
+                  reloadKey={`${detail.skill.deletedAt ?? ""}|${detail.versions
+                    .map((v) => `${v.id}:${v.status}`)
+                    .join(",")}`}
+                  lang={lang}
+                  onError={onError}
+                />
               </div>
             )}
           </aside>

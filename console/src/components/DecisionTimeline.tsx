@@ -1,12 +1,13 @@
 import type { ApprovalHistoryDetailResponse } from "../lib/api-client";
 import { approvalActionLabel, getMessages, type ConsoleLanguage } from "../lib/i18n";
 import { approvalActionTone } from "./StatusIndicator";
+import { SignupApplicationFacts } from "./SignupApplicationFacts";
 import { Timestamp } from "./Timestamp";
 
 export interface DecisionTimelineProps {
   entries: ApprovalHistoryDetailResponse["entries"];
-  /** The entry whose ledger row is selected. */
-  currentId: string;
+  /** The entry whose ledger row is selected, if any. */
+  currentId?: string;
   targetType?: ApprovalHistoryDetailResponse["targetType"];
   lang?: ConsoleLanguage;
 }
@@ -25,7 +26,7 @@ export function DecisionTimeline({
   return (
     <ol>
       {entries.map((entry, index) => {
-        const current = entry.id === currentId;
+        const current = currentId !== undefined && entry.id === currentId;
         const { tone, dot } = approvalActionTone(entry.action);
         return (
           <li
@@ -81,6 +82,10 @@ export function DecisionTimeline({
                 <p className="mt-1 whitespace-pre-wrap break-words text-[12px] text-[var(--text-primary)]">
                   {entry.reason}
                 </p>
+              )}
+              {entry.application && entry.application.requestId === entry.id && (
+                // Shown on the request step only; the decision after it is about the same one.
+                <SignupApplicationFacts application={entry.application} lang={lang} compact />
               )}
             </div>
           </li>

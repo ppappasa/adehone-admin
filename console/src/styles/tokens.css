@@ -157,6 +157,11 @@ pre,
   transition: grid-template-columns 160ms ease;
 }
 
+/* The rail follows the pointer while it is dragged to a new width. */
+.console-shell-resizing {
+  transition: none;
+}
+
 .console-split {
   display: grid;
   min-height: 0;

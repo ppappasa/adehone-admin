@@ -92,6 +92,7 @@ use crate::error::ErrorBody;
         ApprovalHistoryItemDto,
         ApprovalHistoryListResponse,
         ApprovalHistoryEntryDto,
+        SignupApplicationDto,
         ApprovalHistoryDetailResponse,
         ApprovalUserTargetDto,
         ApprovalSkillTargetDto,

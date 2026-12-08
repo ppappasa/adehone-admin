@@ -1375,8 +1375,8 @@ export interface components {
             version: number;
         };
         /**
-         * @description A target's whole flow, oldest first. Deliberately omits signup purpose, contact details,
-         *     and sessions, because auditors may read it.
+         * @description A target's whole flow, oldest first. Auditors and deputies may read it, so it omits contact
+         *     details and sessions; signup submissions are included on purpose (ADR-0016).
          */
         ApprovalHistoryDetailResponse: {
             entries: components["schemas"]["ApprovalHistoryEntryDto"][];
@@ -1397,6 +1397,7 @@ export interface components {
             action: components["schemas"]["ApiApprovalAction"];
             actorId?: string | null;
             actorLoginId?: string | null;
+            application?: components["schemas"]["SignupApplicationDto"] | null;
             createdAt: string;
             id: string;
             reason?: string | null;
@@ -1590,6 +1591,15 @@ export interface components {
         };
         SignupAcceptedResponse: {
             status: components["schemas"]["ApiUserStatus"];
+        };
+        /** @description One signup or resubmission as the applicant sent it (ADR-0016). */
+        SignupApplicationDto: {
+            department?: string | null;
+            name: string;
+            purpose: string;
+            /** @description ID of the `REQUESTED` or `RESUBMITTED` history entry that carried it. */
+            requestId: string;
+            submittedAt: string;
         };
         SignupRequest: {
             /**

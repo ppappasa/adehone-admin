@@ -1001,10 +1001,28 @@ pub struct ApprovalHistoryEntryDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     pub created_at: String,
+    /// Users only. On a `REQUESTED` or `RESUBMITTED` step, what the applicant submitted with it;
+    /// on `APPROVED` or `REJECTED`, the submission that decision was about. Absent when the
+    /// account is deleted or the submission predates its recording (ADR-0016).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub application: Option<SignupApplicationDto>,
 }
 
-/// A target's whole flow, oldest first. Deliberately omits signup purpose, contact details,
-/// and sessions, because auditors may read it.
+/// One signup or resubmission as the applicant sent it (ADR-0016).
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SignupApplicationDto {
+    /// ID of the `REQUESTED` or `RESUBMITTED` history entry that carried it.
+    pub request_id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub department: Option<String>,
+    pub purpose: String,
+    pub submitted_at: String,
+}
+
+/// A target's whole flow, oldest first. Auditors and deputies may read it, so it omits contact
+/// details and sessions; signup submissions are included on purpose (ADR-0016).
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ApprovalHistoryDetailResponse {

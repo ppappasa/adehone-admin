@@ -71,6 +71,19 @@ const detail: AdminSkillDetailResponse = {
 
 const SCRIPT = `<img src=x onerror=alert(1)><script>alert("xss")</script>`;
 
+const SKILL_FLOW = {
+  targetType: "skill",
+  targetId: "pkg_1",
+  targetDeleted: false,
+  name: "corp.guard",
+  version: 5,
+  skill: { status: "ACTIVE", ownerLoginId: "owner.kim", versions: [{ versionId: "ver_1", status: "ACTIVE" }] },
+  entries: [
+    { id: "srh_1", action: "REQUESTED", versionId: "ver_1", actorLoginId: "owner.kim", createdAt: "2026-12-01T08:00:00Z" },
+    { id: "srh_2", action: "APPROVED", versionId: "ver_1", actorLoginId: "skill.admin", createdAt: "2026-12-02T08:00:00Z" },
+  ],
+};
+
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -102,6 +115,7 @@ function setup(onBlock: () => Promise<Response> = async () => json(detail)) {
       });
     }
     if (url.endsWith("/block")) return onBlock();
+    if (url === "/admin/api/approvals/history/skill/pkg_1") return json(SKILL_FLOW);
     if (url.startsWith("/admin/api/skills/pkg_1")) return json(detail);
     if (url.startsWith("/admin/api/skills")) return json({ items: [summary] });
     if (url.startsWith("/admin/api/approvals/summary")) return json({ pendingSkills: 0 });
@@ -179,6 +193,19 @@ describe("Stage 3 console skill governance", () => {
     resolve(json(detail));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("shows the skill's latest decision in its detail and expands the whole flow", async () => {
+    const { calls } = setup();
+    await openSkill();
+    const flow = await screen.findByRole("region", { name: "처리 흐름" });
+    await waitFor(() => expect(within(flow).getAllByRole("listitem")).toHaveLength(1));
+    expect(within(flow).getByRole("listitem").textContent).toContain("ver_1");
+    expect(calls.some((c) => c.url === "/admin/api/approvals/history/skill/pkg_1")).toBe(true);
+
+    fireEvent.click(within(flow).getByRole("button", { name: "전체 보기 (2건)" }));
+    expect(within(flow).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(flow).getByTestId("decision-flow-scroll").className).toContain("max-h-[320px]");
   });
 
   it("closes the dialog and reloads when the server reports a version conflict", async () => {

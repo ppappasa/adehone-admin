@@ -462,7 +462,7 @@ export function SkillReviewPanel({
               </thead>
               <tbody>
                 {items.length === 0 ? (
-                  <tr className="border-b border-[var(--border-soft)]">
+                  <tr>
                     <td
                       colSpan={5}
                       className="px-4 py-10 text-center text-[12.5px] text-[var(--text-muted)]"
