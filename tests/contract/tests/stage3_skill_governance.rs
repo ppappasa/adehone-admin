@@ -526,6 +526,7 @@ async fn test_skill_004_rbac_owner_share_and_delete_governance() {
     // Share links: listed with effective state, revocation needs a reason and the current version.
     let shares: AdminSkillShareListResponse = admin.get("/admin/api/skill-shares").await.json();
     assert_eq!(shares.items.len(), 1);
+    assert_eq!(shares.total, 1);
     assert_eq!(shares.items[0].state, ApiSkillShareState::Active);
     assert_eq!(shares.items[0].skill_name, "corp.owned");
     assert_eq!(shares.items[0].created_by_login_id, "alice.dev");
@@ -575,6 +576,20 @@ async fn test_skill_004_rbac_owner_share_and_delete_governance() {
     let state_of = |id: &str| shares.items.iter().find(|s| s.id == id).unwrap().state;
     assert_eq!(state_of(&short.id), ApiSkillShareState::Expired);
     assert_eq!(state_of(&share.id), ApiSkillShareState::Revoked);
+    // The summary counts every link in the same states as the list rows.
+    let counts: AdminSkillShareCountsResponse =
+        admin.get("/admin/api/skill-shares/summary").await.json();
+    let rows_in = |state| shares.items.iter().filter(|s| s.state == state).count() as u64;
+    assert_eq!(
+        (counts.total, counts.active, counts.expired, counts.revoked),
+        (
+            shares.total,
+            rows_in(ApiSkillShareState::Active),
+            rows_in(ApiSkillShareState::Expired),
+            rows_in(ApiSkillShareState::Revoked)
+        )
+    );
+    assert_eq!((counts.expired, counts.revoked), (1, 1));
 
     // Delete requires a recent password re-authentication.
     server.clock.advance(6 * 60);
@@ -713,6 +728,25 @@ async fn test_skill_005_listing_pagination_and_user_disposal() {
         .json();
     assert_eq!(second.items.len(), 6);
     assert_eq!(second.next_cursor, None);
+    // Every page states the whole list's size.
+    assert_eq!((first.total, second.total), (56, 56));
+    // The summary counts all 56, not one page, with the same per-skill numbers as the rows.
+    let counts: AdminSkillCountsResponse = admin.get("/admin/api/skills/summary").await.json();
+    let rows: Vec<_> = first.items.iter().chain(&second.items).collect();
+    assert_eq!(
+        (
+            counts.total,
+            counts.approved,
+            counts.versions,
+            counts.blocked_versions
+        ),
+        (
+            56,
+            rows.iter().filter(|s| s.approved_version_count > 0).count() as u64,
+            rows.iter().map(|s| s.version_count as u64).sum(),
+            rows.iter().map(|s| s.blocked_version_count as u64).sum()
+        )
+    );
     let ids: std::collections::HashSet<_> = first
         .items
         .iter()
@@ -732,7 +766,7 @@ async fn test_skill_005_listing_pagination_and_user_disposal() {
         "validation_error",
     );
     let found: AdminSkillListResponse = admin.get("/admin/api/skills?q=REAL-one").await.json();
-    assert_eq!(found.items.len(), 1);
+    assert_eq!((found.items.len(), found.total), (1, 1));
 
     let users: AdminUserListResponse = admin.get("/admin/api/users?q=alice.dev").await.json();
     admin
@@ -754,6 +788,10 @@ async fn test_skill_005_listing_pagination_and_user_disposal() {
 
     let live: AdminSkillListResponse = admin.get("/admin/api/skills?status=ACTIVE").await.json();
     assert!(live.items.is_empty());
+    assert_eq!(live.total, 0);
+    // Deleted skills drop out of the summary.
+    let counts: AdminSkillCountsResponse = admin.get("/admin/api/skills/summary").await.json();
+    assert_eq!((counts.total, counts.versions), (0, 0));
     let d = detail(&admin, &published.skill_id).await;
     assert_eq!(d.skill.status, ApiSkillStatus::Deleted);
     assert_eq!(d.skill.owner_status, ApiUserStatus::Deleted);

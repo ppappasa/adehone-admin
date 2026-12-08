@@ -841,6 +841,40 @@ async fn test_apr_007_queue_counts_history_and_roles() {
         .await
         .json();
     assert_eq!(rest.next_cursor, None);
+    // Every page states the whole queue's size.
+    assert_eq!((page.total, rest.total), (62, 62));
+    // Filters narrow the total: the request kinds split the queue, and a day holds ten seeds.
+    let of = |kind: &'static str| {
+        let admin = w.admin.clone();
+        async move {
+            admin
+                .get(&format!("{QUEUE}?kind={kind}"))
+                .await
+                .json::<AdminSkillReviewListResponse>()
+                .total
+        }
+    };
+    let (new_skill, new_version) = (of("new_skill").await, of("new_version").await);
+    assert_eq!(new_skill + new_version, 62);
+    assert!(
+        new_skill >= 60,
+        "the seeded skills have no approved version"
+    );
+    let day: AdminSkillReviewListResponse = w
+        .admin
+        .get(&format!(
+            "{QUEUE}?from=2026-10-03T00:00:00Z&to=2026-10-03T23:59:59Z"
+        ))
+        .await
+        .json();
+    assert_eq!((day.items.len(), day.total), (10, 10));
+    for bad in ["kind=old", "from=yesterday"] {
+        assert_eq!(
+            w.admin.get(&format!("{QUEUE}?{bad}")).await.status,
+            StatusCode::BAD_REQUEST,
+            "{bad}"
+        );
+    }
     let unique: std::collections::HashSet<_> = page
         .items
         .iter()

@@ -25,7 +25,7 @@ use crate::auth_extractors::{
 use crate::delegation::{active_delegations, release_all_tx, require_may_modify_tx};
 use crate::dto::*;
 use crate::error::ApiError;
-use crate::pagination::{decode_cursor, encode_cursor};
+use crate::pagination::{decode_cursor, encode_cursor, parse_choice, parse_timestamp};
 use crate::skill_review::{record_skill_deletion_tx, ReviewAction};
 use crate::state::AppState;
 use crate::SERVER_VERSION;
@@ -356,14 +356,35 @@ pub async fn admin_auth_reauth(
 pub struct AdminUsersQuery {
     pub status: Option<String>,
     pub q: Option<String>,
+    /// Earliest and latest sign-up time, `YYYY-MM-DDTHH:MM:SSZ`.
+    pub from: Option<String>,
+    pub to: Option<String>,
+    #[serde(rename = "skillAccess")]
+    pub skill_access: Option<String>,
     pub cursor: Option<String>,
 }
 
-/// Lists users with optional status and search query filters.
+/// The user list's filters; the list and its total share them.
+const USER_FILTERS: &str = r#"(status = ?1 OR (?1 IS NULL AND status <> 'DELETED'))
+             AND (?2 IS NULL OR LOWER(login_id) LIKE ?2 OR LOWER(COALESCE(name, '')) LIKE ?2)
+             AND (?3 IS NULL OR created_at >= ?3)
+             AND (?4 IS NULL OR created_at <= ?4)
+             AND (?5 IS NULL OR (?5 = 'blocked') = (skill_access_revoked_at IS NOT NULL))"#;
+
+/// Lists users with optional status and search query filters, newest first. Deleted accounts are
+/// left out unless asked for by status.
 #[utoipa::path(
     get,
     path = "/admin/api/users",
     tag = "admin-users",
+    params(
+        ("status" = Option<String>, Query, description = "`PENDING`, `ACTIVE`, `REJECTED`, `REVOKED` or `DELETED`; every status but `DELETED` when omitted"),
+        ("q" = Option<String>, Query, description = "Login ID or name contains this text, ignoring case"),
+        ("from" = Option<String>, Query, description = "Earliest sign-up time, `YYYY-MM-DDTHH:MM:SSZ`"),
+        ("to" = Option<String>, Query, description = "Latest sign-up time, `YYYY-MM-DDTHH:MM:SSZ`"),
+        ("skillAccess" = Option<String>, Query, description = "`allowed` or `blocked` skill access (ADR-0011)"),
+        ("cursor" = Option<String>, Query, description = "`nextCursor` of the previous page")
+    ),
     responses(
         (status = 200, description = "Paginated users list", body = AdminUserListResponse),
         (status = 403, description = "Forbidden", body = ErrorBody)
@@ -385,6 +406,13 @@ pub async fn admin_users_list(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(|s| format!("%{}%", s.to_ascii_lowercase()));
+    let from = parse_timestamp(query.from.as_deref())?;
+    let to = parse_timestamp(query.to.as_deref())?;
+    let skill_access = parse_choice(
+        query.skill_access.as_deref(),
+        &["allowed", "blocked"],
+        "skillAccess",
+    )?;
     let (cursor_created_at, cursor_id) = decode_cursor(query.cursor.as_deref())?;
 
     #[allow(clippy::type_complexity)]
@@ -402,23 +430,35 @@ pub async fn admin_users_list(
             String,
             Option<String>,
         ),
-    >(
+    >(&format!(
         r#"SELECT id, login_id, name, department, status, version, locked_until, last_login_at, created_at,
                   skill_access_revoked_at
            FROM users
-           WHERE (?1 IS NULL OR status = ?1)
-             AND (?2 IS NULL OR LOWER(login_id) LIKE ?2 OR LOWER(COALESCE(name, '')) LIKE ?2)
-             AND (?3 IS NULL OR created_at < ?3 OR (created_at = ?3 AND id < ?4))
+           WHERE {USER_FILTERS}
+             AND (?6 IS NULL OR created_at < ?6 OR (created_at = ?6 AND id < ?7))
            ORDER BY created_at DESC, id DESC
-           LIMIT 51"#,
-    )
+           LIMIT 51"#
+    ))
     .bind(&query.status)
     .bind(&q_like)
+    .bind(from)
+    .bind(to)
+    .bind(skill_access)
     .bind(&cursor_created_at)
     .bind(&cursor_id)
     .fetch_all(&state.db)
     .await
     .map_err(|_| ApiError::internal("list users"))?;
+    let (total,): (i64,) =
+        sqlx::query_as(&format!("SELECT COUNT(*) FROM users WHERE {USER_FILTERS}"))
+            .bind(&query.status)
+            .bind(&q_like)
+            .bind(from)
+            .bind(to)
+            .bind(skill_access)
+            .fetch_one(&state.db)
+            .await
+            .map_err(|_| ApiError::internal("count users"))?;
 
     let has_more = rows.len() > 50;
     let mut items = Vec::with_capacity(rows.len().min(50));
@@ -475,7 +515,53 @@ pub async fn admin_users_list(
         None
     };
 
-    Ok(Json(AdminUserListResponse { items, next_cursor }))
+    Ok(Json(AdminUserListResponse {
+        items,
+        next_cursor,
+        total: total.max(0) as u64,
+    }))
+}
+
+/// Counts accounts for the user screen's summary, over every account but deleted ones.
+#[utoipa::path(
+    get,
+    path = "/admin/api/users/summary",
+    tag = "admin-users",
+    responses(
+        (status = 200, description = "Account counts", body = AdminUserSummaryResponse),
+        (status = 401, description = "Admin login required", body = ErrorBody),
+        (status = 403, description = "Requires SystemAdmin or UserAdmin", body = ErrorBody)
+    )
+)]
+pub async fn admin_users_summary(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+) -> Result<Json<AdminUserSummaryResponse>, ApiError> {
+    // Deputies decide pending signups only; the summary is for user management.
+    admin.require_role(&[AdminRole::SystemAdmin, AdminRole::UserAdmin])?;
+    let now_unix = state.clock.now_unix();
+    // `locked_until` holds Unix seconds as text, so it is compared as a number.
+    let (total, active, revoked, locked): (i64, i64, i64, i64) = sqlx::query_as(
+        r#"SELECT COUNT(*),
+                  COALESCE(SUM(status = 'ACTIVE'), 0),
+                  COALESCE(SUM(status = 'REVOKED'), 0),
+                  COALESCE(SUM(status = 'ACTIVE'
+                               AND locked_until IS NOT NULL
+                               AND CAST(locked_until AS INTEGER) > ?1), 0)
+           FROM users
+           WHERE status <> 'DELETED'"#,
+    )
+    .bind(now_unix)
+    .fetch_one(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("count users by status"))?;
+    let count = |n: i64| n.max(0) as u64;
+    Ok(Json(AdminUserSummaryResponse {
+        total: count(total),
+        active: count(active),
+        revoked: count(revoked),
+        locked: count(locked),
+    }))
 }
 
 /// Returns detailed user info, status history, and active sessions.
@@ -2037,14 +2123,37 @@ pub struct AuditLogsQuery {
     pub target: Option<String>,
     pub from: Option<String>,
     pub to: Option<String>,
+    pub outcome: Option<String>,
+    pub q: Option<String>,
     pub cursor: Option<String>,
 }
+
+/// The audit list's filters; the list and its total share them. `a` is the acting account.
+const AUDIT_FILTERS: &str = r#"(?1 IS NULL OR l.actor_id = ?1)
+             AND (?2 IS NULL OR l.target_id = ?2)
+             AND (?3 IS NULL OR l.created_at >= ?3)
+             AND (?4 IS NULL OR l.created_at <= ?4)
+             AND (?5 IS NULL OR (?5 = 'success') = (l.result = 'SUCCESS'))
+             AND (?6 IS NULL OR LOWER(COALESCE(a.login_id, '')) LIKE ?6
+                  OR LOWER(COALESCE(l.target_id, '')) LIKE ?6)"#;
 
 #[utoipa::path(
     get,
     path = "/admin/api/audit-logs",
     tag = "admin-system",
-    responses((status = 200, description = "Immutable audit logs", body = AuditLogListResponse))
+    params(
+        ("actor" = Option<String>, Query, description = "Actor user ID"),
+        ("target" = Option<String>, Query, description = "Target ID"),
+        ("from" = Option<String>, Query, description = "Earliest time, `YYYY-MM-DDTHH:MM:SSZ`"),
+        ("to" = Option<String>, Query, description = "Latest time, `YYYY-MM-DDTHH:MM:SSZ`"),
+        ("outcome" = Option<String>, Query, description = "`success`, or `other` for every result but `SUCCESS`"),
+        ("q" = Option<String>, Query, description = "Actor login ID or target ID contains this text, ignoring case"),
+        ("cursor" = Option<String>, Query, description = "`nextCursor` of the previous page")
+    ),
+    responses(
+        (status = 200, description = "Immutable audit logs", body = AuditLogListResponse),
+        (status = 400, description = "Invalid filter or cursor", body = ErrorBody)
+    )
 )]
 pub async fn admin_audit_logs_list(
     State(state): State<Arc<AppState>>,
@@ -2052,6 +2161,14 @@ pub async fn admin_audit_logs_list(
     Query(q): Query<AuditLogsQuery>,
 ) -> Result<Json<AuditLogListResponse>, ApiError> {
     admin.require_role(&[AdminRole::SystemAdmin, AdminRole::Auditor])?;
+    let from = parse_timestamp(q.from.as_deref())?;
+    let to = parse_timestamp(q.to.as_deref())?;
+    let outcome = parse_choice(q.outcome.as_deref(), &["success", "other"], "outcome")?;
+    let q_like =
+        q.q.as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| format!("%{}%", s.to_ascii_lowercase()));
     let (cursor_created_at, cursor_id) = decode_cursor(q.cursor.as_deref())?;
 
     #[allow(clippy::type_complexity)]
@@ -2068,26 +2185,41 @@ pub async fn admin_audit_logs_list(
             String,
             Option<String>,
         ),
-    >(
-        r#"SELECT id, created_at, actor_id, action, target_type, target_id, client_ip, result, metadata_json
-           FROM audit_logs
-           WHERE (?1 IS NULL OR actor_id = ?1)
-             AND (?2 IS NULL OR target_id = ?2)
-             AND (?3 IS NULL OR created_at >= ?3)
-             AND (?4 IS NULL OR created_at <= ?4)
-             AND (?5 IS NULL OR created_at < ?5 OR (created_at = ?5 AND id < ?6))
-           ORDER BY created_at DESC, id DESC
-           LIMIT 51"#,
-    )
+    >(&format!(
+        r#"SELECT l.id, l.created_at, l.actor_id, l.action, l.target_type, l.target_id,
+                  l.client_ip, l.result, l.metadata_json
+           FROM audit_logs l
+           LEFT JOIN users a ON a.id = l.actor_id
+           WHERE {AUDIT_FILTERS}
+             AND (?7 IS NULL OR l.created_at < ?7 OR (l.created_at = ?7 AND l.id < ?8))
+           ORDER BY l.created_at DESC, l.id DESC
+           LIMIT 51"#
+    ))
     .bind(&q.actor)
     .bind(&q.target)
-    .bind(&q.from)
-    .bind(&q.to)
+    .bind(from)
+    .bind(to)
+    .bind(outcome)
+    .bind(&q_like)
     .bind(&cursor_created_at)
     .bind(&cursor_id)
     .fetch_all(&state.db)
     .await
     .map_err(|_| ApiError::internal("list audit logs"))?;
+    let (total,): (i64,) = sqlx::query_as(&format!(
+        r#"SELECT COUNT(*) FROM audit_logs l
+           LEFT JOIN users a ON a.id = l.actor_id
+           WHERE {AUDIT_FILTERS}"#
+    ))
+    .bind(&q.actor)
+    .bind(&q.target)
+    .bind(from)
+    .bind(to)
+    .bind(outcome)
+    .bind(&q_like)
+    .fetch_one(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("count audit logs"))?;
 
     let has_more = rows.len() > 50;
     let items: Vec<AuditLogItemDto> = rows
@@ -2126,7 +2258,11 @@ pub async fn admin_audit_logs_list(
         None
     };
 
-    Ok(Json(AuditLogListResponse { items, next_cursor }))
+    Ok(Json(AuditLogListResponse {
+        items,
+        next_cursor,
+        total: total.max(0) as u64,
+    }))
 }
 
 #[utoipa::path(

@@ -27,3 +27,41 @@ pub(crate) fn decode_cursor(
         })
         .ok_or_else(|| ApiError::bad_request("validation_error", "Invalid cursor"))
 }
+
+/// List time filters are compared as text, so they must use the stored format exactly
+/// (`2026-12-01T00:00:00Z`). Empty means no bound.
+pub(crate) fn parse_timestamp(value: Option<&str>) -> Result<Option<&str>, ApiError> {
+    const SHAPE: &[u8] = b"0000-00-00T00:00:00Z";
+    let Some(raw) = value.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    let matches_shape = raw.len() == SHAPE.len()
+        && raw.bytes().zip(SHAPE).all(|(c, &s)| match s {
+            b'0' => c.is_ascii_digit(),
+            literal => c == literal,
+        });
+    if matches_shape {
+        Ok(Some(raw))
+    } else {
+        Err(ApiError::bad_request(
+            "validation_error",
+            "Timestamps must look like 2026-12-01T00:00:00Z",
+        ))
+    }
+}
+
+/// An optional choice among fixed lowercase values; anything else is a validation error.
+pub(crate) fn parse_choice<'a>(
+    value: Option<&'a str>,
+    allowed: &[&str],
+    name: &str,
+) -> Result<Option<&'a str>, ApiError> {
+    match value.map(str::trim).filter(|s| !s.is_empty()) {
+        None => Ok(None),
+        Some(v) if allowed.contains(&v) => Ok(Some(v)),
+        Some(_) => Err(ApiError::bad_request(
+            "validation_error",
+            &format!("{name} must be one of {}", allowed.join(", ")),
+        )),
+    }
+}

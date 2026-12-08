@@ -382,6 +382,8 @@ async fn test_apr_002_decision_history_list_filters_pagination_and_roles() {
     loop {
         let page = history(&admin, &query).await;
         assert!(page.items.len() <= 50);
+        // Every page states how many decisions match the filters in all.
+        assert_eq!(page.total, 121);
         total += page.items.len();
         seen.extend(page.items.into_iter().map(|i| i.id));
         match page.next_cursor {

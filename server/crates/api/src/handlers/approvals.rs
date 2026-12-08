@@ -15,7 +15,7 @@ use sqlx::{FromRow, Sqlite, Transaction};
 use crate::auth_extractors::{record_audit_tx, AdminAuth, PassiveAdminAuth};
 use crate::dto::*;
 use crate::error::ApiError;
-use crate::pagination::{decode_cursor, encode_cursor, PAGE_SIZE};
+use crate::pagination::{decode_cursor, encode_cursor, parse_choice, parse_timestamp, PAGE_SIZE};
 use crate::retention::{purge_signup_tx, purge_skill_tx, purge_skill_version_tx, remove_blobs};
 use crate::skill_review::{has_approved_version, has_pending_version};
 use crate::state::AppState;
@@ -223,24 +223,6 @@ fn non_empty(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|s| !s.is_empty())
 }
 
-/// History timestamps are compared as text, so filters must use the stored format exactly.
-fn parse_timestamp(value: Option<&str>) -> Result<Option<&str>, ApiError> {
-    const SHAPE: &[u8] = b"0000-00-00T00:00:00Z";
-    let Some(raw) = non_empty(value) else {
-        return Ok(None);
-    };
-    let matches_shape = raw.len() == SHAPE.len()
-        && raw.bytes().zip(SHAPE).all(|(c, &s)| match s {
-            b'0' => c.is_ascii_digit(),
-            literal => c == literal,
-        });
-    if matches_shape {
-        Ok(Some(raw))
-    } else {
-        Err(invalid("Timestamps must look like 2026-12-01T00:00:00Z"))
-    }
-}
-
 /// Counts requests waiting for a decision. The console polls this, so it never extends the
 /// admin session's idle timeout.
 #[utoipa::path(
@@ -332,6 +314,9 @@ impl ReviewRow {
     tag = "admin-approvals",
     params(
         ("q" = Option<String>, Query, description = "Bundle name or owner login ID contains this text"),
+        ("kind" = Option<String>, Query, description = "`new_skill` or `new_version`"),
+        ("from" = Option<String>, Query, description = "Earliest request time, `YYYY-MM-DDTHH:MM:SSZ`"),
+        ("to" = Option<String>, Query, description = "Latest request time, `YYYY-MM-DDTHH:MM:SSZ`"),
         ("cursor" = Option<String>, Query, description = "`nextCursor` of the previous page")
     ),
     responses(
@@ -348,9 +333,12 @@ pub async fn admin_approvals_skills(
 ) -> Result<Json<AdminSkillReviewListResponse>, ApiError> {
     admin.require_decider(DelegateKind::Skill)?;
     let q_like = non_empty(query.q.as_deref()).map(|s| format!("%{}%", s.to_ascii_lowercase()));
+    let kind = parse_choice(query.kind.as_deref(), &["new_skill", "new_version"], "kind")?;
+    let from = parse_timestamp(query.from.as_deref())?;
+    let to = parse_timestamp(query.to.as_deref())?;
     let (cursor_created_at, cursor_id) = decode_cursor(query.cursor.as_deref())?;
 
-    let mut rows = sqlx::query_as::<_, ReviewRow>(
+    let mut rows = sqlx::query_as::<_, ReviewRow>(&format!(
         r#"SELECT s.id AS skill_id, s.name AS skill_name, v.id AS version_id, v.version,
                   s.owner_id, u.login_id AS owner_login_id, COALESCE(u.name, '') AS owner_name,
                   u.status AS owner_status,
@@ -361,19 +349,35 @@ pub async fn admin_approvals_skills(
            FROM skill_versions v
            JOIN skills s ON s.id = v.skill_id
            JOIN users u ON u.id = s.owner_id
-           WHERE v.status = 'PENDING' AND s.deleted_at IS NULL
-             AND (?1 IS NULL OR LOWER(s.name) LIKE ?1 OR LOWER(u.login_id) LIKE ?1)
-             AND (?2 IS NULL OR v.created_at < ?2 OR (v.created_at = ?2 AND v.id < ?3))
+           WHERE {QUEUE_FILTERS}
+             AND (?5 IS NULL OR v.created_at < ?5 OR (v.created_at = ?5 AND v.id < ?6))
            ORDER BY v.created_at DESC, v.id DESC
-           LIMIT ?4"#,
-    )
+           LIMIT ?7"#
+    ))
     .bind(&q_like)
+    .bind(kind)
+    .bind(from)
+    .bind(to)
     .bind(&cursor_created_at)
     .bind(&cursor_id)
     .bind(PAGE_SIZE as i64 + 1)
     .fetch_all(&state.db)
     .await
     .map_err(|_| ApiError::internal("list pending skills"))?;
+    let (total,): (i64,) = sqlx::query_as(&format!(
+        r#"SELECT COUNT(*)
+           FROM skill_versions v
+           JOIN skills s ON s.id = v.skill_id
+           JOIN users u ON u.id = s.owner_id
+           WHERE {QUEUE_FILTERS}"#
+    ))
+    .bind(&q_like)
+    .bind(kind)
+    .bind(from)
+    .bind(to)
+    .fetch_one(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("count pending skills"))?;
 
     let has_more = rows.len() > PAGE_SIZE;
     rows.truncate(PAGE_SIZE);
@@ -386,7 +390,11 @@ pub async fn admin_approvals_skills(
         .map(ReviewRow::into_item)
         .collect::<Result<Vec<_>, _>>()?;
 
-    Ok(Json(AdminSkillReviewListResponse { items, next_cursor }))
+    Ok(Json(AdminSkillReviewListResponse {
+        items,
+        next_cursor,
+        total: total.max(0) as u64,
+    }))
 }
 
 /// Lists administrator decisions, newest first.
@@ -476,6 +484,23 @@ pub async fn admin_approvals_history(
         .fetch_all(&state.db)
         .await
         .map_err(|_| ApiError::internal("list decision history"))?;
+    let count_sql = format!(
+        r#"SELECT COUNT(*) FROM ({source}) AS d
+           WHERE d.action NOT IN ('REQUESTED', 'RESUBMITTED', 'WITHDRAWN', 'OWNER_DELETED')
+             AND (?1 IS NULL OR d.action = ?1)
+             AND (?2 IS NULL OR LOWER(COALESCE(d.target_login_id, '')) LIKE ?2
+                  OR LOWER(COALESCE(d.target_name, '')) LIKE ?2)
+             AND (?3 IS NULL OR d.created_at >= ?3)
+             AND (?4 IS NULL OR d.created_at <= ?4)"#
+    );
+    let (total,): (i64,) = sqlx::query_as(&count_sql)
+        .bind(action)
+        .bind(&q_like)
+        .bind(from)
+        .bind(to)
+        .fetch_one(&state.db)
+        .await
+        .map_err(|_| ApiError::internal("count decision history"))?;
 
     let has_more = rows.len() > PAGE_SIZE;
     rows.truncate(PAGE_SIZE);
@@ -488,7 +513,11 @@ pub async fn admin_approvals_history(
         .map(HistoryRow::into_item)
         .collect::<Result<Vec<_>, ApiError>>()?;
 
-    Ok(Json(ApprovalHistoryListResponse { items, next_cursor }))
+    Ok(Json(ApprovalHistoryListResponse {
+        items,
+        next_cursor,
+        total: total.max(0) as u64,
+    }))
 }
 
 async fn load_entries(
@@ -894,8 +923,23 @@ async fn delete_skill_history_tx(
 #[derive(Debug, Deserialize)]
 pub struct SkillQueueQuery {
     pub q: Option<String>,
+    /// `new_skill` or `new_version`.
+    pub kind: Option<String>,
+    /// Earliest and latest request time, `YYYY-MM-DDTHH:MM:SSZ`.
+    pub from: Option<String>,
+    pub to: Option<String>,
     pub cursor: Option<String>,
 }
+
+/// The skill queue's filters; the list and its total share them. A request is a new version
+/// when the skill already has an approved one.
+const QUEUE_FILTERS: &str = r#"v.status = 'PENDING' AND s.deleted_at IS NULL
+             AND (?1 IS NULL OR LOWER(s.name) LIKE ?1 OR LOWER(u.login_id) LIKE ?1)
+             AND (?2 IS NULL OR (?2 = 'new_version') = EXISTS(
+                  SELECT 1 FROM skill_versions a
+                  WHERE a.skill_id = s.id AND a.status IN ('ACTIVE', 'BLOCKED')))
+             AND (?3 IS NULL OR v.created_at >= ?3)
+             AND (?4 IS NULL OR v.created_at <= ?4)"#;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
