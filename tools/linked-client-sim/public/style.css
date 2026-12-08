@@ -46,3 +46,8 @@ th { position: sticky; top: 0; background: var(--panel); color: var(--muted); fo
 .exchange { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; } .exchange section { min-width: 0; }
 h4 { font-size: 12px; margin: 0 0 4px; color: var(--muted); font-weight: 600; } .exchange .row.between { margin-bottom: 2px; } .exchange .muted { font-size: 12px; }
 .detail { margin: 0; padding: 10px; background: var(--code); border-radius: 5px; max-height: 320px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
+.subtabs { display: flex; gap: 4px; flex-wrap: wrap; margin: 0 0 8px; }
+.subtabs button { padding: 4px 10px; font-size: 12px; border-radius: 999px; }
+.subtabs button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.facts.draft dd { white-space: pre-wrap; } .facts.draft dd.mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; }
+select.inline-select { display: inline-block; width: auto; margin: 0 0 0 4px; padding: 3px 6px; }

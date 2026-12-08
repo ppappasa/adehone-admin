@@ -3,6 +3,7 @@
 import { LinkedClient } from "./client.mjs";
 import { Transport, TraceLog, newFaults } from "./transport.mjs";
 import { randomSuffix } from "./util.mjs";
+import { DUMMY_PASSWORD, DummySeeder } from "./dummy.mjs";
 
 const PASSWORD = "Sunrise-Harbor-42";
 
@@ -295,6 +296,37 @@ export const scenarios = [
       expect(await client.authed("GET", "/v1/adehone/skills"), 200, null, "켠 뒤의 스킬 목록");
       ok((await client.me()).json.skillAccess === true, "켠 뒤 /me의 skillAccess가 true가 아님");
       return "끄기 → 스킬 API 403 skill_access_denied, 세션·아티팩트 유지, /me로 확인 → 켜기 → 복구";
+    },
+  },
+
+  {
+    id: "T01", spec: "도구", title: "더미 데이터는 메뉴마다 생성한 내용 그대로 실제 API로 한 건씩 들어가고, 앞선 데이터가 없으면 생성을 거절한다",
+    async run(ctx) {
+      const seeder = new DummySeeder({ origin: ctx.admin.origin, adminApi: ctx.adminApi });
+      const make = async (menu, options) => { const g = await seeder.generate(menu); return { g, sent: await seeder.send(menu, g.draft, options) }; };
+      let refused = null;
+      try { await seeder.generate("share"); } catch (err) { refused = err.message; }
+      ok(refused === null || /공유 승인된 더미 스킬/.test(refused), `공유 링크 생성 거절 문구가 다름: ${refused}`);
+
+      const pending = await make("signup");
+      const pendingUser = await ctx.adminApi.findUser(pending.g.draft.loginId);
+      ok(pendingUser?.status === "PENDING" && pendingUser.name === pending.g.draft.name && (pendingUser.department ?? null) === pending.g.draft.department, "가입 신청이 생성한 내용과 다르거나 승인 대기가 아님");
+      const rejected = await make("signup", { outcome: "rejected" });
+      ok((await ctx.adminApi.findUser(rejected.g.draft.loginId))?.status === "REJECTED", "반려된 가입 신청이 아님");
+      const active = await make("user");
+      expect(await ctx.newClient("dummy").login(active.g.draft.loginId, DUMMY_PASSWORD), 200, null, "승인된 더미 사용자 로그인");
+
+      const request = await make("skill-request");
+      const queue = (await ctx.adminApi.request("GET", "/approvals/skills")).json?.items ?? [];
+      const queued = queue.find((i) => i.skillName === request.g.draft.bundleName);
+      ok(queued && queued.ownerLoginId === request.g.draft.owner && queued.hasScripts === Boolean(request.g.draft.script), "스킬 승인 목록의 요청이 생성한 내용과 다름");
+      const skill = await make("skill");
+      const found = (await ctx.adminApi.request("GET", `/skills?q=${encodeURIComponent(skill.g.draft.bundleName)}`)).json?.items ?? [];
+      ok(found[0]?.approvedVersionCount === 1, "공유 승인된 스킬이 아님");
+      const share = await make("share");
+      const detail = (await ctx.adminApi.request("GET", `/skills/${share.g.draft.skillId}`)).json;
+      ok(detail.shares.some((x) => x.id === share.sent.shareId), "공유 링크가 스킬에 없음");
+      return "사용자 승인(대기·반려), 사용자, 스킬 승인, 스킬, 공유 링크 각 1건이 생성 내용대로 들어감";
     },
   },
 

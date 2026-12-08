@@ -7,6 +7,8 @@ import { LinkedClient } from "./client.mjs";
 import { Transport, TraceLog, newFaults } from "./transport.mjs";
 import { maskDeep } from "./util.mjs";
 import { TOOL_DIR } from "./admin-server.mjs";
+import { AdminApi } from "./admin-api.mjs";
+import { DUMMY_PASSWORD, DUMMY_PREFIX, DummySeeder, MENUS } from "./dummy.mjs";
 
 const PUBLIC_DIR = path.join(TOOL_DIR, "public");
 const STATIC = {
@@ -40,6 +42,10 @@ export async function startSimServer({ origin, port = 18090, statusIntervalSec, 
   const client = new LinkedClient({ transport, clock: () => Date.now() + clockOffsetMs });
   const loop = { enabled: true, intervalSec: statusIntervalSec ?? null, lastAt: Date.now() };
   let statusRunning = false;
+  // 더미 데이터는 이 도구가 띄운 임시 관리자 서버(up)에만 넣는다. 이미 떠 있는 서버에 연결한 sim에서는 쓰지 않는다.
+  const seeder = admin ? new DummySeeder({ origin, adminApi: new AdminApi(origin, admin.adminLoginId, admin.adminPassword) }) : null;
+  let seeding = false;
+  const drafts = {}; // 메뉴별로 마지막에 생성해 보여 준 내용. 전송은 이 내용 그대로 보낸다.
 
   // 주기 점검(7.3): 서버가 알려 준 nextCheckSeconds마다 session/status를 호출한다.
   const timer = setInterval(async () => {
@@ -78,6 +84,7 @@ export async function startSimServer({ origin, port = 18090, statusIntervalSec, 
       clockOffsetSec: Math.round(clockOffsetMs / 1000),
       loop: { enabled: loop.enabled, intervalSec: loop.intervalSec ?? client.nextCheckSeconds, overridden: loop.intervalSec !== null },
       target: { origin, consoleUrl: admin?.consoleUrl ?? null, adminLoginId: admin?.adminLoginId ?? null },
+      dummy: seeder ? { prefix: DUMMY_PREFIX, userPassword: DUMMY_PASSWORD, menus: MENUS, drafts } : null,
       traceLastId: trace.lastId,
     };
   }
@@ -98,6 +105,32 @@ export async function startSimServer({ origin, port = 18090, statusIntervalSec, 
       if (typeof b.enabled === "boolean") loop.enabled = b.enabled;
       if (b.intervalSec !== undefined) loop.intervalSec = b.intervalSec === null ? null : Math.min(Math.max(Number(b.intervalSec) || 1, 1), 3600);
     } else throw new HttpError(404, "알 수 없는 설정");
+  }
+
+  // 더미 데이터: 생성은 내용만 만들어 보여 주고, 전송은 마지막에 생성한 내용을 그대로 보낸다.
+  async function dummy(name, b) {
+    if (!seeder) throw new HttpError(409, "더미 데이터는 up으로 띄운 시험용 관리자 서버에만 넣을 수 있습니다");
+    const menu = MENUS.find((m) => m.id === b.menu);
+    if (!menu) throw new HttpError(400, "알 수 없는 메뉴");
+    if (seeding) throw new HttpError(409, "더미 데이터를 처리하는 중입니다");
+    seeding = true;
+    try {
+      if (name === "dummy-generate") {
+        const generated = await seeder.generate(menu.id);
+        drafts[menu.id] = generated;
+        return { result: { status: 200, code: "dummy_generated", body: `${menu.label}: 내용을 만들었습니다. 확인한 뒤 전송하세요`, json: false }, state: state() };
+      }
+      const generated = drafts[menu.id];
+      if (!generated) throw new HttpError(409, "먼저 생성하세요");
+      const outcome = b.outcome === "rejected" ? "rejected" : "pending";
+      const sent = await seeder.send(menu.id, generated.draft, { outcome });
+      delete drafts[menu.id];
+      return { result: { status: 200, code: "dummy_sent", body: sent, json: true }, sent, state: state() };
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      if (name === "dummy-generate") delete drafts[menu.id]; // 실패한 생성 앞의 내용을 보낼 내용으로 남기지 않는다
+      return { result: { status: 0, code: "dummy_failed", body: err.message, json: false }, state: state() };
+    } finally { seeding = false; }
   }
 
   const server = http.createServer(async (req, res) => {
@@ -130,6 +163,7 @@ export async function startSimServer({ origin, port = 18090, statusIntervalSec, 
     const body = await readJson(req);
     if (["faults", "clock", "loop"].includes(name)) { applySettings(name, body); return sendJson(res, 200, { state: state() }); }
     if (name === "trace-clear") { trace.entries.length = 0; return sendJson(res, 200, { state: state() }); }
+    if (name === "dummy-generate" || name === "dummy-send") return sendJson(res, 200, await dummy(name, body));
     const action = actions[name];
     if (!action) throw new HttpError(404, "알 수 없는 동작");
     const result = await action(body);
