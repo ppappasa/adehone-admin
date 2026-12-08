@@ -712,6 +712,21 @@ async fn load_user_detail(
         .await
         .map_err(|_| ApiError::internal("detail skill access"))?;
 
+    // A resubmission records a new agreement; the latest one is the one in force. Both can fall
+    // in the same second, so insertion order breaks the tie.
+    let consent: Option<(String, Option<String>, String)> = sqlx::query_as(
+        r#"SELECT terms_version, terms_text, agreed_at FROM user_consents WHERE user_id = ?
+           ORDER BY agreed_at DESC, rowid DESC LIMIT 1"#,
+    )
+    .bind(user_id)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("detail consent"))?;
+    let (terms_version, terms_text, terms_agreed_at) = match consent {
+        Some((version, text, agreed_at)) => (Some(version), text, Some(agreed_at)),
+        None => (None, None, None),
+    };
+
     Ok(AdminUserDetailResponse {
         id,
         login_id,
@@ -729,6 +744,9 @@ async fn load_user_detail(
         approved_at,
         last_login_at,
         created_at,
+        terms_version,
+        terms_text,
+        terms_agreed_at,
         skill_access: skill_access_changed_at.is_none(),
         skill_access_reason,
         skill_access_changed_at,

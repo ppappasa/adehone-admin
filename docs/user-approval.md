@@ -375,7 +375,7 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | POST `/auth/reauth` | 민감 작업(삭제·역할 변경) 전 비밀번호 재확인 |
 | GET `/users?status=&q=&from=&to=&skillAccess=&cursor=` | 사용자 목록. 상태를 지정하지 않으면 삭제된 계정은 빼고, `from`·`to`는 가입 시각, `skillAccess`는 `allowed`·`blocked`. 응답의 `total`은 조건에 맞는 전체 건수 |
 | GET `/users/summary` | 사용자 화면 요약: `total`(삭제 제외 전체, 승인 대기·반려 포함), `active`(사용 승인, 잠김 포함), `revoked`(승인 철회), `locked`(사용 승인 중 지금 로그인 실패로 잠긴 수). 목록의 필터·페이지와 무관. 시스템 관리자·사용자 관리자 |
-| GET `/users/{id}` | 상세, 상태 이력, 세션, 스킬 사용 권한 |
+| GET `/users/{id}` | 상세, 상태 이력, 세션, 스킬 사용 권한, 가장 최근 약관 동의(`termsVersion`, 동의한 본문 `termsText`, `termsAgreedAt`. 가입한 적 없는 계정은 없고, 본문 사본이 없는 이전 동의는 `termsText`가 없음) |
 | PATCH `/users/{id}` | 이름·부서(글자) 변경. 부서를 빈 값으로 보내면 지운다 |
 | POST `/users/{id}/approve` · `/reject` · `/revoke` · `/reinstate` | 상태 전이 |
 | POST `/users/bulk-approve` | 일괄 승인 (`items:[{userId, version}]`, 건별 결과 반환) |
@@ -435,7 +435,7 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | `user_status_history` | user_id, from, to, reason, actor_id, at (추가만 가능. 보존 기간 삭제와 이력 삭제만 예외) |
 | `user_skill_access_history` | user_id, action(`SKILL_ACCESS_REVOKED`·`SKILL_ACCESS_GRANTED`), reason, actor_id, at (추가만 가능. 이력 삭제와 가입 신청 삭제만 예외) |
 | `signup_applications` | history_id(가입 신청·재신청 단계의 `user_status_history.id`), user_id, name, department?, purpose, created_at (추가만 가능. 이력 삭제, 가입 신청 삭제, 계정 삭제 때 지운다. [ADR-0016](adr/0016-signup-submissions-in-decision-history.md)) |
-| `user_consents` | user_id, terms_version, agreed_at |
+| `user_consents` | user_id, terms_version, terms_text?(동의한 약관 본문 사본. 사본 보관 전 기록은 동의 버전이 그때의 현재 버전일 때만 채움), agreed_at |
 | `admin_roles` | user_id, role, granted_by, granted_at |
 | `approval_delegates` | id, user_id, kind(`user`·`skill`), expires_at?, granted_by, granted_at. 사용자·종류마다 하나 |
 | `app_sessions` | id, user_id, access_hash, refresh_hash, family_id, expires_at, revoked_at, revoke_reason |
