@@ -56,7 +56,7 @@ function person(id: string, loginId: string, name: string): AdminUserListItemDto
     id,
     loginId,
     name,
-    departmentId: "dept_eng",
+    department: "Engineering",
     status: "ACTIVE",
     version: 1,
     locked: false,
@@ -97,9 +97,6 @@ function fakeApi(
     if (url.startsWith("/admin/api/users?")) {
       const q = new URL(url, "http://console").searchParams.get("q")?.toLowerCase() ?? "";
       return json({ items: PEOPLE.filter((u) => `${u.loginId} ${u.name}`.includes(q)) });
-    }
-    if (url.startsWith("/admin/api/departments")) {
-      return json({ items: [{ id: "dept_eng", name: "Engineering", active: true }] });
     }
     if (url.startsWith("/admin/api/delegates")) {
       if (method === "GET") return json({ items: options.delegates ?? [] });

@@ -287,7 +287,7 @@ export function HistoryPanel({
             <dt className={label}>{t.skills.ownerLabel}</dt>
             <dd className={mono}>{target.skill.ownerLoginId ?? t.history.deletedAccount}</dd>
             <dt className={label}>{t.history.departmentLabel}</dt>
-            <dd className="text-[var(--text-secondary)]">{target.skill.departmentName ?? "-"}</dd>
+            <dd className="text-[var(--text-secondary)]">{target.skill.department ?? "-"}</dd>
           </dl>
         </>
       );
@@ -303,7 +303,7 @@ export function HistoryPanel({
             <dt className={label}>{t.history.loginIdLabel}</dt>
             <dd className={mono}>{target.user?.loginId}</dd>
             <dt className={label}>{t.history.departmentLabel}</dt>
-            <dd className="text-[var(--text-secondary)]">{target.user?.departmentName ?? "-"}</dd>
+            <dd className="text-[var(--text-secondary)]">{target.user?.department ?? "-"}</dd>
           </dl>
         )}
       </>

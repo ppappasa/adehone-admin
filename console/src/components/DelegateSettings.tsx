@@ -6,7 +6,6 @@ import {
   type AdminUserListItemDto,
   type ApiApprovalTargetType,
   type DelegateDto,
-  type DepartmentDto,
 } from "../lib/api-client";
 import { describeFailure, errorMessage, type Failure } from "../lib/admin-errors";
 import { localDayBoundary, localToday } from "../lib/datetime";
@@ -57,7 +56,6 @@ export function DelegateSettings({
   const [pending, setPending] = useState<Pending | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [departments, setDepartments] = useState<DepartmentDto[]>([]);
   const appointButtons = useRef<Partial<Record<ApiApprovalTargetType, HTMLButtonElement | null>>>(
     {}
   );
@@ -75,16 +73,6 @@ export function DelegateSettings({
   useEffect(() => {
     void load();
   }, [load]);
-
-  useEffect(() => {
-    // Department names only help tell people apart, so a failure leaves them blank.
-    api
-      .listDepartments()
-      .then((res) => setDepartments(res.items))
-      .catch(() => setDepartments([]));
-  }, [api]);
-
-  const departmentName = (id: string) => departments.find((d) => d.id === id)?.name ?? "";
 
   // Moving on to the button lets a keyboard user confirm the person just chosen.
   const [chosen, setChosen] = useState<ApiApprovalTargetType | null>(null);
@@ -217,7 +205,6 @@ export function DelegateSettings({
                   lang={lang}
                   label={t.delegates.searchAria(kindTitle(kind))}
                   selected={draft.user}
-                  departmentName={departmentName}
                   unavailable={(user) => unavailable(kind, user)}
                   onSelect={(user) => {
                     setDraft(kind, { user });

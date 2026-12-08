@@ -13,7 +13,6 @@ export interface UserSearchInputProps {
   lang?: ConsoleLanguage;
   label: string;
   selected: AdminUserListItemDto | null;
-  departmentName: (departmentId: string) => string;
   /** Why a listed user cannot be chosen, or `null` when they can. */
   unavailable: (user: AdminUserListItemDto) => string | null;
   onSelect: (user: AdminUserListItemDto | null) => void;
@@ -30,7 +29,6 @@ export function UserSearchInput({
   lang = "ko",
   label,
   selected,
-  departmentName,
   unavailable,
   onSelect,
 }: UserSearchInputProps) {
@@ -181,7 +179,8 @@ export function UserSearchInput({
             {items.map((user, index) => {
               const reason = unavailable(user);
               const detail = [
-                departmentName(user.departmentId),
+                // The department text the user wrote helps tell people apart (ADR-0015).
+                user.department,
                 ...user.roles.map((role) => roleLabel(role, lang)),
               ].filter(Boolean);
               return (

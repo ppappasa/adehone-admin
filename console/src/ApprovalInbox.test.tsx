@@ -58,7 +58,7 @@ const ALICE_FLOW = {
   targetDeleted: false,
   name: "Alice Kim",
   version: 4,
-  user: { loginId: "alice.kim", departmentName: "Engineering", status: "REJECTED" },
+  user: { loginId: "alice.kim", department: "Engineering", status: "REJECTED" },
   entries: [
     { id: "ush_1", action: "REQUESTED", actorLoginId: "alice.kim", createdAt: "2026-12-01T08:00:00Z" },
     {
@@ -78,7 +78,7 @@ const BOB_FLOW = {
   targetDeleted: false,
   name: "Bob Lee",
   version: 7,
-  user: { loginId: "bob.lee", departmentName: "Engineering", status: "ACTIVE" },
+  user: { loginId: "bob.lee", department: "Engineering", status: "ACTIVE" },
   entries: [
     { id: "ush_3", action: "REQUESTED", actorLoginId: "bob.lee", createdAt: "2026-12-01T08:00:00Z" },
     { id: "ush_4", action: "APPROVED", actorLoginId: "console.admin", createdAt: "2026-12-01T09:00:00Z" },
@@ -156,7 +156,6 @@ describe("Approval inbox navigation", () => {
       "공유 링크",
       "감사 로그",
       "사용자",
-      "부서",
       "처리 이력",
     ]);
     expect(screen.getByText("결재함")).toBeTruthy();
@@ -305,7 +304,7 @@ describe("Open queues follow the polled count (issue #13)", () => {
     id,
     loginId,
     name: loginId,
-    departmentId: "dep_1",
+    department: "Engineering",
     status: "PENDING",
     version: 1,
     locked: false,

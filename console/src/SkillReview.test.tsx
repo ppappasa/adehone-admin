@@ -292,7 +292,7 @@ function flow(...statuses: AdminSkillVersionDto["status"][]): ApprovalHistoryDet
     skill: {
       status: "ACTIVE",
       ownerLoginId: "alice.dev",
-      departmentName: "Engineering",
+      department: "Engineering",
       versions: statuses.map((status, i) => ({
         versionId: i === 0 ? "ver_rejected" : `ver_${i}`,
         status,

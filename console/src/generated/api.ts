@@ -199,38 +199,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/api/departments": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["admin_departments_list"];
-        put?: never;
-        post: operations["admin_departments_create"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/api/departments/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch: operations["admin_departments_update"];
-        trace?: never;
-    };
     "/admin/api/settings": {
         parameters: {
             query?: never;
@@ -444,7 +412,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Lists users with optional status, department, and search query filters. */
+        /** Lists users with optional status and search query filters. */
         get: operations["admin_users_list"];
         put?: never;
         post?: never;
@@ -489,7 +457,7 @@ export interface paths {
         delete: operations["admin_user_delete"];
         options?: never;
         head?: never;
-        /** Updates a user's name, department, or extra profile fields while preserving sessions and ownership. */
+        /** Updates a user's name or department text while preserving sessions and ownership. */
         patch: operations["admin_user_update"];
         trace?: never;
     };
@@ -867,15 +835,19 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/adehone/signup-form": {
+    "/v1/adehone/signup-settings": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Returns signup form schema, active departments, terms, and password policy. */
-        get: operations["v1_signup_form"];
+        /**
+         * Returns whether signups are open and the privacy terms to agree to.
+         * @description The signup form itself is fixed by the contract; only values administrators change at run time
+         *     come from the server (ADR-0015).
+         */
+        get: operations["v1_signup_settings"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1318,8 +1290,7 @@ export interface components {
             approvedAt?: string | null;
             approvedBy?: string | null;
             createdAt: string;
-            departmentId: string;
-            extra?: unknown;
+            department?: string | null;
             /** Format: int64 */
             failedCount: number;
             id: string;
@@ -1343,7 +1314,7 @@ export interface components {
         };
         AdminUserListItemDto: {
             createdAt: string;
-            departmentId: string;
+            department?: string | null;
             id: string;
             lastLoginAt?: string | null;
             locked: boolean;
@@ -1361,8 +1332,8 @@ export interface components {
             nextCursor?: string | null;
         };
         AdminUserUpdateRequest: {
-            departmentId?: string | null;
-            extra?: unknown;
+            /** @description New department text. An empty or blank value clears it; leave it out to keep it. */
+            department?: string | null;
             name?: string | null;
             /** Format: int64 */
             version: number;
@@ -1458,7 +1429,7 @@ export interface components {
             nextCursor?: string | null;
         };
         ApprovalSkillTargetDto: {
-            departmentName?: string | null;
+            department?: string | null;
             /** @description Current owner. Identity fields are absent for deleted accounts. */
             ownerLoginId?: string | null;
             status: components["schemas"]["ApiSkillStatus"];
@@ -1480,7 +1451,7 @@ export interface components {
             pendingUsers?: number | null;
         };
         ApprovalUserTargetDto: {
-            departmentName?: string | null;
+            department?: string | null;
             loginId?: string | null;
             status: components["schemas"]["ApiUserStatus"];
         };
@@ -1572,21 +1543,6 @@ export interface components {
         DelegateListResponse: {
             items: components["schemas"]["DelegateDto"][];
         };
-        DepartmentCreateRequest: {
-            name: string;
-        };
-        DepartmentDto: {
-            active: boolean;
-            id: string;
-            name: string;
-        };
-        DepartmentListResponse: {
-            items: components["schemas"]["DepartmentDto"][];
-        };
-        DepartmentUpdateRequest: {
-            active?: boolean | null;
-            name?: string | null;
-        };
         /** @description Unified error response payload shared across `/v1/adehone/*` and `/admin/api/*`. */
         ErrorBody: {
             code: string;
@@ -1604,13 +1560,6 @@ export interface components {
         PasswordChangeRequest: {
             currentPassword: string;
             newPassword: string;
-        };
-        PasswordPolicyDto: {
-            forbidLoginId: boolean;
-            /** Format: int32 */
-            maxLength: number;
-            /** Format: int32 */
-            minLength: number;
         };
         ReadyzResponse: {
             blobStore: string;
@@ -1642,23 +1591,12 @@ export interface components {
         SignupAcceptedResponse: {
             status: components["schemas"]["ApiUserStatus"];
         };
-        SignupFormFieldDto: {
-            fieldType: string;
-            key: string;
-            label: string;
-            required: boolean;
-        };
-        SignupFormResponse: {
-            departments: components["schemas"]["DepartmentDto"][];
-            fields: components["schemas"]["SignupFormFieldDto"][];
-            passwordPolicy: components["schemas"]["PasswordPolicyDto"];
-            signupEnabled: boolean;
-            termsText: string;
-            termsVersion: string;
-        };
         SignupRequest: {
-            departmentId: string;
-            extra?: unknown;
+            /**
+             * @description Department name as the user writes it. Optional, at most 100 characters after trimming.
+             *     Informational only; administrators group users on the server (ADR-0015).
+             */
+            department?: string | null;
             loginId: string;
             name: string;
             password: string;
@@ -1667,12 +1605,27 @@ export interface components {
         };
         SignupResubmitRequest: {
             currentPassword: string;
-            departmentId: string;
-            extra?: unknown;
+            /**
+             * @description Department name as the user writes it. Optional, at most 100 characters after trimming.
+             *     Informational only; administrators group users on the server (ADR-0015).
+             */
+            department?: string | null;
             loginId: string;
             name: string;
             newPassword?: string | null;
             purpose: string;
+            termsVersion: string;
+        };
+        /**
+         * @description Values the signup screen needs from the server. The client draws the signup form itself from
+         *     the contract; only values an administrator changes at run time come from here (ADR-0015).
+         */
+        SignupSettingsResponse: {
+            /** @description `false` while an administrator has paused new signups. */
+            signupEnabled: boolean;
+            /** @description Text of the privacy terms the user agrees to. */
+            termsText: string;
+            /** @description Version of the privacy terms to show. Send it back unchanged with the signup. */
             termsVersion: string;
         };
         SkillDetailResponse: {
@@ -1759,7 +1712,7 @@ export interface components {
         };
         UserMeResponse: {
             approvedAt?: string | null;
-            departmentId: string;
+            department?: string | null;
             id: string;
             loginId: string;
             name: string;
@@ -2307,95 +2260,6 @@ export interface operations {
                 };
             };
             /** @description No such appointment in effect */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    admin_departments_list: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description All departments */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DepartmentListResponse"];
-                };
-            };
-        };
-    };
-    admin_departments_create: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DepartmentCreateRequest"];
-            };
-        };
-        responses: {
-            /** @description Department created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DepartmentDto"];
-                };
-            };
-            /** @description Duplicate department name */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    admin_departments_update: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Department ID */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DepartmentUpdateRequest"];
-            };
-        };
-        responses: {
-            /** @description Department updated */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DepartmentDto"];
-                };
-            };
-            /** @description Department not found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -4305,7 +4169,7 @@ export interface operations {
             };
         };
     };
-    v1_signup_form: {
+    v1_signup_settings: {
         parameters: {
             query?: never;
             header?: never;
@@ -4314,13 +4178,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Signup form schema & departments */
+            /** @description Signup availability and privacy terms */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SignupFormResponse"];
+                    "application/json": components["schemas"]["SignupSettingsResponse"];
                 };
             };
         };

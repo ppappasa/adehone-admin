@@ -29,7 +29,7 @@ const person = (id: string, loginId: string, status: "ACTIVE" | "REVOKED") => ({
   id,
   loginId,
   name: loginId,
-  departmentId: "dep_1",
+  department: "Engineering",
   status,
   version: 1,
   locked: false,

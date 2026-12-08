@@ -106,7 +106,7 @@ describe("Console security and Stage 1 UX invariants", () => {
               id: "usr_p1",
               loginId: "alice.kim",
               name: "<script>alert(1)</script>",
-              departmentId: "dep_1",
+              department: "Engineering",
               status: "PENDING",
               version: 1,
               locked: false,
