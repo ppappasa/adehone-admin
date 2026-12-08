@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Package, RefreshCw, Search, UserRound } from "lucide-react";
+import { Package, UserRound } from "lucide-react";
 import {
   ApiClientError,
   type AdminApiClient,
@@ -11,12 +11,13 @@ import {
 import { describeFailure, errorMessage, type Failure } from "../lib/admin-errors";
 import { localDayBoundary, periodRange, type Period } from "../lib/datetime";
 import { approvalActionLabel, getMessages, type ConsoleLanguage } from "../lib/i18n";
-import { isImeComposing } from "../lib/ime";
 import { ActionConfirmModal } from "./ActionConfirmModal";
 import { MUTED_CHIP } from "./chips";
 import { DecisionTimeline } from "./DecisionTimeline";
 import { FilterMenu } from "./FilterMenu";
+import { Pager, useCursorPager } from "./Pager";
 import { PeriodFilter } from "./PeriodFilter";
+import { ListToolbar, ToolbarSearch } from "./ToolbarSearch";
 import { ResizableSplit } from "./ResizableSplit";
 import { SignupApplicationFacts } from "./SignupApplicationFacts";
 import {
@@ -67,8 +68,6 @@ const ALL_DECISIONS: ApiApprovalAction[] = [
 /** The screen opens on the last 30 days, so a long history does not load all at once. */
 const DEFAULT_PERIOD: Period = { kind: "30d" };
 
-const INPUT =
-  "rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] py-1.5 text-[12.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none";
 
 export function HistoryPanel({
   api,
@@ -87,7 +86,7 @@ export function HistoryPanel({
     period: Period;
   }>({ targetType: "", action: "", q: "", period: DEFAULT_PERIOD });
   const [items, setItems] = useState<ApprovalHistoryItemDto[]>([]);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const pager = useCursorPager();
   const [selected, setSelected] = useState<ApprovalHistoryItemDto | null>(null);
   const [detail, setDetail] = useState<ApprovalHistoryDetailResponse | null>(null);
   // The target exactly as the administrator saw it when choosing to delete.
@@ -99,33 +98,37 @@ export function HistoryPanel({
   const detailSeq = useRef(0);
   const t = getMessages(lang);
 
+  /** Loads page `index`; a page emptied by deletion steps back to the one before. */
   const loadList = useCallback(
-    async (cursor?: string) => {
+    async function loadPage(index = 0): Promise<void> {
       const seq = ++listSeq.current;
       // A preset counts from today at each load.
       const { from, to } = periodRange(filters.period);
       try {
-        const res = await api.listApprovalHistory({
-          targetType: filters.targetType || undefined,
-          action: filters.action || undefined,
-          q: filters.q || undefined,
-          from: localDayBoundary(from, "start"),
-          to: localDayBoundary(to, "end"),
-          cursor,
-        });
+        const fetchPage = (cursor: string | undefined) =>
+          api.listApprovalHistory({
+            targetType: filters.targetType || undefined,
+            action: filters.action || undefined,
+            q: filters.q || undefined,
+            from: localDayBoundary(from, "start"),
+            to: localDayBoundary(to, "end"),
+            cursor,
+          });
+        const res = await fetchPage(await pager.cursorUpTo(index, fetchPage));
         if (seq !== listSeq.current) return;
-        setItems((prev) => (cursor ? [...prev, ...res.items] : res.items));
-        setNextCursor(res.nextCursor ?? null);
+        if (!pager.loaded(index, res)) return loadPage(index - 1);
+        setItems(res.items);
       } catch (e) {
         if (seq !== listSeq.current) return;
-        if (!cursor) {
+        // New filters that fail to load must not leave rows that do not match them.
+        if (index === 0) {
           setItems([]);
-          setNextCursor(null);
+          pager.loaded(0, { items: [], total: 0 });
         }
         onError(describeFailure(e, t.history.loadFailed, lang));
       }
     },
-    [api, filters, lang, onError, t.history.loadFailed]
+    [api, filters, lang, onError, pager.cursorUpTo, pager.loaded, t.history.loadFailed]
   );
 
   useEffect(() => {
@@ -191,14 +194,14 @@ export function HistoryPanel({
       });
       setDeleting(null);
       clearSelection();
-      await loadList();
+      await loadList(pager.page);
     } catch (e) {
       // A conflict or a missing target means the screen is stale: reload before any retry.
       if (e instanceof ApiClientError && (e.status === 409 || e.status === 404)) {
         setDeleting(null);
         clearSelection();
         onError(describeFailure(e, t.history.deleteFailed(displayName(deleting)), lang));
-        await loadList();
+        await loadList(pager.page);
       } else {
         setDeleteError(errorMessage(e, t.common.requestFailed, lang));
       }
@@ -427,21 +430,9 @@ export function HistoryPanel({
             {t.history.subtitle}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            void loadList();
-            if (selected) void loadDetail(selected);
-          }}
-          className="inline-flex items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3 py-1.5 text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
-        >
-          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>{t.common.refresh}</span>
-        </button>
       </div>
 
-      <div className="border-b border-[var(--border-default)] px-6 py-3">
-        <div className="flex flex-wrap items-center gap-2">
+      <ListToolbar>
           {targets.length > 1 && (
             <FilterMenu
               label={t.history.targetFilterLabel}
@@ -473,103 +464,88 @@ export function HistoryPanel({
             onChange={(action) => applyFilters({ action })}
           />
           <PeriodFilter
+            label={t.history.periodFilterLabel}
+            menuLabel={t.history.periodFilterAria}
             value={filters.period}
             initial={DEFAULT_PERIOD}
             onChange={(period) => applyFilters({ period })}
             lang={lang}
           />
-          <div className="relative w-full max-w-[340px]">
-            <Search
-              className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[var(--text-muted)]"
-              aria-hidden="true"
-            />
-            <input
-              type="search"
-              aria-label={t.history.searchAria}
-              placeholder={t.history.searchPlaceholder}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !isImeComposing(e)) applyFilters({ q: search.trim() });
-              }}
-              className={`${INPUT} w-full pl-8 pr-3`}
-            />
-          </div>
-          <button
-            type="button"
-            onClick={() => applyFilters({ q: search.trim() })}
-            className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-subtle)] px-3 py-1.5 text-[12px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
-          >
-            {t.common.query}
-          </button>
-        </div>
-      </div>
+          <ToolbarSearch
+            value={search}
+            onChange={setSearch}
+            onSubmit={(q) => applyFilters({ q })}
+            placeholder={t.history.searchPlaceholder}
+            ariaLabel={t.history.searchAria}
+            lang={lang}
+          />
+      </ListToolbar>
 
       <ResizableSplit
         storageKey="console:inspector-width"
         ariaLabel={t.history.inspectorResizeLabel}
         resizeTitle={t.common.dragToResizeTitle}
         left={
-          <div className="min-h-0 min-w-0 overflow-auto">
-            <table className="w-full border-collapse text-left text-[12.5px]">
-              <thead className="sticky top-0 z-10 border-b border-[var(--border-default)] bg-[var(--surface-subtle)] text-[11.5px] font-semibold text-[var(--text-muted)]">
-                <tr className="h-[38px]">
-                  <th className="w-[96px] px-4 py-2">{t.history.colKind}</th>
-                  <th className="px-4 py-2">{t.history.colAction}</th>
-                  <th className="px-4 py-2">{t.history.colTarget}</th>
-                  <th className="px-4 py-2">{t.history.colTime}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={4}
-                      className="px-4 py-10 text-center text-[12.5px] text-[var(--text-muted)]"
-                    >
-                      {t.history.empty}
-                    </td>
+          <div className="ledger-pane min-h-0 min-w-0">
+            <div className="ledger-scroll">
+              <table className="w-full border-collapse text-left text-[12.5px]">
+                <thead className="sticky top-0 z-10 border-b border-[var(--border-default)] bg-[var(--surface-subtle)] text-[11.5px] font-semibold text-[var(--text-muted)]">
+                  <tr className="h-[38px]">
+                    <th className="px-4 py-2">{t.history.colKind}</th>
+                    <th className="px-4 py-2">{t.history.colAction}</th>
+                    <th className="px-4 py-2">{t.history.colTarget}</th>
+                    <th className="px-4 py-2">{t.history.colTime}</th>
                   </tr>
-                ) : (
-                  items.map((item) => (
-                    <tr
-                      key={item.id}
-                      onClick={() => select(item)}
-                      aria-selected={selected?.id === item.id}
-                      className={`h-[44px] cursor-pointer border-b border-[var(--border-soft)] ${
-                        selected?.id === item.id
-                          ? "ledger-row-selected"
-                          : "hover:bg-[var(--surface-hover)]"
-                      }`}
-                    >
-                      <td className="px-4 py-2.5 text-[12px]">{kindCell(item)}</td>
-                      <td className="px-4 py-2.5">
-                        <ApprovalActionInline
-                          action={item.action}
-                          targetType={item.targetType}
-                          lang={lang}
-                        />
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-2.5">{targetCell(item)}</td>
-                      <td className="tabular-nums whitespace-nowrap px-4 py-2.5 text-[12px] text-[var(--text-muted)]">
-                        <Timestamp value={item.createdAt} />
+                </thead>
+                <tbody>
+                  {items.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={4}
+                        className="px-4 py-10 text-center text-[12.5px] text-[var(--text-muted)]"
+                      >
+                        {t.history.empty}
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-            {nextCursor && (
-              <div className="flex justify-center py-3">
-                <button
-                  type="button"
-                  onClick={() => void loadList(nextCursor)}
-                  className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3 py-1.5 text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
-                >
-                  {t.common.loadMore}
-                </button>
-              </div>
-            )}
+                  ) : (
+                    items.map((item) => (
+                      <tr
+                        key={item.id}
+                        onClick={() => select(item)}
+                        aria-selected={selected?.id === item.id}
+                        className={`h-[44px] cursor-pointer border-b border-[var(--border-soft)] ${
+                          selected?.id === item.id
+                            ? "ledger-row-selected"
+                            : "hover:bg-[var(--surface-hover)]"
+                        }`}
+                      >
+                        <td className="ledger-keep px-4 py-2.5 text-[12px]">{kindCell(item)}</td>
+                        <td className="ledger-keep px-4 py-2.5">
+                          <ApprovalActionInline
+                            action={item.action}
+                            targetType={item.targetType}
+                            lang={lang}
+                          />
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-2.5">{targetCell(item)}</td>
+                        <td className="tabular-nums whitespace-nowrap px-4 py-2.5 text-[12px] text-[var(--text-muted)]">
+                          <Timestamp value={item.createdAt} />
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <Pager
+              pager={pager}
+              onPage={(index) => void loadList(index)}
+              onRefresh={() => {
+            void loadList(pager.page);
+            if (selected) void loadDetail(selected);
+          }}
+              lang={lang}
+            />
           </div>
         }
         right={

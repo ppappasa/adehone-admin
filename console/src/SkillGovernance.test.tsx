@@ -7,6 +7,7 @@ import {
   type AdminSkillDetailResponse,
   type AdminSkillSummaryDto,
 } from "./lib/api-client";
+import { json } from "./testing/json";
 
 afterEach(() => {
   cleanup();
@@ -84,12 +85,6 @@ const SKILL_FLOW = {
   ],
 };
 
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  });
-}
 
 interface Call {
   method: string;
@@ -116,6 +111,13 @@ function setup(onBlock: () => Promise<Response> = async () => json(detail)) {
     }
     if (url.endsWith("/block")) return onBlock();
     if (url === "/admin/api/approvals/history/skill/pkg_1") return json(SKILL_FLOW);
+    if (url === "/admin/api/skills/summary") {
+      return json({ total: 57, approved: 41, versions: 133, blockedVersions: 2 });
+    }
+    if (url === "/admin/api/skill-shares/summary") {
+      return json({ total: 75, active: 60, expired: 9, revoked: 6 });
+    }
+    if (url.startsWith("/admin/api/skill-shares")) return json({ items: [] });
     if (url.startsWith("/admin/api/skills/pkg_1")) return json(detail);
     if (url.startsWith("/admin/api/skills")) return json({ items: [summary] });
     if (url.startsWith("/admin/api/approvals/summary")) return json({ pendingSkills: 0 });
@@ -144,6 +146,41 @@ function confirmBlock() {
   });
   fireEvent.click(confirm);
 }
+
+/** The label and value of each card in a summary ribbon. */
+function cards(testId: string) {
+  return Array.from(screen.getByTestId(testId).children).map((card) => [
+    card.children[0]?.textContent,
+    card.children[1]?.textContent,
+  ]);
+}
+
+describe("Skill and share link summaries", () => {
+  it("count everything on the server, not the page the list shows", async () => {
+    const { calls } = setup();
+    await screen.findByRole("button", { name: "corp.guard" });
+    await waitFor(() =>
+      expect(cards("skill-summary")).toEqual([
+        ["전체 스킬", "57개"],
+        ["암호화 배포 중", "41개"],
+        ["누적 버전", "133건"],
+        ["차단된 버전", "2건"],
+      ])
+    );
+    expect(calls.some((c) => c.url === "/admin/api/skills/summary")).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "공유 링크" }));
+    // The list is empty; the summary still counts every link.
+    await waitFor(() =>
+      expect(cards("share-summary")).toEqual([
+        ["전체 링크", "75건"],
+        ["사용 가능", "60건"],
+        ["만료", "9건"],
+        ["폐기됨", "6건"],
+      ])
+    );
+  });
+});
 
 describe("Stage 3 console skill governance", () => {
   it("shows a SkillAdmin only skill menus and calls only skill endpoints", async () => {

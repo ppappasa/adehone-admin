@@ -44,7 +44,7 @@ export function ShareTable({
           <th className={`${cellX} py-2`}>{t.shares.colCreator}</th>
           <th className={`${cellX} py-2`}>{t.shares.colExpiresAt}</th>
           <th className={`${cellX} py-2`}>{t.shares.colStatus}</th>
-          <th className={`${cellX} py-2 text-right`}>{t.shares.colAction}</th>
+          <th className={`${cellX} py-2`}>{t.shares.colAction}</th>
         </tr>
       </thead>
       <tbody>
@@ -104,7 +104,7 @@ export function ShareTable({
                 <ShareStateInline state={share.state} lang={lang} />
               </td>
               <td
-                className={`${cellX} py-1.5 text-right`}
+                className={`ledger-keep ${cellX} py-1.5`}
                 onClick={onSelect ? (e) => e.stopPropagation() : undefined}
               >
                 {share.state === "ACTIVE" && (

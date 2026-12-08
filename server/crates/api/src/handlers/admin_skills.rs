@@ -24,7 +24,7 @@ use sqlx::{Sqlite, Transaction};
 use crate::auth_extractors::{record_audit_tx, AdminAuth};
 use crate::dto::*;
 use crate::error::ApiError;
-use crate::pagination::{decode_cursor, encode_cursor, PAGE_SIZE};
+use crate::pagination::{decode_cursor, encode_cursor, parse_choice, parse_timestamp, PAGE_SIZE};
 use crate::skill_review::{record_review_tx, record_skill_deletion_tx, ReviewAction, ReviewEntry};
 use crate::state::AppState;
 
@@ -574,8 +574,27 @@ pub struct AdminSkillFileQuery {
 
 #[derive(Debug, Deserialize)]
 pub struct AdminSharesQuery {
+    /// `active`, `expired` or `revoked`, in the same order of states as the rows.
+    pub state: Option<String>,
+    /// Skill name or creator login ID contains this text.
+    pub q: Option<String>,
+    /// Earliest and latest creation time, `YYYY-MM-DDTHH:MM:SSZ`.
+    pub from: Option<String>,
+    pub to: Option<String>,
     pub cursor: Option<String>,
 }
+
+/// The share list's filters; the list and its total share them. `?5` is now in Unix seconds,
+/// since `expires_at` holds Unix seconds as text.
+const SHARE_FILTERS: &str = r#"(?1 IS NULL
+                  OR (?1 = 'revoked' AND sh.revoked_at IS NOT NULL)
+                  OR (?1 = 'active' AND sh.revoked_at IS NULL AND s.deleted_at IS NULL
+                      AND (sh.expires_at IS NULL OR CAST(sh.expires_at AS INTEGER) > ?5))
+                  OR (?1 = 'expired' AND sh.revoked_at IS NULL AND s.deleted_at IS NULL
+                      AND sh.expires_at IS NOT NULL AND CAST(sh.expires_at AS INTEGER) <= ?5))
+             AND (?2 IS NULL OR LOWER(s.name) LIKE ?2 OR LOWER(u.login_id) LIKE ?2)
+             AND (?3 IS NULL OR sh.created_at >= ?3)
+             AND (?4 IS NULL OR sh.created_at <= ?4)"#;
 
 /// Lists skills, newest first.
 #[utoipa::path(
@@ -632,6 +651,19 @@ pub async fn admin_skills_list(
     .fetch_all(&state.db)
     .await
     .map_err(|_| ApiError::internal("admin list skills"))?;
+    let (total,): (i64,) = sqlx::query_as(
+        r#"SELECT COUNT(*) FROM skills s
+           JOIN users u ON u.id = s.owner_id
+           WHERE (?1 IS NULL OR LOWER(s.name) LIKE ?1)
+             AND (?2 IS NULL
+                  OR (?2 = 'ACTIVE' AND s.deleted_at IS NULL)
+                  OR (?2 = 'DELETED' AND s.deleted_at IS NOT NULL))"#,
+    )
+    .bind(&q_like)
+    .bind(status)
+    .fetch_one(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("admin count skills"))?;
 
     let has_more = rows.len() > PAGE_SIZE;
     rows.truncate(PAGE_SIZE);
@@ -643,6 +675,47 @@ pub async fn admin_skills_list(
     Ok(Json(AdminSkillListResponse {
         items: rows.into_iter().map(Into::into).collect(),
         next_cursor,
+        total: total.max(0) as u64,
+    }))
+}
+
+/// Counts skills and versions for the skill screen's summary, over every skill not deleted.
+#[utoipa::path(
+    get,
+    path = "/admin/api/skills/summary",
+    tag = "admin-skills",
+    responses(
+        (status = 200, description = "Skill counts", body = AdminSkillCountsResponse),
+        (status = 401, description = "Admin login required", body = ErrorBody),
+        (status = 403, description = "Requires SystemAdmin or SkillAdmin", body = ErrorBody)
+    )
+)]
+pub async fn admin_skills_summary(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+) -> Result<Json<AdminSkillCountsResponse>, ApiError> {
+    require_skill_admin(&admin)?;
+    let (total, approved, versions, blocked): (i64, i64, i64, i64) = sqlx::query_as(
+        r#"SELECT COUNT(*),
+                  COALESCE(SUM(EXISTS(SELECT 1 FROM skill_versions v
+                                      WHERE v.skill_id = s.id
+                                        AND v.status IN ('ACTIVE', 'BLOCKED'))), 0),
+                  COALESCE(SUM((SELECT COUNT(*) FROM skill_versions v
+                                WHERE v.skill_id = s.id)), 0),
+                  COALESCE(SUM((SELECT COUNT(*) FROM skill_versions v
+                                WHERE v.skill_id = s.id AND v.status = 'BLOCKED')), 0)
+           FROM skills s
+           WHERE s.deleted_at IS NULL"#,
+    )
+    .fetch_one(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("count skills"))?;
+    let count = |n: i64| n.max(0) as u64;
+    Ok(Json(AdminSkillCountsResponse {
+        total: count(total),
+        approved: count(approved),
+        versions: count(versions),
+        blocked_versions: count(blocked),
     }))
 }
 
@@ -1128,7 +1201,13 @@ pub async fn admin_skill_delete(
     get,
     path = "/admin/api/skill-shares",
     tag = "admin-skills",
-    params(("cursor" = Option<String>, Query, description = "Opaque cursor from `nextCursor`")),
+    params(
+        ("state" = Option<String>, Query, description = "`active`, `expired` or `revoked`"),
+        ("q" = Option<String>, Query, description = "Skill name or creator login ID contains this text, ignoring case"),
+        ("from" = Option<String>, Query, description = "Earliest creation time, `YYYY-MM-DDTHH:MM:SSZ`"),
+        ("to" = Option<String>, Query, description = "Latest creation time, `YYYY-MM-DDTHH:MM:SSZ`"),
+        ("cursor" = Option<String>, Query, description = "Opaque cursor from `nextCursor`")
+    ),
     responses(
         (status = 200, description = "Paginated share links", body = AdminSkillShareListResponse),
         (status = 400, description = "Invalid cursor", body = ErrorBody),
@@ -1142,18 +1221,52 @@ pub async fn admin_skill_shares_list(
     Query(query): Query<AdminSharesQuery>,
 ) -> Result<Json<AdminSkillShareListResponse>, ApiError> {
     require_skill_admin(&admin)?;
+    let share_state = parse_choice(
+        query.state.as_deref(),
+        &["active", "expired", "revoked"],
+        "state",
+    )?;
+    let q_like = query
+        .q
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| format!("%{}%", s.to_ascii_lowercase()));
+    let from = parse_timestamp(query.from.as_deref())?;
+    let to = parse_timestamp(query.to.as_deref())?;
+    let now_unix = state.clock.now_unix();
     let (after_created, after_id) = decode_cursor(query.cursor.as_deref())?;
     let mut rows = sqlx::query_as::<_, ShareRow>(&format!(
         r#"{SHARE_SELECT}
-           WHERE (?1 IS NULL OR sh.created_at < ?1 OR (sh.created_at = ?1 AND sh.id < ?2))
+           WHERE {SHARE_FILTERS}
+             AND (?6 IS NULL OR sh.created_at < ?6 OR (sh.created_at = ?6 AND sh.id < ?7))
            ORDER BY sh.created_at DESC, sh.id DESC
            LIMIT 51"#
     ))
+    .bind(share_state)
+    .bind(&q_like)
+    .bind(from)
+    .bind(to)
+    .bind(now_unix)
     .bind(&after_created)
     .bind(&after_id)
     .fetch_all(&state.db)
     .await
     .map_err(|_| ApiError::internal("admin list shares"))?;
+    let (total,): (i64,) = sqlx::query_as(&format!(
+        r#"SELECT COUNT(*) FROM skill_shares sh
+           JOIN skills s ON s.id = sh.skill_id
+           JOIN users u ON u.id = sh.created_by
+           WHERE {SHARE_FILTERS}"#
+    ))
+    .bind(share_state)
+    .bind(&q_like)
+    .bind(from)
+    .bind(to)
+    .bind(now_unix)
+    .fetch_one(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("admin count shares"))?;
 
     let has_more = rows.len() > PAGE_SIZE;
     rows.truncate(PAGE_SIZE);
@@ -1161,11 +1274,55 @@ pub async fn admin_skill_shares_list(
         .last()
         .filter(|_| has_more)
         .map(|row| encode_cursor(&row.created_at, &row.id));
-    let now_unix = state.clock.now_unix();
 
     Ok(Json(AdminSkillShareListResponse {
         items: rows.into_iter().map(|row| row.into_dto(now_unix)).collect(),
         next_cursor,
+        total: total.max(0) as u64,
+    }))
+}
+
+/// Counts share links by state for the share link screen's summary, over every link.
+#[utoipa::path(
+    get,
+    path = "/admin/api/skill-shares/summary",
+    tag = "admin-skills",
+    responses(
+        (status = 200, description = "Share link counts", body = AdminSkillShareCountsResponse),
+        (status = 401, description = "Admin login required", body = ErrorBody),
+        (status = 403, description = "Requires SystemAdmin or SkillAdmin", body = ErrorBody)
+    )
+)]
+pub async fn admin_skill_shares_summary(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+) -> Result<Json<AdminSkillShareCountsResponse>, ApiError> {
+    require_skill_admin(&admin)?;
+    let now_unix = state.clock.now_unix();
+    // The same order of states as the list rows (`ShareRow::into_dto`); `expires_at` holds Unix
+    // seconds as text.
+    let (total, active, expired, revoked): (i64, i64, i64, i64) = sqlx::query_as(
+        r#"SELECT COUNT(*),
+                  COALESCE(SUM(sh.revoked_at IS NULL AND s.deleted_at IS NULL
+                               AND (sh.expires_at IS NULL
+                                    OR CAST(sh.expires_at AS INTEGER) > ?1)), 0),
+                  COALESCE(SUM(sh.revoked_at IS NULL AND s.deleted_at IS NULL
+                               AND sh.expires_at IS NOT NULL
+                               AND CAST(sh.expires_at AS INTEGER) <= ?1), 0),
+                  COALESCE(SUM(sh.revoked_at IS NOT NULL), 0)
+           FROM skill_shares sh
+           JOIN skills s ON s.id = sh.skill_id"#,
+    )
+    .bind(now_unix)
+    .fetch_one(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("count share links"))?;
+    let count = |n: i64| n.max(0) as u64;
+    Ok(Json(AdminSkillShareCountsResponse {
+        total: count(total),
+        active: count(active),
+        expired: count(expired),
+        revoked: count(revoked),
     }))
 }
 

@@ -403,6 +403,23 @@ pub struct AdminUserListResponse {
     pub items: Vec<AdminUserListItemDto>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_cursor: Option<String>,
+    /// Rows matching the filters across all pages, so the console can show `51–100 of 128`.
+    pub total: u64,
+}
+
+/// Account counts for the user screen's summary, over every account but deleted ones and
+/// independent of the list's filters and pages.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserSummaryResponse {
+    /// Every account that is not deleted, pending and rejected signups included.
+    pub total: u64,
+    /// Accounts in `ACTIVE`, locked or not.
+    pub active: u64,
+    /// Accounts in `REVOKED`.
+    pub revoked: u64,
+    /// `ACTIVE` accounts locked right now after repeated sign-in failures; part of `active`.
+    pub locked: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -600,6 +617,8 @@ pub struct AuditLogListResponse {
     pub items: Vec<AuditLogItemDto>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_cursor: Option<String>,
+    /// Rows matching the filters across all pages, so the console can show `51–100 of 128`.
+    pub total: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -692,12 +711,42 @@ pub struct AdminSkillSummaryDto {
     pub deleted_at: Option<String>,
 }
 
+/// Counts for the skill screen's summary over every skill that is not deleted, independent of
+/// the list's filters and pages.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSkillCountsResponse {
+    /// Skills that are not deleted.
+    pub total: u64,
+    /// Of those, skills with at least one approved version (`ACTIVE` or `BLOCKED`).
+    pub approved: u64,
+    /// Versions of those skills, in any status.
+    pub versions: u64,
+    /// Versions of those skills in `BLOCKED`.
+    pub blocked_versions: u64,
+}
+
+/// Counts for the share link screen's summary over every link, independent of the list's pages.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSkillShareCountsResponse {
+    pub total: u64,
+    /// Not revoked, skill not deleted, not expired.
+    pub active: u64,
+    /// Not revoked, skill not deleted, past its expiry.
+    pub expired: u64,
+    /// Revoked by hand or with the skill's owner.
+    pub revoked: u64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminSkillListResponse {
     pub items: Vec<AdminSkillSummaryDto>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_cursor: Option<String>,
+    /// Rows matching the filters across all pages, so the console can show `51–100 of 128`.
+    pub total: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -770,6 +819,8 @@ pub struct AdminSkillShareListResponse {
     pub items: Vec<AdminSkillShareDto>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_cursor: Option<String>,
+    /// Rows matching the filters across all pages, so the console can show `51–100 of 128`.
+    pub total: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -842,6 +893,8 @@ pub struct AdminSkillReviewListResponse {
     pub items: Vec<AdminSkillReviewItemDto>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_cursor: Option<String>,
+    /// Rows matching the filters across all pages, so the console can show `51–100 of 128`.
+    pub total: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -984,6 +1037,8 @@ pub struct ApprovalHistoryListResponse {
     pub items: Vec<ApprovalHistoryItemDto>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_cursor: Option<String>,
+    /// Rows matching the filters across all pages, so the console can show `51–100 of 128`.
+    pub total: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]

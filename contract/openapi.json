@@ -283,6 +283,36 @@
             }
           },
           {
+            "name": "kind",
+            "in": "query",
+            "description": "`new_skill` or `new_version`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Earliest request time, `YYYY-MM-DDTHH:MM:SSZ`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Latest request time, `YYYY-MM-DDTHH:MM:SSZ`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "description": "`nextCursor` of the previous page",
@@ -375,6 +405,78 @@
           "admin-system"
         ],
         "operationId": "admin_audit_logs_list",
+        "parameters": [
+          {
+            "name": "actor",
+            "in": "query",
+            "description": "Actor user ID",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "target",
+            "in": "query",
+            "description": "Target ID",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Earliest time, `YYYY-MM-DDTHH:MM:SSZ`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Latest time, `YYYY-MM-DDTHH:MM:SSZ`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "outcome",
+            "in": "query",
+            "description": "`success`, or `other` for every result but `SUCCESS`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Actor login ID or target ID contains this text, ignoring case",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`nextCursor` of the previous page",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Immutable audit logs",
@@ -382,6 +484,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AuditLogListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filter or cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -771,6 +883,46 @@
         "operationId": "admin_skill_shares_list",
         "parameters": [
           {
+            "name": "state",
+            "in": "query",
+            "description": "`active`, `expired` or `revoked`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Skill name or creator login ID contains this text, ignoring case",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Earliest creation time, `YYYY-MM-DDTHH:MM:SSZ`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Latest creation time, `YYYY-MM-DDTHH:MM:SSZ`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "description": "Opaque cursor from `nextCursor`",
@@ -798,6 +950,47 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin login required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin or SkillAdmin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/skill-shares/summary": {
+      "get": {
+        "tags": [
+          "admin-skills"
+        ],
+        "summary": "Counts share links by state for the share link screen's summary, over every link.",
+        "operationId": "admin_skill_shares_summary",
+        "responses": {
+          "200": {
+            "description": "Share link counts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSkillShareCountsResponse"
                 }
               }
             }
@@ -966,6 +1159,47 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin login required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin or SkillAdmin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/skills/summary": {
+      "get": {
+        "tags": [
+          "admin-skills"
+        ],
+        "summary": "Counts skills and versions for the skill screen's summary, over every skill not deleted.",
+        "operationId": "admin_skills_summary",
+        "responses": {
+          "200": {
+            "description": "Skill counts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSkillCountsResponse"
                 }
               }
             }
@@ -1749,8 +1983,71 @@
         "tags": [
           "admin-users"
         ],
-        "summary": "Lists users with optional status and search query filters.",
+        "summary": "Lists users with optional status and search query filters, newest first. Deleted accounts are",
+        "description": "left out unless asked for by status.",
         "operationId": "admin_users_list",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "`PENDING`, `ACTIVE`, `REJECTED`, `REVOKED` or `DELETED`; every status but `DELETED` when omitted",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Login ID or name contains this text, ignoring case",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Earliest sign-up time, `YYYY-MM-DDTHH:MM:SSZ`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Latest sign-up time, `YYYY-MM-DDTHH:MM:SSZ`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "skillAccess",
+            "in": "query",
+            "description": "`allowed` or `blocked` skill access (ADR-0011)",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`nextCursor` of the previous page",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Paginated users list",
@@ -1799,6 +2096,47 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/BulkApproveResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/users/summary": {
+      "get": {
+        "tags": [
+          "admin-users"
+        ],
+        "summary": "Counts accounts for the user screen's summary, over every account but deleted ones.",
+        "operationId": "admin_users_summary",
+        "responses": {
+          "200": {
+            "description": "Account counts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserSummaryResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin login required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin or UserAdmin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -4271,6 +4609,42 @@
           }
         }
       },
+      "AdminSkillCountsResponse": {
+        "type": "object",
+        "description": "Counts for the skill screen's summary over every skill that is not deleted, independent of\nthe list's filters and pages.",
+        "required": [
+          "total",
+          "approved",
+          "versions",
+          "blockedVersions"
+        ],
+        "properties": {
+          "approved": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of those, skills with at least one approved version (`ACTIVE` or `BLOCKED`).",
+            "minimum": 0
+          },
+          "blockedVersions": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Versions of those skills in `BLOCKED`.",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Skills that are not deleted.",
+            "minimum": 0
+          },
+          "versions": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Versions of those skills, in any status.",
+            "minimum": 0
+          }
+        }
+      },
       "AdminSkillDetailResponse": {
         "type": "object",
         "required": [
@@ -4370,7 +4744,8 @@
       "AdminSkillListResponse": {
         "type": "object",
         "required": [
-          "items"
+          "items",
+          "total"
         ],
         "properties": {
           "items": {
@@ -4382,6 +4757,12 @@
           "nextCursor": {
             "type": "string",
             "nullable": true
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Rows matching the filters across all pages, so the console can show `51–100 of 128`.",
+            "minimum": 0
           }
         }
       },
@@ -4463,7 +4844,8 @@
       "AdminSkillReviewListResponse": {
         "type": "object",
         "required": [
-          "items"
+          "items",
+          "total"
         ],
         "properties": {
           "items": {
@@ -4475,6 +4857,47 @@
           "nextCursor": {
             "type": "string",
             "nullable": true
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Rows matching the filters across all pages, so the console can show `51–100 of 128`.",
+            "minimum": 0
+          }
+        }
+      },
+      "AdminSkillShareCountsResponse": {
+        "type": "object",
+        "description": "Counts for the share link screen's summary over every link, independent of the list's pages.",
+        "required": [
+          "total",
+          "active",
+          "expired",
+          "revoked"
+        ],
+        "properties": {
+          "active": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Not revoked, skill not deleted, not expired.",
+            "minimum": 0
+          },
+          "expired": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Not revoked, skill not deleted, past its expiry.",
+            "minimum": 0
+          },
+          "revoked": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Revoked by hand or with the skill's owner.",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           }
         }
       },
@@ -4534,7 +4957,8 @@
       "AdminSkillShareListResponse": {
         "type": "object",
         "required": [
-          "items"
+          "items",
+          "total"
         ],
         "properties": {
           "items": {
@@ -4546,6 +4970,12 @@
           "nextCursor": {
             "type": "string",
             "nullable": true
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Rows matching the filters across all pages, so the console can show `51–100 of 128`.",
+            "minimum": 0
           }
         }
       },
@@ -4911,7 +5341,8 @@
       "AdminUserListResponse": {
         "type": "object",
         "required": [
-          "items"
+          "items",
+          "total"
         ],
         "properties": {
           "items": {
@@ -4923,6 +5354,48 @@
           "nextCursor": {
             "type": "string",
             "nullable": true
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Rows matching the filters across all pages, so the console can show `51–100 of 128`.",
+            "minimum": 0
+          }
+        }
+      },
+      "AdminUserSummaryResponse": {
+        "type": "object",
+        "description": "Account counts for the user screen's summary, over every account but deleted ones and\nindependent of the list's filters and pages.",
+        "required": [
+          "total",
+          "active",
+          "revoked",
+          "locked"
+        ],
+        "properties": {
+          "active": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Accounts in `ACTIVE`, locked or not.",
+            "minimum": 0
+          },
+          "locked": {
+            "type": "integer",
+            "format": "int64",
+            "description": "`ACTIVE` accounts locked right now after repeated sign-in failures; part of `active`.",
+            "minimum": 0
+          },
+          "revoked": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Accounts in `REVOKED`.",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Every account that is not deleted, pending and rejected signups included.",
+            "minimum": 0
           }
         }
       },
@@ -5215,7 +5688,8 @@
       "ApprovalHistoryListResponse": {
         "type": "object",
         "required": [
-          "items"
+          "items",
+          "total"
         ],
         "properties": {
           "items": {
@@ -5227,6 +5701,12 @@
           "nextCursor": {
             "type": "string",
             "nullable": true
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Rows matching the filters across all pages, so the console can show `51–100 of 128`.",
+            "minimum": 0
           }
         }
       },
@@ -5471,7 +5951,8 @@
       "AuditLogListResponse": {
         "type": "object",
         "required": [
-          "items"
+          "items",
+          "total"
         ],
         "properties": {
           "items": {
@@ -5483,6 +5964,12 @@
           "nextCursor": {
             "type": "string",
             "nullable": true
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Rows matching the filters across all pages, so the console can show `51–100 of 128`.",
+            "minimum": 0
           }
         }
       },

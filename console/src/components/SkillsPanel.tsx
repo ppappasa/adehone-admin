@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Clock, Eye, OctagonAlert, RefreshCw, Search, Terminal } from "lucide-react";
+import { Clock, Eye, OctagonAlert, Terminal } from "lucide-react";
 import type {
   AdminApiClient,
   AdminSkillDetailResponse,
@@ -7,6 +7,7 @@ import type {
   AdminSkillShareDto,
   AdminSkillSummaryDto,
   AdminSkillVersionDto,
+  AdminSkillCountsResponse,
 } from "../lib/api-client";
 import { describeFailure, errorMessage, isConflict, type Failure } from "../lib/admin-errors";
 import { formatDateTime } from "../lib/datetime";
@@ -21,6 +22,9 @@ import { isImeComposing } from "../lib/ime";
 import { ActionConfirmModal } from "./ActionConfirmModal";
 import { DANGER_CHIP, MUTED_CHIP, WARN_CHIP } from "./chips";
 import { DecisionFlow } from "./DecisionFlow";
+import { FilterMenu } from "./FilterMenu";
+import { Pager, useCursorPager } from "./Pager";
+import { ListToolbar, ToolbarSearch } from "./ToolbarSearch";
 import { PlaintextViewer } from "./PlaintextViewer";
 import { ResizableSplit } from "./ResizableSplit";
 import { ShareTable } from "./ShareTable";
@@ -110,10 +114,10 @@ export function SkillsPanel({
   onError,
 }: SkillsPanelProps) {
   const [search, setSearch] = useState("");
-  const [status, setStatus] = useState("ACTIVE");
   const [filters, setFilters] = useState({ q: "", status: "ACTIVE" });
   const [skills, setSkills] = useState<AdminSkillSummaryDto[]>([]);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const pager = useCursorPager();
+  const [counts, setCounts] = useState<AdminSkillCountsResponse | null>(null);
   const [detail, setDetail] = useState<AdminSkillDetailResponse | null>(null);
   const [file, setFile] = useState<{ versionId: string; data: AdminSkillFileContentResponse } | null>(
     null
@@ -128,23 +132,29 @@ export function SkillsPanel({
   const fileSeq = useRef(0);
   const t = getMessages(lang);
 
+  /** Loads page `index`; a page emptied by changes steps back to the one before. */
   const loadList = useCallback(
-    async (cursor?: string) => {
+    async function loadPage(index = 0): Promise<void> {
       const seq = ++listSeq.current;
       try {
-        const res = await api.listSkills({
-          q: filters.q || undefined,
-          status: filters.status || undefined,
-          cursor,
-        });
+        // The summary counts every skill, whatever the list's filters and page.
+        const fetchPage = (cursor: string | undefined) =>
+          api.listSkills({
+            q: filters.q || undefined,
+            status: filters.status || undefined,
+            cursor,
+          });
+        const cursor = await pager.cursorUpTo(index, fetchPage);
+        const [res, summary] = await Promise.all([fetchPage(cursor), api.getSkillSummary()]);
         if (seq !== listSeq.current) return;
-        setSkills((prev) => (cursor ? [...prev, ...res.items] : res.items));
-        setNextCursor(res.nextCursor ?? null);
+        setCounts(summary);
+        if (!pager.loaded(index, res)) return loadPage(index - 1);
+        setSkills(res.items);
       } catch (e) {
         if (seq === listSeq.current) onError(describeFailure(e, t.skills.listLoadFailed, lang));
       }
     },
-    [api, filters, lang, onError, t.skills.listLoadFailed]
+    [api, filters, lang, onError, pager.cursorUpTo, pager.loaded, t.skills.listLoadFailed]
   );
 
   useEffect(() => {
@@ -244,12 +254,12 @@ export function SkillsPanel({
     try {
       await perform(action, payload.reason, payload.reauthPassword);
       setAction(null);
-      await loadList();
+      await loadList(pager.page);
     } catch (e) {
       if (isConflict(e)) {
         setAction(null);
         onError(describeFailure(e, failedTitle(action, t), lang));
-        await Promise.all([loadList(), loadDetail(action.skill.id)]);
+        await Promise.all([loadList(pager.page), loadDetail(action.skill.id)]);
       } else {
         setModalError(errorMessage(e, t.common.requestFailed, lang));
       }
@@ -259,11 +269,9 @@ export function SkillsPanel({
   }
 
   const live = detail?.skill.status === "ACTIVE";
-  const activeSkillsCount = skills.filter(
-    (s) => s.status === "ACTIVE" && s.approvedVersionCount > 0
-  ).length;
-  const totalVersionCount = skills.reduce((sum, s) => sum + s.versionCount, 0);
-  const blockedVersionTotal = skills.reduce((sum, s) => sum + s.blockedVersionCount, 0);
+  const blockedVersionTotal = counts?.blockedVersions ?? 0;
+  const counted = (value: number | undefined, unit: string, unitEn: string) =>
+    counts && value !== undefined ? countLabel(value, unit, unitEn, lang) : "-";
 
   return (
     <section className="flex min-h-0 flex-1 flex-col">
@@ -276,36 +284,29 @@ export function SkillsPanel({
             {t.skills.subtitle}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            void loadList();
-            if (detail) void loadDetail(detail.skill.id);
-          }}
-          className="inline-flex items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3 py-1.5 text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
-        >
-          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>{t.common.refresh}</span>
-        </button>
       </div>
 
-      <div className="grid grid-cols-4 divide-x divide-[var(--border-default)] border-b border-[var(--border-default)] bg-[var(--surface-subtle)]">
+      {/* Counts over every skill not deleted, whatever the list below shows. */}
+      <div
+        data-testid="skill-summary"
+        className="grid grid-cols-4 divide-x divide-[var(--border-default)] border-b border-[var(--border-default)] bg-[var(--surface-subtle)]"
+      >
         <div className="px-5 py-2.5">
           <div className="text-[11.5px] text-[var(--text-muted)]">{t.skills.telemetryTotal}</div>
           <div className="tabular-nums mt-0.5 text-[15px] font-bold text-[var(--text-primary)]">
-            {countLabel(skills.length, "개", "skills", lang)}
+            {counted(counts?.total, "개", "skills")}
           </div>
         </div>
         <div className="px-5 py-2.5">
           <div className="text-[11.5px] text-[var(--text-muted)]">{t.skills.telemetryActive}</div>
           <div className="tabular-nums mt-0.5 text-[15px] font-bold text-[var(--status-info)]">
-            {countLabel(activeSkillsCount, "개", "active", lang)}
+            {counted(counts?.approved, "개", "active")}
           </div>
         </div>
         <div className="px-5 py-2.5">
           <div className="text-[11.5px] text-[var(--text-muted)]">{t.skills.telemetryVersions}</div>
           <div className="tabular-nums mt-0.5 text-[15px] font-bold text-[var(--text-primary)]">
-            {countLabel(totalVersionCount, "건", "versions", lang)}
+            {counted(counts?.versions, "건", "versions")}
           </div>
         </div>
         <div className="px-5 py-2.5">
@@ -315,49 +316,32 @@ export function SkillsPanel({
               blockedVersionTotal > 0 ? "text-[var(--status-danger)]" : "text-[var(--text-primary)]"
             }`}
           >
-            {countLabel(blockedVersionTotal, "건", "blocked", lang)}
+            {counted(counts?.blockedVersions, "건", "blocked")}
           </div>
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-3 border-b border-[var(--border-default)] px-6 py-3">
-        <div className="flex flex-1 items-center gap-2">
-          <div className="relative w-full max-w-[340px]">
-            <Search
-              className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[var(--text-muted)]"
-              aria-hidden="true"
-            />
-            <input
-              type="search"
-              aria-label={t.skills.searchAria}
-              placeholder={t.skills.searchPlaceholder}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !isImeComposing(e)) setFilters({ q: search.trim(), status });
-              }}
-              className="w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] py-1.5 pl-8 pr-3 text-[12.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
-            />
-          </div>
-          <select
-            aria-label={t.skills.statusFilterAria}
-            value={status}
-            onChange={(e) => setStatus(e.target.value)}
-            className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3 py-1.5 text-[12.5px] text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
-          >
-            <option value="">{t.skills.filterAll}</option>
-            <option value="ACTIVE">{t.skills.filterActive}</option>
-            <option value="DELETED">{t.skills.filterDeleted}</option>
-          </select>
-          <button
-            type="button"
-            onClick={() => setFilters({ q: search.trim(), status })}
-            className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-subtle)] px-3 py-1.5 text-[12px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
-          >
-            {t.common.query}
-          </button>
-        </div>
-      </div>
+      <ListToolbar>
+        <FilterMenu
+          label={t.skills.statusFilterLabel}
+          menuLabel={t.skills.statusFilterAria}
+          value={filters.status}
+          options={[
+            { value: "ACTIVE", label: t.skills.filterActive },
+            { value: "DELETED", label: t.skills.filterDeleted },
+            { value: "", label: t.skills.filterAll },
+          ]}
+          onChange={(status) => setFilters((f) => ({ ...f, status }))}
+        />
+        <ToolbarSearch
+          value={search}
+          onChange={setSearch}
+          onSubmit={(q) => setFilters((f) => ({ ...f, q }))}
+          placeholder={t.skills.searchPlaceholder}
+          ariaLabel={t.skills.searchAria}
+          lang={lang}
+        />
+      </ListToolbar>
 
       <ResizableSplit
         storageKey="console:skills-inspector-width"
@@ -368,97 +352,97 @@ export function SkillsPanel({
         ariaLabel={t.skills.inspectorResizeLabel}
         resizeTitle={t.common.dragToResizeTitle}
         left={
-          <div className="min-h-0 min-w-0 overflow-auto">
-            <table className="w-full border-collapse text-left text-[12.5px]">
-              <thead className="sticky top-0 z-10 border-b border-[var(--border-default)] bg-[var(--surface-subtle)] text-[11.5px] font-semibold text-[var(--text-muted)]">
-                <tr className="h-[38px]">
-                  <th className="px-4 py-2">{t.skills.colName}</th>
-                  <th className="px-4 py-2">{t.skills.colOwner}</th>
-                  <th className="px-4 py-2 text-right">{t.skills.colVersion}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {skills.length === 0 && (
-                  <tr>
-                    <td
-                      colSpan={3}
-                      className="px-4 py-10 text-center text-[12.5px] text-[var(--text-muted)]"
-                    >
-                      {t.skills.empty}
-                    </td>
+          <div className="ledger-pane min-h-0 min-w-0">
+            <div className="ledger-scroll">
+              <table className="w-full border-collapse text-left text-[12.5px]">
+                <thead className="sticky top-0 z-10 border-b border-[var(--border-default)] bg-[var(--surface-subtle)] text-[11.5px] font-semibold text-[var(--text-muted)]">
+                  <tr className="h-[38px]">
+                    <th className="px-4 py-2">{t.skills.colName}</th>
+                    <th className="px-4 py-2">{t.skills.colOwner}</th>
+                    <th className="w-[120px] px-4 py-2">{t.skills.colVersion}</th>
                   </tr>
-                )}
-                {skills.map((s) => {
-                  const selected = detail?.skill.id === s.id;
-                  return (
-                    <tr
-                      key={s.id}
-                      onClick={() => selectSkill(s.id)}
-                      className={`h-[44px] cursor-pointer border-b border-[var(--border-soft)] ${
-                        selected ? "ledger-row-selected" : "hover:bg-[var(--surface-hover)]"
-                      }`}
-                    >
-                      <td className="px-4 py-2.5">
-                        <div className="flex items-center gap-2">
-                          <SkillBundleIcon
-                            status={s.status}
-                            blockedVersionCount={s.blockedVersionCount}
-                          />
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              selectSkill(s.id);
-                            }}
-                            className="cursor-pointer break-all text-left font-mono text-[12.5px] font-medium text-[var(--text-primary)]"
-                          >
-                            {s.name}
-                          </button>
-                          {s.status === "DELETED" && (
-                            <span className={MUTED_CHIP}>{t.skills.deletedBadge}</span>
-                          )}
-                          {s.status === "ACTIVE" && s.approvedVersionCount === 0 && (
-                            <span className={MUTED_CHIP}>{t.skills.unapprovedChip}</span>
-                          )}
-                          {s.pendingVersionCount > 0 && (
-                            <span className={WARN_CHIP}>
-                              <Clock className="h-3 w-3" strokeWidth={2.1} aria-hidden="true" />
-                              <span>{t.skills.pendingChip}</span>
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="px-4 py-2.5 font-mono text-[12px] text-[var(--text-secondary)]">
-                        {s.ownerLoginId}
-                      </td>
-                      <td className="tabular-nums px-4 py-2.5 text-right text-[12px] text-[var(--text-primary)]">
-                        <span className="inline-flex items-center justify-end gap-2">
-                          <span>{s.versionCount}</span>
-                          {s.blockedVersionCount > 0 && (
-                            <span className={DANGER_CHIP}>
-                              <OctagonAlert className="h-3 w-3" strokeWidth={2.1} aria-hidden="true" />
-                              <span>{t.skills.blockedBadge(s.blockedVersionCount)}</span>
-                            </span>
-                          )}
-                        </span>
+                </thead>
+                <tbody>
+                  {skills.length === 0 && (
+                    <tr>
+                      <td
+                        colSpan={3}
+                        className="px-4 py-10 text-center text-[12.5px] text-[var(--text-muted)]"
+                      >
+                        {t.skills.empty}
                       </td>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-
-            {nextCursor && (
-              <div className="p-3 text-center">
-                <button
-                  type="button"
-                  onClick={() => void loadList(nextCursor)}
-                  className={OUTLINE_BUTTON}
-                >
-                  {t.common.loadMore}
-                </button>
-              </div>
-            )}
+                  )}
+                  {skills.map((s) => {
+                    const selected = detail?.skill.id === s.id;
+                    return (
+                      <tr
+                        key={s.id}
+                        onClick={() => selectSkill(s.id)}
+                        className={`h-[44px] cursor-pointer border-b border-[var(--border-soft)] ${
+                          selected ? "ledger-row-selected" : "hover:bg-[var(--surface-hover)]"
+                        }`}
+                      >
+                        <td className="px-4 py-2.5">
+                          <div className="flex items-center gap-2">
+                            <SkillBundleIcon
+                              status={s.status}
+                              blockedVersionCount={s.blockedVersionCount}
+                            />
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                selectSkill(s.id);
+                              }}
+                              title={s.name}
+                              className="min-w-0 cursor-pointer truncate text-left font-mono text-[12.5px] font-medium text-[var(--text-primary)]"
+                            >
+                              {s.name}
+                            </button>
+                            {s.status === "DELETED" && (
+                              <span className={MUTED_CHIP}>{t.skills.deletedBadge}</span>
+                            )}
+                            {s.status === "ACTIVE" && s.approvedVersionCount === 0 && (
+                              <span className={MUTED_CHIP}>{t.skills.unapprovedChip}</span>
+                            )}
+                            {s.pendingVersionCount > 0 && (
+                              <span className={WARN_CHIP}>
+                                <Clock className="h-3 w-3" strokeWidth={2.1} aria-hidden="true" />
+                                <span>{t.skills.pendingChip}</span>
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-4 py-2.5 font-mono text-[12px] text-[var(--text-secondary)]">
+                          {s.ownerLoginId}
+                        </td>
+                        <td className="tabular-nums px-4 py-2.5 text-[12px] text-[var(--text-primary)]">
+                          <span className="inline-flex items-center gap-2">
+                            <span>{s.versionCount}</span>
+                            {s.blockedVersionCount > 0 && (
+                              <span className={DANGER_CHIP}>
+                                <OctagonAlert className="h-3 w-3" strokeWidth={2.1} aria-hidden="true" />
+                                <span>{t.skills.blockedBadge(s.blockedVersionCount)}</span>
+                              </span>
+                            )}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <Pager
+              pager={pager}
+              onPage={(index) => void loadList(index)}
+              onRefresh={() => {
+            void loadList(pager.page);
+            if (detail) void loadDetail(detail.skill.id);
+          }}
+              lang={lang}
+            />
           </div>
         }
         right={

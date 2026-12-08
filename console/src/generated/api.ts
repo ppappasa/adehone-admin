@@ -232,6 +232,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/api/skill-shares/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Counts share links by state for the share link screen's summary, over every link. */
+        get: operations["admin_skill_shares_summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/api/skill-shares/{share_id}": {
         parameters: {
             query?: never;
@@ -258,6 +275,23 @@ export interface paths {
         };
         /** Lists skills, newest first. */
         get: operations["admin_skills_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/skills/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Counts skills and versions for the skill screen's summary, over every skill not deleted. */
+        get: operations["admin_skills_summary"];
         put?: never;
         post?: never;
         delete?: never;
@@ -412,7 +446,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Lists users with optional status and search query filters. */
+        /**
+         * Lists users with optional status and search query filters, newest first. Deleted accounts are
+         * @description left out unless asked for by status.
+         */
         get: operations["admin_users_list"];
         put?: never;
         post?: never;
@@ -433,6 +470,23 @@ export interface paths {
         put?: never;
         /** Approves multiple pending users with per-item optimistic lock outcomes. */
         post: operations["admin_users_bulk_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/users/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Counts accounts for the user screen's summary, over every account but deleted ones. */
+        get: operations["admin_users_summary"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1136,6 +1190,32 @@ export interface components {
              */
             version: number;
         };
+        /**
+         * @description Counts for the skill screen's summary over every skill that is not deleted, independent of
+         *     the list's filters and pages.
+         */
+        AdminSkillCountsResponse: {
+            /**
+             * Format: int64
+             * @description Of those, skills with at least one approved version (`ACTIVE` or `BLOCKED`).
+             */
+            approved: number;
+            /**
+             * Format: int64
+             * @description Versions of those skills in `BLOCKED`.
+             */
+            blockedVersions: number;
+            /**
+             * Format: int64
+             * @description Skills that are not deleted.
+             */
+            total: number;
+            /**
+             * Format: int64
+             * @description Versions of those skills, in any status.
+             */
+            versions: number;
+        };
         AdminSkillDetailResponse: {
             shares: components["schemas"]["AdminSkillShareDto"][];
             skill: components["schemas"]["AdminSkillSummaryDto"];
@@ -1167,6 +1247,11 @@ export interface components {
         AdminSkillListResponse: {
             items: components["schemas"]["AdminSkillSummaryDto"][];
             nextCursor?: string | null;
+            /**
+             * Format: int64
+             * @description Rows matching the filters across all pages, so the console can show `51–100 of 128`.
+             */
+            total: number;
         };
         AdminSkillOwnerUpdateRequest: {
             /** @description Login ID of the new owner, who must be an `ACTIVE` user. */
@@ -1196,6 +1281,31 @@ export interface components {
         AdminSkillReviewListResponse: {
             items: components["schemas"]["AdminSkillReviewItemDto"][];
             nextCursor?: string | null;
+            /**
+             * Format: int64
+             * @description Rows matching the filters across all pages, so the console can show `51–100 of 128`.
+             */
+            total: number;
+        };
+        /** @description Counts for the share link screen's summary over every link, independent of the list's pages. */
+        AdminSkillShareCountsResponse: {
+            /**
+             * Format: int64
+             * @description Not revoked, skill not deleted, not expired.
+             */
+            active: number;
+            /**
+             * Format: int64
+             * @description Not revoked, skill not deleted, past its expiry.
+             */
+            expired: number;
+            /**
+             * Format: int64
+             * @description Revoked by hand or with the skill's owner.
+             */
+            revoked: number;
+            /** Format: int64 */
+            total: number;
         };
         AdminSkillShareDto: {
             createdAt: string;
@@ -1217,6 +1327,11 @@ export interface components {
         AdminSkillShareListResponse: {
             items: components["schemas"]["AdminSkillShareDto"][];
             nextCursor?: string | null;
+            /**
+             * Format: int64
+             * @description Rows matching the filters across all pages, so the console can show `51–100 of 128`.
+             */
+            total: number;
         };
         AdminSkillSummaryDto: {
             /**
@@ -1330,6 +1445,37 @@ export interface components {
         AdminUserListResponse: {
             items: components["schemas"]["AdminUserListItemDto"][];
             nextCursor?: string | null;
+            /**
+             * Format: int64
+             * @description Rows matching the filters across all pages, so the console can show `51–100 of 128`.
+             */
+            total: number;
+        };
+        /**
+         * @description Account counts for the user screen's summary, over every account but deleted ones and
+         *     independent of the list's filters and pages.
+         */
+        AdminUserSummaryResponse: {
+            /**
+             * Format: int64
+             * @description Accounts in `ACTIVE`, locked or not.
+             */
+            active: number;
+            /**
+             * Format: int64
+             * @description `ACTIVE` accounts locked right now after repeated sign-in failures; part of `active`.
+             */
+            locked: number;
+            /**
+             * Format: int64
+             * @description Accounts in `REVOKED`.
+             */
+            revoked: number;
+            /**
+             * Format: int64
+             * @description Every account that is not deleted, pending and rejected signups included.
+             */
+            total: number;
         };
         AdminUserUpdateRequest: {
             /** @description New department text. An empty or blank value clears it; leave it out to keep it. */
@@ -1428,6 +1574,11 @@ export interface components {
         ApprovalHistoryListResponse: {
             items: components["schemas"]["ApprovalHistoryItemDto"][];
             nextCursor?: string | null;
+            /**
+             * Format: int64
+             * @description Rows matching the filters across all pages, so the console can show `51–100 of 128`.
+             */
+            total: number;
         };
         ApprovalSkillTargetDto: {
             department?: string | null;
@@ -1501,6 +1652,11 @@ export interface components {
         AuditLogListResponse: {
             items: components["schemas"]["AuditLogItemDto"][];
             nextCursor?: string | null;
+            /**
+             * Format: int64
+             * @description Rows matching the filters across all pages, so the console can show `51–100 of 128`.
+             */
+            total: number;
         };
         AuthLoginResponse: {
             session: components["schemas"]["SessionDto"];
@@ -1909,6 +2065,12 @@ export interface operations {
             query?: {
                 /** @description Bundle name or owner login ID contains this text */
                 q?: string | null;
+                /** @description `new_skill` or `new_version` */
+                kind?: string | null;
+                /** @description Earliest request time, `YYYY-MM-DDTHH:MM:SSZ` */
+                from?: string | null;
+                /** @description Latest request time, `YYYY-MM-DDTHH:MM:SSZ` */
+                to?: string | null;
                 /** @description `nextCursor` of the previous page */
                 cursor?: string | null;
             };
@@ -1987,7 +2149,22 @@ export interface operations {
     };
     admin_audit_logs_list: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Actor user ID */
+                actor?: string | null;
+                /** @description Target ID */
+                target?: string | null;
+                /** @description Earliest time, `YYYY-MM-DDTHH:MM:SSZ` */
+                from?: string | null;
+                /** @description Latest time, `YYYY-MM-DDTHH:MM:SSZ` */
+                to?: string | null;
+                /** @description `success`, or `other` for every result but `SUCCESS` */
+                outcome?: string | null;
+                /** @description Actor login ID or target ID contains this text, ignoring case */
+                q?: string | null;
+                /** @description `nextCursor` of the previous page */
+                cursor?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2001,6 +2178,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuditLogListResponse"];
+                };
+            };
+            /** @description Invalid filter or cursor */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
@@ -2345,6 +2531,14 @@ export interface operations {
     admin_skill_shares_list: {
         parameters: {
             query?: {
+                /** @description `active`, `expired` or `revoked` */
+                state?: string | null;
+                /** @description Skill name or creator login ID contains this text, ignoring case */
+                q?: string | null;
+                /** @description Earliest creation time, `YYYY-MM-DDTHH:MM:SSZ` */
+                from?: string | null;
+                /** @description Latest creation time, `YYYY-MM-DDTHH:MM:SSZ` */
+                to?: string | null;
                 /** @description Opaque cursor from `nextCursor` */
                 cursor?: string | null;
             };
@@ -2370,6 +2564,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admin login required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin or SkillAdmin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_skill_shares_summary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Share link counts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSkillShareCountsResponse"];
                 };
             };
             /** @description Admin login required */
@@ -2494,6 +2726,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admin login required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin or SkillAdmin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_skills_summary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Skill counts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSkillCountsResponse"];
                 };
             };
             /** @description Admin login required */
@@ -3083,7 +3353,20 @@ export interface operations {
     };
     admin_users_list: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description `PENDING`, `ACTIVE`, `REJECTED`, `REVOKED` or `DELETED`; every status but `DELETED` when omitted */
+                status?: string | null;
+                /** @description Login ID or name contains this text, ignoring case */
+                q?: string | null;
+                /** @description Earliest sign-up time, `YYYY-MM-DDTHH:MM:SSZ` */
+                from?: string | null;
+                /** @description Latest sign-up time, `YYYY-MM-DDTHH:MM:SSZ` */
+                to?: string | null;
+                /** @description `allowed` or `blocked` skill access (ADR-0011) */
+                skillAccess?: string | null;
+                /** @description `nextCursor` of the previous page */
+                cursor?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3130,6 +3413,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BulkApproveResponse"];
+                };
+            };
+        };
+    };
+    admin_users_summary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Account counts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserSummaryResponse"];
+                };
+            };
+            /** @description Admin login required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin or UserAdmin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };

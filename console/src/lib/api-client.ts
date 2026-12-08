@@ -7,6 +7,9 @@ export type ApiAdminRole = components["schemas"]["ApiAdminRole"];
 export type ApiUserStatus = components["schemas"]["ApiUserStatus"];
 export type AdminUserListItemDto = components["schemas"]["AdminUserListItemDto"];
 export type AdminUserListResponse = components["schemas"]["AdminUserListResponse"];
+export type AdminUserSummaryResponse = components["schemas"]["AdminUserSummaryResponse"];
+export type AdminSkillCountsResponse = components["schemas"]["AdminSkillCountsResponse"];
+export type AdminSkillShareCountsResponse = components["schemas"]["AdminSkillShareCountsResponse"];
 export type AdminUserDetailResponse = components["schemas"]["AdminUserDetailResponse"];
 export type AdminUserUpdateRequest = components["schemas"]["AdminUserUpdateRequest"];
 export type AdminUserDeleteRequest = components["schemas"]["AdminUserDeleteRequest"];
@@ -151,14 +154,26 @@ export class AdminApiClient {
   async listUsers(params: {
     status?: string;
     q?: string;
+    /** Sign-up time bounds, `YYYY-MM-DDTHH:MM:SSZ`. */
+    from?: string;
+    to?: string;
+    skillAccess?: "allowed" | "blocked";
     cursor?: string;
   } = {}): Promise<AdminUserListResponse> {
     const qs = new URLSearchParams();
     if (params.status) qs.set("status", params.status);
     if (params.q) qs.set("q", params.q);
+    if (params.from) qs.set("from", params.from);
+    if (params.to) qs.set("to", params.to);
+    if (params.skillAccess) qs.set("skillAccess", params.skillAccess);
     if (params.cursor) qs.set("cursor", params.cursor);
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return this.request<AdminUserListResponse>("GET", `/admin/api/users${suffix}`);
+  }
+
+  /** Account counts over every account but deleted ones, whatever the list shows. */
+  async getUserSummary(): Promise<AdminUserSummaryResponse> {
+    return this.request<AdminUserSummaryResponse>("GET", "/admin/api/users/summary");
   }
 
   async getUserDetail(userId: string): Promise<AdminUserDetailResponse> {
@@ -248,9 +263,21 @@ export class AdminApiClient {
     return this.request<ApprovalSummaryResponse>("GET", "/admin/api/approvals/summary");
   }
 
-  async listSkillReviews(params: { q?: string; cursor?: string } = {}): Promise<AdminSkillReviewListResponse> {
+  async listSkillReviews(
+    params: {
+      q?: string;
+      kind?: "new_skill" | "new_version";
+      /** Request time bounds, `YYYY-MM-DDTHH:MM:SSZ`. */
+      from?: string;
+      to?: string;
+      cursor?: string;
+    } = {}
+  ): Promise<AdminSkillReviewListResponse> {
     const qs = new URLSearchParams();
     if (params.q) qs.set("q", params.q);
+    if (params.kind) qs.set("kind", params.kind);
+    if (params.from) qs.set("from", params.from);
+    if (params.to) qs.set("to", params.to);
     if (params.cursor) qs.set("cursor", params.cursor);
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return this.request<AdminSkillReviewListResponse>("GET", `/admin/api/approvals/skills${suffix}`);
@@ -331,10 +358,25 @@ export class AdminApiClient {
     return this.request<AdminSettingsDto>("PUT", "/admin/api/settings", body);
   }
 
-  async listAuditLogs(params: { actor?: string; target?: string; cursor?: string } = {}): Promise<AuditLogListResponse> {
+  async listAuditLogs(
+    params: {
+      actor?: string;
+      target?: string;
+      outcome?: "success" | "other";
+      /** Actor login ID or target ID contains this text. */
+      q?: string;
+      from?: string;
+      to?: string;
+      cursor?: string;
+    } = {}
+  ): Promise<AuditLogListResponse> {
     const qs = new URLSearchParams();
     if (params.actor) qs.set("actor", params.actor);
     if (params.target) qs.set("target", params.target);
+    if (params.outcome) qs.set("outcome", params.outcome);
+    if (params.q) qs.set("q", params.q);
+    if (params.from) qs.set("from", params.from);
+    if (params.to) qs.set("to", params.to);
     if (params.cursor) qs.set("cursor", params.cursor);
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return this.request<AuditLogListResponse>("GET", `/admin/api/audit-logs${suffix}`);
@@ -342,6 +384,16 @@ export class AdminApiClient {
 
   async getSystemStatus(): Promise<AdminSystemStatusResponse> {
     return this.request<AdminSystemStatusResponse>("GET", "/admin/api/system/status");
+  }
+
+  /** Skill and version counts over every skill not deleted, whatever the list shows. */
+  async getSkillSummary(): Promise<AdminSkillCountsResponse> {
+    return this.request<AdminSkillCountsResponse>("GET", "/admin/api/skills/summary");
+  }
+
+  /** Share link counts by state over every link, whatever the list shows. */
+  async getSkillShareSummary(): Promise<AdminSkillShareCountsResponse> {
+    return this.request<AdminSkillShareCountsResponse>("GET", "/admin/api/skill-shares/summary");
   }
 
   async listSkills(params: { q?: string; status?: string; cursor?: string } = {}): Promise<AdminSkillListResponse> {
@@ -403,8 +455,23 @@ export class AdminApiClient {
     });
   }
 
-  async listSkillShares(params: { cursor?: string } = {}): Promise<AdminSkillShareListResponse> {
-    const suffix = params.cursor ? `?cursor=${encodeURIComponent(params.cursor)}` : "";
+  async listSkillShares(
+    params: {
+      state?: "active" | "expired" | "revoked";
+      q?: string;
+      /** Creation time bounds, `YYYY-MM-DDTHH:MM:SSZ`. */
+      from?: string;
+      to?: string;
+      cursor?: string;
+    } = {}
+  ): Promise<AdminSkillShareListResponse> {
+    const qs = new URLSearchParams();
+    if (params.state) qs.set("state", params.state);
+    if (params.q) qs.set("q", params.q);
+    if (params.from) qs.set("from", params.from);
+    if (params.to) qs.set("to", params.to);
+    if (params.cursor) qs.set("cursor", params.cursor);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return this.request<AdminSkillShareListResponse>("GET", `/admin/api/skill-shares${suffix}`);
   }
 

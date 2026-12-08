@@ -126,6 +126,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/admin/api/auth/me", get(admin::admin_auth_me))
         .route("/admin/api/auth/reauth", post(admin::admin_auth_reauth))
         .route("/admin/api/users", get(admin::admin_users_list))
+        .route("/admin/api/users/summary", get(admin::admin_users_summary))
         .route(
             "/admin/api/users/bulk-approve",
             post(admin::admin_users_bulk_approve),
@@ -183,6 +184,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         // Admin Console Skill Governance API (Stage 3)
         .route("/admin/api/skills", get(admin_skills::admin_skills_list))
         .route(
+            "/admin/api/skills/summary",
+            get(admin_skills::admin_skills_summary),
+        )
+        .route(
             "/admin/api/skills/:id",
             get(admin_skills::admin_skill_detail).delete(admin_skills::admin_skill_delete),
         )
@@ -213,6 +218,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route(
             "/admin/api/skill-shares",
             get(admin_skills::admin_skill_shares_list),
+        )
+        .route(
+            "/admin/api/skill-shares/summary",
+            get(admin_skills::admin_skill_shares_summary),
         )
         .route(
             "/admin/api/skill-shares/:share_id",

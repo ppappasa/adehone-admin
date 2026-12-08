@@ -7,6 +7,10 @@ import { FILTER_POPUP, filterButtonClass } from "./FilterMenu";
 const PRESETS: PeriodPreset[] = ["all", "today", "7d", "30d", "90d"];
 
 interface PeriodFilterProps {
+  /** What the period applies to, shown before the value: `신청 기간: 전체`. */
+  label: string;
+  /** Accessible name of the popup. */
+  menuLabel: string;
   value: Period;
   /** The period the screen starts with; the button reads stronger once it differs. */
   initial: Period;
@@ -21,7 +25,14 @@ const DATE_INPUT =
  * The history period as one toolbar button. A preset applies at once; picked days apply only
  * with `적용`, so the list is not reloaded while a date is being typed.
  */
-export function PeriodFilter({ value, initial, onChange, lang = "ko" }: PeriodFilterProps) {
+export function PeriodFilter({
+  label,
+  menuLabel,
+  value,
+  initial,
+  onChange,
+  lang = "ko",
+}: PeriodFilterProps) {
   const t = getMessages(lang);
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState({ from: "", to: "" });
@@ -32,10 +43,10 @@ export function PeriodFilter({ value, initial, onChange, lang = "ko" }: PeriodFi
 
   const presetLabel = (preset: PeriodPreset) =>
     preset === "all"
-      ? t.history.periodAll
+      ? t.common.periodAll
       : preset === "today"
-        ? t.history.periodToday
-        : t.history.periodLastDays(Number.parseInt(preset, 10));
+        ? t.common.periodToday
+        : t.common.periodLastDays(Number.parseInt(preset, 10));
 
   const shown =
     value.kind === "custom"
@@ -96,7 +107,7 @@ export function PeriodFilter({ value, initial, onChange, lang = "ko" }: PeriodFi
         onClick={() => setOpen((v) => !v)}
         className={filterButtonClass(!isInitial || open)}
       >
-        <span className="text-[var(--text-muted)]">{t.history.periodFilterLabel}:</span>
+        <span className="text-[var(--text-muted)]">{label}:</span>
         <span className="font-semibold tabular-nums">{shown}</span>
         <ChevronDown
           className={`h-3.5 w-3.5 text-[var(--text-muted)] ${open ? "rotate-180" : ""}`}
@@ -107,16 +118,16 @@ export function PeriodFilter({ value, initial, onChange, lang = "ko" }: PeriodFi
         <div
           id={popupId}
           role="dialog"
-          aria-label={t.history.periodFilterAria}
+          aria-label={menuLabel}
           onKeyDown={(e) => {
             if (e.key === "Escape") {
               e.preventDefault();
               close();
             }
           }}
-          className={`${FILTER_POPUP} w-[248px]`}
+          className={`${FILTER_POPUP} left-0 w-[248px]`}
         >
-          <div role="group" aria-label={t.history.periodPresetsAria} onKeyDown={onPresetKey}>
+          <div role="group" aria-label={t.common.periodPresetsAria} onKeyDown={onPresetKey}>
             {PRESETS.map((preset, index) => {
               const checked = value.kind === preset;
               return (
@@ -158,11 +169,11 @@ export function PeriodFilter({ value, initial, onChange, lang = "ko" }: PeriodFi
                   <Check className="h-3.5 w-3.5" strokeWidth={2.4} aria-hidden="true" />
                 )}
               </span>
-              {t.history.periodCustom}
+              {t.common.periodCustom}
             </div>
             <div className="mt-2 grid grid-cols-[44px_minmax(0,1fr)] items-center gap-x-2 gap-y-1.5 text-[12px]">
               <label htmlFor={`${popupId}-from`} className="text-[var(--text-muted)]">
-                {t.history.fromLabel}
+                {t.common.periodFrom}
               </label>
               <input
                 id={`${popupId}-from`}
@@ -173,7 +184,7 @@ export function PeriodFilter({ value, initial, onChange, lang = "ko" }: PeriodFi
                 className={DATE_INPUT}
               />
               <label htmlFor={`${popupId}-to`} className="text-[var(--text-muted)]">
-                {t.history.toLabel}
+                {t.common.periodTo}
               </label>
               <input
                 id={`${popupId}-to`}
@@ -186,7 +197,7 @@ export function PeriodFilter({ value, initial, onChange, lang = "ko" }: PeriodFi
             </div>
             {misordered && (
               <p aria-live="polite" className="mt-1.5 text-[11.5px] text-[var(--status-danger)]">
-                {t.history.periodOrderError}
+                {t.common.periodOrderError}
               </p>
             )}
             <div className="mt-2.5 flex justify-end gap-1.5">
@@ -195,14 +206,14 @@ export function PeriodFilter({ value, initial, onChange, lang = "ko" }: PeriodFi
                 onClick={() => setDraft({ from: "", to: "" })}
                 className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-2.5 py-1 text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
               >
-                {t.history.periodClear}
+                {t.common.periodClear}
               </button>
               <button
                 type="submit"
                 disabled={!canApply}
                 className="rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface-subtle)] px-2.5 py-1 text-[12px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-hover)] disabled:opacity-40"
               >
-                {t.history.periodApply}
+                {t.common.periodApply}
               </button>
             </div>
           </form>

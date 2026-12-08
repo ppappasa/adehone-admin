@@ -1,9 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Lock, RefreshCw } from "lucide-react";
-import type { AdminApiClient, AdminSkillShareDto } from "../lib/api-client";
+import { Lock } from "lucide-react";
+import type {
+  AdminApiClient,
+  AdminSkillShareCountsResponse,
+  AdminSkillShareDto,
+} from "../lib/api-client";
 import { describeFailure, errorMessage, isConflict, type Failure } from "../lib/admin-errors";
-import { countLabel, getMessages, type ConsoleLanguage } from "../lib/i18n";
+import { localDayBoundary, periodRange, type Period } from "../lib/datetime";
+import { countLabel, getMessages, shareStateLabel, type ConsoleLanguage } from "../lib/i18n";
 import { ActionConfirmModal } from "./ActionConfirmModal";
+import { FilterMenu } from "./FilterMenu";
+import { Pager, useCursorPager } from "./Pager";
+import { PeriodFilter } from "./PeriodFilter";
+import { ListToolbar, ToolbarSearch } from "./ToolbarSearch";
 import { ResizableSplit } from "./ResizableSplit";
 import { ShareTable } from "./ShareTable";
 import { ShareStateInline } from "./StatusIndicator";
@@ -15,13 +24,24 @@ export interface ShareLinksPanelProps {
   onError: (failure: Failure) => void;
 }
 
+type ShareStateFilter = "" | "active" | "expired" | "revoked";
+const STATE_FILTERS: ShareStateFilter[] = ["", "active", "expired", "revoked"];
+const ALL_TIME: Period = { kind: "all" };
+
 export function ShareLinksPanel({
   api,
   lang = "ko",
   onError,
 }: ShareLinksPanelProps) {
   const [shares, setShares] = useState<AdminSkillShareDto[]>([]);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const pager = useCursorPager();
+  const [search, setSearch] = useState("");
+  const [filters, setFilters] = useState<{ state: ShareStateFilter; q: string; period: Period }>({
+    state: "",
+    q: "",
+    period: ALL_TIME,
+  });
+  const [counts, setCounts] = useState<AdminSkillShareCountsResponse | null>(null);
   const [selectedShare, setSelectedShare] = useState<AdminSkillShareDto | null>(null);
   const [target, setTarget] = useState<AdminSkillShareDto | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
@@ -29,23 +49,33 @@ export function ShareLinksPanel({
   const requestSeq = useRef(0);
   const t = getMessages(lang);
 
+  /** Loads page `index`; a page emptied by changes steps back to the one before. */
   const load = useCallback(
-    async (cursor?: string) => {
+    async function loadPage(index = 0): Promise<void> {
       const seq = ++requestSeq.current;
       try {
-        const res = await api.listSkillShares({ cursor });
+        // The summary counts every link, whatever the list's page.
+        const { from, to } = periodRange(filters.period);
+        const fetchPage = (cursor: string | undefined) =>
+          api.listSkillShares({
+            state: filters.state || undefined,
+            q: filters.q || undefined,
+            from: localDayBoundary(from, "start"),
+            to: localDayBoundary(to, "end"),
+            cursor,
+          });
+        const cursor = await pager.cursorUpTo(index, fetchPage);
+        const [res, summary] = await Promise.all([fetchPage(cursor), api.getSkillShareSummary()]);
         if (seq !== requestSeq.current) return;
-        setShares((prev) => {
-          const merged = cursor ? [...prev, ...res.items] : res.items;
-          setSelectedShare((sel) => (sel ? merged.find((item) => item.id === sel.id) ?? null : null));
-          return merged;
-        });
-        setNextCursor(res.nextCursor ?? null);
+        setCounts(summary);
+        if (!pager.loaded(index, res)) return loadPage(index - 1);
+        setShares(res.items);
+        setSelectedShare((sel) => (sel ? res.items.find((item) => item.id === sel.id) ?? null : null));
       } catch (e) {
         if (seq === requestSeq.current) onError(describeFailure(e, t.shares.loadFailed, lang));
       }
     },
-    [api, lang, onError, t.shares.loadFailed]
+    [api, filters, lang, onError, pager.cursorUpTo, pager.loaded, t.shares.loadFailed]
   );
 
   useEffect(() => {
@@ -59,12 +89,12 @@ export function ShareLinksPanel({
     try {
       await api.revokeSkillShare(target.id, target.version, reason);
       setTarget(null);
-      await load();
+      await load(pager.page);
     } catch (e) {
       if (isConflict(e)) {
         setTarget(null);
         onError(describeFailure(e, t.shares.revokeFailed(target.skillName), lang));
-        await load();
+        await load(pager.page);
       } else {
         setModalError(errorMessage(e, t.shares.revokeFailed(target.skillName), lang));
       }
@@ -73,9 +103,8 @@ export function ShareLinksPanel({
     }
   }
 
-  const activeCount = shares.filter((s) => s.state === "ACTIVE").length;
-  const expiredCount = shares.filter((s) => s.state === "EXPIRED").length;
-  const revokedCount = shares.filter((s) => s.state === "REVOKED").length;
+  const counted = (value: number | undefined, unitEn: string) =>
+    counts && value !== undefined ? countLabel(value, "건", unitEn, lang) : "-";
 
   return (
     <section className="flex min-h-0 flex-1 flex-col">
@@ -88,75 +117,101 @@ export function ShareLinksPanel({
             {t.shares.subtitle}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void load()}
-          className="inline-flex items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3 py-1.5 text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
-        >
-          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>{t.common.refresh}</span>
-        </button>
       </div>
 
-      <div className="grid grid-cols-4 divide-x divide-[var(--border-default)] border-b border-[var(--border-default)] bg-[var(--surface-subtle)]">
+      {/* Counts over every link, whatever page the list below shows. */}
+      <div
+        data-testid="share-summary"
+        className="grid grid-cols-4 divide-x divide-[var(--border-default)] border-b border-[var(--border-default)] bg-[var(--surface-subtle)]"
+      >
         <div className="px-5 py-2.5">
           <div className="text-[11.5px] text-[var(--text-muted)]">{t.shares.telemetryTotal}</div>
           <div className="tabular-nums mt-0.5 text-[15px] font-bold text-[var(--text-primary)]">
-            {countLabel(shares.length, "건", "links", lang)}
+            {counted(counts?.total, "links")}
           </div>
         </div>
         <div className="px-5 py-2.5">
           <div className="text-[11.5px] text-[var(--text-muted)]">{t.shares.telemetryActive}</div>
           <div className="tabular-nums mt-0.5 text-[15px] font-bold text-[var(--status-ok)]">
-            {countLabel(activeCount, "건", "active", lang)}
+            {counted(counts?.active, "active")}
           </div>
         </div>
         <div className="px-5 py-2.5">
           <div className="text-[11.5px] text-[var(--text-muted)]">{t.shares.telemetryExpired}</div>
           <div className="tabular-nums mt-0.5 text-[15px] font-bold text-[var(--status-warn)]">
-            {countLabel(expiredCount, "건", "expired", lang)}
+            {counted(counts?.expired, "expired")}
           </div>
         </div>
         <div className="px-5 py-2.5">
           <div className="text-[11.5px] text-[var(--text-muted)]">{t.shares.telemetryRevoked}</div>
           <div className="tabular-nums mt-0.5 text-[15px] font-bold text-[var(--status-danger)]">
-            {countLabel(revokedCount, "건", "revoked", lang)}
+            {counted(counts?.revoked, "revoked")}
           </div>
         </div>
       </div>
+
+      <ListToolbar>
+        <FilterMenu
+          label={t.shares.stateFilterLabel}
+          menuLabel={t.shares.stateFilterAria}
+          value={filters.state}
+          options={STATE_FILTERS.map((state) => ({
+            value: state,
+            label: state
+              ? shareStateLabel(state.toUpperCase() as AdminSkillShareDto["state"], lang)
+              : t.shares.stateAll,
+            content: state ? (
+              <ShareStateInline state={state.toUpperCase() as AdminSkillShareDto["state"]} lang={lang} />
+            ) : undefined,
+          }))}
+          onChange={(state) => setFilters((f) => ({ ...f, state }))}
+        />
+        <PeriodFilter
+          label={t.shares.periodLabel}
+          menuLabel={t.shares.periodAria}
+          value={filters.period}
+          initial={ALL_TIME}
+          onChange={(period) => setFilters((f) => ({ ...f, period }))}
+          lang={lang}
+        />
+        <ToolbarSearch
+          value={search}
+          onChange={setSearch}
+          onSubmit={(q) => setFilters((f) => ({ ...f, q }))}
+          placeholder={t.shares.searchPlaceholder}
+          ariaLabel={t.shares.searchAria}
+          lang={lang}
+        />
+      </ListToolbar>
 
       <ResizableSplit
         storageKey="console:inspector-width"
         ariaLabel={t.shares.inspectorResizeLabel}
         resizeTitle={t.common.dragToResizeTitle}
         left={
-          <div className="min-h-0 min-w-0 overflow-auto">
-            <ShareTable
-              shares={shares}
-              showSkillName
-              variant="ledger"
+          <div className="ledger-pane min-h-0 min-w-0">
+            <div className="ledger-scroll">
+              <ShareTable
+                shares={shares}
+                showSkillName
+                variant="ledger"
+                lang={lang}
+                disabled={busy}
+                selectedShareId={selectedShare?.id}
+                onSelect={setSelectedShare}
+                onRevoke={(share) => {
+                  setSelectedShare(share);
+                  setModalError(null);
+                  setTarget(share);
+                }}
+              />
+            </div>
+            <Pager
+              pager={pager}
+              onPage={(index) => void load(index)}
+              onRefresh={() => void load(pager.page)}
               lang={lang}
-              disabled={busy}
-              selectedShareId={selectedShare?.id}
-              onSelect={setSelectedShare}
-              onRevoke={(share) => {
-                setSelectedShare(share);
-                setModalError(null);
-                setTarget(share);
-              }}
             />
-
-            {nextCursor && (
-              <div className="p-3 text-center">
-                <button
-                  type="button"
-                  onClick={() => void load(nextCursor)}
-                  className="rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3 py-1 text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
-                >
-                  {t.common.loadMore}
-                </button>
-              </div>
-            )}
           </div>
         }
         right={

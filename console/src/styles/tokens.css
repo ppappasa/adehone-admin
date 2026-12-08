@@ -48,6 +48,8 @@
   --status-danger-soft: #fdecec;
   --status-danger-fg: #ffffff;
   --status-info: #1d5ec4;
+  /* Page numbers in list footers. */
+  --text-link: #1d5ec4;
   --status-info-soft: #eaf1fc;
 
   /* Backdrop, Switch & Geometry */
@@ -99,6 +101,7 @@
   --status-danger-soft: #321a1b;
   --status-danger-fg: #14100c;
   --status-info: #6da3f8;
+  --text-link: #6da3f8;
   --status-info-soft: #182538;
 
   --overlay-backdrop: rgba(7, 9, 13, 0.72);
@@ -181,6 +184,95 @@ pre,
 button[aria-busy="true"]:disabled {
   opacity: 0.8;
   cursor: progress;
+}
+
+/*
+ * The list side of a split: the rows scroll inside `.ledger-scroll`, both ways, so the scroll
+ * bars sit above the page bar (`.ledger-pager`), which stays at the bottom of the visible pane
+ * whether the list is short or long. The bar draws the line under the last row, so that row
+ * has none of its own and the two never double up.
+ */
+.ledger-pane {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.ledger-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+.ledger-pane tbody > tr:last-child {
+  border-bottom-width: 0;
+}
+
+.ledger-pager {
+  flex: none;
+}
+
+/*
+ * One line per row whatever the pane's width: headers never wrap, and a cell that does not fit
+ * ends in "…" instead of wrapping or widening the table, so the list rarely scrolls sideways.
+ * Times, checkboxes and action buttons (`.ledger-keep`) always show whole, as does the empty
+ * notice. In an icon-and-label group only the label shrinks; icons and chips (`.shrink-0`) keep
+ * their size. `max-width: 0` lets the auto table layout shrink a column below its content.
+ */
+.ledger-pane th {
+  white-space: nowrap;
+}
+
+.ledger-pane td {
+  max-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* `width: 1%` keeps these columns to their content, leaving the rest to the columns that shrink. */
+.ledger-pane td.ledger-keep,
+.ledger-pane td:has(time) {
+  width: 1%;
+  max-width: none;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.ledger-pane td[colspan] {
+  max-width: none;
+  white-space: normal;
+}
+
+.ledger-pane td:not(.ledger-keep) :is(.flex, .inline-flex):not(.shrink-0, .ledger-badge) {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ledger-pane
+  td:not(.ledger-keep)
+  :is(.flex, .inline-flex):not(.shrink-0)
+  > :is(span, button):not(.shrink-0, .ledger-badge) {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* A badge beside an identifier gives way first, down to its icon, so the identifier stays readable. */
+.ledger-pane td .ledger-badge {
+  flex-shrink: 4;
+  /* Border, padding, the 12px icon and the gap after it. */
+  min-width: 30px;
+  overflow: hidden;
+}
+
+.ledger-pane td .ledger-badge > span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .ledger-row-selected {

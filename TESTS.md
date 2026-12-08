@@ -60,7 +60,7 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Interface or message boundary | Single contract source | Contract validation | Consumer evidence | Provider evidence | Integration evidence | Assessment |
 |---|---|---|---|---|---|---|
 | Linked-edition HTTP API (`/v1/adehone/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `tests/contract/` test client (`cargo test -p adehone-contract-tests`, exit 0, 2026-12-08) | `tests/contract/tests/stage1_user_approval.rs` + `stage2_skill_sharing.rs` + `stage3_skill_governance.rs` + `stage4_artifacts.rs` + `skill_access.rs` + `signup_department.rs` + `contract_suite.rs` (exit 0) | Stage 1–4 full flows covered | in progress |
-| Admin console HTTP API (`/admin/api/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `npm --prefix console run generate:api-types && typecheck && test` (exit 0, 96 passed, 2026-12-08) | `stage1_user_approval.rs` + `stage3_skill_governance.rs` + `skill_access.rs` + `stage6_approval_inbox.rs` + `stage6_retention.rs` + `stage6_skill_approval.rs` + `delegate_approval.rs` + `list_pagination.rs` (exit 0) | Stage 1, Stage 3 skill/link, Stage 6 summary/queue/decision/history, and deputy endpoints covered | covered |
+| Admin console HTTP API (`/admin/api/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `npm --prefix console run generate:api-types && typecheck && test` (exit 0, 114 passed, 2026-12-08) | `stage1_user_approval.rs` + `stage3_skill_governance.rs` + `skill_access.rs` + `stage6_approval_inbox.rs` + `stage6_retention.rs` + `stage6_skill_approval.rs` + `delegate_approval.rs` + `list_pagination.rs` (exit 0) | Stage 1, Stage 3 skill/link, Stage 6 summary/queue/decision/history, and deputy endpoints covered | covered |
 | Orca skill bundle v1 archive contract | `contract/fixtures/skill-package/expected.json` (`contract/generate-fixtures.mjs`) | `node contract/generate-fixtures.mjs` (exit 0, 13 fixtures) | Node.js fixture generator + Rust test client builder | `cargo test -p adehone-skill-package` (exit 0, 33 passed) | `stage2_skill_sharing.rs` live upload-finalize E2E (exit 0) | covered |
 
 ## 4. Required Test Points
@@ -648,7 +648,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test file: `console/src/ApprovalInbox.test.tsx`
 - Test node: `Approval inbox navigation`, `History filter menus`, `User status filter`, `Decision history screen`, `Open queues follow the polled count (issue #13)`
 - Command: `npm --prefix console test`
-- Evidence: Exit 0 — 96 passed across the console suite (2026-12-08); the three issue #13 tests fail on the code before the fix
+- Evidence: Exit 0 — 114 passed across the console suite (2026-12-08); the three issue #13 tests fail on the code before the fix
 
 ### TEST-UI-004 — Console Timestamps in Local Time
 
@@ -663,7 +663,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test file: `console/src/lib/datetime.test.ts`, `console/src/ApprovalInbox.test.tsx`
 - Test node: `console timestamps`, `Decision history screen`, `History period filter`
 - Command: `npm --prefix console test`
-- Evidence: Exit 0 — 96 passed across the console suite (2026-12-08)
+- Evidence: Exit 0 — 114 passed across the console suite (2026-12-08)
 
 ### TEST-RET-001 — Retention Settings: Defaults, Upgrade, Validation
 
@@ -738,7 +738,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test file: `console/src/Retention.test.tsx`
 - Test node: `Server policy settings apply without a save button`, `Decision history deletion`
 - Command: `npm --prefix console test`
-- Evidence: Exit 0 — 96 passed across the console suite (2026-12-08)
+- Evidence: Exit 0 — 114 passed across the console suite (2026-12-08)
 
 ### TEST-APR-004 — Unapproved Skill Versions Are Unreachable
 
@@ -1263,7 +1263,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test file: `console/src/App.test.tsx`, `console/src/components/ResizableSplit.test.tsx`
 - Test node: `toggles desktop rail collapse and respects narrow desktop auto-collapse`, `resizes the expanded rail within its bounds, remembers it, and resets to the breakpoint`, `ResizableSplit`
 - Command: `npm --prefix console test`
-- Evidence: Exit 0 — 96 passed across the console suite (2026-12-08)
+- Evidence: Exit 0 — 114 passed across the console suite (2026-12-08)
 
 ### TEST-UI-011 — Decision Flow in the User and Skill Detail Panels
 
@@ -1278,7 +1278,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test file: `console/src/ApprovalInbox.test.tsx`, `console/src/SkillGovernance.test.tsx`, `console/src/SkillReview.test.tsx`
 - Test node: `opens the user detail with the latest step, and expands the whole flow in a bounded box`, `Empty lists`, `shows the skill's latest decision in its detail and expands the whole flow`, `shows the publisher, version and flow, and links skill managers to the skill`
 - Command: `npm --prefix console test`
-- Evidence: Exit 0 — 96 passed across the console suite (2026-12-08)
+- Evidence: Exit 0 — 114 passed across the console suite (2026-12-08)
 
 ### TEST-UI-006 — Console Skill Access Switch
 
@@ -1294,6 +1294,111 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test node: `Skill access permission on a user`
 - Command: `npm --prefix console test`
 - Evidence: Exit 0 — 80 passed across the console suite (2026-12-07)
+
+### TEST-UI-012 — User List Shows the Status Once
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/design-console.md` §6 (no repeated status icon when a status column exists)
+- Representative input: The user list with an active user and a skill-blocked user
+- Observable expectation: The login ID cell carries no status icon; the status column shows the icon with its label; the skill block badge stays next to the ID
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: Vitest jsdom with a fake `fetch`
+- Test file: `console/src/SkillAccess.test.tsx`
+- Test node: `User list status`
+- Command: `npm --prefix console test`
+- Evidence: Exit 0 — 114 passed across the console suite (2026-12-08); fails on the code before the change
+
+### TEST-UI-013 — Every Page Is Titled With Its Menu Name
+
+- State: covered
+- Purpose: rule protection, regression protection
+- Source: `docs/design-console.md` §8; the user page was titled `사용자 관리` and settings `운영 정책 설정` while their menus read `사용자` and `설정`
+- Representative input: The Korean and English copy of every menu and page
+- Observable expectation: No console text carries a `(Enter)` key hint; each page title equals its menu name in both languages; the user and settings pages render `사용자` / `설정` (`Settings`) as their heading
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: Vitest over the message tables, plus the rendered headings in the app tests
+- Test file: `console/src/lib/i18n.test.ts`, `console/src/App.test.tsx`, `console/src/ApprovalInbox.test.tsx`
+- Test node: `console copy`
+- Command: `npm --prefix console test`
+- Evidence: Exit 0 — 114 passed across the console suite (2026-12-08)
+
+### TEST-LIST-002 — List Totals and the User Summary
+
+- State: covered
+- Purpose: rule protection, regression protection
+- Source: `docs/user-approval.md` §9 (admin API), `docs/design-console.md` §3; the user screen counted only the loaded page and the user list showed deleted accounts
+- Representative input: Active (locked, expired lock, unlocked), revoked (one locked), pending, rejected and deleted accounts; status and search filters; 120 seeded users and audit logs; 62 pending skill versions; 56 skills; 121 decisions; one share link
+- Observable expectation: Every admin list (users, audit logs, decision history, skill queue, skills, share links) states the same `total` on each page, counting the filters but not the cursor; the default user list leaves deleted accounts out; `GET /admin/api/users/summary` returns total 8, active 4 (locked included), revoked 2, locked 1 (active and locked now only), ignores filters and needs a session; `GET /admin/api/skills/summary` counts all 56 seeded skills with the same per-skill numbers as the list rows and drops deleted skills; `GET /admin/api/skill-shares/summary` counts links in the same states as the list rows
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers on SQLite tempdir
+- Test file: `tests/contract/tests/list_pagination.rs`, `stage6_approval_inbox.rs`, `stage6_skill_approval.rs`, `stage3_skill_governance.rs`
+- Test node: `test_list_002_user_totals_and_summary`, `test_list_001_*`, `test_apr_002_*`, and the queue and skill list tests
+- Command: `cargo test -p adehone-contract-tests`
+- Evidence: Exit 0 — 113 passed across the server workspace (2026-12-08)
+
+### TEST-UI-014 — Numbered Pages and the List Footer on Every List
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/design-console.md` §3
+- Representative input: 51 pending requests over two pages with a checked row; a two-page decision history; an empty pending list; the paging hook walking forward, back, and onto a page emptied by changes
+- Observable expectation: The rows scroll in a box of their own and the footer sits outside it, so scroll bars appear above the footer on every list; the footer holds the only refresh control (an icon, also on empty lists) and page numbers marking the current page, with `‹`/`›` only where there is a page to go to; a page not reached yet is found by walking forward once, after which going back and forth walks no more, and new filters drop the old cursors; the footer shows no total count, only the current page (`1`, then `2`); `다음` loads with the kept cursor and replaces the rows; `이전` returns to the first page without a cursor and clears checks; the buttons disable at the ends; an empty list has no footer; a later page that has emptied steps back; the user summary reads `총 사용자`, `사용 승인`, `승인 철회`, `일시 잠금` from the server and does not follow the list's filter; the skill and share link ribbons show the server's counts, not the rows on the page
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: Vitest jsdom with fake `fetch` responses that carry `total` (`src/testing/json.ts`); skill queue, skills, share links and audit logs use the same pager but have no paging test of their own
+- Test file: `console/src/components/Pager.test.tsx`, `console/src/ApprovalInbox.test.tsx`, `console/src/SkillGovernance.test.tsx`, `console/src/ListFilters.test.tsx`
+- Test node: `useCursorPager`, `List pages`, `User summary`, `Skill and share link summaries`, `filters by decision, ignores Enter during Korean composition, and pages`
+- Command: `npm --prefix console test`
+- Evidence: Exit 0 — 114 passed across the console suite (2026-12-08)
+
+### TEST-LIST-003 — List Filters Narrow Rows and Totals
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/user-approval.md` §9 (admin API), `docs/design-console.md` §3
+- Representative input: Users with sign-up times and skill blocks; audit entries with a non-success result and searchable actors and targets; share links in every state on two skills by two people; 62 pending skill requests across days
+- Observable expectation: `skillAccess`, sign-up `from`/`to` and search narrow the user list; `outcome`, `q` and time bounds narrow audit logs; `state`, `q` and creation time narrow share links in the same states as the rows; `kind` splits the skill queue and a day's bounds hold its ten requests; rows and `total` agree under every filter; unknown values and malformed times answer `400 validation_error`; the share summary ignores the filters
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers on SQLite tempdir with seeded rows
+- Test file: `tests/contract/tests/list_pagination.rs`, `tests/contract/tests/stage6_skill_approval.rs`
+- Test node: `test_list_003_user_audit_and_share_filters`, the skill queue pagination test
+- Command: `cargo test -p adehone-contract-tests`
+- Evidence: Exit 0 — 113 passed across the server workspace (2026-12-08)
+
+### TEST-UI-015 — Every List Has the Same Toolbar
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/design-console.md` §3 (toolbar)
+- Representative input: Each of the six list screens other than the decision history, opened as SystemAdmin against empty lists
+- Observable expectation: Filter buttons come before the search box and `조회`, period filters read `기간` and the request kind `구분` on every screen; defaults are all time for the two queues and share links, `사용 중` for skills and the last 30 days for audit logs; the language and mode settings use the same menu button without the changed-filter emphasis; each choice sends its query parameter (`from`, `kind`, `skillAccess`, `status`, `state`, `outcome`); typing alone sends nothing and Enter or `조회` sends `q`
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: Vitest jsdom with a fake `fetch`; the decision history toolbar keeps its own tests (TEST-UI-003, TEST-UI-004)
+- Test file: `console/src/ListFilters.test.tsx`, `console/src/App.test.tsx`
+- Test node: `List toolbars`, `defaults to Korean and switches UI language via Settings menu`
+- Command: `npm --prefix console test`
+- Evidence: Exit 0 — 114 passed across the console suite (2026-12-08)
+
+### TEST-UI-016 — Lists Keep One Line Instead of Wrapping or Scrolling Sideways
+
+- State: covered (manual)
+- Purpose: rule protection
+- Source: `docs/design-console.md` §3 (one line per row)
+- Representative input: Every list in headless Chrome at 1280 × 800 with the inspector at its widest (540 px), so the list pane is about 520–550 px; the user list holds a skill-blocked account
+- Observable expectation: No header is taller than one line; no list scrolls sideways; cells that do not fit end in `…` (66 in audit logs, 7 in decision history); times, checkboxes and action buttons show whole; a skill block badge shrinks to its whole icon before the login ID does
+- Level: manual (layout cannot be measured in jsdom)
+- Execution group: Manual verification
+- Boundary: Headless Chrome driven over the DevTools protocol against the test board (`sim.mjs up --keep`); the script is not kept in the repository
+- Test file: none
+- Test node: none
+- Command: headless Chrome with `--remote-debugging-port`, a Node script measuring `th` heights and `.ledger-scroll` `scrollWidth`
+- Evidence: All seven lists `sideways=false`, no wrapped headers, with the inspector at 330 px and at 540 px (2026-12-08); screenshots checked for user approvals (one pending row), audit logs, skills, users and decision history: short columns (`결과`, `종류`, `처리`) take their content's width, every header is left-aligned, and the skill `버전` column is 120 px
 
 ## 5. Manual Verification Exits
 

@@ -1,5 +1,9 @@
 //! TEST-LIST-001: keyset pagination over `created_at` ordered lists visits every row exactly once,
 //! even though server issued IDs are random and unrelated to creation order.
+//! TEST-LIST-002: each admin list states its total across pages, and the user screen's summary
+//! counts every account but deleted ones, independent of the list's filters.
+//! TEST-LIST-003: the filters of the user, audit log and share link lists narrow both the rows
+//! and the total, and refuse values they do not know.
 
 use std::collections::HashSet;
 
@@ -48,7 +52,7 @@ fn seeded_timestamp(i: usize) -> String {
 async fn walk<T: DeserializeOwned>(
     client: &TestClient,
     base: &str,
-    page: impl Fn(T) -> (Vec<String>, Option<String>),
+    mut page: impl FnMut(T) -> (Vec<String>, Option<String>),
 ) -> Vec<String> {
     let mut seen = Vec::new();
     let mut cursor: Option<String> = None;
@@ -103,7 +107,10 @@ async fn test_list_001_admin_user_list_serves_every_row_once() {
     let served = walk(
         &admin,
         "/admin/api/users?status=PENDING",
-        |r: AdminUserListResponse| (r.items.into_iter().map(|u| u.id).collect(), r.next_cursor),
+        |r: AdminUserListResponse| {
+            assert_eq!(r.total, SEEDED as u64, "every page states the total");
+            (r.items.into_iter().map(|u| u.id).collect(), r.next_cursor)
+        },
     )
     .await;
     assert_each_exactly_once(&served, &expected, "admin users");
@@ -132,13 +139,19 @@ async fn test_list_001_audit_log_serves_every_row_once() {
         expected.insert(id);
     }
 
+    let mut totals = HashSet::new();
     let served = walk(
         &admin,
         "/admin/api/audit-logs",
-        |r: AuditLogListResponse| (r.items.into_iter().map(|a| a.id).collect(), r.next_cursor),
+        |r: AuditLogListResponse| {
+            totals.insert(r.total);
+            (r.items.into_iter().map(|a| a.id).collect(), r.next_cursor)
+        },
     )
     .await;
     assert_each_exactly_once(&served, &expected, "audit logs");
+    // Signing in added a log of its own; reading the list adds none.
+    assert_eq!(totals, HashSet::from([served.len() as u64]));
 
     let bad = admin.get("/admin/api/audit-logs?cursor=not-a-cursor").await;
     assert_eq!(bad.status, StatusCode::BAD_REQUEST);
@@ -225,4 +238,281 @@ async fn test_list_001_app_skill_catalog_serves_every_row_once() {
     })
     .await;
     assert_each_exactly_once(&served, &expected, "app skill catalog");
+}
+
+/// TEST-LIST-002: the default user list leaves deleted accounts out and counts what it lists; the
+/// summary counts every account but deleted ones, active accounts locked or not, and locks only
+/// on active accounts that are locked right now.
+#[tokio::test]
+async fn test_list_002_user_totals_and_summary() {
+    let server = TestServer::spawn().await;
+    let admin = admin_login(&server).await;
+    // (id, status, locked_until); the bootstrap administrator is one more ACTIVE account.
+    let seeds = [
+        ("usr_a1", "ACTIVE", None),
+        ("usr_a2", "ACTIVE", Some("9999999999")),
+        ("usr_a3", "ACTIVE", Some("1")),
+        ("usr_r1", "REVOKED", None),
+        ("usr_r2", "REVOKED", Some("9999999999")),
+        ("usr_p1", "PENDING", None),
+        ("usr_j1", "REJECTED", None),
+        ("usr_d1", "DELETED", None),
+        ("usr_d2", "DELETED", None),
+    ];
+    for (i, (id, status, locked_until)) in seeds.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO users (id, login_id, name, status, locked_until, created_at) \
+             VALUES (?, ?, 'Seed', ?, ?, ?)",
+        )
+        .bind(id)
+        .bind(format!("seed.{id}"))
+        .bind(status)
+        .bind(locked_until)
+        .bind(format!("2026-11-{:02}T00:00:00Z", i + 1))
+        .execute(&server.db)
+        .await
+        .unwrap();
+    }
+
+    let summary: AdminUserSummaryResponse = admin.get("/admin/api/users/summary").await.json();
+    assert_eq!(
+        (
+            summary.total,
+            summary.active,
+            summary.revoked,
+            summary.locked
+        ),
+        (8, 4, 2, 1)
+    );
+
+    let all: AdminUserListResponse = admin.get("/admin/api/users").await.json();
+    assert_eq!((all.items.len(), all.total), (8, 8));
+    assert!(all.items.iter().all(|u| u.status != ApiUserStatus::Deleted));
+    let deleted: AdminUserListResponse = admin.get("/admin/api/users?status=DELETED").await.json();
+    assert_eq!(deleted.total, 2);
+    let revoked: AdminUserListResponse = admin.get("/admin/api/users?status=REVOKED").await.json();
+    assert_eq!(revoked.total, 2);
+    let found: AdminUserListResponse = admin.get("/admin/api/users?q=seed.usr_a").await.json();
+    assert_eq!(found.total, 3);
+
+    // The summary ignores the list's filters.
+    let again: AdminUserSummaryResponse = admin.get("/admin/api/users/summary").await.json();
+    assert_eq!(again.total, 8);
+    assert_eq!(
+        server.client().get("/admin/api/users/summary").await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+async fn count(client: &TestClient, url: &str) -> u64 {
+    let resp = client.get(url).await;
+    assert_eq!(resp.status, StatusCode::OK, "{url}");
+    let body: serde_json::Value = resp.json();
+    let total = body["total"].as_u64().expect("total");
+    assert_eq!(
+        body["items"].as_array().map(|a| a.len() as u64),
+        Some(total.min(50)),
+        "{url}: rows and total disagree"
+    );
+    total
+}
+
+async fn assert_refused(client: &TestClient, url: &str) {
+    let resp = client.get(url).await;
+    assert_eq!(resp.status, StatusCode::BAD_REQUEST, "{url}");
+    assert_eq!(resp.json::<ErrorBody>().code, "validation_error", "{url}");
+}
+
+/// TEST-LIST-003: the filters of the user, audit log and share link lists.
+#[tokio::test]
+async fn test_list_003_user_audit_and_share_filters() {
+    let server = TestServer::spawn().await;
+    let admin = admin_login(&server).await;
+    // (id, login, created_at, skill access blocked)
+    let people = [
+        ("usr_f1", "filter.one", "2026-11-01T09:00:00Z", false),
+        ("usr_f2", "filter.two", "2026-11-02T09:00:00Z", true),
+        ("usr_f3", "filter.three", "2026-11-03T09:00:00Z", false),
+        ("usr_f4", "other.four", "2026-11-03T23:00:00Z", true),
+    ];
+    for (id, login, at, blocked) in people {
+        sqlx::query(
+            "INSERT INTO users (id, login_id, name, status, created_at, skill_access_revoked_at) \
+             VALUES (?, ?, 'Seed', 'ACTIVE', ?, ?)",
+        )
+        .bind(id)
+        .bind(login)
+        .bind(at)
+        .bind(blocked.then_some("2026-11-05T00:00:00Z"))
+        .execute(&server.db)
+        .await
+        .unwrap();
+    }
+    let users = "/admin/api/users";
+    assert_eq!(
+        count(&admin, &format!("{users}?skillAccess=blocked")).await,
+        2
+    );
+    // The bootstrap administrator is allowed too.
+    assert_eq!(
+        count(&admin, &format!("{users}?skillAccess=allowed")).await,
+        3
+    );
+    assert_eq!(
+        count(
+            &admin,
+            &format!("{users}?from=2026-11-02T00:00:00Z&to=2026-11-03T23:59:59Z")
+        )
+        .await,
+        3
+    );
+    assert_eq!(
+        count(&admin, &format!("{users}?q=filter&skillAccess=blocked")).await,
+        1
+    );
+    assert_refused(&admin, &format!("{users}?skillAccess=maybe")).await;
+    assert_refused(&admin, &format!("{users}?from=2026-11-02")).await;
+
+    // Audit logs: one entry that is not a success, searched by actor login and by target.
+    for (id, actor, result, target, at) in [
+        (
+            "aud_f1",
+            "usr_f1",
+            "SUCCESS",
+            "usr_f2",
+            "2026-11-10T00:00:00Z",
+        ),
+        (
+            "aud_f2",
+            "usr_f1",
+            "REVOKED",
+            "fam_x",
+            "2026-11-11T00:00:00Z",
+        ),
+        (
+            "aud_f3",
+            "usr_f3",
+            "SUCCESS",
+            "pkg_target",
+            "2026-11-12T00:00:00Z",
+        ),
+    ] {
+        sqlx::query(
+            "INSERT INTO audit_logs (id, created_at, actor_id, action, target_type, target_id, result) \
+             VALUES (?, ?, ?, 'seed.event', 'seed', ?, ?)",
+        )
+        .bind(id)
+        .bind(at)
+        .bind(actor)
+        .bind(target)
+        .bind(result)
+        .execute(&server.db)
+        .await
+        .unwrap();
+    }
+    let audit = "/admin/api/audit-logs";
+    assert_eq!(count(&admin, &format!("{audit}?outcome=other")).await, 1);
+    let all = count(&admin, audit).await;
+    assert_eq!(
+        count(&admin, &format!("{audit}?outcome=success")).await,
+        all - 1
+    );
+    assert_eq!(count(&admin, &format!("{audit}?q=FILTER.ONE")).await, 2);
+    assert_eq!(count(&admin, &format!("{audit}?q=pkg_targ")).await, 1);
+    assert_eq!(
+        count(
+            &admin,
+            &format!("{audit}?from=2026-11-11T00:00:00Z&to=2026-11-12T23:59:59Z")
+        )
+        .await,
+        2
+    );
+    assert_refused(&admin, &format!("{audit}?outcome=denied")).await;
+
+    // Share links in each state, on two skills made by two people.
+    for (id, owner, name) in [
+        ("pkg_f1", "usr_f1", "alpha.tool"),
+        ("pkg_f2", "usr_f3", "beta.tool"),
+    ] {
+        sqlx::query("INSERT INTO skills (id, owner_id, name, created_at) VALUES (?, ?, ?, ?)")
+            .bind(id)
+            .bind(owner)
+            .bind(name)
+            .bind("2026-11-01T00:00:00Z")
+            .execute(&server.db)
+            .await
+            .unwrap();
+    }
+    for (id, skill, by, expires, revoked, at) in [
+        (
+            "shr_f1",
+            "pkg_f1",
+            "usr_f1",
+            None,
+            None,
+            "2026-11-20T00:00:00Z",
+        ),
+        (
+            "shr_f2",
+            "pkg_f1",
+            "usr_f1",
+            Some("1"),
+            None,
+            "2026-11-21T00:00:00Z",
+        ),
+        (
+            "shr_f3",
+            "pkg_f2",
+            "usr_f3",
+            None,
+            Some("2026-11-23T00:00:00Z"),
+            "2026-11-22T00:00:00Z",
+        ),
+        (
+            "shr_f4",
+            "pkg_f2",
+            "usr_f3",
+            Some("9999999999"),
+            None,
+            "2026-11-23T00:00:00Z",
+        ),
+    ] {
+        sqlx::query(
+            "INSERT INTO skill_shares (id, skill_id, created_by, expires_at, revoked_at, created_at) \
+             VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .bind(id)
+        .bind(skill)
+        .bind(by)
+        .bind(expires)
+        .bind(revoked)
+        .bind(at)
+        .execute(&server.db)
+        .await
+        .unwrap();
+    }
+    let shares = "/admin/api/skill-shares";
+    assert_eq!(count(&admin, shares).await, 4);
+    assert_eq!(count(&admin, &format!("{shares}?state=active")).await, 2);
+    assert_eq!(count(&admin, &format!("{shares}?state=expired")).await, 1);
+    assert_eq!(count(&admin, &format!("{shares}?state=revoked")).await, 1);
+    assert_eq!(count(&admin, &format!("{shares}?q=BETA")).await, 2);
+    assert_eq!(count(&admin, &format!("{shares}?q=filter.one")).await, 2);
+    assert_eq!(
+        count(
+            &admin,
+            &format!("{shares}?state=active&from=2026-11-21T00:00:00Z")
+        )
+        .await,
+        1
+    );
+    assert_refused(&admin, &format!("{shares}?state=gone")).await;
+
+    // The summaries ignore every filter.
+    let counts: AdminSkillShareCountsResponse =
+        admin.get("/admin/api/skill-shares/summary").await.json();
+    assert_eq!(
+        (counts.total, counts.active, counts.expired, counts.revoked),
+        (4, 2, 1, 1)
+    );
 }

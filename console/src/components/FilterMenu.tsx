@@ -10,9 +10,9 @@ export function filterButtonClass(emphasized: boolean): string {
   }`;
 }
 
-/** The popup under a filter button. */
+/** The popup under a filter button; the caller adds the side it lines up with. */
 export const FILTER_POPUP =
-  "absolute left-0 top-full z-30 mt-1 rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface-sheet)] py-1 text-[12.5px]";
+  "absolute top-full z-30 mt-1 rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface-sheet)] py-1 text-[12.5px]";
 
 export interface FilterMenuOption<T extends string> {
   value: T;
@@ -30,6 +30,13 @@ interface FilterMenuProps<T extends string> {
   value: T;
   options: FilterMenuOption<T>[];
   onChange: (value: T) => void;
+  /**
+   * Whether a value other than the first reads stronger, as a narrowed list does. A setting
+   * that is merely chosen turns this off.
+   */
+  emphasizeChange?: boolean;
+  /** The side the menu lines up with; `right` for a button at the right edge of a row. */
+  align?: "left" | "right";
 }
 
 /**
@@ -42,6 +49,8 @@ export function FilterMenu<T extends string>({
   value,
   options,
   onChange,
+  emphasizeChange = true,
+  align = "left",
 }: FilterMenuProps<T>) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -88,7 +97,7 @@ export function FilterMenu<T extends string>({
     } else if (e.key === "Tab") setOpen(false);
   }
 
-  const active = value !== options[0]?.value;
+  const active = emphasizeChange && value !== options[0]?.value;
 
   return (
     <div ref={rootRef} className="relative">
@@ -120,7 +129,7 @@ export function FilterMenu<T extends string>({
           role="menu"
           aria-label={menuLabel}
           onKeyDown={onMenuKey}
-          className={`${FILTER_POPUP} max-h-80 min-w-[200px] overflow-auto`}
+          className={`${FILTER_POPUP} ${align === "right" ? "right-0" : "left-0"} max-h-80 min-w-[200px] overflow-auto`}
         >
           {options.map((option, index) => {
             const checked = option.value === value;

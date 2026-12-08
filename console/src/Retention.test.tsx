@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { AdminApiClient, type AdminMeResponse, type ApiAdminRole } from "./lib/api-client";
 import { widensDeletion } from "./lib/retention";
+import { json } from "./testing/json";
 
 afterEach(() => {
   cleanup();
@@ -13,12 +14,6 @@ function adminWith(...roles: ApiAdminRole[]): AdminMeResponse {
   return { id: "usr_admin", loginId: "console.admin", name: "Console Admin", roles, delegations: [], csrfToken: "t" };
 }
 
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  });
-}
 
 const SETTINGS = {
   version: 3,
