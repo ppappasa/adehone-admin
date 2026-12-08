@@ -30,6 +30,34 @@ const LOCKOUT_MAX_FAILURES: i64 = 5;
 const LOCKOUT_DURATION_SECONDS: i64 = 15 * 60; // 15 minutes
 const REVOKED_TOKEN_RETENTION_SECONDS: i64 = 30 * 24 * 60 * 60; // 30 days
 
+/// Keeps what the applicant submitted with this request step, because a later resubmission
+/// overwrites the values on `users` (ADR-0016).
+async fn insert_signup_application_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    history_id: &str,
+    user_id: &str,
+    name: &str,
+    department: Option<&str>,
+    purpose: &str,
+    created_at: &str,
+) -> Result<(), ApiError> {
+    sqlx::query(
+        r#"INSERT INTO signup_applications
+           (history_id, user_id, name, department, purpose, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)"#,
+    )
+    .bind(history_id)
+    .bind(user_id)
+    .bind(name)
+    .bind(department)
+    .bind(purpose)
+    .bind(created_at)
+    .execute(&mut **tx)
+    .await
+    .map_err(|_| ApiError::internal("insert signup application"))?;
+    Ok(())
+}
+
 async fn issue_app_session_tx(
     tx: &mut Transaction<'_, Sqlite>,
     user_id: &str,
@@ -286,6 +314,16 @@ pub async fn v1_signups(
     .execute(&mut *tx)
     .await
     .map_err(|_| ApiError::internal("insert status history"))?;
+    insert_signup_application_tx(
+        &mut tx,
+        &hist_id,
+        &user_id,
+        &valid_name,
+        valid_department.as_deref(),
+        &valid_purpose,
+        &now_iso,
+    )
+    .await?;
 
     record_audit_tx(
         &mut tx,
@@ -476,6 +514,16 @@ pub async fn v1_signups_resubmit(
     .execute(&mut *tx)
     .await
     .map_err(|_| ApiError::internal("insert resubmit history"))?;
+    insert_signup_application_tx(
+        &mut tx,
+        &hist_id,
+        &user_id,
+        &valid_name,
+        valid_department.as_deref(),
+        &valid_purpose,
+        &now_iso,
+    )
+    .await?;
 
     record_audit_tx(
         &mut tx,

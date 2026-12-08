@@ -38,6 +38,7 @@ export type ApiApprovalTargetType = components["schemas"]["ApiApprovalTargetType
 export type ApprovalHistoryItemDto = components["schemas"]["ApprovalHistoryItemDto"];
 export type ApprovalHistoryListResponse = components["schemas"]["ApprovalHistoryListResponse"];
 export type ApprovalHistoryDetailResponse = components["schemas"]["ApprovalHistoryDetailResponse"];
+export type SignupApplicationDto = components["schemas"]["SignupApplicationDto"];
 export type ApprovalHistoryDeleteRequest = components["schemas"]["ApprovalHistoryDeleteRequest"];
 
 export class ApiClientError extends Error {

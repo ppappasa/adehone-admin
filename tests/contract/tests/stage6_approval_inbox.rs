@@ -64,12 +64,24 @@ async fn signup(server: &TestServer, login_id: &str, name: &str) {
 }
 
 async fn resubmit(server: &TestServer, login_id: &str, name: &str) {
+    resubmit_with_purpose(server, login_id, name, None).await;
+}
+
+async fn resubmit_with_purpose(
+    server: &TestServer,
+    login_id: &str,
+    name: &str,
+    purpose: Option<&str>,
+) {
     let form: SignupSettingsResponse = server
         .client()
         .get("/v1/adehone/signup-settings")
         .await
         .json();
-    let body = signup_body(&form, login_id, name);
+    let mut body = signup_body(&form, login_id, name);
+    if let Some(purpose) = purpose {
+        body.purpose = purpose.into();
+    }
     let resp = server
         .client()
         .post_json(
@@ -380,8 +392,9 @@ async fn test_apr_002_decision_history_list_filters_pagination_and_roles() {
     assert_eq!((total, seen.len()), (121, 121));
 }
 
-/// TEST-APR-003: a target's timeline shows every step in order, exposes no applicant details
-/// beyond identity, and hides the identity of a deleted account.
+/// TEST-APR-003: a target's timeline shows every step in order, carries each signup submission on
+/// its request and on the decision that followed it (ADR-0016), exposes no other applicant
+/// details, and hides the identity and submissions of a deleted account.
 #[tokio::test]
 async fn test_apr_003_target_timeline_minimal_identity_and_deleted_accounts() {
     let server = TestServer::spawn().await;
@@ -396,7 +409,13 @@ async fn test_apr_003_target_timeline_minimal_identity_and_deleted_accounts() {
     )
     .await;
     server.clock.advance(1);
-    resubmit(&server, "alice.kim", "Alice Kim").await;
+    resubmit_with_purpose(
+        &server,
+        "alice.kim",
+        "Alice Kim",
+        Some("Second purpose after the rejection"),
+    )
+    .await;
     decide(&server, &admin, "alice.kim", "approve", None).await;
     let alice = find_user(&admin, "alice.kim").await;
     let url = format!("{HISTORY}/user/{}", alice.id);
@@ -432,7 +451,18 @@ async fn test_apr_003_target_timeline_minimal_identity_and_deleted_accounts() {
         .collect();
     identity.sort_unstable();
     assert_eq!(identity, ["department", "loginId", "status"]);
-    assert!(!raw.to_string().contains("Secret purpose text"));
+    // Auditors read the submissions too (ADR-0016); nothing else about the applicant.
+    let mut submission: Vec<&str> = raw["entries"][0]["application"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    submission.sort_unstable();
+    assert_eq!(
+        submission,
+        ["department", "name", "purpose", "requestId", "submittedAt"]
+    );
 
     let detail: ApprovalHistoryDetailResponse = resp.json();
     use ApiApprovalAction::{Approved, Deleted, Rejected, Requested, Resubmitted};
@@ -452,6 +482,30 @@ async fn test_apr_003_target_timeline_minimal_identity_and_deleted_accounts() {
         detail.entries[2].actor_login_id.as_deref(),
         Some("alice.kim")
     );
+
+    // The rejection keeps the first submission; the approval is about the resubmission.
+    let purpose = |i: usize| {
+        detail.entries[i]
+            .application
+            .as_ref()
+            .map(|a| (a.request_id.as_str(), a.purpose.as_str()))
+    };
+    let first = Some((
+        detail.entries[0].id.as_str(),
+        "Secret purpose text that history must not expose",
+    ));
+    let second = Some((
+        detail.entries[2].id.as_str(),
+        "Second purpose after the rejection",
+    ));
+    assert_eq!(
+        (purpose(0), purpose(1), purpose(2), purpose(3)),
+        (first, first, second, second)
+    );
+    let submitted = detail.entries[2].application.as_ref().unwrap();
+    assert_eq!(submitted.name, "Alice Kim");
+    assert_eq!(submitted.department.as_deref(), Some("Engineering"));
+    assert_eq!(submitted.submitted_at, detail.entries[2].created_at);
 
     let skill_admin =
         role_session(&server, &admin, "skill.admin", &[ApiAdminRole::SkillAdmin]).await;
@@ -497,6 +551,10 @@ async fn test_apr_003_target_timeline_minimal_identity_and_deleted_accounts() {
     assert_eq!(after.user.as_ref().unwrap().department, None);
     assert_eq!(after.user.as_ref().unwrap().status, ApiUserStatus::Deleted);
     assert_eq!(after.entries.last().unwrap().action, Deleted);
+    // Deleting the account wipes its submissions with the rest of its personal data.
+    assert!(after.entries.iter().all(|e| e.application.is_none()));
+    let raw_after = String::from_utf8(admin.get(&url).await.body).unwrap();
+    assert!(!raw_after.contains("purpose"));
     // The deleted account was the actor of its own signup steps.
     assert_eq!(after.entries[0].actor_login_id, None);
 

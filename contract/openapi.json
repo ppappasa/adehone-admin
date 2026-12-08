@@ -5051,7 +5051,7 @@
       },
       "ApprovalHistoryDetailResponse": {
         "type": "object",
-        "description": "A target's whole flow, oldest first. Deliberately omits signup purpose, contact details,\nand sessions, because auditors may read it.",
+        "description": "A target's whole flow, oldest first. Auditors and deputies may read it, so it omits contact\ndetails and sessions; signup submissions are included on purpose (ADR-0016).",
         "required": [
           "targetType",
           "targetId",
@@ -5120,6 +5120,14 @@
           },
           "actorLoginId": {
             "type": "string",
+            "nullable": true
+          },
+          "application": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SignupApplicationDto"
+              }
+            ],
             "nullable": true
           },
           "createdAt": {
@@ -5801,6 +5809,35 @@
         "properties": {
           "status": {
             "$ref": "#/components/schemas/ApiUserStatus"
+          }
+        }
+      },
+      "SignupApplicationDto": {
+        "type": "object",
+        "description": "One signup or resubmission as the applicant sent it (ADR-0016).",
+        "required": [
+          "requestId",
+          "name",
+          "purpose",
+          "submittedAt"
+        ],
+        "properties": {
+          "department": {
+            "type": "string",
+            "nullable": true
+          },
+          "name": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string",
+            "description": "ID of the `REQUESTED` or `RESUBMITTED` history entry that carried it."
+          },
+          "submittedAt": {
+            "type": "string"
           }
         }
       },
