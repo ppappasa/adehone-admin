@@ -1016,3 +1016,54 @@ async fn test_auth_008_forced_password_change_temp_expiry_and_lockout() {
         .await;
     assert_eq!(reuse_ct.status, StatusCode::UNAUTHORIZED);
 }
+
+/// TEST-AUTH-012: The admin session cookie has no lifetime of its own, so a browser keeps it while
+/// the administrator works past 30 minutes; the server's sliding idle timeout still ends an idle
+/// session, and sign-out clears the cookie.
+#[tokio::test]
+async fn test_auth_012_admin_cookie_outlives_thirty_minutes_of_use() {
+    let server = TestServer::spawn().await;
+    server
+        .bootstrap_admin(
+            "sysadmin",
+            "System Admin",
+            "CorpRootKey!2026",
+            "Engineering",
+        )
+        .await;
+    let (admin, _, set_cookie) = admin_login(&server, "sysadmin", "CorpRootKey!2026").await;
+    for flag in ["HttpOnly", "Secure", "SameSite=Strict", "Path=/admin/api"] {
+        assert!(set_cookie.contains(flag), "{flag} in {set_cookie}");
+    }
+    // A browser drops a cookie when its own lifetime ends, whatever the server thinks.
+    let lower = set_cookie.to_ascii_lowercase();
+    assert!(!lower.contains("max-age"), "{set_cookie}");
+    assert!(!lower.contains("expires"), "{set_cookie}");
+
+    // Working for an hour, one request every 20 minutes, keeps the session.
+    for _ in 0..3 {
+        server.clock.advance(20 * 60);
+        assert_eq!(admin.get("/admin/api/users").await.status, StatusCode::OK);
+    }
+
+    // Idle for more than 30 minutes ends it on the server.
+    server.clock.advance(30 * 60 + 1);
+    assert_eq!(
+        admin.get("/admin/api/users").await.status,
+        StatusCode::UNAUTHORIZED
+    );
+
+    let (admin, _, _) = admin_login(&server, "sysadmin", "CorpRootKey!2026").await;
+    let resp = admin
+        .post_json("/admin/api/auth/logout", &serde_json::json!({}))
+        .await;
+    assert!(resp.status.is_success(), "logout: {}", resp.status);
+    assert!(resp
+        .set_cookie_header()
+        .expect("logout clears the cookie")
+        .contains("Max-Age=0"));
+    assert_eq!(
+        admin.get("/admin/api/users").await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}

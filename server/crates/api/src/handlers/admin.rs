@@ -32,15 +32,16 @@ use crate::SERVER_VERSION;
 
 const TEMP_PASSWORD_TTL_SECONDS: i64 = 24 * 3600; // 24 hours
 
+/// The session cookie carries no `Max-Age`: a lifetime fixed at sign-in would drop the cookie
+/// 30 minutes later even while the administrator keeps working. The server alone enforces the
+/// sliding idle timeout (`ADMIN_SESSION_IDLE_SECONDS`) on every request, and sign-out clears it.
 fn build_admin_cookie(token: &str, clear: bool) -> HeaderValue {
     let raw = if clear {
         format!(
             "{ADMIN_COOKIE_NAME}=; Path=/admin/api; HttpOnly; Secure; SameSite=Strict; Max-Age=0"
         )
     } else {
-        format!(
-            "{ADMIN_COOKIE_NAME}={token}; Path=/admin/api; HttpOnly; Secure; SameSite=Strict; Max-Age={ADMIN_SESSION_IDLE_SECONDS}"
-        )
+        format!("{ADMIN_COOKIE_NAME}={token}; Path=/admin/api; HttpOnly; Secure; SameSite=Strict")
     };
     HeaderValue::from_str(&raw).expect("valid Set-Cookie header")
 }
