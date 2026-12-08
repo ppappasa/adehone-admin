@@ -20,12 +20,12 @@ export function createContext({ admin, adminApi }) {
       client.faults = faults;
       return client;
     },
-    async loadForm() { return (ctx.form ??= (await ctx.newClient("form").signupForm()).json); },
+    async loadForm() { return (ctx.form ??= (await ctx.newClient("form").signupSettings()).json); },
     async signupValues(over = {}) {
       const form = await ctx.loadForm();
       return {
         loginId: `u${randomSuffix()}.sim`, password: PASSWORD, name: "시험 사용자",
-        departmentId: form.departments[0].id, purpose: "연동 시험에 사용합니다",
+        department: "연동시험팀", purpose: "연동 시험에 사용합니다",
         termsVersion: form.termsVersion, ...over,
       };
     },
@@ -71,7 +71,7 @@ export const scenarios = [
       expect(r, 403, "account_rejected", "반려 로그인");
       ok(r.details?.reason === "부서 확인 필요", "반려 사유가 details.reason에 없음");
       const form = await ctx.loadForm();
-      r = await client.resubmit({ loginId, currentPassword: PASSWORD, name: values.name, departmentId: form.departments[0].id, purpose: "재신청합니다. 부서를 확인했습니다", termsVersion: form.termsVersion });
+      r = await client.resubmit({ loginId, currentPassword: PASSWORD, name: values.name, department: "플랫폼개발팀", purpose: "재신청합니다. 부서를 확인했습니다", termsVersion: form.termsVersion });
       expect(r, 202, null, "재신청");
       expect(await client.login(loginId, PASSWORD), 403, "account_pending", "재신청 뒤 대기");
       expect(await ctx.adminApi.act(loginId, "approve"), 200, null, "승인");
@@ -225,7 +225,8 @@ export const scenarios = [
       expect(await c.signup({ ...v, password: "short" }), 400, "validation_error", "짧은 비밀번호");
       expect(await c.signup({ ...v, password: `xx-${v.loginId}-2026` }), 400, "validation_error", "비밀번호에 아이디 포함");
       expect(await c.signup({ ...v, purpose: "짧음" }), 400, "validation_error", "짧은 사용 목적");
-      expect(await c.signup({ ...v, departmentId: "dep_none" }), 400, "invalid_department", "없는 부서");
+      r = await c.signup({ ...v, department: "부".repeat(101) });
+      expect(r, 400, "validation_error", "100자를 넘는 부서명"); ok(r.details?.field === "department", "details.field가 department가 아님");
       expect(await c.signup({ ...v, termsVersion: "old" }), 400, "terms_version_mismatch", "이전 약관");
       expect(await c.signup(v), 202, null, "정상 가입");
       expect(await c.signup({ ...v, name: "다른 이름" }), 409, "login_id_unavailable", "중복 아이디");
@@ -233,7 +234,7 @@ export const scenarios = [
       ok(garbage.status === 400 && !garbage.json, `깨진 JSON: ${garbage.status}, 일반 텍스트 오류 기대`);
       const wrongType = await c.call("POST", "/v1/adehone/signups", { raw: "{}", headers: { "Content-Type": "text/plain" } });
       ok(wrongType.status === 415, `Content-Type 오류: ${wrongType.status}`);
-      return "validation_error(field), invalid_department, terms_version_mismatch, 409, 일반 텍스트 400/415 구분";
+      return "validation_error(field), terms_version_mismatch, 409, 일반 텍스트 400/415 구분";
     },
   },
   {
@@ -244,7 +245,7 @@ export const scenarios = [
       const values = await ctx.signupValues();
       expect(await ctx.adminApi.updateSettings({ signupEnabled: false }), 200, null, "접수 중지");
       try {
-        ok((await c.signupForm()).json.signupEnabled === false, "signup-form이 중지를 알리지 않음");
+        ok((await c.signupSettings()).json.signupEnabled === false, "signup-settings가 중지를 알리지 않음");
         expect(await c.signup(values), 403, "signup_disabled", "중지 중 가입");
         expect(await client.me(), 200, null, "기존 사용자 요청");
       } finally {
@@ -325,17 +326,6 @@ export const scenarios = [
       for (let i = 0; i < 8; i++) codes.push((await client.changePassword("wrong-current-pw", "Whatever-Pass-99")).code);
       ok(codes.includes("too_many_attempts"), `8회 오입력이 모두 ${[...new Set(codes)].join(",")}이고 잠기지 않음`);
       return "오입력 누적 뒤 429";
-    },
-  },
-  {
-    id: "K4", spec: "10-4", known: "결함 #4", title: "재신청도 없는 부서를 400 invalid_department로 거부한다",
-    async run(ctx) {
-      const { client, loginId, values } = await ctx.provision({ approve: false });
-      expect(await ctx.adminApi.act(loginId, "reject", { reason: "시험" }), 200, null, "반려");
-      const form = await ctx.loadForm();
-      const r = await client.resubmit({ loginId, currentPassword: PASSWORD, name: values.name, departmentId: "dep_none", purpose: "재신청합니다. 부서를 바꿉니다", termsVersion: form.termsVersion });
-      expect(r, 400, "invalid_department", "없는 부서로 재신청");
-      return "400 invalid_department";
     },
   },
 ];

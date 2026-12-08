@@ -15,7 +15,7 @@ export function defaultBinary() {
 }
 
 async function reachable(origin) {
-  try { await fetch(`${origin}/v1/adehone/signup-form`, { signal: AbortSignal.timeout(1000) }); return true; } catch { return false; }
+  try { await fetch(`${origin}/v1/adehone/signup-settings`, { signal: AbortSignal.timeout(1000) }); return true; } catch { return false; }
 }
 
 /**

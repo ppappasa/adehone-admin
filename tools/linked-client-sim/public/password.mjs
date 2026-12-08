@@ -1,5 +1,9 @@
-// 가입 시험용 비밀번호를 만든다. 서버의 규칙(signup-form의 passwordPolicy)에 맞게 만들며, 브라우저 화면과 단위 시험이 함께 쓴다.
+// 가입 시험용 비밀번호를 만든다. 연동 규격(docs/client-integration-auth.md 5.2)에 고정된 서버 규칙에 맞게 만들며,
+// 브라우저 화면과 단위 시험이 함께 쓴다. 서버는 규칙을 내려 주지 않는다(ADR-0015).
 // 서버는 비밀번호 규칙 검사를 끌 수 없으므로, 규칙 검사를 해제한 시험에서는 사람이 규칙을 맞추는 대신 이 값을 입력한다.
+
+/** 연동 규격에 고정된 비밀번호 규칙. */
+export const PASSWORD_POLICY = Object.freeze({ minLength: 10, maxLength: 128, forbidLoginId: true });
 
 const PREFIXES = ["Sim", "Lab", "Test", "Demo"];
 const LETTERS = "abcdefghjkmnpqrstuvwxyz"; // 헷갈리는 글자(i, l, o)는 뺀다
@@ -18,11 +22,11 @@ export function containsLoginId(password, loginId) {
 }
 
 /**
- * @param {{minLength?:number, maxLength?:number}} policy signup-form의 passwordPolicy
+ * @param {{minLength?:number, maxLength?:number}} policy 비밀번호 규칙(기본은 PASSWORD_POLICY)
  * @param {string} loginId 입력 중인 아이디(비밀번호에 들어가면 안 된다)
  * @param {(n:number)=>number} random 시험에서 바꿔 끼운다
  */
-export function generatePassword(policy = {}, loginId = "", random = defaultRandom) {
+export function generatePassword(policy = PASSWORD_POLICY, loginId = "", random = defaultRandom) {
   const min = Number(policy.minLength) || 10;
   const max = Number(policy.maxLength) || 128;
   for (let attempt = 0; attempt < 50; attempt++) {

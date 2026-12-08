@@ -52,7 +52,7 @@ export async function startSimServer({ origin, port = 18090, statusIntervalSec, 
   timer.unref();
 
   const actions = {
-    "signup-form": () => client.signupForm(),
+    "signup-settings": () => client.signupSettings(),
     signup: (b) => client.signup(b),
     resubmit: (b) => client.resubmit(b),
     login: (b) => client.login(String(b.loginId ?? ""), String(b.password ?? "")),
