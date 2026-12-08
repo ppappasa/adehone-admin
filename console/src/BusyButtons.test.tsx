@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { ActionConfirmModal } from "./components/ActionConfirmModal";
 import { AdminApiClient, type AdminMeResponse } from "./lib/api-client";
+import { json } from "./testing/json";
 
 afterEach(() => {
   cleanup();
@@ -18,12 +19,6 @@ const ADMIN: AdminMeResponse = {
   csrfToken: "t",
 };
 
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  });
-}
 
 const person = (id: string, loginId: string, status: "ACTIVE" | "REVOKED") => ({
   id,

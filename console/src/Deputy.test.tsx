@@ -9,6 +9,7 @@ import {
   type ApiApprovalTargetType,
   type DelegateDto,
 } from "./lib/api-client";
+import { json } from "./testing/json";
 
 beforeEach(() => {
   vi.stubEnv("TZ", "Asia/Seoul");
@@ -34,12 +35,6 @@ function signedIn(
   };
 }
 
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  });
-}
 
 const BOB: DelegateDto = {
   id: "dlg_1",

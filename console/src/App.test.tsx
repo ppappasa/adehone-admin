@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { ActionConfirmModal } from "./components/ActionConfirmModal";
 import { AdminApiClient, type AdminMeResponse } from "./lib/api-client";
+import { json } from "./testing/json";
 
 afterEach(() => {
   cleanup();
@@ -99,8 +100,7 @@ describe("Console security and Stage 1 UX invariants", () => {
         });
         return new Response(null, { status: 200 });
       }
-      return new Response(
-        JSON.stringify({
+      return json({
           items: [
             {
               id: "usr_p1",
@@ -115,9 +115,7 @@ describe("Console security and Stage 1 UX invariants", () => {
               createdAt: "2026-12-01T00:00:00Z",
             },
           ],
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } }
-      );
+        });
     });
 
     const client = new AdminApiClient({ fetchImpl: fetchMock });
@@ -144,10 +142,7 @@ describe("Console security and Stage 1 UX invariants", () => {
 
   it("toggles desktop rail collapse and respects narrow desktop auto-collapse", async () => {
     const fetchMock = vi.fn<typeof fetch>(async () =>
-      new Response(JSON.stringify({ items: [] }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      })
+      json({ items: [] })
     );
     const client = new AdminApiClient({ fetchImpl: fetchMock });
     client.setCsrfToken(mockAdmin.csrfToken);
@@ -179,10 +174,7 @@ describe("Console security and Stage 1 UX invariants", () => {
   it("resizes the expanded rail within its bounds, remembers it, and resets to the breakpoint", async () => {
     window.localStorage.removeItem("console:rail-width");
     const fetchMock = vi.fn<typeof fetch>(async () =>
-      new Response(JSON.stringify({ items: [] }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      })
+      json({ items: [] })
     );
     const client = new AdminApiClient({ fetchImpl: fetchMock });
     client.setCsrfToken(mockAdmin.csrfToken);
@@ -275,10 +267,7 @@ describe("Console security and Stage 1 UX invariants", () => {
           { status: 200, headers: { "Content-Type": "application/json" } }
         );
       }
-      return new Response(JSON.stringify({ items: [] }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
+      return json({ items: [] });
     });
     const client = new AdminApiClient({ fetchImpl: fetchMock });
     client.setCsrfToken(mockAdmin.csrfToken);
@@ -288,38 +277,44 @@ describe("Console security and Stage 1 UX invariants", () => {
     // Default Korean UI
     expect(screen.getByRole("heading", { name: "사용자 승인" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "설정" }));
-    expect(await screen.findByRole("heading", { name: "운영 정책 설정" })).toBeTruthy();
+    // The page title matches its menu name.
+    expect(await screen.findByRole("heading", { name: "설정", level: 1 })).toBeTruthy();
 
-    const langSelect = screen.getByLabelText("언어 설정") as HTMLSelectElement;
-    expect(langSelect.value).toBe("ko");
+    // Language and mode use the same menu button as the list filters.
+    const choose = (button: RegExp, value: string) => {
+      fireEvent.click(screen.getByRole("button", { name: button }));
+      fireEvent.click(screen.getByRole("menuitemradio", { name: value }));
+    };
+    const langButton = screen.getByRole("button", { name: /^언어:/ });
+    expect(langButton.textContent).toBe("언어:한국어");
+    expect(langButton.getAttribute("aria-haspopup")).toBe("menu");
+    // A chosen setting is not a narrowed filter, so the button never reads stronger.
+    expect(langButton.className).not.toContain("border-strong");
 
     const signupSwitch = screen.getByRole("switch", { name: "신규 가입 접수" });
     expect(signupSwitch.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(signupSwitch);
     expect(signupSwitch.getAttribute("aria-checked")).toBe("false");
 
-    const themeSelect = screen.getByLabelText("모드 설정") as HTMLSelectElement;
-    expect(themeSelect.value).toBe("light");
+    expect(screen.getByRole("button", { name: /^모드:/ }).textContent).toBe("모드:라이트 모드");
     expect(document.documentElement.classList.contains("dark")).toBe(false);
-    fireEvent.change(themeSelect, { target: { value: "dark" } });
+    choose(/^모드:/, "다크 모드");
     expect(document.documentElement.classList.contains("dark")).toBe(true);
     expect(window.localStorage.getItem("console:theme")).toBe("dark");
+    expect(screen.getByRole("button", { name: /^모드:/ }).className).not.toContain("border-strong");
 
-    fireEvent.change(langSelect, { target: { value: "en" } });
+    choose(/^언어:/, "English");
     expect(window.localStorage.getItem("console:language")).toBe("en");
-    expect(screen.getByRole("heading", { name: "System & Policy Settings" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Settings", level: 1 })).toBeTruthy();
     expect(screen.getByRole("button", { name: "User Approvals" })).toBeTruthy();
 
       // Reset dark class for clean test isolation
-    fireEvent.change(screen.getByLabelText("Appearance Mode"), { target: { value: "light" } });
+    choose(/^Mode:/, "Light mode");
   });
 
   it("keeps sidebar footer anchored and makes nav menu scrollable independently", async () => {
     const fetchMock = vi.fn<typeof fetch>(async () =>
-      new Response(JSON.stringify({ items: [] }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      })
+      json({ items: [] })
     );
     const client = new AdminApiClient({ fetchImpl: fetchMock });
     client.setCsrfToken(mockAdmin.csrfToken);

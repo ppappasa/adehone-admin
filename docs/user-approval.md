@@ -373,7 +373,8 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | POST `/auth/login` · `/auth/logout` | 콘솔 쿠키 세션 발급·종료 (관리자 역할 필수) |
 | GET `/auth/me` | 현재 관리자 정보, 역할, 대리 승인 종류, CSRF 토큰 |
 | POST `/auth/reauth` | 민감 작업(삭제·역할 변경) 전 비밀번호 재확인 |
-| GET `/users?status=&q=&cursor=` | 사용자 목록 |
+| GET `/users?status=&q=&from=&to=&skillAccess=&cursor=` | 사용자 목록. 상태를 지정하지 않으면 삭제된 계정은 빼고, `from`·`to`는 가입 시각, `skillAccess`는 `allowed`·`blocked`. 응답의 `total`은 조건에 맞는 전체 건수 |
+| GET `/users/summary` | 사용자 화면 요약: `total`(삭제 제외 전체, 승인 대기·반려 포함), `active`(사용 승인, 잠김 포함), `revoked`(승인 철회), `locked`(사용 승인 중 지금 로그인 실패로 잠긴 수). 목록의 필터·페이지와 무관. 시스템 관리자·사용자 관리자 |
 | GET `/users/{id}` | 상세, 상태 이력, 세션, 스킬 사용 권한 |
 | PATCH `/users/{id}` | 이름·부서(글자) 변경. 부서를 빈 값으로 보내면 지운다 |
 | POST `/users/{id}/approve` · `/reject` · `/revoke` · `/reinstate` | 상태 전이 |
@@ -387,20 +388,22 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | GET `/delegates` | 유효한 대리 지정 목록. 시스템 관리자 |
 | POST `/delegates` | 대리자 지정 `{kind: user\|skill, loginId, expiresAt?}`. 시스템 관리자, 재확인 필요 |
 | DELETE `/delegates/{delegateId}` | 대리 해제. 시스템 관리자, 재확인 필요 |
-| GET `/skills?q=&status=&cursor=` · GET `/skills/{id}` | 스킬 목록·상세 |
+| GET `/skills?q=&status=&cursor=` · GET `/skills/{id}` | 스킬 목록·상세. 목록 응답의 `total`은 조건에 맞는 전체 건수 |
+| GET `/skills/summary` | 스킬 화면 요약: 삭제되지 않은 스킬의 `total`, 승인 버전이 있는 `approved`, 전체 `versions`, `blockedVersions`. 목록의 필터·페이지와 무관 |
 | GET `/skills/{id}/versions/{versionId}/files` | 스킬 파일·스크립트 평문 열람 (감사 로그 기록) |
 | POST `/skills/{id}/versions/{versionId}/block` · `/unblock` | 버전 차단·해제 |
 | PATCH `/skills/{id}/owner` · DELETE `/skills/{id}` | 소유자 변경·삭제 |
-| GET `/skill-shares?cursor=` · DELETE `/skill-shares/{shareId}` | 공유 링크 조회·폐기 |
+| GET `/skill-shares?state=&q=&from=&to=&cursor=` · DELETE `/skill-shares/{shareId}` | 공유 링크 조회·폐기. `state`는 `active`·`expired`·`revoked`(목록 행과 같은 기준), `q`는 스킬 이름 또는 만든 사람 아이디, `from`·`to`는 생성 시각. 목록 응답의 `total`은 조건에 맞는 전체 건수 |
+| GET `/skill-shares/summary` | 공유 링크 화면 요약: 전체 `total`, `active`(사용 가능), `expired`(만료), `revoked`(폐기). 목록 행과 같은 기준이며 페이지와 무관 |
 | GET `/approvals/summary` | 대기 건수 `{pendingUsers?, pendingSkills?}`. 권한이 없는 항목은 생략 |
-| GET `/approvals/skills?q=&cursor=` | 대기 중인 스킬 공유 요청(최신 순). `q`는 번들 이름 또는 소유자 아이디 |
+| GET `/approvals/skills?q=&kind=&from=&to=&cursor=` | 대기 중인 스킬 공유 요청(최신 순). `q`는 번들 이름 또는 소유자 아이디, `kind`는 `new_skill`·`new_version`, `from`·`to`는 요청 시각 |
 | POST `/skills/{id}/versions/{versionId}/approve` | 승인 `{version, scope?}`. `scope`는 현재 `org`(범위 지정 없음, 기본값)만 허용 |
 | POST `/skills/{id}/versions/{versionId}/reject` | 반려 `{version, reason}` |
 | GET `/approvals/history?targetType=&action=&q=&from=&to=&cursor=` | 처리 이력 목록. `targetType`은 `user`, `skill` |
 | GET `/approvals/history/{targetType}/{targetId}` | 대상 하나의 전체 흐름. 공통 필드에 `user` 또는 `skill` 정보를 담는다 |
 | DELETE `/approvals/history/{targetType}/{targetId}` | 대상의 처리 이력 삭제 `{version, reason}`(사유 1~500자). 시스템 관리자, 재확인 필요. `version`은 상세 응답의 값 |
 | GET·PUT `/settings` | 정책. `autoDeleteEnabled`(기본 `true`), `retentionDays`(기본 `90`, 1~3650) 포함. PUT은 모든 필드가 필요하다 |
-| GET `/audit-logs?actor=&target=&from=&to=&cursor=` | 감사 로그 |
+| GET `/audit-logs?actor=&target=&outcome=&q=&from=&to=&cursor=` | 감사 로그. `outcome`은 `success`(성공) 또는 `other`(성공 외), `q`는 행위자 아이디 또는 대상 ID. 시각 조건은 `YYYY-MM-DDTHH:MM:SSZ` 형식만 받는다 |
 | GET `/system/status` | 용량, 서버 버전, 백업 상태, 마스터 키 상태 |
 
 상태·정보를 바꾸는 요청은 모두 `version`을, 반려·철회·삭제·버전 차단은 `reason`도 포함한다.

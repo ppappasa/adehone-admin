@@ -213,6 +213,20 @@ export interface ConsoleMessages {
     processing: string;
     query: string;
     loadMore: string;
+    pagerAria: string;
+    pagerPrev: string;
+    pagerNext: string;
+    pagerPage: (page: number) => string;
+    periodPresetsAria: string;
+    periodAll: string;
+    periodToday: string;
+    periodLastDays: (days: number) => string;
+    periodCustom: string;
+    periodApply: string;
+    periodClear: string;
+    periodOrderError: string;
+    periodFrom: string;
+    periodTo: string;
     none: string;
     latest: string;
     themeToggle: string;
@@ -270,21 +284,11 @@ export interface ConsoleMessages {
     inspectorResizeLabel: string;
     searchAria: string;
     searchPlaceholder: string;
-    fromLabel: string;
-    toLabel: string;
     actionFilterAria: string;
     actionFilterLabel: string;
     targetFilterLabel: string;
     periodFilterLabel: string;
     periodFilterAria: string;
-    periodPresetsAria: string;
-    periodAll: string;
-    periodToday: string;
-    periodLastDays: (days: number) => string;
-    periodCustom: string;
-    periodApply: string;
-    periodClear: string;
-    periodOrderError: string;
     allActions: string;
     colKind: string;
     colTime: string;
@@ -335,6 +339,11 @@ export interface ConsoleMessages {
     deleteSkillHistoryDesc: (name: string) => string;
   };
   reviews: {
+    kindAria: string;
+    kindAll: string;
+    kindFilterLabel: string;
+    periodLabel: string;
+    periodAria: string;
     title: string;
     subtitle: string;
     inspectorResizeLabel: string;
@@ -437,6 +446,10 @@ export interface ConsoleMessages {
     reauthPlaceholder: string;
   };
   pending: {
+    periodLabel: string;
+    periodAria: string;
+    searchAria: string;
+    searchPlaceholder: string;
     title: string;
     subtitle: string;
     bulkApprove: (count: number) => string;
@@ -473,6 +486,10 @@ export interface ConsoleMessages {
     rejectModalConfirm: string;
   };
   users: {
+    skillAccessFilterLabel: string;
+    skillAccessFilterAria: string;
+    skillAccessFilterAll: string;
+    searchAria: string;
     title: string;
     subtitle: string;
     inspectorResizeLabel: string;
@@ -531,6 +548,7 @@ export interface ConsoleMessages {
     rolesModalConfirm: string;
   };
   skills: {
+    statusFilterLabel: string;
     title: string;
     subtitle: string;
     inspectorResizeLabel: string;
@@ -600,6 +618,13 @@ export interface ConsoleMessages {
     modalRevokeShareConfirm: string;
   };
   shares: {
+    stateFilterLabel: string;
+    stateFilterAria: string;
+    stateAll: string;
+    periodLabel: string;
+    periodAria: string;
+    searchAria: string;
+    searchPlaceholder: string;
     title: string;
     subtitle: string;
     inspectorResizeLabel: string;
@@ -633,6 +658,15 @@ export interface ConsoleMessages {
     modalConfirm: string;
   };
   audit: {
+    outcomeLabel: string;
+    outcomeAria: string;
+    outcomeAll: string;
+    outcomeSuccess: string;
+    outcomeOther: string;
+    periodLabel: string;
+    periodAria: string;
+    searchAria: string;
+    searchPlaceholder: string;
     title: string;
     subtitle: string;
     inspectorResizeLabel: string;
@@ -656,6 +690,8 @@ export interface ConsoleMessages {
     languageLabel: string;
     languageHelp: string;
     languageAria: string;
+    languageButtonLabel: string;
+    themeButtonLabel: string;
     languageKo: string;
     languageEn: string;
     themeLabel: string;
@@ -693,6 +729,20 @@ const KO_MESSAGES: ConsoleMessages = {
     processing: "처리 중...",
     query: "조회",
     loadMore: "더 보기",
+    pagerAria: "목록 페이지",
+    pagerPrev: "이전",
+    pagerNext: "다음",
+    pagerPage: (page) => `${page}페이지`,
+    periodPresetsAria: "빠른 기간 선택",
+    periodAll: "전체",
+    periodToday: "오늘",
+    periodLastDays: (days) => `최근 ${days}일`,
+    periodCustom: "직접 지정",
+    periodApply: "적용",
+    periodClear: "초기화",
+    periodOrderError: "시작일이 종료일보다 늦습니다. 날짜를 다시 고르세요.",
+    periodFrom: "시작일",
+    periodTo: "종료일",
     none: "없음",
     latest: "최신",
     themeToggle: "테마 전환",
@@ -750,22 +800,12 @@ const KO_MESSAGES: ConsoleMessages = {
     subtitle: "사용자와 스킬의 승인, 반려, 철회, 차단, 삭제와 스킬 사용 권한 변경 내역을 확인합니다.",
     inspectorResizeLabel: "처리 이력 상세 패널 너비 조절",
     searchAria: "대상 아이디 또는 이름 검색",
-    searchPlaceholder: "아이디, 이름, 스킬 이름 검색 (Enter)",
-    fromLabel: "시작일",
-    toLabel: "종료일",
+    searchPlaceholder: "아이디, 이름, 스킬 이름 검색",
     actionFilterAria: "처리 종류 필터",
     actionFilterLabel: "처리",
     targetFilterLabel: "대상",
     periodFilterLabel: "기간",
     periodFilterAria: "기간 필터",
-    periodPresetsAria: "빠른 기간 선택",
-    periodAll: "전체",
-    periodToday: "오늘",
-    periodLastDays: (days) => `최근 ${days}일`,
-    periodCustom: "직접 지정",
-    periodApply: "적용",
-    periodClear: "초기화",
-    periodOrderError: "시작일이 종료일보다 늦습니다. 날짜를 다시 고르세요.",
     allActions: "전체",
     colKind: "종류",
     colTime: "처리 시각",
@@ -820,11 +860,16 @@ const KO_MESSAGES: ConsoleMessages = {
       `${name}의 처리 이력과 반려되었거나 취소된 버전의 데이터를 삭제합니다. 스킬, 승인되었거나 차단된 버전, 공유 링크는 유지됩니다. 삭제하면 되돌릴 수 없습니다.`,
   },
   reviews: {
+    kindAria: "구분 필터",
+    kindAll: "전체",
+    kindFilterLabel: "구분",
+    periodLabel: "기간",
+    periodAria: "기간 필터",
     title: "스킬 승인",
     subtitle: "게시자가 공유를 요청한 스킬 버전을 확인하고 승인하거나 반려합니다.",
     inspectorResizeLabel: "스킬 승인 상세 패널 너비 조절",
     searchAria: "스킬 이름 또는 게시자 검색",
-    searchPlaceholder: "스킬 이름 또는 게시자 아이디 검색 (Enter)",
+    searchPlaceholder: "스킬 이름 또는 게시자 아이디 검색",
     colName: "스킬",
     colPublisher: "게시자",
     colKind: "요청 구분",
@@ -930,6 +975,10 @@ const KO_MESSAGES: ConsoleMessages = {
     reauthPlaceholder: "현재 관리자 비밀번호",
   },
   pending: {
+    periodLabel: "기간",
+    periodAria: "기간 필터",
+    searchAria: "신청자 아이디 또는 이름 검색",
+    searchPlaceholder: "아이디, 이름 검색",
     title: "사용자 승인",
     subtitle: "신규 가입 신청자의 신원과 사용 목적을 확인한 뒤 승인하거나 사유를 적어 반려합니다.",
     bulkApprove: (count) => `선택 일괄 승인 (${count})`,
@@ -967,10 +1016,14 @@ const KO_MESSAGES: ConsoleMessages = {
     rejectModalConfirm: "반려 확정",
   },
   users: {
-    title: "사용자 관리",
+    skillAccessFilterLabel: "스킬 사용",
+    skillAccessFilterAria: "스킬 사용 필터",
+    skillAccessFilterAll: "전체",
+    searchAria: "사용자 아이디 또는 이름 검색",
+    title: "사용자",
     subtitle: "사용자 계정 상태와 관리자 역할을 조회하고 철회·세션 종료를 실행합니다.",
     inspectorResizeLabel: "사용자 상세 패널 너비 조절",
-    telemetryTotal: "조회 사용자",
+    telemetryTotal: "총 사용자",
     telemetryActive: "사용 승인",
     telemetryLocked: "일시 잠금",
     telemetryRevoked: "승인 철회",
@@ -1028,10 +1081,11 @@ const KO_MESSAGES: ConsoleMessages = {
     rolesModalConfirm: "역할 저장",
   },
   skills: {
+    statusFilterLabel: "상태",
     title: "스킬",
     subtitle: "암호화 보관된 사내 스킬 번들을 감사 열람하고, 위험 버전을 차단하거나 소유자를 변경합니다.",
     inspectorResizeLabel: "스킬 상세 패널 너비 조절",
-    telemetryTotal: "조회된 스킬",
+    telemetryTotal: "전체 스킬",
     telemetryActive: "암호화 배포 중",
     telemetryVersions: "누적 버전",
     telemetryBlocked: "차단된 버전",
@@ -1103,6 +1157,13 @@ const KO_MESSAGES: ConsoleMessages = {
     modalRevokeShareConfirm: "폐기 확정",
   },
   shares: {
+    stateFilterLabel: "상태",
+    stateFilterAria: "공유 링크 상태 필터",
+    stateAll: "전체",
+    periodLabel: "기간",
+    periodAria: "기간 필터",
+    searchAria: "스킬 이름 또는 만든 사람 검색",
+    searchPlaceholder: "스킬 이름, 만든 사람 아이디 검색",
     title: "공유 링크",
     subtitle: "승인된 사내 사용자에게 발급된 스킬 공유 링크를 조회하고 필요 시 즉시 폐기합니다.",
     inspectorResizeLabel: "공유 링크 상세 패널 너비 조절",
@@ -1137,6 +1198,15 @@ const KO_MESSAGES: ConsoleMessages = {
     modalConfirm: "폐기 확정",
   },
   audit: {
+    outcomeLabel: "결과",
+    outcomeAria: "결과 필터",
+    outcomeAll: "전체",
+    outcomeSuccess: "성공",
+    outcomeOther: "성공 외",
+    periodLabel: "기간",
+    periodAria: "기간 필터",
+    searchAria: "행위자 아이디 또는 대상 검색",
+    searchPlaceholder: "행위자 아이디, 대상 ID 검색",
     title: "감사 로그",
     subtitle: "로그인, 승인, 키 발급, 평문 열람, 차단 및 폐기 이력을 시간 순으로 조회합니다.",
     inspectorResizeLabel: "감사 로그 상세 패널 너비 조절",
@@ -1155,12 +1225,14 @@ const KO_MESSAGES: ConsoleMessages = {
       "감사 로그는 추가만 가능하며, 비밀번호·토큰·복호화 키 원문은 저장되지 않습니다.",
   },
   settings: {
-    title: "운영 정책 설정",
+    title: "설정",
     subtitle: "콘솔 표시 언어·화면 모드, 신규 가입 접수 여부, 약관 문구, 데이터 보존을 관리합니다.",
     languageSectionTitle: "콘솔 표시",
     languageLabel: "언어 설정",
     languageHelp: "관리 콘솔 화면과 오류 메시지 표시 언어를 선택합니다. (기본값: 한국어)",
     languageAria: "언어 설정",
+    languageButtonLabel: "언어",
+    themeButtonLabel: "모드",
     languageKo: "한국어",
     languageEn: "English",
     themeLabel: "모드 설정",
@@ -1198,6 +1270,20 @@ const EN_MESSAGES: ConsoleMessages = {
     processing: "Processing...",
     query: "Search",
     loadMore: "Load more",
+    pagerAria: "List pages",
+    pagerPrev: "Previous",
+    pagerNext: "Next",
+    pagerPage: (page) => `Page ${page}`,
+    periodPresetsAria: "Quick periods",
+    periodAll: "All",
+    periodToday: "Today",
+    periodLastDays: (days) => `Last ${days} days`,
+    periodCustom: "Custom range",
+    periodApply: "Apply",
+    periodClear: "Clear",
+    periodOrderError: "The start date is after the end date. Pick the dates again.",
+    periodFrom: "From",
+    periodTo: "To",
     none: "None",
     latest: "Latest",
     themeToggle: "Toggle theme",
@@ -1255,22 +1341,12 @@ const EN_MESSAGES: ConsoleMessages = {
     subtitle: "Review user and skill approvals, rejections, revocations, blocks, deletions, and skill access changes.",
     inspectorResizeLabel: "Resize decision history detail panel",
     searchAria: "Search target login ID or name",
-    searchPlaceholder: "Search login ID, name, or skill (Enter)",
-    fromLabel: "From",
-    toLabel: "To",
+    searchPlaceholder: "Search login ID, name, or skill",
     actionFilterAria: "Decision type filter",
     actionFilterLabel: "Decision",
     targetFilterLabel: "Target",
     periodFilterLabel: "Period",
     periodFilterAria: "Period filter",
-    periodPresetsAria: "Quick periods",
-    periodAll: "All",
-    periodToday: "Today",
-    periodLastDays: (days) => `Last ${days} days`,
-    periodCustom: "Custom range",
-    periodApply: "Apply",
-    periodClear: "Clear",
-    periodOrderError: "The start date is after the end date. Pick the dates again.",
     allActions: "All",
     colKind: "Type",
     colTime: "Decided At",
@@ -1325,11 +1401,16 @@ const EN_MESSAGES: ConsoleMessages = {
       `Deletes the decision history of ${name} and the data of its rejected or withdrawn versions. The skill, approved or blocked versions, and share links are kept. This cannot be undone.`,
   },
   reviews: {
+    kindAria: "Kind filter",
+    kindAll: "All",
+    kindFilterLabel: "Kind",
+    periodLabel: "Period",
+    periodAria: "Period filter",
     title: "Skill Approvals",
     subtitle: "Review skill versions publishers asked to share, then approve or reject them.",
     inspectorResizeLabel: "Resize skill approval detail panel",
     searchAria: "Search skill name or publisher",
-    searchPlaceholder: "Search skill name or publisher login ID (Enter)",
+    searchPlaceholder: "Search skill name or publisher login ID",
     colName: "Skill",
     colPublisher: "Publisher",
     colKind: "Request",
@@ -1436,6 +1517,10 @@ const EN_MESSAGES: ConsoleMessages = {
     reauthPlaceholder: "Current admin password",
   },
   pending: {
+    periodLabel: "Period",
+    periodAria: "Period filter",
+    searchAria: "Search applicant login ID or name",
+    searchPlaceholder: "Search login ID or name",
     title: "User Approvals",
     subtitle: "Verify each applicant's identity and purpose before approving or rejecting with a reason.",
     bulkApprove: (count) => `Bulk Approve Selected (${count})`,
@@ -1473,10 +1558,14 @@ const EN_MESSAGES: ConsoleMessages = {
     rejectModalConfirm: "Confirm Rejection",
   },
   users: {
+    skillAccessFilterLabel: "Skill access",
+    skillAccessFilterAria: "Skill access filter",
+    skillAccessFilterAll: "All",
+    searchAria: "Search user login ID or name",
     title: "Users",
     subtitle: "Inspect user states and admin roles, or revoke access and sessions.",
     inspectorResizeLabel: "Resize user detail panel",
-    telemetryTotal: "Listed Users",
+    telemetryTotal: "Total Users",
     telemetryActive: "Active",
     telemetryLocked: "Locked",
     telemetryRevoked: "Revoked",
@@ -1534,10 +1623,11 @@ const EN_MESSAGES: ConsoleMessages = {
     rolesModalConfirm: "Save Roles",
   },
   skills: {
+    statusFilterLabel: "Status",
     title: "Skills",
     subtitle: "Audit encrypted skill bundles in plaintext, block unsafe versions, or transfer ownership.",
     inspectorResizeLabel: "Resize skill detail panel",
-    telemetryTotal: "Listed Skills",
+    telemetryTotal: "Total Skills",
     telemetryActive: "Active Encrypted",
     telemetryVersions: "Total Versions",
     telemetryBlocked: "Blocked Versions",
@@ -1609,6 +1699,13 @@ const EN_MESSAGES: ConsoleMessages = {
     modalRevokeShareConfirm: "Confirm Revocation",
   },
   shares: {
+    stateFilterLabel: "Status",
+    stateFilterAria: "Share link status filter",
+    stateAll: "All",
+    periodLabel: "Period",
+    periodAria: "Period filter",
+    searchAria: "Search skill name or creator",
+    searchPlaceholder: "Search skill name or creator login ID",
     title: "Share Links",
     subtitle: "Inspect active skill share links and revoke them immediately when necessary.",
     inspectorResizeLabel: "Resize share link detail panel",
@@ -1643,6 +1740,15 @@ const EN_MESSAGES: ConsoleMessages = {
     modalConfirm: "Confirm Revocation",
   },
   audit: {
+    outcomeLabel: "Result",
+    outcomeAria: "Result filter",
+    outcomeAll: "All",
+    outcomeSuccess: "Success",
+    outcomeOther: "Other than success",
+    periodLabel: "Period",
+    periodAria: "Period filter",
+    searchAria: "Search actor login ID or target",
+    searchPlaceholder: "Search actor login ID or target ID",
     title: "Audit Logs",
     subtitle: "Chronological log of logins, approvals, key issuance, plaintext inspection, and revocations.",
     inspectorResizeLabel: "Resize audit log detail panel",
@@ -1661,12 +1767,14 @@ const EN_MESSAGES: ConsoleMessages = {
       "Audit logs are append-only; passwords, tokens, and decryption keys are never recorded.",
   },
   settings: {
-    title: "System & Policy Settings",
+    title: "Settings",
     subtitle: "Configure console language, appearance mode, signup availability, terms, and data retention.",
     languageSectionTitle: "Console Display",
     languageLabel: "Language",
     languageHelp: "Select the display language for console UI and error messages. (Default: Korean)",
     languageAria: "Language",
+    languageButtonLabel: "Language",
+    themeButtonLabel: "Mode",
     languageKo: "한국어",
     languageEn: "English",
     themeLabel: "Appearance Mode",

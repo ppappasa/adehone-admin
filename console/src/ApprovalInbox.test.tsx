@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { AdminApiClient, type AdminMeResponse, type ApiAdminRole } from "./lib/api-client";
 import { localDayBoundary, periodRange } from "./lib/datetime";
+import { json } from "./testing/json";
 
 beforeEach(() => {
   vi.stubEnv("TZ", "Asia/Seoul");
@@ -19,12 +20,6 @@ function adminWith(...roles: ApiAdminRole[]): AdminMeResponse {
   return { id: "usr_admin", loginId: "console.admin", name: "Console Admin", roles, delegations: [], csrfToken: "t" };
 }
 
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  });
-}
 
 const HOSTILE_REASON = `<img src=x onerror=alert(1)> 목적 불명확`;
 
@@ -178,11 +173,41 @@ const BOB_REVOKED = {
 };
 
 /** A fake admin API; `calls` records every requested URL. */
-function fakeApi(options: { pending?: number; summaryStatus?: () => number } = {}) {
+/** A pending signup row for paging tests. */
+function pendingRow(n: number) {
+  return {
+    id: `usr_p${n}`,
+    loginId: `pending.${n}`,
+    name: `Pending ${n}`,
+    status: "PENDING",
+    version: 1,
+    locked: false,
+    skillAccess: true,
+    roles: [],
+    createdAt: "2026-12-01T00:00:00Z",
+  };
+}
+
+function fakeApi(
+  options: { pending?: number; summaryStatus?: () => number; pendingPages?: boolean } = {}
+) {
   const calls: string[] = [];
   const fetchImpl = vi.fn<typeof fetch>(async (input) => {
     const url = String(input);
     calls.push(url);
+    if (url === "/admin/api/users/summary") {
+      return json({ total: 12, active: 9, revoked: 2, locked: 1 });
+    }
+    if (options.pendingPages && url.startsWith("/admin/api/users?status=PENDING")) {
+      // 51 requests: a full first page and one more.
+      return url.includes("cursor=")
+        ? json({ items: [pendingRow(51)], total: 51 })
+        : json({
+            items: Array.from({ length: 50 }, (_, i) => pendingRow(i + 1)),
+            nextCursor: "page-2",
+            total: 51,
+          });
+    }
     if (url.includes("/approvals/summary")) {
       const status = options.summaryStatus?.() ?? 200;
       if (status !== 200) return json({ code: "unauthorized", message: "expired" }, status);
@@ -199,8 +224,8 @@ function fakeApi(options: { pending?: number; summaryStatus?: () => number } = {
     }
     if (url === "/admin/api/users/usr_alice") return json(ALICE_DETAIL);
     if (url.includes("/approvals/history")) {
-      if (url.includes("cursor=")) return json({ items: [DELETED] });
-      return json({ items: [REJECTED], nextCursor: "next-page" });
+      if (url.includes("cursor=")) return json({ items: [DELETED], total: 2 });
+      return json({ items: [REJECTED], nextCursor: "next-page", total: 2 });
     }
     return json({ items: [] });
   });
@@ -460,6 +485,83 @@ describe("User status filter", () => {
   });
 });
 
+describe("User summary", () => {
+  it("counts all users from the server, in order, whatever the list shows", async () => {
+    const { client, calls } = fakeApi();
+    render(<App client={client} initialAdmin={adminWith("SYSTEM_ADMIN")} />);
+    fireEvent.click(screen.getByRole("button", { name: "사용자" }));
+    const summary = await screen.findByTestId("user-summary");
+    const cards = () =>
+      Array.from(summary.children).map((card) => [
+        card.children[0]?.textContent,
+        card.children[1]?.textContent,
+      ]);
+    await waitFor(() =>
+      expect(cards()).toEqual([
+        ["총 사용자", "12명"],
+        ["사용 승인", "9명"],
+        ["승인 철회", "2명"],
+        ["일시 잠금", "1명"],
+      ])
+    );
+    // The list below is empty and filtered; the summary does not follow it.
+    fireEvent.click(screen.getByRole("button", { name: /^상태:/ }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "승인 철회" }));
+    await waitFor(() => expect(calls.some((u) => u.includes("status=REVOKED"))).toBe(true));
+    expect(cards()[0]).toEqual(["총 사용자", "12명"]);
+    expect(calls.filter((u) => u === "/admin/api/users/summary").length).toBeGreaterThan(1);
+  });
+});
+
+describe("List pages", () => {
+  it("move between pending pages, keeping the total and clearing checks", async () => {
+    const { client, calls } = fakeApi({ pending: 51, pendingPages: true });
+    render(<App client={client} initialAdmin={adminWith("SYSTEM_ADMIN")} />);
+    await screen.findByText("pending.1");
+    const page = () =>
+      screen
+        .getByRole("navigation", { name: "목록 페이지" })
+        .querySelector('[aria-current="page"]')?.textContent;
+    expect(page()).toBe("1");
+    // The footer shows no total count.
+    expect(screen.getByRole("navigation", { name: "목록 페이지" }).textContent).not.toContain("총");
+    fireEvent.click(screen.getByRole("checkbox", { name: "pending.1 선택" }));
+    // Page numbers for every page; the current one is marked and cannot be clicked.
+    const current = screen.getByRole("button", { name: "1페이지" });
+    expect(current.getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("button", { name: "2페이지" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "이전" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "2페이지" }));
+    expect(await screen.findByText("pending.51")).toBeTruthy();
+    expect(screen.queryByText("pending.1")).toBeNull();
+    expect(page()).toBe("2");
+    expect(calls.at(-1)).toContain("cursor=page-2");
+
+    fireEvent.click(screen.getByRole("button", { name: "이전" }));
+    expect(await screen.findByText("pending.1")).toBeTruthy();
+    expect(page()).toBe("1");
+    expect(
+      (screen.getByRole("checkbox", { name: "pending.1 선택" }) as HTMLInputElement).checked
+    ).toBe(false);
+  });
+
+  it("keep refresh in the footer of an empty list, with no page numbers", async () => {
+    const { client, calls } = fakeApi();
+    render(<App client={client} initialAdmin={adminWith("SYSTEM_ADMIN")} />);
+    await screen.findByText("승인 대기 중인 신청이 없습니다.");
+    const footer = screen.getByRole("navigation", { name: "목록 페이지" });
+    expect(within(footer).queryByRole("button", { name: "1페이지" })).toBeNull();
+    // The header has no refresh button any more; the footer icon reloads the list.
+    expect(screen.getAllByRole("button", { name: "새로고침" })).toHaveLength(1);
+    const before = calls.filter((u) => u.includes("status=PENDING")).length;
+    fireEvent.click(within(footer).getByRole("button", { name: "새로고침" }));
+    await waitFor(() =>
+      expect(calls.filter((u) => u.includes("status=PENDING")).length).toBe(before + 1)
+    );
+  });
+});
+
 describe("Empty lists", () => {
   it("draw no line under the empty notice, while rows with data keep theirs", async () => {
     const { client } = fakeApi();
@@ -502,7 +604,7 @@ describe("Decision history screen", () => {
     // Who decided and why are in the detail, not the list.
     expect(within(table).queryByText(HOSTILE_REASON)).toBeNull();
 
-    fireEvent.click(await screen.findByRole("button", { name: "더 보기" }));
+    fireEvent.click(await screen.findByRole("button", { name: "다음" }));
     const gone = (await screen.findByText("삭제된 사용자", { selector: "td span" })).closest("tr")!;
     expect(gone.cells[2]?.textContent).toBe("삭제된 사용자");
   });
@@ -539,7 +641,7 @@ describe("Decision history screen", () => {
 
   it("keeps a deleted account's flow here, since it has no user detail", async () => {
     await openHistory();
-    fireEvent.click(await screen.findByRole("button", { name: "더 보기" }));
+    fireEvent.click(await screen.findByRole("button", { name: "다음" }));
     fireEvent.click(await screen.findByText("삭제된 사용자", { selector: "td span" }));
     expect(await screen.findByText("처리 흐름")).toBeTruthy();
     const steps = within(screen.getByRole("list")).getAllByRole("listitem");
@@ -552,7 +654,8 @@ describe("Decision history screen", () => {
     const { container } = await openHistory();
     fireEvent.click(screen.getByText("alice.kim"));
     fireEvent.click(await screen.findByRole("button", { name: "사용자 상세로 이동" }));
-    expect(screen.getByRole("heading", { name: "사용자 관리" })).toBeTruthy();
+    // The page title matches its menu name.
+    expect(screen.getByRole("heading", { name: "사용자", level: 1 })).toBeTruthy();
 
     const flow = await screen.findByRole("region", { name: "처리 흐름" });
     await waitFor(() => expect(within(flow).getAllByRole("listitem")).toHaveLength(1));
@@ -633,9 +736,29 @@ describe("Decision history screen", () => {
     await waitFor(() => expect(calls.some((u) => u.includes("q=%EA%B9%80"))).toBe(true));
 
 
-    fireEvent.click(await screen.findByRole("button", { name: "더 보기" }));
+    // Pages replace each other, stating the total and the rows on screen.
+    const page = () =>
+      screen
+        .getByRole("navigation", { name: "목록 페이지" })
+        .querySelector('[aria-current="page"]')?.textContent;
+    expect(page()).toBe("1");
+    // Arrows show only where there is a page to go to.
+    expect(screen.queryByRole("button", { name: "이전" })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "다음" }));
     expect(await screen.findByText("삭제된 사용자")).toBeTruthy();
-    expect(screen.getByText("alice.kim")).toBeTruthy();
+    expect(screen.queryByText("alice.kim")).toBeNull();
+    expect(page()).toBe("2");
+    expect(screen.queryByRole("button", { name: "다음" })).toBeNull();
+    expect(screen.getByRole("button", { name: "2페이지" }).getAttribute("aria-current")).toBe(
+      "page"
+    );
+    fireEvent.click(screen.getByRole("button", { name: "1페이지" }));
+    expect(await screen.findByText("alice.kim")).toBeTruthy();
+    expect(page()).toBe("1");
+    // The way back loads the first page again, with no cursor.
+    expect(calls.filter((u) => u.startsWith("/admin/api/approvals/history?")).at(-1)).not.toContain(
+      "cursor="
+    );
   });
 });
 

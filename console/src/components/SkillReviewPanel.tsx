@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Eye, Lock, RefreshCw, Search, Terminal } from "lucide-react";
+import { Eye, Lock, Terminal } from "lucide-react";
 import {
   ApiClientError,
   type AdminApiClient,
@@ -15,13 +15,17 @@ import {
   userStatusLabel,
   type ConsoleLanguage,
 } from "../lib/i18n";
-import { isImeComposing } from "../lib/ime";
+import { localDayBoundary, periodRange, type Period } from "../lib/datetime";
 import { diffAgainstApproved, type FileChange } from "../lib/skill-diff";
 import { ActionConfirmModal } from "./ActionConfirmModal";
 import { BusyButton } from "./BusyButton";
 import { DANGER_CHIP, MUTED_CHIP, OK_CHIP, WARN_CHIP } from "./chips";
 import { PlaintextViewer } from "./PlaintextViewer";
 import { ResizableSplit } from "./ResizableSplit";
+import { FilterMenu } from "./FilterMenu";
+import { Pager, useCursorPager } from "./Pager";
+import { PeriodFilter } from "./PeriodFilter";
+import { ListToolbar, ToolbarSearch } from "./ToolbarSearch";
 import { SkillVersionStatusInline } from "./StatusIndicator";
 import { Timestamp } from "./Timestamp";
 
@@ -46,6 +50,8 @@ function isStale(error: unknown): error is ApiClientError {
   return error instanceof ApiClientError && (error.status === 409 || error.status === 404);
 }
 
+const ALL_TIME: Period = { kind: "all" };
+
 export function SkillReviewPanel({
   api,
   lang = "ko",
@@ -55,8 +61,11 @@ export function SkillReviewPanel({
 }: SkillReviewPanelProps) {
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
+  const [kind, setKind] = useState<"" | "new_skill" | "new_version">("");
+  // A waiting request must not drop out of the default view, so the queue opens on all time.
+  const [period, setPeriod] = useState<Period>(ALL_TIME);
   const [items, setItems] = useState<AdminSkillReviewItemDto[]>([]);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const pager = useCursorPager();
   const [selected, setSelected] = useState<AdminSkillReviewItemDto | null>(null);
   const [review, setReview] = useState<Review | null>(null);
   const [file, setFile] = useState<AdminSkillFileContentResponse | null>(null);
@@ -73,23 +82,29 @@ export function SkillReviewPanel({
 
   /** A `background` reload follows a polled count change: on failure it keeps the list, silently. */
   const loadList = useCallback(
-    async (cursor?: string, background = false) => {
+    async function loadPage(index = 0, background = false): Promise<void> {
       const seq = ++listSeq.current;
       try {
-        const res = await api.listSkillReviews({ q: query || undefined, cursor });
+        const { from, to } = periodRange(period);
+        const fetchPage = (cursor: string | undefined) =>
+          api.listSkillReviews({
+            q: query || undefined,
+            kind: kind || undefined,
+            from: localDayBoundary(from, "start"),
+            to: localDayBoundary(to, "end"),
+            cursor,
+          });
+        const res = await fetchPage(await pager.cursorUpTo(index, fetchPage));
         if (seq !== listSeq.current) return;
-        setItems((prev) => (cursor ? [...prev, ...res.items] : res.items));
-        setNextCursor(res.nextCursor ?? null);
+        // A page emptied by decisions steps back to the one before.
+        if (!pager.loaded(index, res)) return loadPage(index - 1, background);
+        setItems(res.items);
       } catch (e) {
         if (seq !== listSeq.current || background) return;
-        if (!cursor) {
-          setItems([]);
-          setNextCursor(null);
-        }
         onError(describeFailure(e, t.reviews.loadFailed, lang));
       }
     },
-    [api, query, lang, onError, t.reviews.loadFailed]
+    [api, query, kind, period, lang, onError, pager.cursorUpTo, pager.loaded, t.reviews.loadFailed]
   );
 
   useEffect(() => {
@@ -101,7 +116,7 @@ export function SkillReviewPanel({
     const previous = lastPendingCount.current;
     lastPendingCount.current = pendingCount;
     if (previous === null || pendingCount === null || previous === pendingCount) return;
-    void loadList(undefined, true);
+    void loadList(pager.page, true);
   }, [pendingCount, loadList]);
 
   function closeFile() {
@@ -126,7 +141,7 @@ export function SkillReviewPanel({
         clearSelection();
         onError(explainFailure(t.reviews.openFailed(detail.skill.name), t.reviews.alreadyDecided));
         onDecided?.();
-        await loadList();
+        await loadList(pager.page);
         return;
       }
       setReview({ detail, target });
@@ -164,7 +179,7 @@ export function SkillReviewPanel({
     setRejecting(null);
     clearSelection();
     onDecided?.();
-    await loadList();
+    await loadList(pager.page);
   }
 
   async function recoverFromStale(error: ApiClientError, title: string) {
@@ -172,7 +187,7 @@ export function SkillReviewPanel({
     clearSelection();
     onError(describeFailure(error, title, lang));
     onDecided?.();
-    await loadList();
+    await loadList(pager.page);
   }
 
   async function approve(current: Review) {
@@ -399,46 +414,38 @@ export function SkillReviewPanel({
             {t.reviews.subtitle}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            clearSelection();
-            onDecided?.();
-            void loadList();
-          }}
-          className="inline-flex items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3 py-1.5 text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
-        >
-          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>{t.common.refresh}</span>
-        </button>
       </div>
 
-      <div className="flex items-center gap-2 border-b border-[var(--border-default)] px-6 py-3">
-        <div className="relative w-full max-w-[340px]">
-          <Search
-            className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[var(--text-muted)]"
-            aria-hidden="true"
-          />
-          <input
-            type="search"
-            aria-label={t.reviews.searchAria}
-            placeholder={t.reviews.searchPlaceholder}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !isImeComposing(e)) setQuery(search.trim());
-            }}
-            className="w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] py-1.5 pl-8 pr-3 text-[12.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
-          />
-        </div>
-        <button
-          type="button"
-          onClick={() => setQuery(search.trim())}
-          className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-subtle)] px-3 py-1.5 text-[12px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
-        >
-          {t.common.query}
-        </button>
-      </div>
+      <ListToolbar>
+        <FilterMenu
+          label={t.reviews.kindFilterLabel}
+          menuLabel={t.reviews.kindAria}
+          value={kind}
+          options={(["", "new_skill", "new_version"] as const).map((value) => ({
+            value,
+            label: value
+              ? skillRequestKindLabel(value === "new_skill" ? "NEW_SKILL" : "NEW_VERSION", lang)
+              : t.reviews.kindAll,
+          }))}
+          onChange={setKind}
+        />
+        <PeriodFilter
+          label={t.reviews.periodLabel}
+          menuLabel={t.reviews.periodAria}
+          value={period}
+          initial={ALL_TIME}
+          onChange={setPeriod}
+          lang={lang}
+        />
+        <ToolbarSearch
+          value={search}
+          onChange={setSearch}
+          onSubmit={setQuery}
+          placeholder={t.reviews.searchPlaceholder}
+          ariaLabel={t.reviews.searchAria}
+          lang={lang}
+        />
+      </ListToolbar>
 
       <ResizableSplit
         storageKey="console:skills-inspector-width"
@@ -449,93 +456,94 @@ export function SkillReviewPanel({
         ariaLabel={t.reviews.inspectorResizeLabel}
         resizeTitle={t.common.dragToResizeTitle}
         left={
-          <div className="min-h-0 min-w-0 overflow-auto">
-            <table className="w-full border-collapse text-left text-[12.5px]">
-              <thead className="sticky top-0 z-10 border-b border-[var(--border-default)] bg-[var(--surface-subtle)] text-[11.5px] font-semibold text-[var(--text-muted)]">
-                <tr className="h-[38px]">
-                  <th className="px-4 py-2">{t.reviews.colName}</th>
-                  <th className="px-4 py-2">{t.reviews.colPublisher}</th>
-                  <th className="whitespace-nowrap px-4 py-2">{t.reviews.colKind}</th>
-                  <th className="whitespace-nowrap px-4 py-2">{t.reviews.colScripts}</th>
-                  <th className="whitespace-nowrap px-4 py-2">{t.reviews.colRequestedAt}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={5}
-                      className="px-4 py-10 text-center text-[12.5px] text-[var(--text-muted)]"
-                    >
-                      {t.reviews.empty}
-                    </td>
+          <div className="ledger-pane min-h-0 min-w-0">
+            <div className="ledger-scroll">
+              <table className="w-full border-collapse text-left text-[12.5px]">
+                <thead className="sticky top-0 z-10 border-b border-[var(--border-default)] bg-[var(--surface-subtle)] text-[11.5px] font-semibold text-[var(--text-muted)]">
+                  <tr className="h-[38px]">
+                    <th className="px-4 py-2">{t.reviews.colName}</th>
+                    <th className="px-4 py-2">{t.reviews.colPublisher}</th>
+                    <th className="whitespace-nowrap px-4 py-2">{t.reviews.colKind}</th>
+                    <th className="whitespace-nowrap px-4 py-2">{t.reviews.colScripts}</th>
+                    <th className="whitespace-nowrap px-4 py-2">{t.reviews.colRequestedAt}</th>
                   </tr>
-                ) : (
-                  items.map((item) => (
-                    <tr
-                      key={item.versionId}
-                      onClick={() => select(item)}
-                      aria-selected={selected?.versionId === item.versionId}
-                      className={`h-[44px] cursor-pointer border-b border-[var(--border-soft)] ${
-                        selected?.versionId === item.versionId
-                          ? "ledger-row-selected"
-                          : "hover:bg-[var(--surface-hover)]"
-                      }`}
-                    >
-                      <td className="px-4 py-2.5">
-                        <div className="flex items-center gap-2">
-                          <Lock
-                            className="h-3.5 w-3.5 shrink-0 text-[var(--status-info)]"
-                            strokeWidth={2.1}
-                            aria-hidden="true"
-                          />
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              select(item);
-                            }}
-                            className="cursor-pointer whitespace-nowrap text-left font-mono text-[12.5px] font-medium text-[var(--text-primary)]"
-                          >
-                            {item.skillName}
-                          </button>
-                        </div>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-2.5 font-mono text-[12px] text-[var(--text-secondary)]">
-                        {item.ownerLoginId}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-2.5 text-[var(--text-secondary)]">
-                        {skillRequestKindLabel(item.requestKind, lang)}
-                      </td>
-                      <td className="px-4 py-2.5">
-                        {item.hasScripts ? (
-                          <span className={WARN_CHIP}>
-                            <Terminal className="h-3 w-3" strokeWidth={2.1} aria-hidden="true" />
-                            <span>{t.reviews.scriptsBadge}</span>
-                          </span>
-                        ) : (
-                          <span className="text-[var(--text-muted)]">-</span>
-                        )}
-                      </td>
-                      <td className="tabular-nums whitespace-nowrap px-4 py-2.5 text-[12px] text-[var(--text-muted)]">
-                        <Timestamp value={item.requestedAt} />
+                </thead>
+                <tbody>
+                  {items.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={5}
+                        className="px-4 py-10 text-center text-[12.5px] text-[var(--text-muted)]"
+                      >
+                        {t.reviews.empty}
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-            {nextCursor && (
-              <div className="flex justify-center py-3">
-                <button
-                  type="button"
-                  onClick={() => void loadList(nextCursor)}
-                  className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3 py-1.5 text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
-                >
-                  {t.common.loadMore}
-                </button>
-              </div>
-            )}
+                  ) : (
+                    items.map((item) => (
+                      <tr
+                        key={item.versionId}
+                        onClick={() => select(item)}
+                        aria-selected={selected?.versionId === item.versionId}
+                        className={`h-[44px] cursor-pointer border-b border-[var(--border-soft)] ${
+                          selected?.versionId === item.versionId
+                            ? "ledger-row-selected"
+                            : "hover:bg-[var(--surface-hover)]"
+                        }`}
+                      >
+                        <td className="px-4 py-2.5">
+                          <div className="flex items-center gap-2">
+                            <Lock
+                              className="h-3.5 w-3.5 shrink-0 text-[var(--status-info)]"
+                              strokeWidth={2.1}
+                              aria-hidden="true"
+                            />
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                select(item);
+                              }}
+                              className="cursor-pointer whitespace-nowrap text-left font-mono text-[12.5px] font-medium text-[var(--text-primary)]"
+                            >
+                              {item.skillName}
+                            </button>
+                          </div>
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-2.5 font-mono text-[12px] text-[var(--text-secondary)]">
+                          {item.ownerLoginId}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-2.5 text-[var(--text-secondary)]">
+                          {skillRequestKindLabel(item.requestKind, lang)}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          {item.hasScripts ? (
+                            <span className={WARN_CHIP}>
+                              <Terminal className="h-3 w-3" strokeWidth={2.1} aria-hidden="true" />
+                              <span>{t.reviews.scriptsBadge}</span>
+                            </span>
+                          ) : (
+                            <span className="text-[var(--text-muted)]">-</span>
+                          )}
+                        </td>
+                        <td className="tabular-nums whitespace-nowrap px-4 py-2.5 text-[12px] text-[var(--text-muted)]">
+                          <Timestamp value={item.requestedAt} />
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <Pager
+              pager={pager}
+              onPage={(index) => void loadList(index)}
+              onRefresh={() => {
+            clearSelection();
+            onDecided?.();
+            void loadList(pager.page);
+          }}
+              lang={lang}
+            />
           </div>
         }
         right={
