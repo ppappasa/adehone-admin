@@ -60,7 +60,7 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Interface or message boundary | Single contract source | Contract validation | Consumer evidence | Provider evidence | Integration evidence | Assessment |
 |---|---|---|---|---|---|---|
 | Linked-edition HTTP API (`/v1/adehone/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `tests/contract/` test client (`cargo test -p adehone-contract-tests`, exit 0, 2026-12-08) | `tests/contract/tests/stage1_user_approval.rs` + `stage2_skill_sharing.rs` + `stage3_skill_governance.rs` + `stage4_artifacts.rs` + `skill_access.rs` + `signup_department.rs` + `contract_suite.rs` (exit 0) | Stage 1–4 full flows covered | in progress |
-| Admin console HTTP API (`/admin/api/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `npm --prefix console run generate:api-types && typecheck && test` (exit 0, 117 passed, 2026-12-08) | `stage1_user_approval.rs` + `stage3_skill_governance.rs` + `skill_access.rs` + `stage6_approval_inbox.rs` + `stage6_retention.rs` + `stage6_skill_approval.rs` + `delegate_approval.rs` + `list_pagination.rs` (exit 0) | Stage 1, Stage 3 skill/link, Stage 6 summary/queue/decision/history, and deputy endpoints covered | covered |
+| Admin console HTTP API (`/admin/api/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `npm --prefix console run generate:api-types && typecheck && test` (exit 0, 118 passed, 2026-12-08) | `stage1_user_approval.rs` + `stage3_skill_governance.rs` + `skill_access.rs` + `stage6_approval_inbox.rs` + `stage6_retention.rs` + `stage6_skill_approval.rs` + `delegate_approval.rs` + `list_pagination.rs` (exit 0) | Stage 1, Stage 3 skill/link, Stage 6 summary/queue/decision/history, and deputy endpoints covered | covered |
 | Orca skill bundle v1 archive contract | `contract/fixtures/skill-package/expected.json` (`contract/generate-fixtures.mjs`) | `node contract/generate-fixtures.mjs` (exit 0, 13 fixtures) | Node.js fixture generator + Rust test client builder | `cargo test -p adehone-skill-package` (exit 0, 33 passed) | `stage2_skill_sharing.rs` live upload-finalize E2E (exit 0) | covered |
 
 ## 4. Required Test Points
@@ -1444,6 +1444,21 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test node: `shows the department in the pending list, and the department and agreed terms in its detail`; `Terms agreement on a user` (2 tests)
 - Command: `npm --prefix console run test`
 - Evidence: Exit 0 — 117 passed (2026-12-08)
+
+### TEST-UI-018 — Settings Replace the Rail Menu and Show One Page at a Time
+
+- State: covered
+- Purpose: rule protection, regression protection
+- Source: `docs/design-console.md` §7 item 8, §8 (settings)
+- Representative input: A system administrator and a user administrator opening the settings from the footer gear, choosing pages from the settings menu, switching the language, and going back; the policy, retention and deputy pages opened from the settings menu
+- Observable expectation: The rail shows `콘솔로 돌아가기` and the settings menu instead of the admin menu, without the admin footer, logout or collapse button, which come back with the console's rail; the menu lists `콘솔 표시`, `접근 정책`, `데이터 보존`, `대리 승인` for a system administrator and only `콘솔 표시` otherwise; the settings open on `콘솔 표시`, marked current; each page is titled with its menu name and shows only its own fields; going back returns to the screen the settings were opened from, with the admin menu
+- Level: component
+- Execution group: Console tests
+- Boundary: Vitest jsdom with a fake `fetch`
+- Test file: `console/src/App.test.tsx`, `console/src/Retention.test.tsx`, `console/src/Deputy.test.tsx`
+- Test node: `defaults to Korean and switches UI language via Settings menu`; `returns from the settings to the screen they were opened from, and shows others only the display page`; the `Server policy settings apply without a save button` and `Deputy appointment settings` suites open their page from the settings menu
+- Command: `npm --prefix console run test`
+- Evidence: Exit 0 — 118 passed (2026-12-08)
 
 ## 5. Manual Verification Exits
 

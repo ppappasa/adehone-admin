@@ -117,7 +117,14 @@ function fakeApi(
   return { calls, writes, client: new AdminApiClient({ fetchImpl }) };
 }
 
-const openSettings = () => fireEvent.click(screen.getByRole("button", { name: "설정" }));
+/** Opens the settings, and then `page` from the settings menu when given. */
+const openSettings = (page?: string) => {
+  fireEvent.click(screen.getByRole("button", { name: "설정" }));
+  if (page) {
+    const menu = screen.getByRole("navigation", { name: "설정 메뉴" });
+    fireEvent.click(within(menu).getByRole("button", { name: page }));
+  }
+};
 
 const menus = () =>
   within(screen.getByRole("navigation", { name: "관리 메뉴" }))
@@ -138,7 +145,7 @@ function confirmWithPassword(button: string) {
 describe("Deputy appointment settings", () => {
   async function open(api = fakeApi()) {
     render(<App client={api.client} initialAdmin={signedIn(["SYSTEM_ADMIN"])} />);
-    openSettings();
+    openSettings("대리 승인");
     const section = await screen.findByRole("region", { name: "사용자 승인 대리자" });
     const search = within(section).getByRole("combobox", {
       name: "사용자 승인 대리자 검색",
@@ -343,11 +350,12 @@ describe("Deputy console", () => {
       return json({ items: [] });
     });
     render(<App client={new AdminApiClient({ fetchImpl })} initialAdmin={signedIn(["SYSTEM_ADMIN"])} />);
-    openSettings();
-    await screen.findByText("데이터 보존");
-    fireEvent.click(screen.getByRole("switch", { name: "신규 가입 접수" }));
+    openSettings("접근 정책");
+    fireEvent.click(await screen.findByRole("switch", { name: "신규 가입 접수" }));
     await screen.findByRole("alert");
 
+    // Signing out is on the console's rail, not in the settings.
+    fireEvent.click(screen.getByRole("button", { name: "콘솔로 돌아가기" }));
     fireEvent.click(screen.getByRole("button", { name: "로그아웃" }));
     fireEvent.change(await screen.findByLabelText("아이디"), { target: { value: "me.user" } });
     fireEvent.change(screen.getByLabelText("비밀번호"), { target: { value: "DemoUserPass!2026" } });

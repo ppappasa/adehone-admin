@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { ActionConfirmModal } from "./components/ActionConfirmModal";
@@ -342,8 +342,21 @@ describe("Console security and Stage 1 UX invariants", () => {
     // Default Korean UI
     expect(screen.getByRole("heading", { name: "사용자 승인" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "설정" }));
-    // The page title matches its menu name.
-    expect(await screen.findByRole("heading", { name: "설정", level: 1 })).toBeTruthy();
+    // The settings replace the rail's menu, open on the display page, and title it with its name.
+    expect(await screen.findByRole("heading", { name: "콘솔 표시", level: 1 })).toBeTruthy();
+    expect(screen.queryByRole("navigation", { name: "관리 메뉴" })).toBeNull();
+    const settingsMenu = screen.getByRole("navigation", { name: "설정 메뉴" });
+    expect(within(settingsMenu).getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "콘솔 표시",
+      "접근 정책",
+      "데이터 보존",
+      "대리 승인",
+    ]);
+    expect(
+      within(settingsMenu).getByRole("button", { name: "콘솔 표시" }).getAttribute("aria-current")
+    ).toBe("page");
+    // Each page shows only its own settings.
+    expect(screen.queryByRole("switch", { name: "신규 가입 접수" })).toBeNull();
 
     // Language and mode use the same menu button as the list filters.
     const choose = (button: RegExp, value: string) => {
@@ -356,11 +369,6 @@ describe("Console security and Stage 1 UX invariants", () => {
     // A chosen setting is not a narrowed filter, so the button never reads stronger.
     expect(langButton.className).not.toContain("border-strong");
 
-    const signupSwitch = screen.getByRole("switch", { name: "신규 가입 접수" });
-    expect(signupSwitch.getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(signupSwitch);
-    expect(signupSwitch.getAttribute("aria-checked")).toBe("false");
-
     expect(screen.getByRole("button", { name: /^모드:/ }).textContent).toBe("모드:라이트 모드");
     expect(document.documentElement.classList.contains("dark")).toBe(false);
     choose(/^모드:/, "다크 모드");
@@ -370,11 +378,48 @@ describe("Console security and Stage 1 UX invariants", () => {
 
     choose(/^언어:/, "English");
     expect(window.localStorage.getItem("console:language")).toBe("en");
-    expect(screen.getByRole("heading", { name: "Settings", level: 1 })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "User Approvals" })).toBeTruthy();
-
-      // Reset dark class for clean test isolation
+    expect(screen.getByRole("heading", { name: "Console Display", level: 1 })).toBeTruthy();
+    // Reset dark class for clean test isolation
     choose(/^Mode:/, "Light mode");
+
+    // Another page from the settings menu.
+    fireEvent.click(screen.getByRole("button", { name: "Access Policy" }));
+    expect(screen.getByRole("heading", { name: "Access Policy", level: 1 })).toBeTruthy();
+    const signupSwitch = await screen.findByRole("switch", { name: "Allow New Signups" });
+    expect(signupSwitch.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(signupSwitch);
+    expect(signupSwitch.getAttribute("aria-checked")).toBe("false");
+    expect(screen.queryByRole("button", { name: /^Language:/ })).toBeNull();
+
+    // The way back returns to the screen the settings were opened from, with its menu.
+    fireEvent.click(screen.getByRole("button", { name: "Back to console" }));
+    expect(screen.getByRole("heading", { name: "User Approvals", level: 1 })).toBeTruthy();
+    expect(screen.getByRole("navigation", { name: "Admin navigation" })).toBeTruthy();
+    expect(screen.queryByRole("navigation", { name: "Settings menu" })).toBeNull();
+  });
+
+  it("returns from the settings to the screen they were opened from, and shows others only the display page", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => json({ items: [], total: 0 }));
+    const client = new AdminApiClient({ fetchImpl: fetchMock });
+    render(
+      <App client={client} initialAdmin={{ ...mockAdmin, roles: ["USER_ADMIN"] }} />
+    );
+    fireEvent.click(screen.getByRole("button", { name: "사용자" }));
+    expect(await screen.findByRole("heading", { name: "사용자", level: 1 })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "설정" }));
+    const menu = screen.getByRole("navigation", { name: "설정 메뉴" });
+    // Server settings and deputies are the system administrator's.
+    expect(within(menu).getAllByRole("button").map((b) => b.textContent)).toEqual(["콘솔 표시"]);
+    // The admin footer and the collapse button belong to the console's rail only.
+    expect(screen.queryByRole("button", { name: "로그아웃" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "설정" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /사이드바|메뉴 접기|메뉴 펼치기/ })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "콘솔로 돌아가기" }));
+    expect(screen.getByRole("heading", { name: "사용자", level: 1 })).toBeTruthy();
+    expect(screen.getByRole("navigation", { name: "관리 메뉴" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "로그아웃" })).toBeTruthy();
   });
 
   it("keeps sidebar footer anchored and makes nav menu scrollable independently", async () => {
