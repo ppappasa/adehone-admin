@@ -199,6 +199,21 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `cargo test --workspace`
 - Evidence: Exit 0 — passed (2026-12-01)
 
+### TEST-AUTH-012 — Admin Cookie Outlives 30 Minutes of Use
+
+- State: covered
+- Purpose: regression protection, rule protection
+- Source: `docs/user-approval.md` §9 (console session), bug found 2026-12-08: the cookie's `Max-Age=1800` was set at sign-in and never renewed, so the browser dropped it 30 minutes after sign-in while the server still slid the session
+- Representative input: Sign-in; one request every 20 minutes for an hour; then 30 minutes and one second idle; sign-out
+- Observable expectation: The sign-in cookie keeps `HttpOnly; Secure; SameSite=Strict; Path=/admin/api` and has neither `Max-Age` nor `Expires`; the session stays valid for the hour of use; idle beyond 30 minutes returns `401`; sign-out answers with `Max-Age=0` and the session no longer works
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers with `ManualClock`; the test client sends the cookie regardless of its lifetime, so the browser's own expiry is pinned through the absence of `Max-Age`/`Expires`
+- Test file: `tests/contract/tests/stage1_user_approval.rs`
+- Test node: `test_auth_012_admin_cookie_outlives_thirty_minutes_of_use`
+- Command: `cargo test -p adehone-contract-tests --test stage1_user_approval`
+- Evidence: Exit 0 — passed (2026-12-08); fails on the code before the fix (cookie carried `Max-Age=1800`)
+
 ### TEST-AUTH-007 — App Token vs Admin Cookie/CSRF Isolation
 
 - State: covered
