@@ -16,3 +16,4 @@
 | [0012](0012-device-identity-without-public-key.md) | Identify devices by user, name and OS, and remove `device.publicKey` and the HPKE code | superseded by [0013](0013-remove-offline-lease-and-device.md) | 2026-12-07 |
 | [0013](0013-remove-offline-lease-and-device.md) | Remove the offline lease, the device concept and the login `user` object | accepted | 2026-12-07 |
 | [0014](0014-skill-access-in-decision-history.md) | Record skill access switches as decision history in their own table | accepted | 2026-12-07 |
+| [0015](0015-signup-department-free-text.md) | Fix the signup form in the client, take the department as free text, and remove managed departments and `extra` | accepted | 2026-12-08 |
