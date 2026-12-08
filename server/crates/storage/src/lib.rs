@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
-use sqlx::SqlitePool;
+use sqlx::{ConnectOptions, Connection, SqlitePool};
 use thiserror::Error;
 use tokio::fs;
 
@@ -22,24 +22,41 @@ pub enum StorageError {
     InvalidBlobHash(String),
     #[error("blob not found: {0}")]
     BlobNotFound(String),
+    #[error("foreign key violation after migrations in table {0}")]
+    ForeignKeyViolation(String),
 }
 
 /// Initializes a SQLite connection pool configured for WAL mode, foreign keys,
-/// and 5-second busy timeout, then applies embedded schema migrations.
+/// and 5-second busy timeout, after applying embedded schema migrations.
+///
+/// Migrations run first on their own connection with foreign keys switched off, so a migration can
+/// rebuild a table that other tables reference (SQLite cannot switch foreign keys off inside the
+/// transaction each migration runs in). `PRAGMA foreign_key_check` must then report nothing, or
+/// startup fails with [`StorageError::ForeignKeyViolation`].
 pub async fn init_sqlite_pool(database_url: &str) -> Result<SqlitePool, StorageError> {
     let options = SqliteConnectOptions::from_str(database_url)?
         .create_if_missing(true)
         .journal_mode(SqliteJournalMode::Wal)
         .synchronous(SqliteSynchronous::Normal)
-        .foreign_keys(true)
         .busy_timeout(Duration::from_secs(5));
+
+    let mut migration_conn = options.clone().foreign_keys(false).connect().await?;
+    sqlx::migrate!("./migrations")
+        .run(&mut migration_conn)
+        .await?;
+    let violations: Vec<(String,)> =
+        sqlx::query_as("SELECT \"table\" FROM pragma_foreign_key_check")
+            .fetch_all(&mut migration_conn)
+            .await?;
+    migration_conn.close().await?;
+    if let Some((table,)) = violations.into_iter().next() {
+        return Err(StorageError::ForeignKeyViolation(table));
+    }
 
     let pool = SqlitePoolOptions::new()
         .max_connections(8)
-        .connect_with(options)
+        .connect_with(options.foreign_keys(true))
         .await?;
-
-    sqlx::migrate!("./migrations").run(&pool).await?;
     Ok(pool)
 }
 

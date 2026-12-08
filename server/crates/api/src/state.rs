@@ -3,8 +3,8 @@ use std::time::Instant;
 
 use adehone_crypto::{generate_prefixed_id, hash_password, MasterKeyRing};
 use adehone_domain::{
-    format_unix_utc, normalize_and_validate_login_id, validate_name, validate_password, Clock,
-    SystemClock,
+    format_unix_utc, normalize_and_validate_login_id, validate_department, validate_name,
+    validate_password, Clock, SystemClock,
 };
 use adehone_storage::LocalFsBlobStore;
 use sqlx::SqlitePool;
@@ -69,46 +69,29 @@ impl AppState {
     }
 }
 
-/// Ensures at least one default department exists and bootstraps an initial `SYSTEM_ADMIN`
-/// exclusively through server CLI or test setup (never shipped as default credentials).
+/// Bootstraps an initial `SYSTEM_ADMIN` exclusively through server CLI or test setup (never
+/// shipped as default credentials). `department` is optional free text (ADR-0015).
 pub async fn bootstrap_system_admin(
     db: &SqlitePool,
     clock: &dyn Clock,
     login_id: &str,
     name: &str,
     password: &str,
-    department_name: &str,
+    department: Option<&str>,
 ) -> anyhow::Result<String> {
     let normalized_login = normalize_and_validate_login_id(login_id)?;
     let valid_name = validate_name(name)?;
+    let valid_department = validate_department(department)?;
     validate_password(password, &normalized_login)?;
     let pw_hash = hash_password(password)?;
     let now_iso = format_unix_utc(clock.now_unix());
 
     let mut tx = db.begin().await?;
 
-    let dept_id: String = if let Some((existing,)) =
-        sqlx::query_as::<_, (String,)>("SELECT id FROM departments WHERE name = ?")
-            .bind(department_name)
-            .fetch_optional(&mut *tx)
-            .await?
-    {
-        existing
-    } else {
-        let id = generate_prefixed_id("dep");
-        sqlx::query("INSERT INTO departments (id, name, active, created_at) VALUES (?, ?, 1, ?)")
-            .bind(&id)
-            .bind(department_name)
-            .bind(&now_iso)
-            .execute(&mut *tx)
-            .await?;
-        id
-    };
-
     let user_id = generate_prefixed_id("usr");
     sqlx::query(
         r#"INSERT INTO users
-           (id, login_id, password_hash, name, department_id, purpose, status, version,
+           (id, login_id, password_hash, name, department, purpose, status, version,
             must_change_password, failed_count, approved_at, created_at)
            VALUES (?, ?, ?, ?, ?, 'Initial system administrator bootstrap', 'ACTIVE', 1, 0, 0, ?, ?)"#,
     )
@@ -116,7 +99,7 @@ pub async fn bootstrap_system_admin(
     .bind(&normalized_login)
     .bind(&pw_hash)
     .bind(&valid_name)
-    .bind(&dept_id)
+    .bind(&valid_department)
     .bind(&now_iso)
     .bind(&now_iso)
     .execute(&mut *tx)

@@ -39,20 +39,23 @@ async fn system_admin(server: &TestServer) -> TestClient {
     console_login(server, "sysadmin", PASSWORD).await
 }
 
-fn signup_body(form: &SignupFormResponse, login_id: &str, name: &str) -> SignupRequest {
+fn signup_body(form: &SignupSettingsResponse, login_id: &str, name: &str) -> SignupRequest {
     SignupRequest {
         login_id: login_id.into(),
         password: USER_PASSWORD.into(),
         name: name.into(),
-        department_id: form.departments[0].id.clone(),
+        department: Some("Engineering".into()),
         purpose: "Secret purpose text that history must not expose".into(),
-        extra: None,
         terms_version: form.terms_version.clone(),
     }
 }
 
 async fn signup(server: &TestServer, login_id: &str, name: &str) {
-    let form: SignupFormResponse = server.client().get("/v1/adehone/signup-form").await.json();
+    let form: SignupSettingsResponse = server
+        .client()
+        .get("/v1/adehone/signup-settings")
+        .await
+        .json();
     let resp = server
         .client()
         .post_json("/v1/adehone/signups", &signup_body(&form, login_id, name))
@@ -61,7 +64,11 @@ async fn signup(server: &TestServer, login_id: &str, name: &str) {
 }
 
 async fn resubmit(server: &TestServer, login_id: &str, name: &str) {
-    let form: SignupFormResponse = server.client().get("/v1/adehone/signup-form").await.json();
+    let form: SignupSettingsResponse = server
+        .client()
+        .get("/v1/adehone/signup-settings")
+        .await
+        .json();
     let body = signup_body(&form, login_id, name);
     let resp = server
         .client()
@@ -71,7 +78,7 @@ async fn resubmit(server: &TestServer, login_id: &str, name: &str) {
                 "loginId": login_id,
                 "currentPassword": USER_PASSWORD,
                 "name": body.name,
-                "departmentId": body.department_id,
+                "department": body.department,
                 "purpose": body.purpose,
                 "termsVersion": body.terms_version,
             }),
@@ -217,10 +224,7 @@ async fn test_apr_001_pending_summary_counts_roles_and_idle_timeout() {
     // An ordinary request still slides the timeout.
     let active = console_login(&server, "sysadmin", PASSWORD).await;
     server.clock.advance(IDLE_SECONDS - 60);
-    assert_eq!(
-        active.get("/admin/api/departments").await.status,
-        StatusCode::OK
-    );
+    assert_eq!(active.get("/admin/api/users").await.status, StatusCode::OK);
     server.clock.advance(61);
     assert_eq!(active.get(SUMMARY).await.status, StatusCode::OK);
 }
@@ -427,7 +431,7 @@ async fn test_apr_003_target_timeline_minimal_identity_and_deleted_accounts() {
         .map(String::as_str)
         .collect();
     identity.sort_unstable();
-    assert_eq!(identity, ["departmentName", "loginId", "status"]);
+    assert_eq!(identity, ["department", "loginId", "status"]);
     assert!(!raw.to_string().contains("Secret purpose text"));
 
     let detail: ApprovalHistoryDetailResponse = resp.json();
@@ -436,7 +440,7 @@ async fn test_apr_003_target_timeline_minimal_identity_and_deleted_accounts() {
     assert_eq!(steps, vec![Requested, Rejected, Resubmitted, Approved]);
     assert_eq!(detail.user.as_ref().unwrap().status, ApiUserStatus::Active);
     assert_eq!(
-        detail.user.as_ref().unwrap().department_name.as_deref(),
+        detail.user.as_ref().unwrap().department.as_deref(),
         Some("Engineering")
     );
     assert_eq!(detail.entries[1].reason.as_deref(), Some("Purpose unclear"));
@@ -490,7 +494,7 @@ async fn test_apr_003_target_timeline_minimal_identity_and_deleted_accounts() {
     assert!(after.target_deleted);
     assert_eq!(after.user.as_ref().unwrap().login_id, None);
     assert_eq!(after.name, None);
-    assert_eq!(after.user.as_ref().unwrap().department_name, None);
+    assert_eq!(after.user.as_ref().unwrap().department, None);
     assert_eq!(after.user.as_ref().unwrap().status, ApiUserStatus::Deleted);
     assert_eq!(after.entries.last().unwrap().action, Deleted);
     // The deleted account was the actor of its own signup steps.

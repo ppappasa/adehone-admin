@@ -363,6 +363,21 @@ pub fn validate_name(name: &str) -> Result<String, DomainError> {
     Ok(trimmed.to_owned())
 }
 
+/// Validates the optional department text a user writes (ADR-0015). A missing, empty or blank
+/// value means no department; otherwise at most 100 characters after trimming.
+pub fn validate_department(department: Option<&str>) -> Result<Option<String>, DomainError> {
+    let Some(trimmed) = department.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    if trimmed.chars().count() > 100 {
+        return Err(DomainError::Validation {
+            field: "department",
+            reason: "must be at most 100 characters",
+        });
+    }
+    Ok(Some(trimmed.to_owned()))
+}
+
 /// Validates signup purpose (10..=500 chars).
 pub fn validate_purpose(purpose: &str) -> Result<String, DomainError> {
     let trimmed = purpose.trim();

@@ -151,7 +151,7 @@ impl TestServer {
             login_id,
             name,
             password,
-            department,
+            Some(department),
         )
         .await
         .expect("bootstrap system admin")

@@ -32,17 +32,10 @@ async fn admin_login(
     (client, me, set_cookie)
 }
 
-async fn first_department_and_terms(server: &TestServer) -> (String, String) {
-    let resp = server.client().get("/v1/adehone/signup-form").await;
+async fn signup_terms(server: &TestServer) -> String {
+    let resp = server.client().get("/v1/adehone/signup-settings").await;
     assert_eq!(resp.status, StatusCode::OK);
-    let form: SignupFormResponse = resp.json();
-    let dept = form
-        .departments
-        .first()
-        .expect("at least one dept")
-        .id
-        .clone();
-    (dept, form.terms_version)
+    resp.json::<SignupSettingsResponse>().terms_version
 }
 
 async fn find_user_by_login(admin: &TestClient, login_id: &str) -> AdminUserListItemDto {
@@ -68,7 +61,7 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
         )
         .await;
     let (admin, _, _) = admin_login(&server, "sysadmin", "CorpRootKey!2026").await;
-    let (dept_id, terms_version) = first_department_and_terms(&server).await;
+    let terms_version = signup_terms(&server).await;
 
     // Non-existent user -> 401 invalid_credentials
     let no_user = server
@@ -89,9 +82,8 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
         login_id: "alice.kim".into(),
         password: "AliceStrongPass!99".into(),
         name: "Alice Kim".into(),
-        department_id: dept_id.clone(),
+        department: Some("Engineering".into()),
         purpose: "Internal backend development and skill sharing".into(),
-        extra: None,
         terms_version: terms_version.clone(),
     };
     let s1 = server
@@ -211,9 +203,8 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
                 current_password: "AliceStrongPass!99".into(),
                 new_password: None,
                 name: "Alice Kim".into(),
-                department_id: dept_id,
+                department: Some("Engineering".into()),
                 purpose: "Core payments service backend engineering team".into(),
-                extra: None,
                 terms_version,
             },
         )
@@ -291,7 +282,7 @@ async fn test_auth_002_immediate_revocation_and_refresh_family_protection() {
         )
         .await;
     let (admin, _, _) = admin_login(&server, "sysadmin", "CorpRootKey!2026").await;
-    let (dept_id, terms_version) = first_department_and_terms(&server).await;
+    let terms_version = signup_terms(&server).await;
 
     let _ = server
         .client()
@@ -301,9 +292,8 @@ async fn test_auth_002_immediate_revocation_and_refresh_family_protection() {
                 login_id: "bob.lee".into(),
                 password: "BobStrongPass!2026".into(),
                 name: "Bob Lee".into(),
-                department_id: dept_id,
+                department: Some("Engineering".into()),
                 purpose: "Developer tooling and internal skill evaluation".into(),
-                extra: None,
                 terms_version,
             },
         )
@@ -469,18 +459,7 @@ async fn test_auth_003_and_004_profile_update_and_user_deletion() {
         )
         .await;
     let (admin, _, _) = admin_login(&server, "sysadmin", "CorpRootKey!2026").await;
-    let (dept1, terms_version) = first_department_and_terms(&server).await;
-
-    // Create second department
-    let dept2: DepartmentDto = admin
-        .post_json(
-            "/admin/api/departments",
-            &DepartmentCreateRequest {
-                name: "Security".into(),
-            },
-        )
-        .await
-        .json();
+    let terms_version = signup_terms(&server).await;
 
     // Signup + approve carol
     assert_eq!(
@@ -492,9 +471,8 @@ async fn test_auth_003_and_004_profile_update_and_user_deletion() {
                     login_id: "carol.park".into(),
                     password: "CarolStrongPass!99".into(),
                     name: "Carol Park".into(),
-                    department_id: dept1,
+                    department: Some("Engineering".into()),
                     purpose: "Security engineering internal automation".into(),
-                    extra: None,
                     terms_version: terms_version.clone(),
                 },
             )
@@ -546,8 +524,7 @@ async fn test_auth_003_and_004_profile_update_and_user_deletion() {
             &AdminUserUpdateRequest {
                 version: carol_v2.version,
                 name: Some("Carol P. Kim".into()),
-                department_id: Some(dept2.id.clone()),
-                extra: None,
+                department: Some("  Security  ".into()),
             },
         )
         .await;
@@ -562,7 +539,7 @@ async fn test_auth_003_and_004_profile_update_and_user_deletion() {
     let me: UserMeResponse = me_resp.json();
     assert_eq!(me.id, carol.id);
     assert_eq!(me.name, "Carol P. Kim");
-    assert_eq!(me.department_id, dept2.id);
+    assert_eq!(me.department.as_deref(), Some("Security"));
 
     // TEST-AUTH-004: Delete Carol transferring skill to sysadmin -> PII wiped, loginId reserved, asset transferred
     let carol_v3 = find_user_by_login(&admin, "carol.park").await;
@@ -596,9 +573,8 @@ async fn test_auth_003_and_004_profile_update_and_user_deletion() {
                 login_id: "carol.park".into(),
                 password: "AnotherPass!2026".into(),
                 name: "New Carol".into(),
-                department_id: dept2.id,
+                department: Some("Security".into()),
                 purpose: "Attempting to reuse deleted login ID".into(),
-                extra: None,
                 terms_version,
             },
         )
@@ -624,7 +600,7 @@ async fn test_auth_005_006_007_concurrency_rbac_and_isolation() {
     assert!(set_cookie.contains("Secure"));
     assert!(set_cookie.contains("SameSite=Strict"));
 
-    let (dept_id, terms_version) = first_department_and_terms(&server).await;
+    let terms_version = signup_terms(&server).await;
 
     // TEST-AUTH-007: App Bearer token of a SystemAdmin MUST be rejected on /admin/api/*
     let app_auth: AuthLoginResponse = server
@@ -649,9 +625,9 @@ async fn test_auth_005_006_007_concurrency_rbac_and_isolation() {
     let cookie_pair = set_cookie.split(';').next().unwrap().trim().to_owned();
     let no_csrf_client = server.client().with_admin_session(cookie_pair, None);
     let no_csrf = no_csrf_client
-        .post_json(
-            "/admin/api/departments",
-            &DepartmentCreateRequest { name: "QA".into() },
+        .patch_json(
+            &format!("/admin/api/users/{admin1_id}"),
+            &json!({ "version": 1, "name": "Renamed Without CSRF" }),
         )
         .await;
     assert_eq!(no_csrf.status, StatusCode::FORBIDDEN);
@@ -667,9 +643,8 @@ async fn test_auth_005_006_007_concurrency_rbac_and_isolation() {
                     login_id: "dave.cho".into(),
                     password: "DaveStrongPass!26".into(),
                     name: "Dave Cho".into(),
-                    department_id: dept_id.clone(),
+                    department: Some("Engineering".into()),
                     purpose: "Platform reliability engineering team".into(),
-                    extra: None,
                     terms_version: terms_version.clone(),
                 },
             )
@@ -735,9 +710,8 @@ async fn test_auth_005_006_007_concurrency_rbac_and_isolation() {
                     login_id: "useradm1".into(),
                     password: "UserAdmPass!2026".into(),
                     name: "User Admin".into(),
-                    department_id: dept_id,
+                    department: Some("Engineering".into()),
                     purpose: "User onboarding administration".into(),
-                    extra: None,
                     terms_version,
                 },
             )
@@ -838,7 +812,7 @@ async fn test_auth_008_forced_password_change_temp_expiry_and_lockout() {
         )
         .await;
     let (admin, _, _) = admin_login(&server, "sysadmin", "CorpRootKey!2026").await;
-    let (dept_id, terms_version) = first_department_and_terms(&server).await;
+    let terms_version = signup_terms(&server).await;
 
     assert_eq!(
         server
@@ -849,9 +823,8 @@ async fn test_auth_008_forced_password_change_temp_expiry_and_lockout() {
                     login_id: "erin.han".into(),
                     password: "ErinInitialPass!9".into(),
                     name: "Erin Han".into(),
-                    department_id: dept_id,
+                    department: Some("Engineering".into()),
                     purpose: "Frontend platform engineering and tooling".into(),
-                    extra: None,
                     terms_version,
                 },
             )

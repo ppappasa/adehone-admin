@@ -75,7 +75,7 @@ async fn main() -> anyhow::Result<()> {
         Some("bootstrap-admin") if args.len() >= 4 && args.len() <= 5 => {
             let password = read_password(&args[3])?;
             let db = open_database().await?;
-            let dept = args.get(4).map(String::as_str).unwrap_or("Platform");
+            let dept = args.get(4).map(String::as_str);
             let user_id =
                 bootstrap_system_admin(&db, &SystemClock, &args[1], &args[2], &password, dept)
                     .await?;

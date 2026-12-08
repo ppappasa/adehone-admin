@@ -148,7 +148,11 @@ async fn test_list_001_audit_log_serves_every_row_once() {
 async fn test_list_001_app_skill_catalog_serves_every_row_once() {
     let server = TestServer::spawn().await;
     let admin = admin_login(&server).await;
-    let form: SignupFormResponse = server.client().get("/v1/adehone/signup-form").await.json();
+    let form: SignupSettingsResponse = server
+        .client()
+        .get("/v1/adehone/signup-settings")
+        .await
+        .json();
     let signup = server
         .client()
         .post_json(
@@ -157,9 +161,8 @@ async fn test_list_001_app_skill_catalog_serves_every_row_once() {
                 login_id: "alice.kim".into(),
                 password: "AliceStrongPass!99".into(),
                 name: "Alice Kim".into(),
-                department_id: form.departments[0].id.clone(),
+                department: Some("Engineering".into()),
                 purpose: "Catalog pagination verification".into(),
-                extra: None,
                 terms_version: form.terms_version.clone(),
             },
         )

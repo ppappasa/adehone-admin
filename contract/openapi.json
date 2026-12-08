@@ -694,115 +694,6 @@
         }
       }
     },
-    "/admin/api/departments": {
-      "get": {
-        "tags": [
-          "admin-users"
-        ],
-        "operationId": "admin_departments_list",
-        "responses": {
-          "200": {
-            "description": "All departments",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DepartmentListResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "admin-users"
-        ],
-        "operationId": "admin_departments_create",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DepartmentCreateRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Department created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DepartmentDto"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Duplicate department name",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/admin/api/departments/{id}": {
-      "patch": {
-        "tags": [
-          "admin-users"
-        ],
-        "operationId": "admin_departments_update",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Department ID",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DepartmentUpdateRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Department updated",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DepartmentDto"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Department not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/admin/api/settings": {
       "get": {
         "tags": [
@@ -1858,7 +1749,7 @@
         "tags": [
           "admin-users"
         ],
-        "summary": "Lists users with optional status, department, and search query filters.",
+        "summary": "Lists users with optional status and search query filters.",
         "operationId": "admin_users_list",
         "responses": {
           "200": {
@@ -2014,7 +1905,7 @@
         "tags": [
           "admin-users"
         ],
-        "summary": "Updates a user's name, department, or extra profile fields while preserving sessions and ownership.",
+        "summary": "Updates a user's name or department text while preserving sessions and ownership.",
         "operationId": "admin_user_update",
         "parameters": [
           {
@@ -3220,20 +3111,21 @@
         }
       }
     },
-    "/v1/adehone/signup-form": {
+    "/v1/adehone/signup-settings": {
       "get": {
         "tags": [
           "adehone-auth"
         ],
-        "summary": "Returns signup form schema, active departments, terms, and password policy.",
-        "operationId": "v1_signup_form",
+        "summary": "Returns whether signups are open and the privacy terms to agree to.",
+        "description": "The signup form itself is fixed by the contract; only values administrators change at run time\ncome from the server (ADR-0015).",
+        "operationId": "v1_signup_settings",
         "responses": {
           "200": {
-            "description": "Signup form schema & departments",
+            "description": "Signup availability and privacy terms",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SignupFormResponse"
+                  "$ref": "#/components/schemas/SignupSettingsResponse"
                 }
               }
             }
@@ -4865,7 +4757,6 @@
           "id",
           "loginId",
           "name",
-          "departmentId",
           "purpose",
           "status",
           "version",
@@ -4895,10 +4786,8 @@
           "createdAt": {
             "type": "string"
           },
-          "departmentId": {
-            "type": "string"
-          },
-          "extra": {
+          "department": {
+            "type": "string",
             "nullable": true
           },
           "failedCount": {
@@ -4969,7 +4858,6 @@
           "id",
           "loginId",
           "name",
-          "departmentId",
           "status",
           "version",
           "locked",
@@ -4981,8 +4869,9 @@
           "createdAt": {
             "type": "string"
           },
-          "departmentId": {
-            "type": "string"
+          "department": {
+            "type": "string",
+            "nullable": true
           },
           "id": {
             "type": "string"
@@ -5043,11 +4932,9 @@
           "version"
         ],
         "properties": {
-          "departmentId": {
+          "department": {
             "type": "string",
-            "nullable": true
-          },
-          "extra": {
+            "description": "New department text. An empty or blank value clears it; leave it out to keep it.",
             "nullable": true
           },
           "name": {
@@ -5342,7 +5229,7 @@
           "versions"
         ],
         "properties": {
-          "departmentName": {
+          "department": {
             "type": "string",
             "nullable": true
           },
@@ -5402,7 +5289,7 @@
           "status"
         ],
         "properties": {
-          "departmentName": {
+          "department": {
             "type": "string",
             "nullable": true
           },
@@ -5745,63 +5632,6 @@
           }
         }
       },
-      "DepartmentCreateRequest": {
-        "type": "object",
-        "required": [
-          "name"
-        ],
-        "properties": {
-          "name": {
-            "type": "string"
-          }
-        }
-      },
-      "DepartmentDto": {
-        "type": "object",
-        "required": [
-          "id",
-          "name",
-          "active"
-        ],
-        "properties": {
-          "active": {
-            "type": "boolean"
-          },
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          }
-        }
-      },
-      "DepartmentListResponse": {
-        "type": "object",
-        "required": [
-          "items"
-        ],
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/DepartmentDto"
-            }
-          }
-        }
-      },
-      "DepartmentUpdateRequest": {
-        "type": "object",
-        "properties": {
-          "active": {
-            "type": "boolean",
-            "nullable": true
-          },
-          "name": {
-            "type": "string",
-            "nullable": true
-          }
-        }
-      },
       "ErrorBody": {
         "type": "object",
         "description": "Unified error response payload shared across `/v1/adehone/*` and `/admin/api/*`.",
@@ -5863,29 +5693,6 @@
           },
           "newPassword": {
             "type": "string"
-          }
-        }
-      },
-      "PasswordPolicyDto": {
-        "type": "object",
-        "required": [
-          "minLength",
-          "maxLength",
-          "forbidLoginId"
-        ],
-        "properties": {
-          "forbidLoginId": {
-            "type": "boolean"
-          },
-          "maxLength": {
-            "type": "integer",
-            "format": "int32",
-            "minimum": 0
-          },
-          "minLength": {
-            "type": "integer",
-            "format": "int32",
-            "minimum": 0
           }
         }
       },
@@ -5997,81 +5804,19 @@
           }
         }
       },
-      "SignupFormFieldDto": {
-        "type": "object",
-        "required": [
-          "key",
-          "label",
-          "fieldType",
-          "required"
-        ],
-        "properties": {
-          "fieldType": {
-            "type": "string"
-          },
-          "key": {
-            "type": "string"
-          },
-          "label": {
-            "type": "string"
-          },
-          "required": {
-            "type": "boolean"
-          }
-        }
-      },
-      "SignupFormResponse": {
-        "type": "object",
-        "required": [
-          "signupEnabled",
-          "fields",
-          "departments",
-          "termsVersion",
-          "termsText",
-          "passwordPolicy"
-        ],
-        "properties": {
-          "departments": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/DepartmentDto"
-            }
-          },
-          "fields": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/SignupFormFieldDto"
-            }
-          },
-          "passwordPolicy": {
-            "$ref": "#/components/schemas/PasswordPolicyDto"
-          },
-          "signupEnabled": {
-            "type": "boolean"
-          },
-          "termsText": {
-            "type": "string"
-          },
-          "termsVersion": {
-            "type": "string"
-          }
-        }
-      },
       "SignupRequest": {
         "type": "object",
         "required": [
           "loginId",
           "password",
           "name",
-          "departmentId",
           "purpose",
           "termsVersion"
         ],
         "properties": {
-          "departmentId": {
-            "type": "string"
-          },
-          "extra": {
+          "department": {
+            "type": "string",
+            "description": "Department name as the user writes it. Optional, at most 100 characters after trimming.\nInformational only; administrators group users on the server (ADR-0015).",
             "nullable": true
           },
           "loginId": {
@@ -6097,7 +5842,6 @@
           "loginId",
           "currentPassword",
           "name",
-          "departmentId",
           "purpose",
           "termsVersion"
         ],
@@ -6105,10 +5849,9 @@
           "currentPassword": {
             "type": "string"
           },
-          "departmentId": {
-            "type": "string"
-          },
-          "extra": {
+          "department": {
+            "type": "string",
+            "description": "Department name as the user writes it. Optional, at most 100 characters after trimming.\nInformational only; administrators group users on the server (ADR-0015).",
             "nullable": true
           },
           "loginId": {
@@ -6126,6 +5869,29 @@
           },
           "termsVersion": {
             "type": "string"
+          }
+        }
+      },
+      "SignupSettingsResponse": {
+        "type": "object",
+        "description": "Values the signup screen needs from the server. The client draws the signup form itself from\nthe contract; only values an administrator changes at run time come from here (ADR-0015).",
+        "required": [
+          "signupEnabled",
+          "termsVersion",
+          "termsText"
+        ],
+        "properties": {
+          "signupEnabled": {
+            "type": "boolean",
+            "description": "`false` while an administrator has paused new signups."
+          },
+          "termsText": {
+            "type": "string",
+            "description": "Text of the privacy terms the user agrees to."
+          },
+          "termsVersion": {
+            "type": "string",
+            "description": "Version of the privacy terms to show. Send it back unchanged with the signup."
           }
         }
       },
@@ -6446,7 +6212,6 @@
           "id",
           "loginId",
           "name",
-          "departmentId",
           "status",
           "skillAccess"
         ],
@@ -6455,8 +6220,9 @@
             "type": "string",
             "nullable": true
           },
-          "departmentId": {
-            "type": "string"
+          "department": {
+            "type": "string",
+            "nullable": true
           },
           "id": {
             "type": "string"

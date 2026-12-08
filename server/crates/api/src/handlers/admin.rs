@@ -6,8 +6,8 @@ use adehone_crypto::{
     hash_token, hmac_login_id, verify_password,
 };
 use adehone_domain::{
-    check_admin_target_mutation, format_unix_utc, validate_mandatory_reason, validate_name,
-    validate_status_transition, AdminRole, DelegateKind, DomainError, UserStatus,
+    check_admin_target_mutation, format_unix_utc, validate_department, validate_mandatory_reason,
+    validate_name, validate_status_transition, AdminRole, DelegateKind, DomainError, UserStatus,
 };
 use axum::extract::{Path, Query, State};
 use axum::http::header::{HeaderValue, SET_COOKIE};
@@ -15,7 +15,7 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::Json;
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::json;
 use sqlx::{Sqlite, Transaction};
 
 use crate::auth_extractors::{
@@ -354,13 +354,11 @@ pub async fn admin_auth_reauth(
 #[derive(Debug, Deserialize)]
 pub struct AdminUsersQuery {
     pub status: Option<String>,
-    #[serde(rename = "departmentId")]
-    pub department_id: Option<String>,
     pub q: Option<String>,
     pub cursor: Option<String>,
 }
 
-/// Lists users with optional status, department, and search query filters.
+/// Lists users with optional status and search query filters.
 #[utoipa::path(
     get,
     path = "/admin/api/users",
@@ -404,18 +402,16 @@ pub async fn admin_users_list(
             Option<String>,
         ),
     >(
-        r#"SELECT id, login_id, name, department_id, status, version, locked_until, last_login_at, created_at,
+        r#"SELECT id, login_id, name, department, status, version, locked_until, last_login_at, created_at,
                   skill_access_revoked_at
            FROM users
            WHERE (?1 IS NULL OR status = ?1)
-             AND (?2 IS NULL OR department_id = ?2)
-             AND (?3 IS NULL OR LOWER(login_id) LIKE ?3 OR LOWER(COALESCE(name, '')) LIKE ?3)
-             AND (?4 IS NULL OR created_at < ?4 OR (created_at = ?4 AND id < ?5))
+             AND (?2 IS NULL OR LOWER(login_id) LIKE ?2 OR LOWER(COALESCE(name, '')) LIKE ?2)
+             AND (?3 IS NULL OR created_at < ?3 OR (created_at = ?3 AND id < ?4))
            ORDER BY created_at DESC, id DESC
            LIMIT 51"#,
     )
     .bind(&query.status)
-    .bind(&query.department_id)
     .bind(&q_like)
     .bind(&cursor_created_at)
     .bind(&cursor_id)
@@ -459,7 +455,7 @@ pub async fn admin_users_list(
             id,
             login_id,
             name: name.unwrap_or_default(),
-            department_id: dept.unwrap_or_default(),
+            department: dept,
             status: UserStatus::from_db_str(&status_str)
                 .unwrap_or(UserStatus::Deleted)
                 .into(),
@@ -522,7 +518,6 @@ async fn load_user_detail(
             Option<String>,
             Option<String>,
             Option<String>,
-            Option<String>,
             String,
             i64,
             i64,
@@ -534,7 +529,7 @@ async fn load_user_detail(
             String,
         ),
     >(
-        r#"SELECT id, login_id, name, department_id, purpose, extra_json, status, version,
+        r#"SELECT id, login_id, name, department, purpose, status, version,
                   must_change_password, failed_count, locked_until, approved_by, approved_at,
                   last_login_at, created_at
            FROM users WHERE id = ?"#,
@@ -550,7 +545,6 @@ async fn load_user_detail(
         name,
         dept,
         purpose,
-        extra_json,
         status_str,
         version,
         must_change_pw,
@@ -631,14 +625,12 @@ async fn load_user_detail(
         .await
         .map_err(|_| ApiError::internal("detail skill access"))?;
 
-    let extra = extra_json.and_then(|s| serde_json::from_str::<Value>(&s).ok());
     Ok(AdminUserDetailResponse {
         id,
         login_id,
         name: name.unwrap_or_default(),
-        department_id: dept.unwrap_or_default(),
+        department: dept,
         purpose: purpose.unwrap_or_default(),
-        extra,
         status: UserStatus::from_db_str(&status_str)
             .unwrap_or(UserStatus::Deleted)
             .into(),
@@ -659,7 +651,7 @@ async fn load_user_detail(
     })
 }
 
-/// Updates a user's name, department, or extra profile fields while preserving sessions and ownership.
+/// Updates a user's name or department text while preserving sessions and ownership.
 #[utoipa::path(
     patch,
     path = "/admin/api/users/{id}",
@@ -685,6 +677,11 @@ pub async fn admin_user_update(
         Some(n) => Some(validate_name(n)?),
         None => None,
     };
+    // `None` keeps the department; a blank value clears it (ADR-0015).
+    let department_change = match req.department.as_deref() {
+        Some(d) => Some(validate_department(Some(d))?),
+        None => None,
+    };
 
     let mut tx = state
         .db
@@ -695,33 +692,16 @@ pub async fn admin_user_update(
     let target_roles = load_user_roles_tx(&mut tx, &user_id).await?;
     require_may_modify_tx(&mut tx, &admin, &user_id, &target_roles, now_unix).await?;
 
-    if let Some(ref dept_id) = req.department_id {
-        let dept_exists =
-            sqlx::query_as::<_, (i64,)>("SELECT active FROM departments WHERE id = ?")
-                .bind(dept_id)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(|_| ApiError::internal("check department"))?;
-        if dept_exists != Some((1,)) {
-            return Err(ApiError::bad_request(
-                "invalid_department",
-                "Department does not exist or is inactive",
-            ));
-        }
-    }
-
-    let extra_str = req.extra.as_ref().map(|v| v.to_string());
     let updated = sqlx::query(
         r#"UPDATE users
            SET name = COALESCE(?, name),
-               department_id = COALESCE(?, department_id),
-               extra_json = COALESCE(?, extra_json),
+               department = CASE WHEN ? THEN ? ELSE department END,
                version = version + 1
            WHERE id = ? AND version = ? AND status != 'DELETED'"#,
     )
     .bind(&valid_name)
-    .bind(&req.department_id)
-    .bind(&extra_str)
+    .bind(department_change.is_some())
+    .bind(department_change.clone().flatten())
     .bind(&user_id)
     .bind(req.version)
     .execute(&mut *tx)
@@ -744,7 +724,10 @@ pub async fn admin_user_update(
         Some(&user_id),
         None,
         "SUCCESS",
-        Some(&json!({ "departmentId": req.department_id })),
+        Some(&json!({
+            "nameChanged": valid_name.is_some(),
+            "departmentChanged": department_change.is_some(),
+        })),
     )
     .await?;
 
@@ -1288,9 +1271,8 @@ pub async fn admin_user_delete(
            SET login_id = ?,
                password_hash = NULL,
                name = NULL,
-               department_id = NULL,
+               department = NULL,
                purpose = NULL,
-               extra_json = NULL,
                rejection_reason = NULL,
                status = 'DELETED',
                must_change_password = 0,
@@ -1911,188 +1893,6 @@ pub async fn admin_user_update_roles(
         .await
         .map_err(|_| ApiError::internal("commit role update"))?;
     Ok(StatusCode::OK)
-}
-
-#[utoipa::path(
-    get,
-    path = "/admin/api/departments",
-    tag = "admin-users",
-    responses((status = 200, description = "All departments", body = DepartmentListResponse))
-)]
-pub async fn admin_departments_list(
-    State(state): State<Arc<AppState>>,
-    admin: AdminAuth,
-) -> Result<Json<DepartmentListResponse>, ApiError> {
-    admin.require_role(&[AdminRole::SystemAdmin, AdminRole::UserAdmin])?;
-    let rows = sqlx::query_as::<_, (String, String, i64)>(
-        "SELECT id, name, active FROM departments ORDER BY name ASC",
-    )
-    .fetch_all(&state.db)
-    .await
-    .map_err(|_| ApiError::internal("list departments"))?;
-
-    let items = rows
-        .into_iter()
-        .map(|(id, name, active)| DepartmentDto {
-            id,
-            name,
-            active: active != 0,
-        })
-        .collect();
-    Ok(Json(DepartmentListResponse { items }))
-}
-
-#[utoipa::path(
-    post,
-    path = "/admin/api/departments",
-    tag = "admin-users",
-    request_body = DepartmentCreateRequest,
-    responses(
-        (status = 201, description = "Department created", body = DepartmentDto),
-        (status = 409, description = "Duplicate department name", body = ErrorBody)
-    )
-)]
-pub async fn admin_departments_create(
-    State(state): State<Arc<AppState>>,
-    admin: AdminAuth,
-    Json(req): Json<DepartmentCreateRequest>,
-) -> Result<impl IntoResponse, ApiError> {
-    admin.require_role(&[AdminRole::SystemAdmin, AdminRole::UserAdmin])?;
-    let name = validate_name(&req.name)?;
-    let now_unix = state.clock.now_unix();
-    let now_iso = format_unix_utc(now_unix);
-    let id = generate_prefixed_id("dep");
-
-    let mut tx = state
-        .db
-        .begin()
-        .await
-        .map_err(|_| ApiError::internal("begin dept create tx"))?;
-    let res =
-        sqlx::query("INSERT INTO departments (id, name, active, created_at) VALUES (?, ?, 1, ?)")
-            .bind(&id)
-            .bind(&name)
-            .bind(&now_iso)
-            .execute(&mut *tx)
-            .await;
-    if let Err(err) = res {
-        if err.to_string().contains("UNIQUE") {
-            return Err(ApiError::conflict(
-                "department_exists",
-                "Department name already exists",
-            ));
-        }
-        return Err(ApiError::internal("insert department"));
-    }
-
-    record_audit_tx(
-        &mut tx,
-        now_unix,
-        Some(&admin.user_id),
-        "department.create",
-        "department",
-        Some(&id),
-        None,
-        "SUCCESS",
-        Some(&json!({ "name": name })),
-    )
-    .await?;
-    tx.commit()
-        .await
-        .map_err(|_| ApiError::internal("commit dept create"))?;
-
-    Ok((
-        StatusCode::CREATED,
-        Json(DepartmentDto {
-            id,
-            name,
-            active: true,
-        }),
-    ))
-}
-
-#[utoipa::path(
-    patch,
-    path = "/admin/api/departments/{id}",
-    tag = "admin-users",
-    params(("id" = String, Path, description = "Department ID")),
-    request_body = DepartmentUpdateRequest,
-    responses(
-        (status = 200, description = "Department updated", body = DepartmentDto),
-        (status = 404, description = "Department not found", body = ErrorBody)
-    )
-)]
-pub async fn admin_departments_update(
-    State(state): State<Arc<AppState>>,
-    admin: AdminAuth,
-    Path(dept_id): Path<String>,
-    Json(req): Json<DepartmentUpdateRequest>,
-) -> Result<Json<DepartmentDto>, ApiError> {
-    admin.require_role(&[AdminRole::SystemAdmin, AdminRole::UserAdmin])?;
-    let valid_name = match req.name.as_deref() {
-        Some(n) => Some(validate_name(n)?),
-        None => None,
-    };
-    let active_int = req.active.map(|a| if a { 1i64 } else { 0i64 });
-    let now_unix = state.clock.now_unix();
-
-    let mut tx = state
-        .db
-        .begin()
-        .await
-        .map_err(|_| ApiError::internal("begin dept update tx"))?;
-
-    let updated = sqlx::query(
-        r#"UPDATE departments
-           SET name = COALESCE(?, name),
-               active = COALESCE(?, active)
-           WHERE id = ?"#,
-    )
-    .bind(&valid_name)
-    .bind(active_int)
-    .bind(&dept_id)
-    .execute(&mut *tx)
-    .await
-    .map_err(|e| {
-        if e.to_string().contains("UNIQUE") {
-            ApiError::conflict("department_exists", "Department name already exists")
-        } else {
-            ApiError::internal("update department")
-        }
-    })?;
-
-    if updated.rows_affected() == 0 {
-        return Err(ApiError::not_found());
-    }
-
-    let (id, name, active): (String, String, i64) =
-        sqlx::query_as("SELECT id, name, active FROM departments WHERE id = ?")
-            .bind(&dept_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(|_| ApiError::internal("reload department"))?;
-
-    record_audit_tx(
-        &mut tx,
-        now_unix,
-        Some(&admin.user_id),
-        "department.update",
-        "department",
-        Some(&id),
-        None,
-        "SUCCESS",
-        Some(&json!({ "name": name, "active": active != 0 })),
-    )
-    .await?;
-    tx.commit()
-        .await
-        .map_err(|_| ApiError::internal("commit dept update"))?;
-
-    Ok(Json(DepartmentDto {
-        id,
-        name,
-        active: active != 0,
-    }))
 }
 
 #[utoipa::path(

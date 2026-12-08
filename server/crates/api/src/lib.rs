@@ -47,7 +47,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
         // Linked-edition Auth & Approval API (/v1/adehone/*)
-        .route("/v1/adehone/signup-form", get(user_auth::v1_signup_form))
+        .route(
+            "/v1/adehone/signup-settings",
+            get(user_auth::v1_signup_settings),
+        )
         .route("/v1/adehone/signups", post(user_auth::v1_signups))
         .route(
             "/v1/adehone/signups/resubmit",
@@ -172,14 +175,6 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route(
             "/admin/api/users/:id/roles",
             put(admin::admin_user_update_roles),
-        )
-        .route(
-            "/admin/api/departments",
-            get(admin::admin_departments_list).post(admin::admin_departments_create),
-        )
-        .route(
-            "/admin/api/departments/:id",
-            patch(admin::admin_departments_update),
         )
         .route(
             "/admin/api/settings",

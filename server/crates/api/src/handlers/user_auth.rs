@@ -5,8 +5,8 @@ use adehone_crypto::{
     hash_token, hmac_login_id, verify_password, WrappedKey,
 };
 use adehone_domain::{
-    format_unix_utc, normalize_and_validate_login_id, validate_name, validate_password,
-    validate_purpose, UserStatus,
+    format_unix_utc, normalize_and_validate_login_id, validate_department, validate_name,
+    validate_password, validate_purpose, UserStatus,
 };
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
@@ -85,77 +85,26 @@ async fn record_failed_login_attempt(
     Ok(())
 }
 
-/// Returns signup form schema, active departments, terms, and password policy.
+/// Returns whether signups are open and the privacy terms to agree to.
+///
+/// The signup form itself is fixed by the contract; only values administrators change at run time
+/// come from the server (ADR-0015).
 #[utoipa::path(
     get,
-    path = "/v1/adehone/signup-form",
+    path = "/v1/adehone/signup-settings",
     tag = "adehone-auth",
     responses(
-        (status = 200, description = "Signup form schema & departments", body = SignupFormResponse)
+        (status = 200, description = "Signup availability and privacy terms", body = SignupSettingsResponse)
     )
 )]
-pub async fn v1_signup_form(
+pub async fn v1_signup_settings(
     State(state): State<Arc<AppState>>,
-) -> Result<Json<SignupFormResponse>, ApiError> {
+) -> Result<Json<SignupSettingsResponse>, ApiError> {
     let settings = load_settings(&state.db).await?;
-    let rows = sqlx::query_as::<_, (String, String, i64)>(
-        "SELECT id, name, active FROM departments WHERE active = 1 ORDER BY name ASC",
-    )
-    .fetch_all(&state.db)
-    .await
-    .map_err(|_| ApiError::internal("list departments"))?;
-
-    let departments = rows
-        .into_iter()
-        .map(|(id, name, active)| DepartmentDto {
-            id,
-            name,
-            active: active != 0,
-        })
-        .collect();
-
-    Ok(Json(SignupFormResponse {
+    Ok(Json(SignupSettingsResponse {
         signup_enabled: settings.signup_enabled,
-        fields: vec![
-            SignupFormFieldDto {
-                key: "loginId".into(),
-                label: "아이디".into(),
-                field_type: "text".into(),
-                required: true,
-            },
-            SignupFormFieldDto {
-                key: "name".into(),
-                label: "이름".into(),
-                field_type: "text".into(),
-                required: true,
-            },
-            SignupFormFieldDto {
-                key: "departmentId".into(),
-                label: "부서".into(),
-                field_type: "select".into(),
-                required: true,
-            },
-            SignupFormFieldDto {
-                key: "purpose".into(),
-                label: "사용 목적".into(),
-                field_type: "textarea".into(),
-                required: true,
-            },
-            SignupFormFieldDto {
-                key: "termsAccepted".into(),
-                label: "개인정보 수집 동의".into(),
-                field_type: "checkbox".into(),
-                required: true,
-            },
-        ],
-        departments,
         terms_version: settings.terms_version,
         terms_text: settings.terms_text,
-        password_policy: PasswordPolicyDto {
-            min_length: 10,
-            max_length: 128,
-            forbid_login_id: true,
-        },
     }))
 }
 
@@ -230,22 +179,11 @@ pub async fn v1_signups(
     validate_password(&req.password, &normalized_login)?;
     let valid_name = validate_name(&req.name)?;
     let valid_purpose = validate_purpose(&req.purpose)?;
+    let valid_department = validate_department(req.department.as_deref())?;
     if req.terms_version != settings.terms_version {
         return Err(ApiError::bad_request(
             "terms_version_mismatch",
             "Please agree to the latest privacy terms version",
-        ));
-    }
-
-    let dept_active = sqlx::query_as::<_, (i64,)>("SELECT active FROM departments WHERE id = ?")
-        .bind(&req.department_id)
-        .fetch_optional(&state.db)
-        .await
-        .map_err(|_| ApiError::internal("department lookup"))?;
-    if dept_active != Some((1,)) {
-        return Err(ApiError::bad_request(
-            "invalid_department",
-            "Selected department does not exist or is inactive",
         ));
     }
 
@@ -290,7 +228,6 @@ pub async fn v1_signups(
     let pw_hash = hash_password(&req.password).map_err(|_| ApiError::internal("hash password"))?;
     let user_id = generate_prefixed_id("usr");
     let now_iso = format_unix_utc(now_unix);
-    let extra_json = req.extra.as_ref().map(|v| v.to_string());
 
     let mut tx = state
         .db
@@ -300,17 +237,16 @@ pub async fn v1_signups(
 
     let insert_res = sqlx::query(
         r#"INSERT INTO users
-           (id, login_id, password_hash, name, department_id, purpose, extra_json, status, version,
+           (id, login_id, password_hash, name, department, purpose, status, version,
             must_change_password, failed_count, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING', 1, 0, 0, ?)"#,
+           VALUES (?, ?, ?, ?, ?, ?, 'PENDING', 1, 0, 0, ?)"#,
     )
     .bind(&user_id)
     .bind(&normalized_login)
     .bind(&pw_hash)
     .bind(&valid_name)
-    .bind(&req.department_id)
+    .bind(&valid_department)
     .bind(&valid_purpose)
-    .bind(&extra_json)
     .bind(&now_iso)
     .execute(&mut *tx)
     .await;
@@ -465,6 +401,7 @@ pub async fn v1_signups_resubmit(
     let settings = load_settings(&state.db).await?;
     let valid_name = validate_name(&req.name)?;
     let valid_purpose = validate_purpose(&req.purpose)?;
+    let valid_department = validate_department(req.department.as_deref())?;
     if req.terms_version != settings.terms_version {
         return Err(ApiError::bad_request(
             "terms_version_mismatch",
@@ -480,7 +417,6 @@ pub async fn v1_signups_resubmit(
     };
 
     let now_iso = format_unix_utc(now_unix);
-    let extra_json = req.extra.as_ref().map(|v| v.to_string());
     let mut tx = state
         .db
         .begin()
@@ -491,9 +427,8 @@ pub async fn v1_signups_resubmit(
         r#"UPDATE users
            SET password_hash = COALESCE(?, password_hash),
                name = ?,
-               department_id = ?,
+               department = ?,
                purpose = ?,
-               extra_json = ?,
                status = 'PENDING',
                rejection_reason = NULL,
                failed_count = 0,
@@ -503,9 +438,8 @@ pub async fn v1_signups_resubmit(
     )
     .bind(&new_hash)
     .bind(&valid_name)
-    .bind(&req.department_id)
+    .bind(&valid_department)
     .bind(&valid_purpose)
-    .bind(&extra_json)
     .bind(&user_id)
     .execute(&mut *tx)
     .await
@@ -1063,7 +997,7 @@ pub async fn v1_me(
         id: auth.user_id,
         login_id: auth.login_id,
         name: auth.name,
-        department_id: auth.department_id,
+        department: auth.department,
         status: ApiUserStatus::Active,
         approved_at,
         skill_access: auth.skill_access,

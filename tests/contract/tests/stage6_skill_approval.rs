@@ -915,7 +915,7 @@ async fn test_apr_007_queue_counts_history_and_roles() {
     assert!(flow.user.is_none());
     let target = flow.skill.as_ref().unwrap();
     assert_eq!(target.owner_login_id.as_deref(), Some("alice.dev"));
-    assert_eq!(target.department_name.as_deref(), Some("Engineering"));
+    assert_eq!(target.department.as_deref(), Some("Engineering"));
     assert_eq!(target.versions.len(), 2);
     let steps: Vec<_> = flow.entries.iter().map(|e| e.action).collect();
     assert_eq!(
