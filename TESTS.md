@@ -1100,6 +1100,21 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `npm --prefix tools/linked-client-sim test`
 - Evidence: Exit 0 — 15 passed across the simulator suite (2026-12-07)
 
+### TEST-SIM-006 — Dummy Data Is Generated per Menu, Shown, Then Sent As Shown
+
+- State: covered
+- Purpose: specialized protection
+- Source: `tools/linked-client-sim/README.md` (손으로 시험하기 6)
+- Representative input: For each menu (사용자 승인 pending and rejected, 스킬 승인, 사용자, 스킬, 공유 링크) generate then send on a temp server; generating skill or share-link data with no approved dummy user or skill; generating user data with a stub admin API that must not be called; a generated bundle
+- Observable expectation: Generation calls nothing that changes the server and returns the full preview (including file contents and the reject reason); sending creates exactly one item whose name, department, owner and script presence match the preview; skills and share links are refused with the menu to use first; the bundle carries the reserved ids and name with entries in order; the dummy password meets the password rules
+- Level: E2E, unit
+- Execution group: Linked-client simulator
+- Boundary: The shipped `adehone-admin` binary on a temp directory over real HTTP (scenario `T01`), and `POST /sim/dummy-generate` and `/sim/dummy-send` on a spare-port `up` for every menu. The browser tab itself was not clicked
+- Test file: `tools/linked-client-sim/src/scenarios.mjs`, `tools/linked-client-sim/test/dummy.test.mjs`
+- Test node: `T01`; all in `dummy.test.mjs`
+- Command: `node tools/linked-client-sim/bin/sim.mjs scenarios --only T01`; `npm --prefix tools/linked-client-sim test`
+- Evidence: Exit 0 — T01 passed; 20 passed across the simulator suite (2026-12-08)
+
 ### TEST-SKILL-006 — Skill Access Permission Gates Every Skill Route
 
 - State: covered

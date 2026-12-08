@@ -80,6 +80,8 @@ function render() {
   add("관리자 서버", current.target.origin);
   if (current.target.consoleUrl) add("콘솔", `${current.target.consoleUrl} (${current.target.adminLoginId})`, current.target.consoleUrl);
 
+  renderDummy();
+
   $("#change-form").hidden = c.phase !== "passwordChange";
   $("#login-form").hidden = c.phase === "passwordChange";
 
@@ -210,6 +212,62 @@ $("#resubmit-form").addEventListener("submit", async (e) => {
   const r = await run("POST signups/resubmit", "resubmit", body, e.submitter);
   if (r?.status === 202) e.target.hidden = true;
 });
+
+// ---- 더미 데이터 -------------------------------------------------------------
+// 메뉴마다 "생성"으로 내용을 만들어 보여 주고, "전송"을 눌러야 보낸다. 보낼 내용은 시뮬레이터 서버가 보관한다.
+let dummyMenu = "signup";
+const dummyAdded = [];
+
+function renderDummy() {
+  const dummy = current?.dummy;
+  $("#dummy-off").hidden = Boolean(dummy);
+  $("#dummy-on").hidden = !dummy;
+  if (!dummy) return;
+  const nav = $("#dummy-menus");
+  if (!nav.childElementCount) {
+    for (const m of dummy.menus) {
+      const b = text("button", m.label); b.type = "button"; b.dataset.menu = m.id;
+      b.addEventListener("click", () => { dummyMenu = m.id; renderDummy(); });
+      nav.append(b);
+    }
+  }
+  for (const b of $$("button", nav)) b.setAttribute("aria-pressed", String(b.dataset.menu === dummyMenu));
+  const menu = dummy.menus.find((m) => m.id === dummyMenu);
+  $("#dummy-desc").textContent = menu.description;
+  $("#dummy-outcome-wrap").hidden = dummyMenu !== "signup";
+  const generated = dummy.drafts[dummyMenu];
+  $("#dummy-send").disabled = !generated;
+  $("#dummy-empty").hidden = Boolean(generated);
+  const list = $("#dummy-draft"); list.replaceChildren();
+  for (const row of generated?.preview ?? []) {
+    if (row.label === "반려 사유" && $("#dummy-outcome").value !== "rejected") continue; // 반려로 보낼 때만 쓴다
+    list.append(text("dt", row.label), text("dd", row.value, row.mono ? "mono" : ""));
+  }
+  $("#dummy-account").textContent = `더미 사용자는 아이디가 ${dummy.prefix}으로 시작하고 비밀번호가 모두 ${dummy.userPassword}입니다.`;
+}
+
+async function dummyCall(name, label, button) {
+  for (const b of [$("#dummy-generate"), $("#dummy-send")]) b.disabled = true;
+  try {
+    const data = await api(name, { menu: dummyMenu, outcome: $("#dummy-outcome").value });
+    current = data.state;
+    showResult(label, data.result);
+    if (data.sent) {
+      dummyAdded.unshift(`${new Date().toLocaleTimeString("ko-KR", { hour12: false })}  [${data.sent.label}] ${data.sent.summary}`);
+      $("#dummy-list").replaceChildren(...dummyAdded.map((line) => text("li", line)));
+    }
+  } catch (err) {
+    showResult(label, { status: 0, code: "sim_error", body: err.message });
+  } finally {
+    $("#dummy-generate").disabled = false;
+    render();
+    button?.focus();
+  }
+}
+
+$("#dummy-generate").addEventListener("click", (e) => dummyCall("dummy-generate", "더미 데이터 생성", e.currentTarget));
+$("#dummy-send").addEventListener("click", (e) => dummyCall("dummy-send", "더미 데이터 전송", e.currentTarget));
+$("#dummy-outcome").addEventListener("change", renderDummy);
 
 // ---- 세션 ------------------------------------------------------------------
 const LABELS = { status: "POST session/status", me: "GET me", refresh: "POST auth/refresh", logout: "POST auth/logout", reset: "초기화" };

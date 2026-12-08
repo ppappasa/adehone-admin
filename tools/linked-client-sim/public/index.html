@@ -25,6 +25,7 @@
       <button role="tab" data-tab="session">세션</button>
       <button role="tab" data-tab="faults">장애·시계</button>
       <button role="tab" data-tab="raw">원시 요청</button>
+      <button role="tab" data-tab="dummy">더미 데이터</button>
     </nav>
 
     <div class="tabpane" data-pane="signup">
@@ -127,6 +128,27 @@
         <label class="check"><input type="checkbox" name="auth"> 현재 액세스 토큰을 붙임(갱신 절차 없이 그대로 보냄)</label>
         <div class="row"><button type="submit">보내기</button></div>
       </form>
+    </div>
+
+    <div class="tabpane" data-pane="dummy" hidden>
+      <p class="hint" id="dummy-off" hidden>이미 떠 있는 서버에 연결한 상태(sim)에서는 쓸 수 없습니다. up으로 띄운 시험용 관리자 서버에서만 넣습니다.</p>
+      <div id="dummy-on">
+        <nav class="subtabs" id="dummy-menus" aria-label="더미 데이터 메뉴"></nav>
+        <p class="hint" id="dummy-desc"></p>
+        <div class="row wrap">
+          <button type="button" id="dummy-generate">생성</button>
+          <label class="check" id="dummy-outcome-wrap">처리
+            <select id="dummy-outcome" class="inline-select"><option value="pending">승인 대기로 두기</option><option value="rejected">넣은 뒤 반려하기</option></select>
+          </label>
+          <button type="button" id="dummy-send" class="primary">전송</button>
+        </div>
+        <h3>보낼 내용</h3>
+        <p class="hint" id="dummy-empty">생성을 누르면 무작위 내용이 여기에 나옵니다. 전송하기 전에는 서버에 아무것도 보내지 않습니다.</p>
+        <dl class="facts draft" id="dummy-draft"></dl>
+        <p class="hint" id="dummy-account"></p>
+        <h3>이번에 넣은 것</h3>
+        <ol class="events" id="dummy-list"><li class="muted">아직 없음</li></ol>
+      </div>
     </div>
 
     <h3>마지막 결과</h3>
