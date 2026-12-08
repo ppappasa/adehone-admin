@@ -292,11 +292,13 @@ pub async fn v1_signups(
 
     let consent_id = generate_prefixed_id("cns");
     sqlx::query(
-        "INSERT INTO user_consents (id, user_id, terms_version, agreed_at) VALUES (?, ?, ?, ?)",
+        r#"INSERT INTO user_consents (id, user_id, terms_version, terms_text, agreed_at)
+           VALUES (?, ?, ?, ?, ?)"#,
     )
     .bind(&consent_id)
     .bind(&user_id)
     .bind(&req.terms_version)
+    .bind(&settings.terms_text)
     .bind(&now_iso)
     .execute(&mut *tx)
     .await
@@ -492,11 +494,13 @@ pub async fn v1_signups_resubmit(
 
     let consent_id = generate_prefixed_id("cns");
     sqlx::query(
-        "INSERT INTO user_consents (id, user_id, terms_version, agreed_at) VALUES (?, ?, ?, ?)",
+        r#"INSERT INTO user_consents (id, user_id, terms_version, terms_text, agreed_at)
+           VALUES (?, ?, ?, ?, ?)"#,
     )
     .bind(&consent_id)
     .bind(&user_id)
     .bind(&req.terms_version)
+    .bind(&settings.terms_text)
     .bind(&now_iso)
     .execute(&mut *tx)
     .await

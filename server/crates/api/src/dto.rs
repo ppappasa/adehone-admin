@@ -465,6 +465,17 @@ pub struct AdminUserDetailResponse {
     #[serde(default)]
     pub last_login_at: Option<String>,
     pub created_at: String,
+    /// Terms version the user agreed to with the latest signup or resubmission. Absent for an
+    /// account that never signed up, such as the bootstrap administrator.
+    #[serde(default)]
+    pub terms_version: Option<String>,
+    /// The terms text the user agreed to, as it read then. Absent when no copy was kept: agreements
+    /// recorded before copies were kept, under terms that have changed since.
+    #[serde(default)]
+    pub terms_text: Option<String>,
+    /// When the user agreed to `termsVersion`.
+    #[serde(default)]
+    pub terms_agreed_at: Option<String>,
     /// `false` while skill access is switched off.
     pub skill_access: bool,
     /// Why skill access was switched off. Administrators only; the user is not told.

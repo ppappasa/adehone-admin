@@ -5276,6 +5276,21 @@
               "$ref": "#/components/schemas/UserStatusHistoryItemDto"
             }
           },
+          "termsAgreedAt": {
+            "type": "string",
+            "description": "When the user agreed to `termsVersion`.",
+            "nullable": true
+          },
+          "termsText": {
+            "type": "string",
+            "description": "The terms text the user agreed to, as it read then. Absent when no copy was kept: agreements\nrecorded before copies were kept, under terms that have changed since.",
+            "nullable": true
+          },
+          "termsVersion": {
+            "type": "string",
+            "description": "Terms version the user agreed to with the latest signup or resubmission. Absent for an\naccount that never signed up, such as the bootstrap administrator.",
+            "nullable": true
+          },
           "version": {
             "type": "integer",
             "format": "int64"

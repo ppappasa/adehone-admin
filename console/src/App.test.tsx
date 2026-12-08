@@ -140,6 +140,71 @@ describe("Console security and Stage 1 UX invariants", () => {
     expect(screen.queryByText(/승인했습니다/)).toBeNull();
   });
 
+  it("shows the department in the pending list, and the department and agreed terms in its detail", async () => {
+    const item = {
+      id: "usr_p1",
+      loginId: "alice.kim",
+      name: "Alice",
+      department: "백엔드개발팀",
+      status: "PENDING",
+      version: 1,
+      locked: false,
+      skillAccess: true,
+      roles: [],
+      createdAt: "2026-12-01T00:00:00Z",
+    };
+    const detail = {
+      ...item,
+      purpose: "Internal tooling",
+      mustChangePassword: false,
+      failedCount: 0,
+      termsVersion: "2026-12-v1",
+      termsText: "사내 정책 준수",
+      termsAgreedAt: "2026-12-01T00:00:00Z",
+      statusHistory: [],
+      activeSessions: [],
+    };
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/admin/api/users/usr_p1")) return json(detail);
+      return json({ items: [item], total: 1 });
+    });
+    const client = new AdminApiClient({ fetchImpl: fetchMock });
+    client.setCsrfToken(mockAdmin.csrfToken);
+
+    render(<App client={client} initialAdmin={mockAdmin} />);
+
+    expect(await screen.findByRole("columnheader", { name: "부서" })).toBeTruthy();
+    fireEvent.click(await screen.findByText("백엔드개발팀"));
+
+    const version = await screen.findByTestId("terms-version");
+    expect(version.textContent).toBe("2026-12-v1");
+    expect(version.parentElement!.querySelector("time")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "약관 2026-12-v1 열람" }));
+    expect(screen.getByTestId("terms-text").textContent).toContain("사내 정책 준수");
+
+    // The purpose comes just before the terms row in the same list, beside a title set like the
+    // other labels, wrapping within the value column, without a box or a dividing line of its own.
+    const title = screen.getByText("사용 목적");
+    const purpose = screen.getByTestId("pending-purpose");
+    expect(purpose.textContent).toBe("Internal tooling");
+    expect(purpose.className).not.toMatch(/border|bg-|rounded|p-3|col-span/);
+    expect(title.className).not.toContain("col-span");
+    expect(purpose.className).toContain("whitespace-pre-wrap");
+    const list = version.closest("dl")!;
+    expect(title.closest("dl")).toBe(list);
+    expect(purpose.closest("dl")).toBe(list);
+    expect(purpose.compareDocumentPosition(version) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(purpose.nextElementSibling?.textContent).toBe("약관 동의");
+    expect(title.className).toContain(screen.getByText("약관 동의").className);
+    expect(title.className).not.toMatch(/font-semibold|text-\[11\.5px\]/);
+    expect(list.className).not.toMatch(/border-y|border-b/);
+    // The version uses the same font as the other values.
+    expect(version.className).not.toContain("font-mono");
+    expect(screen.getAllByText("백엔드개발팀")).toHaveLength(2);
+    expect(screen.queryByText("v1")).toBeNull();
+  });
+
   it("toggles desktop rail collapse and respects narrow desktop auto-collapse", async () => {
     const fetchMock = vi.fn<typeof fetch>(async () =>
       json({ items: [] })

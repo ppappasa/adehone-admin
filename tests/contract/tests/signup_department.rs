@@ -220,3 +220,91 @@ async fn test_auth_011_department_is_optional_free_text() {
     let resp = update(after.version, json!({ "department": "부".repeat(101) })).await;
     assert_eq!(resp.status, StatusCode::BAD_REQUEST);
 }
+
+/// TEST-AUTH-013: the user detail shows which terms version the applicant agreed to, when, and the
+/// text as it read then; a resubmission under newer terms replaces it, an applicant who did not
+/// resubmit keeps the old text, and an account that never signed up has none.
+#[tokio::test]
+async fn test_auth_013_user_detail_carries_latest_terms_agreement() {
+    let (server, admin) = installation().await;
+    let first_terms = terms_version(&server).await;
+
+    let resp = server
+        .client()
+        .post_json(
+            "/v1/adehone/signups",
+            &signup_body("terms.user", &first_terms, Value::Null),
+        )
+        .await;
+    assert_eq!(resp.status, StatusCode::ACCEPTED);
+    let user = detail(&admin, "terms.user").await;
+    assert_eq!(user.terms_version.as_deref(), Some(first_terms.as_str()));
+    let first_agreed_at = user.terms_agreed_at.clone().expect("agreement time");
+    assert!(!first_agreed_at.is_empty());
+    let first_text = server
+        .client()
+        .get("/v1/adehone/signup-settings")
+        .await
+        .json::<SignupSettingsResponse>()
+        .terms_text;
+    assert_eq!(user.terms_text.as_deref(), Some(first_text.as_str()));
+    // A second applicant who will not resubmit.
+    let resp = server
+        .client()
+        .post_json(
+            "/v1/adehone/signups",
+            &signup_body("terms.stays", &first_terms, Value::Null),
+        )
+        .await;
+    assert_eq!(resp.status, StatusCode::ACCEPTED);
+
+    // The bootstrap administrator never signed up, so there is no agreement to show.
+    let sysadmin = detail(&admin, "sysadmin").await;
+    assert_eq!(sysadmin.terms_version, None);
+    assert_eq!(sysadmin.terms_agreed_at, None);
+    assert_eq!(sysadmin.terms_text, None);
+
+    // New terms, then a rejection and a resubmission that agrees to them.
+    let current: AdminSettingsDto = admin.get("/admin/api/settings").await.json();
+    let mut body: Value = serde_json::to_value(&current).unwrap();
+    body["termsVersion"] = json!("2027-01-v2");
+    body["termsText"] = json!("New terms\nSecond line");
+    assert_eq!(
+        admin.put_json("/admin/api/settings", &body).await.status,
+        StatusCode::OK
+    );
+    let rejected = admin
+        .post_json(
+            &format!("/admin/api/users/{}/reject", user.id),
+            &AdminStateTransitionRequest {
+                version: user.version,
+                reason: Some("Agree to the new terms".into()),
+            },
+        )
+        .await;
+    assert_eq!(rejected.status, StatusCode::OK);
+    let resp = server
+        .client()
+        .post_json(
+            "/v1/adehone/signups/resubmit",
+            &json!({
+                "loginId": "terms.user",
+                "currentPassword": USER_PASSWORD,
+                "name": "Applicant",
+                "purpose": "Internal tooling development work",
+                "termsVersion": "2027-01-v2",
+            }),
+        )
+        .await;
+    assert_eq!(resp.status, StatusCode::ACCEPTED);
+
+    let user = detail(&admin, "terms.user").await;
+    assert_eq!(user.terms_version.as_deref(), Some("2027-01-v2"));
+    assert_eq!(user.terms_text.as_deref(), Some("New terms\nSecond line"));
+    let agreed_at = user.terms_agreed_at.expect("agreement time");
+    assert!(agreed_at >= first_agreed_at);
+
+    let stays = detail(&admin, "terms.stays").await;
+    assert_eq!(stays.terms_version.as_deref(), Some(first_terms.as_str()));
+    assert_eq!(stays.terms_text.as_deref(), Some(first_text.as_str()));
+}

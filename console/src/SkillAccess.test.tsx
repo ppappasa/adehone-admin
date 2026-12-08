@@ -67,10 +67,14 @@ function open(failWith?: Response) {
     if (user) {
       return json({
         ...listItem(user),
-        purpose: "",
+        purpose: "사내 도구 개발",
         activeSessions: [],
         skillAccessReason: user.skillAccessReason,
         skillAccessChangedAt: user.skillAccess ? null : "2026-12-07T01:00:00Z",
+        // Alice agreed with the text kept, Bob before copies were kept, Carol never signed up.
+        termsVersion: user.id === "usr_c" ? null : "2026-12-v1",
+        termsText: user.id === "usr_a" ? "<b>사내 정책</b> 준수\n두 번째 줄" : null,
+        termsAgreedAt: user.id === "usr_c" ? null : "2026-12-01T00:00:00Z",
       });
     }
     if (url.includes("/approvals/summary")) return json({ pendingUsers: 0 });
@@ -179,5 +183,67 @@ describe("Skill access permission on a user", () => {
     await choose("carol.park");
     expect(screen.queryByRole("button", { name: "스킬 사용 차단" })).toBeNull();
     expect(screen.queryByRole("button", { name: "스킬 사용 허용" })).toBeNull();
+  });
+});
+
+describe("Terms agreement on a user", () => {
+  it("shows the version with a view button that opens the agreed text below, as plain text", async () => {
+    const { choose } = open();
+    await choose("alice.kim");
+    expect(screen.getByTestId("terms-version").textContent).toBe("2026-12-v1");
+    // The purpose sits on the line under its title, without a box of its own.
+    expect(screen.getByText("사용 목적")).toBeTruthy();
+    const purpose = screen.getByTestId("user-purpose");
+    expect(purpose.textContent).toBe("사내 도구 개발");
+    expect(purpose.className).not.toMatch(/border|bg-|rounded|p-3/);
+    // It sits beside its title in the detail list, just before the terms row, like the approval
+    // screen; its title is set like the other labels, and the version like the other values.
+    const list = purpose.closest("dl")!;
+    expect(list).toBe(screen.getByTestId("terms-version").closest("dl"));
+    expect(purpose.previousElementSibling?.textContent).toBe("사용 목적");
+    expect(purpose.nextElementSibling?.textContent).toBe("약관 동의");
+    expect(purpose.className).not.toContain("col-span");
+    // One line between the list and the decision flow: the flow draws it, the list does not.
+    expect(list.className).not.toMatch(/border-y|border-b/);
+    expect(screen.getByRole("region", { name: "처리 흐름" }).className).toContain("border-t");
+    expect(screen.getByText("사용 목적").className).not.toMatch(/font-semibold|text-\[11\.5px\]/);
+    expect(screen.getByTestId("terms-version").className).not.toContain("font-mono");
+    // The agreement time is not shown next to the version.
+    expect(screen.getByTestId("terms-version").parentElement!.querySelector("time")).toBeNull();
+    expect(screen.queryByTestId("terms-text")).toBeNull();
+
+    const view = screen.getByRole("button", { name: "약관 2026-12-v1 열람" });
+    expect(view.textContent).toBe("열람");
+    expect(view.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(view);
+    const panel = screen.getByTestId("terms-text");
+    expect(view.getAttribute("aria-expanded")).toBe("true");
+    expect(panel.textContent).toContain("<b>사내 정책</b> 준수\n두 번째 줄");
+    expect(panel.querySelector("b")).toBeNull();
+    // Light sheet background, unlike the dark skill file viewer.
+    expect(panel.className).toContain("bg-[var(--surface-sheet)]");
+    expect(panel.className).not.toContain("monolith");
+
+    fireEvent.click(within(panel).getByRole("button", { name: "약관 닫기" }));
+    expect(screen.queryByTestId("terms-text")).toBeNull();
+    fireEvent.click(view);
+    fireEvent.click(view);
+    expect(screen.queryByTestId("terms-text")).toBeNull();
+
+    // Another user's detail starts closed.
+    fireEvent.click(view);
+    await choose("bob.lee");
+    expect(screen.queryByTestId("terms-text")).toBeNull();
+  });
+
+  it("says when the agreed text was not kept, and shows a dash without an agreement", async () => {
+    const { choose } = open();
+    await choose("bob.lee");
+    fireEvent.click(screen.getByRole("button", { name: "약관 2026-12-v1 열람" }));
+    expect(screen.getByTestId("terms-text").textContent).toContain("약관 본문을 보관하지 않아");
+
+    await choose("carol.park");
+    expect(screen.queryByTestId("terms-version")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^약관 .* 열람$/ })).toBeNull();
   });
 });

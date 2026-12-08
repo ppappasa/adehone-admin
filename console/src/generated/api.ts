@@ -1424,6 +1424,18 @@ export interface components {
             skillAccessReason?: string | null;
             status: components["schemas"]["ApiUserStatus"];
             statusHistory: components["schemas"]["UserStatusHistoryItemDto"][];
+            /** @description When the user agreed to `termsVersion`. */
+            termsAgreedAt?: string | null;
+            /**
+             * @description The terms text the user agreed to, as it read then. Absent when no copy was kept: agreements
+             *     recorded before copies were kept, under terms that have changed since.
+             */
+            termsText?: string | null;
+            /**
+             * @description Terms version the user agreed to with the latest signup or resubmission. Absent for an
+             *     account that never signed up, such as the bootstrap administrator.
+             */
+            termsVersion?: string | null;
             /** Format: int64 */
             version: number;
         };

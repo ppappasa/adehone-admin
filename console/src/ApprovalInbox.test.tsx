@@ -662,7 +662,7 @@ describe("Decision history screen", () => {
     // The flow sits right under the signup purpose, and the admin roles right under the flow.
     const follows = (a: Element, b: Element) =>
       Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-    const purpose = screen.getByText("가입 목적");
+    const purpose = screen.getByText("사용 목적");
     const roles = screen.getByText("관리자 역할");
     expect(follows(purpose, flow) && follows(flow, roles)).toBe(true);
     expect(follows(roles, screen.getByRole("button", { name: "삭제" }))).toBe(true);
