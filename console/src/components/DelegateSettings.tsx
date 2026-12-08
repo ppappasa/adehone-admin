@@ -147,9 +147,6 @@ export function DelegateSettings({
 
   return (
     <div>
-      <h2 className="mb-2 text-[12px] font-semibold text-[var(--text-muted)]">
-        {t.delegates.sectionTitle}
-      </h2>
       <p className="mb-2 text-[12px] text-[var(--text-muted)]">{t.delegates.help}</p>
       <div className="divide-y divide-[var(--border-soft)] rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)]">
         {KINDS.map((kind) => {

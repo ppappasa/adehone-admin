@@ -396,7 +396,6 @@ export interface ConsoleMessages {
     failed: string;
   };
   delegates: {
-    sectionTitle: string;
     help: string;
     userTitle: string;
     skillTitle: string;
@@ -423,7 +422,6 @@ export interface ConsoleMessages {
     loadFailed: string;
   };
   retention: {
-    sectionTitle: string;
     autoDeleteLabel: string;
     autoDeleteHelp: string;
     daysLabel: string;
@@ -688,8 +686,10 @@ export interface ConsoleMessages {
   };
   settings: {
     title: string;
-    subtitle: string;
-    languageSectionTitle: string;
+    backToConsole: string;
+    navAriaLabel: string;
+    /** Each settings menu item: its name in the rail and the title and description of its page. */
+    sections: Record<"display" | "policy" | "retention" | "delegates", { title: string; subtitle: string }>;
     languageLabel: string;
     languageHelp: string;
     languageAria: string;
@@ -702,7 +702,6 @@ export interface ConsoleMessages {
     themeAria: string;
     themeLight: string;
     themeDark: string;
-    policySectionTitle: string;
     signupEnabledLabel: string;
     signupEnabledHelp: string;
     termsVersionLabel: string;
@@ -921,7 +920,6 @@ const KO_MESSAGES: ConsoleMessages = {
     failed: "사용자를 검색하지 못했습니다. 다시 입력해 주세요.",
   },
   delegates: {
-    sectionTitle: "대리 승인",
     help: "자리를 비울 때 대신할 사용자를 지정합니다. 대리자는 대기 중인 요청의 승인과 반려만 할 수 있습니다.",
     userTitle: "사용자 승인 대리자",
     skillTitle: "스킬 승인 대리자",
@@ -952,7 +950,6 @@ const KO_MESSAGES: ConsoleMessages = {
     loadFailed: "대리자 목록을 불러오지 못했습니다.",
   },
   retention: {
-    sectionTitle: "데이터 보존",
     autoDeleteLabel: "자동 삭제",
     autoDeleteHelp:
       "반려되었거나 처리되지 않은 가입 신청과 반려되었거나 취소된 스킬 요청을 보존 기간이 지난 뒤 삭제합니다. 대기 중인 스킬 요청, 승인된 사용자와 스킬 버전, 감사 로그는 삭제하지 않습니다.",
@@ -1232,8 +1229,26 @@ const KO_MESSAGES: ConsoleMessages = {
   },
   settings: {
     title: "설정",
-    subtitle: "콘솔 표시 언어·화면 모드, 신규 가입 접수 여부, 약관 문구, 데이터 보존을 관리합니다.",
-    languageSectionTitle: "콘솔 표시",
+    backToConsole: "콘솔로 돌아가기",
+    navAriaLabel: "설정 메뉴",
+    sections: {
+      display: {
+        title: "콘솔 표시",
+        subtitle: "관리 콘솔의 표시 언어와 화면 모드를 고릅니다. 이 브라우저에만 적용됩니다.",
+      },
+      policy: {
+        title: "접근 정책",
+        subtitle: "신규 가입 접수 여부와 가입할 때 동의받는 약관을 관리합니다.",
+      },
+      retention: {
+        title: "데이터 보존",
+        subtitle: "처리가 끝난 신청과 요청의 기록을 자동으로 삭제할지와 보존 기간을 정합니다.",
+      },
+      delegates: {
+        title: "대리 승인",
+        subtitle: "관리자가 자리를 비울 때 대기 중인 요청을 대신 처리할 사람을 지정합니다.",
+      },
+    },
     languageLabel: "언어 설정",
     languageHelp: "관리 콘솔 화면과 오류 메시지 표시 언어를 선택합니다. (기본값: 한국어)",
     languageAria: "언어 설정",
@@ -1246,7 +1261,6 @@ const KO_MESSAGES: ConsoleMessages = {
     themeAria: "모드 설정",
     themeLight: "라이트 모드",
     themeDark: "다크 모드",
-    policySectionTitle: "접근 정책",
     signupEnabledLabel: "신규 가입 접수",
     signupEnabledHelp: "비활성화하면 신규 가입이 차단됩니다.",
     termsVersionLabel: "약관 버전",
@@ -1466,7 +1480,6 @@ const EN_MESSAGES: ConsoleMessages = {
     failed: "Could not search users. Type again.",
   },
   delegates: {
-    sectionTitle: "Deputy Approval",
     help: "Appoint users to stand in while you are away. A deputy can only approve or reject pending requests.",
     userTitle: "User Approval Deputies",
     skillTitle: "Skill Approval Deputies",
@@ -1497,7 +1510,6 @@ const EN_MESSAGES: ConsoleMessages = {
     loadFailed: "Failed to load deputies.",
   },
   retention: {
-    sectionTitle: "Data Retention",
     autoDeleteLabel: "Automatic Deletion",
     autoDeleteHelp:
       "Deletes rejected and unprocessed signups, and rejected or withdrawn skill requests, once the retention period passes. Pending skill requests, approved users and skill versions, and audit logs are never deleted.",
@@ -1777,8 +1789,26 @@ const EN_MESSAGES: ConsoleMessages = {
   },
   settings: {
     title: "Settings",
-    subtitle: "Configure console language, appearance mode, signup availability, terms, and data retention.",
-    languageSectionTitle: "Console Display",
+    backToConsole: "Back to console",
+    navAriaLabel: "Settings menu",
+    sections: {
+      display: {
+        title: "Console Display",
+        subtitle: "Choose the console language and appearance mode. They apply to this browser only.",
+      },
+      policy: {
+        title: "Access Policy",
+        subtitle: "Manage whether new signups are accepted and the terms applicants agree to.",
+      },
+      retention: {
+        title: "Data Retention",
+        subtitle: "Decide whether records of finished requests are deleted automatically, and after how long.",
+      },
+      delegates: {
+        title: "Deputy Approval",
+        subtitle: "Appoint people who decide pending requests while administrators are away.",
+      },
+    },
     languageLabel: "Language",
     languageHelp: "Select the display language for console UI and error messages. (Default: Korean)",
     languageAria: "Language",
@@ -1791,7 +1821,6 @@ const EN_MESSAGES: ConsoleMessages = {
     themeAria: "Appearance Mode",
     themeLight: "Light mode",
     themeDark: "Dark mode",
-    policySectionTitle: "Access Policy",
     signupEnabledLabel: "Allow New Signups",
     signupEnabledHelp: "When disabled, new signup requests are blocked.",
     termsVersionLabel: "Terms Version",

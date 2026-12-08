@@ -26,7 +26,6 @@ export function RetentionSettings({
   const invalid = !isValidRetentionDays(days);
   return (
     <div>
-      <h2 className="mb-2 text-[12px] font-semibold text-[var(--text-muted)]">{t.sectionTitle}</h2>
       <div className="divide-y divide-[var(--border-soft)] rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)]">
         <div className="flex items-center justify-between gap-4 px-4 py-3.5 text-[13px]">
           <div>

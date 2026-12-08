@@ -53,6 +53,7 @@ import { DecisionFlow } from "./components/DecisionFlow";
 import { FilterMenu } from "./components/FilterMenu";
 import { Pager, useCursorPager } from "./components/Pager";
 import { TermsAgreement } from "./components/TermsAgreement";
+import { SettingsNav, type SettingsSection } from "./components/SettingsNav";
 import { PeriodFilter } from "./components/PeriodFilter";
 import { ListToolbar, ToolbarSearch } from "./components/ToolbarSearch";
 import { DelegateSettings } from "./components/DelegateSettings";
@@ -191,6 +192,9 @@ function Console({
   const [loggingIn, setLoggingIn] = useState(false);
 
   const [selectedTab, setTab] = useState<NavTab>("pending");
+  // The settings replace the rail's menu; the way back returns to the screen they were opened from.
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>("display");
+  const [returnTab, setReturnTab] = useState<NavTab>("pending");
   // Only failures are announced; the newest one replaces the last and stays until closed.
   const [failure, setFailure] = useState<Failure | null>(null);
 
@@ -240,6 +244,11 @@ function Console({
   const [submitting, setSubmitting] = useState(false);
 
   const isSystemAdmin = admin?.roles.includes("SYSTEM_ADMIN") ?? false;
+  // Display settings are everyone's; the server settings and deputies are the system administrator's.
+  const settingsSections: readonly SettingsSection[] = isSystemAdmin
+    ? ["display", "policy", "retention", "delegates"]
+    : ["display"];
+  const activeSettings = settingsSections.includes(settingsSection) ? settingsSection : "display";
   const holds = (roles: readonly ApiAdminRole[]) =>
     admin?.roles.some((r) => roles.includes(r)) ?? false;
   const delegations = admin?.delegations ?? [];
@@ -805,6 +814,11 @@ function Console({
   }
 
 
+  function openSettings() {
+    if (tab !== "settings") setReturnTab(tab);
+    setTab("settings");
+  }
+
   const shellStyle = {
     "--active-rail-width": railCollapsed ? "var(--rail-collapsed-width)" : `${rail.width}px`,
   } as CSSProperties;
@@ -825,6 +839,17 @@ function Console({
             lineAt="end"
           />
         )}
+        {tab === "settings" ? (
+          <SettingsNav
+            sections={settingsSections}
+            active={activeSettings}
+            collapsed={railCollapsed}
+            lang={language}
+            onSelect={setSettingsSection}
+            onBack={() => setTab(returnTab)}
+          />
+        ) : (
+        <>
         <div
           className={`flex shrink-0 items-center border-b border-[var(--border-default)] px-3 py-3 ${
             railCollapsed ? "flex-col gap-2" : "justify-between"
@@ -1002,14 +1027,10 @@ function Console({
               </div>
               <button
                 type="button"
-                onClick={() => setTab("settings")}
+                onClick={openSettings}
                 aria-label={t.rail.tabs.settings}
                 title={t.rail.tabs.settings}
-                className={`shrink-0 rounded-[var(--radius-sm)] p-1.5 transition-colors ${
-                  tab === "settings"
-                    ? "border border-[var(--border-default)] bg-[var(--surface-sheet)] text-[var(--accent-primary)]"
-                    : "text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
-                }`}
+                className="shrink-0 rounded-[var(--radius-sm)] p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
               >
                 <Settings className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
               </button>
@@ -1019,14 +1040,10 @@ function Console({
             {railCollapsed && (
               <button
                 type="button"
-                onClick={() => setTab("settings")}
+                onClick={openSettings}
                 aria-label={t.rail.tabs.settings}
                 title={t.rail.tabs.settings}
-                className={`inline-flex w-full items-center justify-center rounded-[var(--radius-md)] border p-1.5 ${
-                  tab === "settings"
-                    ? "border-[var(--border-default)] bg-[var(--surface-sheet)] text-[var(--accent-primary)]"
-                    : "border-[var(--border-default)] bg-[var(--surface-sheet)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
-                }`}
+                className="inline-flex w-full items-center justify-center rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] p-1.5 text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
               >
                 <Settings className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
               </button>
@@ -1044,6 +1061,8 @@ function Console({
             </button>
           </div>
         </div>
+        </>
+        )}
       </aside>
 
       <div className="flex h-full min-h-0 min-w-0 flex-col p-3">
@@ -1749,84 +1768,83 @@ function Console({
             <section className="flex min-h-0 flex-1 flex-col">
               <div className="shrink-0 border-b border-[var(--border-default)] px-6 py-4">
                 <h1 className="text-[19px] font-bold leading-tight tracking-[-0.025em] text-[var(--text-primary)]">
-                  {t.settings.title}
+                  {t.settings.sections[activeSettings].title}
                 </h1>
                 <p className="mt-1 max-w-[68ch] text-[12.5px] text-[var(--text-secondary)]">
-                  {t.settings.subtitle}
+                  {t.settings.sections[activeSettings].subtitle}
                 </p>
               </div>
 
               <div className="min-h-0 flex-1 overflow-auto">
-                <div className="w-full max-w-[720px] space-y-6 p-6">
-                <div>
-                  <h2 className="mb-2 text-[12px] font-semibold text-[var(--text-muted)]">
-                    {t.settings.languageSectionTitle}
-                  </h2>
-                  <div className="divide-y divide-[var(--border-soft)] rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)]">
-                    <div className="flex items-center justify-between gap-4 px-4 py-3.5 text-[13px]">
-                      <div>
-                        <div className="font-semibold text-[var(--text-primary)]">
-                          {t.settings.languageLabel}
+                <div className="w-full max-w-[720px] p-6">
+                  {activeSettings === "display" && (
+                    <div className="divide-y divide-[var(--border-soft)] rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)]">
+                      <div className="flex items-center justify-between gap-4 px-4 py-3.5 text-[13px]">
+                        <div>
+                          <div className="font-semibold text-[var(--text-primary)]">
+                            {t.settings.languageLabel}
+                          </div>
+                          <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
+                            {t.settings.languageHelp}
+                          </p>
                         </div>
-                        <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
-                          {t.settings.languageHelp}
-                        </p>
+                        <FilterMenu
+                          label={t.settings.languageButtonLabel}
+                          menuLabel={t.settings.languageAria}
+                          value={language}
+                          options={[
+                            { value: "ko", label: t.settings.languageKo },
+                            { value: "en", label: t.settings.languageEn },
+                          ]}
+                          onChange={setLanguage}
+                          emphasizeChange={false}
+                          align="right"
+                        />
                       </div>
-                      <FilterMenu
-                        label={t.settings.languageButtonLabel}
-                        menuLabel={t.settings.languageAria}
-                        value={language}
-                        options={[
-                          { value: "ko", label: t.settings.languageKo },
-                          { value: "en", label: t.settings.languageEn },
-                        ]}
-                        onChange={setLanguage}
-                        emphasizeChange={false}
-                        align="right"
-                      />
-                    </div>
-                    <div className="flex items-center justify-between gap-4 px-4 py-3.5 text-[13px]">
-                      <div>
-                        <div className="font-semibold text-[var(--text-primary)]">
-                          {t.settings.themeLabel}
+                      <div className="flex items-center justify-between gap-4 px-4 py-3.5 text-[13px]">
+                        <div>
+                          <div className="font-semibold text-[var(--text-primary)]">
+                            {t.settings.themeLabel}
+                          </div>
+                          <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
+                            {t.settings.themeHelp}
+                          </p>
                         </div>
-                        <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
-                          {t.settings.themeHelp}
-                        </p>
+                        <FilterMenu
+                          label={t.settings.themeButtonLabel}
+                          menuLabel={t.settings.themeAria}
+                          value={theme}
+                          options={[
+                            { value: "light", label: t.settings.themeLight },
+                            { value: "dark", label: t.settings.themeDark },
+                          ]}
+                          onChange={setTheme}
+                          emphasizeChange={false}
+                          align="right"
+                        />
                       </div>
-                      <FilterMenu
-                        label={t.settings.themeButtonLabel}
-                        menuLabel={t.settings.themeAria}
-                        value={theme}
-                        options={[
-                          { value: "light", label: t.settings.themeLight },
-                          { value: "dark", label: t.settings.themeDark },
-                        ]}
-                        onChange={setTheme}
-                        emphasizeChange={false}
-                        align="right"
-                      />
                     </div>
-                  </div>
+                  )}
+
+                  {(activeSettings === "policy" || activeSettings === "retention") && (
+                    <PolicySettings
+                      key={activeSettings}
+                      api={api}
+                      section={activeSettings}
+                      lang={language}
+                      onError={setFailure}
+                    />
+                  )}
+
+                  {activeSettings === "delegates" && (
+                    <DelegateSettings
+                      api={api}
+                      adminId={admin.id}
+                      lang={language}
+                      onError={setFailure}
+                    />
+                  )}
                 </div>
-
-                {isSystemAdmin && (
-                  <PolicySettings
-                    api={api}
-                    lang={language}
-                    onError={setFailure}
-                  />
-                )}
-
-                {isSystemAdmin && (
-                  <DelegateSettings
-                    api={api}
-                    adminId={admin.id}
-                    lang={language}
-                    onError={setFailure}
-                  />
-                )}
-              </div>
               </div>
             </section>
           )}

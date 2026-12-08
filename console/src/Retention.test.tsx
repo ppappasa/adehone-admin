@@ -95,14 +95,39 @@ function fakeApi(
   return { calls, saves, client: new AdminApiClient({ fetchImpl }) };
 }
 
+/** Changes the terms version and leaves the terms row for `away`, which applies it. */
+function changeTerms(focus: (field: HTMLElement) => void, away: HTMLElement) {
+  const version = screen.getByLabelText("약관 버전") as HTMLInputElement;
+  focus(version);
+  fireEvent.change(version, { target: { value: "v2" } });
+  focus(away);
+}
+
 describe("Server policy settings apply without a save button", () => {
-  async function openSettings(options: Parameters<typeof fakeApi>[0] = {}) {
+  /** Opens one settings page from the settings menu; each page shows only its own fields. */
+  async function openSettings(
+    options: Parameters<typeof fakeApi>[0] = {},
+    page: "접근 정책" | "데이터 보존" = "데이터 보존"
+  ) {
     const api = fakeApi(options);
     render(<App client={api.client} initialAdmin={adminWith("SYSTEM_ADMIN")} />);
     fireEvent.click(screen.getByRole("button", { name: "설정" }));
-    const days = (await screen.findByLabelText("보존 기간 (일)")) as HTMLInputElement;
-    const toggle = screen.getByRole("switch", { name: "자동 삭제" });
-    const signup = screen.getByRole("switch", { name: "신규 가입 접수" });
+    const menu = screen.getByRole("navigation", { name: "설정 메뉴" });
+    fireEvent.click(within(menu).getByRole("button", { name: page }));
+    await screen.findByText("변경하면 바로 적용됩니다.");
+    // Fields of the other page are not on the screen.
+    const days = screen.queryByLabelText("보존 기간 (일)") as HTMLInputElement;
+    const toggle = screen.queryByRole("switch", { name: "자동 삭제" }) as HTMLElement;
+    const signup = screen.queryByRole("switch", { name: "신규 가입 접수" }) as HTMLElement;
+    if (page === "데이터 보존") {
+      expect(days).not.toBeNull();
+      expect(toggle).not.toBeNull();
+      expect(signup).toBeNull();
+    } else {
+      expect(signup).not.toBeNull();
+      expect(days).toBeNull();
+      expect(toggle).toBeNull();
+    }
     /** Real focus moves, flushed like any other user action. */
     const focus = (field: HTMLElement) => act(() => field.focus());
     const leave = (field: HTMLElement) => act(() => field.blur());
@@ -191,7 +216,7 @@ describe("Server policy settings apply without a save button", () => {
   });
 
   it("applies the terms version and text together, after both are left", async () => {
-    const { days, focus, saves } = await openSettings();
+    const { signup, focus, saves } = await openSettings({}, "접근 정책");
     const version = screen.getByLabelText("약관 버전") as HTMLInputElement;
     const text = screen.getByLabelText("약관 문구") as HTMLTextAreaElement;
     focus(version);
@@ -199,39 +224,43 @@ describe("Server policy settings apply without a save button", () => {
     focus(text);
     fireEvent.change(text, { target: { value: "새 약관" } });
     expect(saves()).toHaveLength(0);
-    focus(days);
+    focus(signup);
     await waitFor(() => expect(saves()).toHaveLength(1));
     expect(saves()[0]?.body).toMatchObject({ termsVersion: "v2", termsText: "새 약관" });
   });
 
   it("sends quick changes one after another, each on the version just returned", async () => {
     const waiting: (() => void)[] = [];
-    const { signup, toggle, saves } = await openSettings({
-      saveResponse: (body) =>
-        new Promise<Response>((r) =>
-          waiting.push(() => r(json({ ...body, version: body.version + 1 })))
-        ),
-    });
+    const { signup, focus, saves } = await openSettings(
+      {
+        saveResponse: (body) =>
+          new Promise<Response>((r) =>
+            waiting.push(() => r(json({ ...body, version: body.version + 1 })))
+          ),
+      },
+      "접근 정책"
+    );
     fireEvent.click(signup);
-    fireEvent.click(toggle);
+    changeTerms(focus, signup);
     await waitFor(() => expect(saves()).toHaveLength(1));
     waiting[0]!();
     await waitFor(() => expect(saves()).toHaveLength(2));
     expect(saves()[1]?.body).toMatchObject({
       version: 4,
       signupEnabled: false,
-      autoDeleteEnabled: false,
+      termsVersion: "v2",
     });
     waiting[1]!();
     await screen.findByText("변경하면 바로 적용됩니다.");
   });
 
   it("shows the server values again when a change is refused, and drops the queued ones", async () => {
-    const { signup, toggle, saves } = await openSettings({
-      saveResponse: async () => json({ code: "version_conflict", message: "x" }, 409),
-    });
+    const { signup, focus, saves } = await openSettings(
+      { saveResponse: async () => json({ code: "version_conflict", message: "x" }, 409) },
+      "접근 정책"
+    );
     fireEvent.click(signup);
-    fireEvent.click(toggle);
+    changeTerms(focus, signup);
     const alert = await screen.findByRole("alert");
     expect([...alert.querySelectorAll("p")].map((p) => p.textContent)).toEqual([
       "신규 가입 접수 설정을 바꾸지 못했습니다.",
@@ -240,7 +269,7 @@ describe("Server policy settings apply without a save button", () => {
       "이어서 바꾼 설정 1건도 보내지 않았습니다.",
     ]);
     await waitFor(() => expect(signup.getAttribute("aria-checked")).toBe("true"));
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect((screen.getByLabelText("약관 버전") as HTMLInputElement).value).toBe("v1");
     expect(saves()).toHaveLength(1);
   });
 

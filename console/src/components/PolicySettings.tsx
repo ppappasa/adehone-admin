@@ -9,6 +9,11 @@ import { ToggleSwitch } from "./ToggleSwitch";
 
 export interface PolicySettingsProps {
   api: AdminApiClient;
+  /**
+   * The settings page this is shown on. Both are saved together as one server setting, so they
+   * share the loading and saving here.
+   */
+  section: "policy" | "retention";
   lang?: ConsoleLanguage;
   onError: (failure: Failure) => void;
 }
@@ -34,7 +39,7 @@ const keysOf = (patch: Patch) => Object.keys(patch) as (keyof Patch)[];
  * Server policy and retention settings. There is no save button: each change is applied once it is
  * finished, the screen shows what the server confirmed, and only failures are announced.
  */
-export function PolicySettings({ api, lang = "ko", onError }: PolicySettingsProps) {
+export function PolicySettings({ api, section, lang = "ko", onError }: PolicySettingsProps) {
   const [draft, setDraft] = useState<AdminSettingsDto | null>(null);
   const [saving, setSaving] = useState(0);
   // A change that widens automatic deletion, waiting to be confirmed.
@@ -145,14 +150,12 @@ export function PolicySettings({ api, lang = "ko", onError }: PolicySettingsProp
 
   return (
     <div>
-      <div className="mb-2 flex items-baseline justify-between gap-3">
-        <h2 className="text-[12px] font-semibold text-[var(--text-muted)]">
-          {t.settings.policySectionTitle}
-        </h2>
+      <div className="mb-2 flex justify-end">
         <span aria-live="polite" className="text-[11.5px] text-[var(--text-muted)]">
           {saving > 0 ? t.settings.saving : t.settings.autoApplyHint}
         </span>
       </div>
+      {section === "policy" && (
       <div className="divide-y divide-[var(--border-soft)] rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)]">
         <div className="flex items-center justify-between gap-4 px-4 py-3.5 text-[13px]">
           <div>
@@ -211,7 +214,8 @@ export function PolicySettings({ api, lang = "ko", onError }: PolicySettingsProp
           <p className="mt-1 text-[11.5px] text-[var(--text-muted)]">{t.settings.termsApplyHint}</p>
         </div>
       </div>
-      <div className="mt-6">
+      )}
+      {section === "retention" && (
         <RetentionSettings
           enabled={draft.autoDeleteEnabled}
           days={draft.retentionDays}
@@ -223,7 +227,7 @@ export function PolicySettings({ api, lang = "ko", onError }: PolicySettingsProp
           onDaysChange={(days) => edit({ retentionDays: days })}
           onDaysCommit={() => commit({ retentionDays: draft.retentionDays })}
         />
-      </div>
+      )}
 
       {confirming && (
         <ActionConfirmModal
