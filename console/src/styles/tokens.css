@@ -306,6 +306,9 @@ button[aria-busy="true"]:disabled {
  * The detail of a chosen row slides in briefly from the right: a short move and fade, just enough
  * to read as arriving. Choosing another row while it is open does not replay it; closing removes
  * it at once.
+ *
+ * No fill mode: an animation that holds its end state keeps the detail a stacking context, which
+ * traps its resize handle under the list's sticky header where the two meet.
  */
 @keyframes inspector-slide {
   from {
@@ -318,7 +321,7 @@ button[aria-busy="true"]:disabled {
 }
 
 .inspector-enter {
-  animation: inspector-slide 100ms cubic-bezier(0.2, 0, 0, 1) both;
+  animation: inspector-slide 100ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 @media (prefers-reduced-motion: reduce) {
