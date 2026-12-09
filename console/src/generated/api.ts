@@ -1020,6 +1020,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/adehone/skills/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Asks the current state of installed skill versions in one call. Read only. Answers `NOT_FOUND`
+         * @description for anything the caller could not see, so unapproved skills are not revealed.
+         */
+        post: operations["v1_skills_status"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/adehone/skills/uploads": {
         parameters: {
             query?: never;
@@ -1125,6 +1145,47 @@ export interface paths {
          * @description in memory and records the download in `audit_logs` before any byte is returned (ADR-0011).
          */
         get: operations["v1_skill_version_content"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/adehone/skills/{id}/versions/{version_id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lists the files of a version's bundle without downloading the archive.
+         * @description Same visibility as downloading: `ACTIVE` for every approved user, `BLOCKED` is refused, an
+         *     unapproved version is visible only to its publisher. Not counted as a download.
+         */
+        get: operations["v1_skill_version_files"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/adehone/skills/{id}/versions/{version_id}/files/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Returns one text file of a version as plain text. The plaintext is decrypted in memory only and
+         * @description every successful read is audit logged as `skill.file_view`; it is not a download.
+         */
+        get: operations["v1_skill_version_file_content"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1547,6 +1608,11 @@ export interface components {
         ApiApprovalAction: "REQUESTED" | "RESUBMITTED" | "APPROVED" | "REJECTED" | "REVOKED" | "REINSTATED" | "DELETED" | "BLOCKED" | "UNBLOCKED" | "WITHDRAWN" | "OWNER_DELETED" | "SKILL_ACCESS_REVOKED" | "SKILL_ACCESS_GRANTED";
         /** @enum {string} */
         ApiApprovalTargetType: "user" | "skill";
+        /**
+         * @description Who may publish new versions of a skill besides its owner.
+         * @enum {string}
+         */
+        ApiContributionPolicy: "owner_only" | "open";
         /** @enum {string} */
         ApiSkillRequestKind: "NEW_SKILL" | "NEW_VERSION";
         /**
@@ -1560,7 +1626,11 @@ export interface components {
          */
         ApiSkillShareState: "ACTIVE" | "EXPIRED" | "REVOKED" | "SKILL_DELETED";
         /** @enum {string} */
+        ApiSkillState: "ACTIVE" | "DELETED" | "NOT_FOUND";
+        /** @enum {string} */
         ApiSkillStatus: "ACTIVE" | "DELETED";
+        /** @enum {string} */
+        ApiSkillVersionState: "ACTIVE" | "BLOCKED" | "NOT_FOUND";
         /** @enum {string} */
         ApiSkillVersionStatus: "PENDING" | "ACTIVE" | "REJECTED" | "WITHDRAWN" | "BLOCKED";
         /** @enum {string} */
@@ -1881,19 +1951,49 @@ export interface components {
             /** @description Version of the privacy terms to show. Send it back unchanged with the signup. */
             termsVersion: string;
         };
+        SkillBundledSkillFilesDto: {
+            files: components["schemas"]["SkillFileDto"][];
+            name: string;
+        };
         SkillDetailResponse: {
             canManage: boolean;
+            contributionPolicy: components["schemas"]["ApiContributionPolicy"];
             createdAt: string;
             id: string;
             name: string;
+            owner: components["schemas"]["SkillPersonDto"];
             ownerId: string;
             shares: components["schemas"]["SkillShareSummaryDto"][];
+            stats: components["schemas"]["SkillStatsDto"];
             versions: components["schemas"]["SkillVersionDto"][];
             visibility: string;
+        };
+        /** @description One file of a version's bundle, listed before installing. */
+        SkillFileDto: {
+            /** @description `text` or `binary`. Only text files can be read. */
+            classification: string;
+            executable: boolean;
+            /**
+             * @description Full path inside the bundle, `skills/<skill name>/<path>`. Pass it as `path` to read the
+             *     file.
+             */
+            path: string;
+            /** Format: int64 */
+            size: number;
+        };
+        SkillFilesResponse: {
+            skills: components["schemas"]["SkillBundledSkillFilesDto"][];
+            versionId: string;
         };
         SkillListResponse: {
             items: components["schemas"]["SkillSummaryDto"][];
             nextCursor?: string | null;
+        };
+        /** @description A user as other users see them: login ID and name only. */
+        SkillPersonDto: {
+            id: string;
+            loginId: string;
+            name: string;
         };
         /** @description Where the owner's newest share request stands. */
         SkillRequestDto: {
@@ -1922,15 +2022,75 @@ export interface components {
             revokedAt?: string | null;
             skillId: string;
         };
+        /**
+         * @description Download statistics (`docs/skill-registry-design.md` 6). The owner's own downloads are not
+         *     counted.
+         */
+        SkillStatsDto: {
+            /**
+             * Format: int64
+             * @description Archive deliveries so far, repeated downloads by one user included.
+             */
+            downloadCount: number;
+            /**
+             * Format: int64
+             * @description Distinct users who downloaded so far.
+             */
+            installerCount: number;
+            /**
+             * Format: int32
+             * @description Rank among skills with an approved version, 1 = most popular. Absent without one.
+             */
+            popularityRank?: number | null;
+            /**
+             * Format: int64
+             * @description Distinct users who downloaded in the last 30 days (UTC dates).
+             */
+            recentInstallerCount: number;
+        };
+        SkillStatusItem: {
+            /** @description Newest approved version of the skill, when it is still shared. */
+            latestVersionId?: string | null;
+            /** Format: int32 */
+            latestVersionNumber?: number | null;
+            skillId: string;
+            skillState: components["schemas"]["ApiSkillState"];
+            /** @description A newer `ACTIVE` version exists. */
+            updateAvailable: boolean;
+            versionId: string;
+            versionStatus: components["schemas"]["ApiSkillVersionState"];
+        };
+        /** @description One installed skill version the client asks about. */
+        SkillStatusQueryItem: {
+            skillId: string;
+            versionId: string;
+        };
+        /** @description Up to 200 items. */
+        SkillStatusRequest: {
+            items: components["schemas"]["SkillStatusQueryItem"][];
+        };
+        SkillStatusResponse: {
+            items: components["schemas"]["SkillStatusItem"][];
+        };
         SkillSummaryDto: {
+            contributionPolicy: components["schemas"]["ApiContributionPolicy"];
             createdAt: string;
             description?: string | null;
             id: string;
             latestRequest?: components["schemas"]["SkillRequestDto"] | null;
             /** @description Newest `ACTIVE` version, if any. */
             latestVersionId?: string | null;
+            /**
+             * Format: int32
+             * @description Sequence number of the newest `ACTIVE` version (1, 2, 3, ...).
+             */
+            latestVersionNumber?: number | null;
             name: string;
+            owner: components["schemas"]["SkillPersonDto"];
             ownerId: string;
+            stats: components["schemas"]["SkillStatsDto"];
+            /** @description When the newest `ACTIVE` version was approved; `createdAt` if there is none. */
+            updatedAt: string;
             visibility: string;
         };
         SkillUploadFinalizeRequest: {
@@ -1957,11 +2117,17 @@ export interface components {
             createdAt: string;
             id: string;
             manifest: unknown;
+            publisher?: components["schemas"]["SkillPersonDto"] | null;
             /** @description Why the share request was rejected. Shown to the skill owner only. */
             rejectionReason?: string | null;
             releaseNotes?: string | null;
             skillId: string;
             status: components["schemas"]["ApiSkillVersionStatus"];
+            /**
+             * Format: int32
+             * @description Sequence number among the skill's approved versions. Absent until approved.
+             */
+            versionNumber?: number | null;
         };
         UserMeResponse: {
             approvedAt?: string | null;
@@ -4888,6 +5054,8 @@ export interface operations {
                 q?: string | null;
                 /** @description Only the caller's skills, including unapproved ones */
                 mine?: boolean | null;
+                /** @description `recent` (default, newest first), `popular` (by `popularityRank`) or `name`. A `cursor` only works with the `sort` it came from */
+                sort?: string | null;
                 /** @description Opaque cursor from `nextCursor` */
                 cursor?: string | null;
             };
@@ -4917,6 +5085,66 @@ export interface operations {
             };
             /** @description Skill access is switched off (`skill_access_denied`) */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unknown `sort`, or a `cursor` from another `sort` (`validation_error`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    v1_skills_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkillStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description One entry per requested item, in request order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillStatusResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Skill access is switched off (`skill_access_denied`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description More than 200 items (`validation_error`) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5316,6 +5544,131 @@ export interface operations {
             };
             /** @description Skill or version not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    v1_skill_version_files: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Skill package ID */
+                id: string;
+                /** @description Skill version ID */
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Files grouped by bundled skill */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillFilesResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Skill access is switched off (`skill_access_denied`), the version is blocked (`version_blocked`), or the publisher asked for a version not yet approved (`version_not_approved`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Skill or version not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    v1_skill_version_file_content: {
+        parameters: {
+            query: {
+                /** @description File path inside the bundle, as listed by `files` */
+                path: string;
+            };
+            header?: never;
+            path: {
+                /** @description Skill package ID */
+                id: string;
+                /** @description Skill version ID */
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description File text */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain; charset=utf-8": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Skill access is switched off, the version is blocked, or not yet approved (as for `files`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Skill, version or file not found, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The file is larger than 4 MiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The file is binary (`binary_file`) */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };

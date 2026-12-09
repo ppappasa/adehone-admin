@@ -307,11 +307,11 @@ session/status (약 60초마다) 응답의 unreadNotifications ≥ 1 ─▶ 배�
 
 ```json
 { "versionId": "ver_03", "skills": [{ "name": "guard", "files": [
-  { "path": "SKILL.md", "size": 1820, "executable": false, "classification": "text" },
-  { "path": "scripts/run.sh", "size": 410, "executable": true, "classification": "text" } ] }] }
+  { "path": "skills/guard/SKILL.md", "size": 1820, "executable": false, "classification": "text" },
+  { "path": "skills/guard/scripts/run.sh", "size": 410, "executable": true, "classification": "text" } ] }] }
 ```
 
-`GET .../files/content?path=skills/guard/SKILL.md` → 평문(`text/plain; charset=utf-8`, 텍스트만. 바이너리는 `415 binary_file`, 4 MiB 초과는 `413`).
+`path`는 번들 안의 전체 경로(`skills/<스킬 이름>/<경로>`)이며 목록의 `path`를 그대로 쓴다. `GET .../files/content?path=skills/guard/SKILL.md` → 평문(`text/plain; charset=utf-8`, 텍스트만. 바이너리는 `415 binary_file`, 4 MiB 초과는 `413`).
 
 - 대상 버전은 내려받기와 같은 규칙이다: `ACTIVE`는 모든 승인 사용자, `BLOCKED`는 `403 version_blocked`, 승인 전 버전은 **게시자**에게 `403 version_not_approved`이고 다른 사용자(기여 버전의 소유자 포함)에게는 `404`.
 - **다운로드 집계에 넣지 않는다.** 감사 로그에는 `skill.file_view`로 남긴다(사용자, 스킬, 버전, 경로).

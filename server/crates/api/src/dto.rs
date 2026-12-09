@@ -235,19 +235,146 @@ pub struct RefreshResponse {
     pub session: SessionDto,
 }
 
+/// A user as other users see them: login ID and name only.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillPersonDto {
+    pub id: String,
+    pub login_id: String,
+    pub name: String,
+}
+
+/// Who may publish new versions of a skill besides its owner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ApiContributionPolicy {
+    /// Only the owner publishes new versions.
+    OwnerOnly,
+    /// Any user with skill access may propose a new version; an administrator approves it.
+    Open,
+}
+
+/// Download statistics (`docs/skill-registry-design.md` 6). The owner's own downloads are not
+/// counted.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillStatsDto {
+    /// Archive deliveries so far, repeated downloads by one user included.
+    pub download_count: u64,
+    /// Distinct users who downloaded so far.
+    pub installer_count: u64,
+    /// Distinct users who downloaded in the last 30 days (UTC dates).
+    pub recent_installer_count: u64,
+    /// Rank among skills with an approved version, 1 = most popular. Absent without one.
+    #[serde(default)]
+    pub popularity_rank: Option<u32>,
+}
+
+/// One file of a version's bundle, listed before installing.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillFileDto {
+    /// Full path inside the bundle, `skills/<skill name>/<path>`. Pass it as `path` to read the
+    /// file.
+    pub path: String,
+    pub size: u64,
+    pub executable: bool,
+    /// `text` or `binary`. Only text files can be read.
+    pub classification: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillBundledSkillFilesDto {
+    pub name: String,
+    pub files: Vec<SkillFileDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillFilesResponse {
+    pub version_id: String,
+    pub skills: Vec<SkillBundledSkillFilesDto>,
+}
+
+/// One installed skill version the client asks about.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillStatusQueryItem {
+    pub skill_id: String,
+    pub version_id: String,
+}
+
+/// Up to 200 items.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillStatusRequest {
+    pub items: Vec<SkillStatusQueryItem>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ApiSkillState {
+    Active,
+    /// Removed by an administrator (deleted or withdrawn after approval).
+    Deleted,
+    /// Unknown, or never approved, so it cannot be told apart from a missing one.
+    NotFound,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ApiSkillVersionState {
+    Active,
+    Blocked,
+    /// Unknown, or not approved, so it cannot be told apart from a missing one.
+    NotFound,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillStatusItem {
+    pub skill_id: String,
+    pub version_id: String,
+    pub skill_state: ApiSkillState,
+    pub version_status: ApiSkillVersionState,
+    /// Newest approved version of the skill, when it is still shared.
+    #[serde(default)]
+    pub latest_version_id: Option<String>,
+    #[serde(default)]
+    pub latest_version_number: Option<u32>,
+    /// A newer `ACTIVE` version exists.
+    pub update_available: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillStatusResponse {
+    pub items: Vec<SkillStatusItem>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SkillSummaryDto {
     pub id: String,
     pub name: String,
     pub owner_id: String,
+    /// Owner's login ID and name (no department).
+    pub owner: SkillPersonDto,
+    pub contribution_policy: ApiContributionPolicy,
     pub visibility: String,
     /// Newest `ACTIVE` version, if any.
     #[serde(default)]
     pub latest_version_id: Option<String>,
+    /// Sequence number of the newest `ACTIVE` version (1, 2, 3, ...).
+    #[serde(default)]
+    pub latest_version_number: Option<u32>,
     #[serde(default)]
     pub description: Option<String>,
     pub created_at: String,
+    /// When the newest `ACTIVE` version was approved; `createdAt` if there is none.
+    pub updated_at: String,
+    pub stats: SkillStatsDto,
     /// The newest version's share request. Present only for `mine=true`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub latest_request: Option<SkillRequestDto>,
@@ -283,6 +410,12 @@ pub struct SkillVersionDto {
     pub manifest: Value,
     #[serde(default)]
     pub release_notes: Option<String>,
+    /// Sequence number among the skill's approved versions. Absent until approved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version_number: Option<u32>,
+    /// Who published this version. Differs from the owner for a contribution.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publisher: Option<SkillPersonDto>,
     pub status: ApiSkillVersionStatus,
     /// Why the share request was rejected. Shown to the skill owner only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -311,6 +444,9 @@ pub struct SkillDetailResponse {
     pub id: String,
     pub name: String,
     pub owner_id: String,
+    pub owner: SkillPersonDto,
+    pub contribution_policy: ApiContributionPolicy,
+    pub stats: SkillStatsDto,
     pub visibility: String,
     pub can_manage: bool,
     pub created_at: String,

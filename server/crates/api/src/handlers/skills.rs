@@ -23,7 +23,8 @@ use crate::error::ApiError;
 use crate::idempotency::{
     extract_idempotency_key, hash_json_payload, lookup_idempotency, IDEMPOTENCY_TTL_SECONDS,
 };
-use crate::pagination::{decode_cursor, encode_cursor};
+use crate::pagination::{decode_sorted_cursor, encode_cursor, encode_sorted_cursor, PAGE_SIZE};
+use crate::skill_catalog::{empty_stats, load_stats, record_download_tx};
 use crate::skill_review::{
     has_approved_version, has_pending_version, record_review_tx, record_skill_deletion_tx,
     review_pending, ReviewAction, ReviewEntry,
@@ -41,6 +42,7 @@ pub struct SkillsCatalogQuery {
     pub q: Option<String>,
     pub cursor: Option<String>,
     pub mine: Option<String>,
+    pub sort: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -55,11 +57,18 @@ struct VersionRow {
     status: String,
     reject_reason: Option<String>,
     created_at: String,
+    version_number: Option<i64>,
+    publisher_id: Option<String>,
+    publisher_login_id: Option<String>,
+    publisher_name: Option<String>,
 }
 
 const VERSION_SELECT: &str = r#"
 SELECT id, skill_id, bundle_digest, archive_sha256, compressed_bytes, manifest_json,
-       release_notes, status, reject_reason, created_at
+       release_notes, status, reject_reason, created_at, version_number,
+       published_by AS publisher_id,
+       (SELECT login_id FROM users WHERE id = skill_versions.published_by) AS publisher_login_id,
+       (SELECT name FROM users WHERE id = skill_versions.published_by) AS publisher_name
 FROM skill_versions
 "#;
 
@@ -73,6 +82,12 @@ impl VersionRow {
     fn into_dto(self, for_owner: bool) -> Result<SkillVersionDto, ApiError> {
         Ok(SkillVersionDto {
             status: version_status(&self.status)?,
+            version_number: self.version_number.map(|n| n.max(0) as u32),
+            publisher: self.publisher_id.map(|id| SkillPersonDto {
+                id,
+                login_id: self.publisher_login_id.unwrap_or_default(),
+                name: self.publisher_name.unwrap_or_default(),
+            }),
             rejection_reason: self.reject_reason.filter(|_| for_owner),
             id: self.id,
             skill_id: self.skill_id,
@@ -133,11 +148,13 @@ async fn not_owner_error(
     params(
         ("q" = Option<String>, Query, description = "Case-insensitive bundle name search"),
         ("mine" = Option<bool>, Query, description = "Only the caller's skills, including unapproved ones"),
+        ("sort" = Option<String>, Query, description = "`recent` (default, newest first), `popular` (by `popularityRank`) or `name`. A `cursor` only works with the `sort` it came from"),
         ("cursor" = Option<String>, Query, description = "Opaque cursor from `nextCursor`")
     ),
     responses(
         (status = 403, description = "Skill access is switched off (`skill_access_denied`)", body = ErrorBody),
         (status = 200, description = "Paginated skill catalog", body = SkillListResponse),
+        (status = 422, description = "Unknown `sort`, or a `cursor` from another `sort` (`validation_error`)", body = ErrorBody),
         (status = 401, description = "Unauthorized", body = ErrorBody)
     )
 )]
@@ -163,38 +180,101 @@ pub async fn v1_skills_list(
         .filter(|s| !s.is_empty())
         .map(|s| format!("%{}%", s.to_ascii_lowercase()));
 
-    let (cursor_created_at, cursor_id) = decode_cursor(query.cursor.as_deref())?;
+    let sort = match query.sort.as_deref() {
+        None | Some("" | "recent") => "recent",
+        Some("popular") => "popular",
+        Some("name") => "name",
+        Some(_) => {
+            return Err(ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "validation_error",
+                "sort must be recent, popular or name",
+            ))
+        }
+    };
+    let cursor = decode_sorted_cursor(query.cursor.as_deref(), sort)?;
 
     #[allow(clippy::type_complexity)]
-    let rows = sqlx::query_as::<_, (String, String, String, String, String)>(
-        r#"SELECT id, name, owner_id, visibility, created_at
-           FROM skills
-           WHERE deleted_at IS NULL
-             AND status = 'ACTIVE'
-             AND (?1 IS NULL OR LOWER(name) LIKE ?1)
-             AND (?2 IS NULL OR created_at < ?2 OR (created_at = ?2 AND id < ?3))
+    let rows = sqlx::query_as::<
+        _,
+        (
+            String,
+            String,
+            String,
+            String,
+            String,
+            String,
+            String,
+            String,
+        ),
+    >(
+        r#"SELECT s.id, s.name, s.owner_id, s.visibility, s.created_at, s.contribution_policy,
+                  COALESCE(u.login_id, ''), COALESCE(u.name, '')
+           FROM skills s
+           LEFT JOIN users u ON u.id = s.owner_id
+           WHERE s.deleted_at IS NULL
+             AND s.status = 'ACTIVE'
+             AND (?1 IS NULL OR LOWER(s.name) LIKE ?1)
              AND CASE
-                   WHEN ?4 IS NULL THEN EXISTS (
+                   WHEN ?2 IS NULL THEN EXISTS (
                      SELECT 1 FROM skill_versions v
-                     WHERE v.skill_id = skills.id AND v.status IN ('ACTIVE', 'BLOCKED'))
-                   ELSE owner_id = ?4
-                 END
-           ORDER BY created_at DESC, id DESC
-           LIMIT 51"#,
+                     WHERE v.skill_id = s.id AND v.status IN ('ACTIVE', 'BLOCKED'))
+                   ELSE s.owner_id = ?2
+                 END"#,
     )
     .bind(&q_like)
-    .bind(&cursor_created_at)
-    .bind(&cursor_id)
     .bind(mine.then_some(auth.user_id.as_str()))
     .fetch_all(&state.db)
     .await
     .map_err(|_| ApiError::internal("list skills"))?;
 
-    let has_more = rows.len() > 50;
-    let mut items = Vec::with_capacity(rows.len().min(50));
-    for (id, name, owner_id, visibility, created_at) in rows.into_iter().take(50) {
-        let latest = sqlx::query_as::<_, (String, String)>(
-            r#"SELECT id, manifest_json
+    // The catalog is small, so every sort is applied in memory over the filtered rows. Each row
+    // gets a sort key; `recent` runs newest first, the others ascending.
+    let mut stats = load_stats(&state.db, state.clock.now_unix()).await?;
+    let mut keyed: Vec<(String, _)> = rows
+        .into_iter()
+        .map(|row| {
+            let key = match sort {
+                "popular" => {
+                    let rank = stats
+                        .get(&row.0)
+                        .and_then(|s| s.popularity_rank)
+                        .unwrap_or(u32::MAX);
+                    format!("{rank:010}|{}", row.4)
+                }
+                "name" => row.1.to_lowercase(),
+                _ => row.4.clone(),
+            };
+            (key, row)
+        })
+        .collect();
+    keyed.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1 .0.cmp(&b.1 .0)));
+    if sort == "recent" {
+        keyed.reverse();
+    }
+    if let Some((cursor_key, cursor_id)) = &cursor {
+        keyed.retain(|(key, row)| {
+            let order = key
+                .as_str()
+                .cmp(cursor_key.as_str())
+                .then_with(|| row.0.as_str().cmp(cursor_id.as_str()));
+            if sort == "recent" {
+                order.is_lt()
+            } else {
+                order.is_gt()
+            }
+        });
+    }
+
+    let has_more = keyed.len() > PAGE_SIZE;
+    let mut items = Vec::with_capacity(keyed.len().min(PAGE_SIZE));
+    let mut last_key = None;
+    for (key, (id, name, owner_id, visibility, created_at, policy, owner_login, owner_name)) in
+        keyed.into_iter().take(PAGE_SIZE)
+    {
+        last_key = Some(key);
+        let latest = sqlx::query_as::<_, (String, String, Option<i64>, Option<String>)>(
+            r#"SELECT id, manifest_json, version_number, approved_at
                FROM skill_versions
                WHERE skill_id = ? AND status = 'ACTIVE'
                ORDER BY created_at DESC, id DESC
@@ -205,8 +285,8 @@ pub async fn v1_skills_list(
         .await
         .map_err(|_| ApiError::internal("latest skill version"))?;
 
-        let (latest_version_id, description) = match latest {
-            Some((ver_id, manifest_json)) => {
+        let (latest_version_id, latest_version_number, description, updated_at) = match latest {
+            Some((ver_id, manifest_json, number, approved_at)) => {
                 let desc = serde_json::from_str::<Value>(&manifest_json)
                     .ok()
                     .and_then(|v| {
@@ -214,9 +294,14 @@ pub async fn v1_skills_list(
                             .and_then(Value::as_str)
                             .map(str::to_owned)
                     });
-                (Some(ver_id), desc)
+                (
+                    Some(ver_id),
+                    number.map(|n| n.max(0) as u32),
+                    desc,
+                    approved_at.unwrap_or_else(|| created_at.clone()),
+                )
             }
-            None => (None, None),
+            None => (None, None, None, created_at.clone()),
         };
 
         let latest_request = if mine {
@@ -226,6 +311,15 @@ pub async fn v1_skills_list(
         };
 
         items.push(SkillSummaryDto {
+            owner: SkillPersonDto {
+                id: owner_id.clone(),
+                login_id: owner_login,
+                name: owner_name,
+            },
+            contribution_policy: policy_from_db(&policy)?,
+            latest_version_number,
+            updated_at,
+            stats: stats.remove(&id).unwrap_or_else(empty_stats),
             id,
             name,
             owner_id,
@@ -238,12 +332,26 @@ pub async fn v1_skills_list(
     }
 
     let next_cursor = if has_more {
-        items.last().map(|s| encode_cursor(&s.created_at, &s.id))
+        items.last().zip(last_key).map(|(s, key)| {
+            if sort == "recent" {
+                encode_cursor(&s.created_at, &s.id)
+            } else {
+                encode_sorted_cursor(sort, &key, &s.id)
+            }
+        })
     } else {
         None
     };
 
     Ok(Json(SkillListResponse { items, next_cursor }))
+}
+
+fn policy_from_db(raw: &str) -> Result<ApiContributionPolicy, ApiError> {
+    match raw {
+        "owner_only" => Ok(ApiContributionPolicy::OwnerOnly),
+        "open" => Ok(ApiContributionPolicy::Open),
+        _ => Err(ApiError::internal("unknown contribution policy")),
+    }
 }
 
 async fn latest_request(
@@ -290,15 +398,34 @@ pub async fn v1_skill_detail(
     auth: SkillAuth,
     Path(skill_id): Path<String>,
 ) -> Result<Json<SkillDetailResponse>, ApiError> {
-    let skill_row = sqlx::query_as::<_, (String, String, String, String, String)>(
-        "SELECT id, name, owner_id, visibility, created_at FROM skills WHERE id = ? AND deleted_at IS NULL",
+    #[allow(clippy::type_complexity)]
+    let skill_row = sqlx::query_as::<
+        _,
+        (
+            String,
+            String,
+            String,
+            String,
+            String,
+            String,
+            String,
+            String,
+        ),
+    >(
+        r#"SELECT s.id, s.name, s.owner_id, s.visibility, s.created_at, s.contribution_policy,
+                  COALESCE(u.login_id, ''), COALESCE(u.name, '')
+           FROM skills s
+           LEFT JOIN users u ON u.id = s.owner_id
+           WHERE s.id = ? AND s.deleted_at IS NULL"#,
     )
     .bind(&skill_id)
     .fetch_optional(&state.db)
     .await
     .map_err(|_| ApiError::internal("skill detail lookup"))?;
 
-    let Some((id, name, owner_id, visibility, created_at)) = skill_row else {
+    let Some((id, name, owner_id, visibility, created_at, policy, owner_login, owner_name)) =
+        skill_row
+    else {
         return Err(ApiError::not_found());
     };
 
@@ -365,7 +492,19 @@ pub async fn v1_skill_detail(
         Vec::new()
     };
 
+    let stats = load_stats(&state.db, state.clock.now_unix())
+        .await?
+        .remove(&id)
+        .unwrap_or_else(empty_stats);
+
     Ok(Json(SkillDetailResponse {
+        owner: SkillPersonDto {
+            id: owner_id.clone(),
+            login_id: owner_login,
+            name: owner_name,
+        },
+        contribution_policy: policy_from_db(&policy)?,
+        stats,
         id,
         name,
         owner_id,
@@ -844,6 +983,12 @@ pub async fn v1_skill_upload_finalize(
         compressed_bytes: verified.compressed_bytes as u64,
         manifest: manifest_val,
         release_notes: req.release_notes,
+        version_number: None,
+        publisher: Some(SkillPersonDto {
+            id: auth.user_id.clone(),
+            login_id: auth.login_id.clone(),
+            name: auth.name.clone(),
+        }),
         status: ApiSkillVersionStatus::Pending,
         rejection_reason: None,
         created_at: now_iso,
@@ -1246,6 +1391,16 @@ pub async fn v1_skill_version_content(
             "skillId": skill_id,
             "bytes": archive.len(),
         })),
+    )
+    .await?;
+    // The count is part of the same transaction as the audit record (design 6).
+    record_download_tx(
+        &mut tx,
+        state.clock.now_unix(),
+        &skill_id,
+        &version_id,
+        &auth.user_id,
+        &owner_id,
     )
     .await?;
     tx.commit()

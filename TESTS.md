@@ -1340,6 +1340,96 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `cargo test -p adehone-contract-tests --test notifications`
 - Evidence: Exit 0 — passed (2026-12-09)
 
+### TEST-MIG-009 — Upgrade Numbers Approved Versions and Starts Statistics Empty
+
+- State: covered
+- Purpose: regression protection
+- Source: `server/crates/storage/migrations/0015_skill_registry_catalog.sql`, `docs/skill-registry-design.md` §8
+- Representative input: A database at migration 0014 with active, blocked, rejected, pending and withdrawn versions (two with the same creation time), two skills, and approval history entries
+- Observable expectation: Approved versions are numbered per skill by creation time then id, the others have no number; the approval time is the latest history entry or the creation time; skills start `owner_only`; no download is counted; numbers are unique per skill; deleting a version removes its download counts
+- Level: integration
+- Execution group: Default server tests
+- Boundary: Real migrations on a file SQLite database
+- Test file: `server/crates/storage/tests/upgrade_skill_catalog.rs`
+- Test node: `test_mig_009_upgrade_numbers_approved_versions_and_starts_statistics_empty`
+- Command: `cargo test -p adehone-storage --test upgrade_skill_catalog`
+- Evidence: Exit 0 — passed (2026-12-09)
+
+### TEST-SKL-001 — Catalog and Detail Carry Owner, Policy, Numbers and Publisher
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/skill-registry-design.md` §5.2, §5.3, §8
+- Representative input: Two approved versions and one pending version of a skill, listed by another user and by the owner
+- Observable expectation: The list shows owner login ID and name, `owner_only`, the newest approved version and its number, the approval time as `updatedAt` and rank 1; the detail numbers versions 1 and 2 on approval, the pending one has none, and each version names its publisher; other users do not see the pending version
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, in-process
+- Test file: `tests/contract/tests/skill_catalog.rs`
+- Test node: `test_skl_001_metadata_and_version_numbers`
+- Command: `cargo test -p adehone-contract-tests --test skill_catalog`
+- Evidence: Exit 0 — passed (2026-12-09)
+
+### TEST-SKL-002 — Download Statistics and Rank
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/skill-registry-design.md` §6, ADR-0020
+- Representative input: Repeated downloads by one user, the owner downloading, reading a file, then counted days moved 31 days back
+- Observable expectation: Downloads add to `downloadCount` and, once per user, to the installer counts; the owner is not counted; reading files is not a download; each download has an audit record; the rank follows recent installers, then all installers, then age
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, in-process
+- Test file: `tests/contract/tests/skill_catalog.rs`
+- Test node: `test_skl_002_statistics_and_rank`
+- Command: `cargo test -p adehone-contract-tests --test skill_catalog`
+- Evidence: Exit 0 — passed (2026-12-09)
+
+### TEST-SKL-003 — Sort Orders the Catalog and Cursors Stay With Their Sort
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/skill-registry-design.md` §5.2
+- Representative input: `sort` recent, name, popular and an unknown value; cursors made for another sort; an unreadable cursor
+- Observable expectation: Each sort gives its own order (default newest first); an unknown sort and a cursor from another sort give `422 validation_error`; an unreadable cursor gives `400`
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, in-process
+- Test file: `tests/contract/tests/skill_catalog.rs`
+- Test node: `test_skl_003_sort_and_cursor_binding`
+- Command: `cargo test -p adehone-contract-tests --test skill_catalog`
+- Evidence: Exit 0 — passed (2026-12-09)
+
+### TEST-SKL-004 — File Listing and Reading Without Download
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/skill-registry-design.md` §5.5, ADR-0011
+- Representative input: Listing and reading an approved version, missing and traversal paths, a pending version, a blocked version, skill access off
+- Observable expectation: Files are listed with full bundle paths and read as text; unknown paths are `404`; each read is audit logged as `skill.file_view` and counts no download; a pending version gives its publisher `403 version_not_approved` and others `404`; blocked gives `403 version_blocked`; skill access off gives `403 skill_access_denied`
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, in-process
+- Test file: `tests/contract/tests/skill_catalog.rs`
+- Test node: `test_skl_004_file_listing_and_reading`
+- Command: `cargo test -p adehone-contract-tests --test skill_catalog`
+- Evidence: Exit 0 — passed (2026-12-09)
+
+### TEST-SKL-005 — Installed Skill Status Check
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/skill-registry-design.md` §5.9, §4.5
+- Representative input: Installed versions with a newer approved version, a never-approved skill, an unknown skill, a blocked version, a deleted skill, 201 items, skill access off
+- Observable expectation: Skill and version states and `updateAvailable` are reported; never-approved and unknown skills are both `NOT_FOUND`; more than 200 items give `422`; skill access off gives `403`
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, in-process
+- Test file: `tests/contract/tests/skill_catalog.rs`
+- Test node: `test_skl_005_installed_status_check`
+- Command: `cargo test -p adehone-contract-tests --test skill_catalog`
+- Evidence: Exit 0 — passed (2026-12-09)
+
 ### TEST-UI-010 — Console Rail Width Is Adjustable Within Bounds
 
 - State: covered

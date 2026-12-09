@@ -12,6 +12,7 @@ pub mod keystore;
 pub mod openapi;
 mod pagination;
 pub mod retention;
+mod skill_catalog;
 mod skill_review;
 pub mod state;
 
@@ -28,7 +29,8 @@ use tower_http::set_header::SetResponseHeaderLayer;
 use crate::dto::{HealthResponse, ReadyzResponse};
 use crate::error::ApiError;
 use crate::handlers::{
-    admin, admin_skills, approvals, artifacts, delegates, notifications, skills, user_auth,
+    admin, admin_skills, approvals, artifacts, delegates, notifications, skill_files, skills,
+    user_auth,
 };
 pub use crate::state::{bootstrap_system_admin, AppState};
 
@@ -100,6 +102,18 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route(
             "/v1/adehone/skills/:id/versions/:version_id/content",
             get(skills::v1_skill_version_content),
+        )
+        .route(
+            "/v1/adehone/skills/:id/versions/:version_id/files",
+            get(skill_files::v1_skill_version_files),
+        )
+        .route(
+            "/v1/adehone/skills/:id/versions/:version_id/files/content",
+            get(skill_files::v1_skill_version_file_content),
+        )
+        .route(
+            "/v1/adehone/skills/status",
+            post(skill_files::v1_skills_status),
         )
         .route(
             "/v1/adehone/skills/:id/versions/:version_id/withdraw",
