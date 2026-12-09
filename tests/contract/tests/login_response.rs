@@ -37,8 +37,12 @@ async fn test_auth_009_login_and_status_responses_are_minimal() {
         .await;
     assert_eq!(status.status, StatusCode::OK);
     let body: Value = status.json();
-    assert_eq!(keys(&body), ["nextCheckSeconds", "status"]);
+    assert_eq!(
+        keys(&body),
+        ["nextCheckSeconds", "status", "unreadNotifications"]
+    );
     assert_eq!(body["status"], "ACTIVE");
+    assert_eq!(body["unreadNotifications"], 0);
 
     let me = server
         .client()

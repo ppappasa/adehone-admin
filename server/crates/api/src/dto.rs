@@ -169,6 +169,58 @@ pub struct PasswordChangeRequest {
 pub struct SessionStatusResponse {
     pub status: ApiUserStatus,
     pub next_check_seconds: u32,
+    /// Number of the caller's unread notifications (`GET /notifications`). Added in S0.
+    pub unread_notifications: u32,
+}
+
+/// What a notification points at, so the client can open the matching screen.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationRefDto {
+    /// Target kind. Currently `skill`; clients ignore unknown values.
+    #[serde(rename = "type")]
+    pub ref_type: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skill_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationDto {
+    pub id: String,
+    /// Event kind such as `skill.version_approved`. The set grows over time; clients show unknown
+    /// kinds with `title` and `body` and never fail on them.
+    pub kind: String,
+    /// Plain text made by the server. Never interpret as markup.
+    pub title: String,
+    /// Plain text made by the server. Never interpret as markup.
+    pub body: String,
+    #[serde(rename = "ref", default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<NotificationRefDto>,
+    pub created_at: String,
+    /// `null` while unread.
+    #[serde(default)]
+    pub read_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationListResponse {
+    pub items: Vec<NotificationDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+}
+
+/// Mark notifications read. Send exactly one of `ids` (1–100) or `all: true`.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationsReadRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ids: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub all: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]

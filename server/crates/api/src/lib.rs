@@ -27,7 +27,9 @@ use tower_http::set_header::SetResponseHeaderLayer;
 
 use crate::dto::{HealthResponse, ReadyzResponse};
 use crate::error::ApiError;
-use crate::handlers::{admin, admin_skills, approvals, artifacts, delegates, skills, user_auth};
+use crate::handlers::{
+    admin, admin_skills, approvals, artifacts, delegates, notifications, skills, user_auth,
+};
 pub use crate::state::{bootstrap_system_admin, AppState};
 
 pub const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -66,6 +68,14 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             post(user_auth::v1_session_status),
         )
         .route("/v1/adehone/me", get(user_auth::v1_me))
+        .route(
+            "/v1/adehone/notifications",
+            get(notifications::v1_notifications_list),
+        )
+        .route(
+            "/v1/adehone/notifications/read",
+            post(notifications::v1_notifications_read),
+        )
         .route("/v1/adehone/auth/refresh", post(user_auth::v1_auth_refresh))
         .route("/v1/adehone/auth/logout", post(user_auth::v1_auth_logout))
         // Linked-edition Skill Sharing API (Stage 2)

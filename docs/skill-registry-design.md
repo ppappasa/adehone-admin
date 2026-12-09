@@ -379,7 +379,7 @@ session/status (약 60초마다) 응답의 unreadNotifications ≥ 1 ─▶ 배�
   "nextCursor": null }
 ```
 
-`POST /notifications/read` → `{ "ids": ["ntf_01"] }` 또는 `{ "all": true }`, 응답 `204`. 남의 알림이나 없는 `id`는 무시한다.
+`POST /notifications/read` → `{ "ids": ["ntf_01"] }` 또는 `{ "all": true }`, 응답 `204`. 남의 알림이나 없는 `id`는 무시한다. `ids`는 1~100개이며, 둘 다 없거나 둘 다 보내면 `400 validation_error`다.
 
 `POST /session/status` 응답은 `{status, nextCheckSeconds, unreadNotifications}`가 된다. **필드 추가뿐**이므로 기존 클라이언트는 영향이 없다. 알림 API는 스킬 사용 권한과 무관하다(`403 skill_access_denied` 없음).
 

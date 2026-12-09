@@ -3407,6 +3407,114 @@
         }
       }
     },
+    "/v1/adehone/notifications": {
+      "get": {
+        "tags": [
+          "adehone-notifications"
+        ],
+        "summary": "Lists the caller's notifications, newest first, 50 per page.",
+        "description": "Notifications are independent of the skill access permission: this route never returns\n`403 skill_access_denied`.",
+        "operationId": "v1_notifications_list",
+        "parameters": [
+          {
+            "name": "unread",
+            "in": "query",
+            "description": "`true` returns only unread notifications",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from `nextCursor`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated notifications",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid `unread` or `cursor` (`validation_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/adehone/notifications/read": {
+      "post": {
+        "tags": [
+          "adehone-notifications"
+        ],
+        "summary": "Marks notifications read. Ids that do not exist or belong to someone else are ignored.",
+        "operationId": "v1_notifications_read",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationsReadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Marked read"
+          },
+          "400": {
+            "description": "Neither or both of `ids` and `all`, or more than 100 ids (`validation_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/adehone/session/status": {
       "post": {
         "tags": [
@@ -6191,6 +6299,105 @@
           }
         }
       },
+      "NotificationDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "body",
+          "createdAt"
+        ],
+        "properties": {
+          "body": {
+            "type": "string",
+            "description": "Plain text made by the server. Never interpret as markup."
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "description": "Event kind such as `skill.version_approved`. The set grows over time; clients show unknown\nkinds with `title` and `body` and never fail on them."
+          },
+          "readAt": {
+            "type": "string",
+            "description": "`null` while unread.",
+            "nullable": true
+          },
+          "ref": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NotificationRefDto"
+              }
+            ],
+            "nullable": true
+          },
+          "title": {
+            "type": "string",
+            "description": "Plain text made by the server. Never interpret as markup."
+          }
+        }
+      },
+      "NotificationListResponse": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotificationDto"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "NotificationRefDto": {
+        "type": "object",
+        "description": "What a notification points at, so the client can open the matching screen.",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "skillId": {
+            "type": "string",
+            "nullable": true
+          },
+          "type": {
+            "type": "string",
+            "description": "Target kind. Currently `skill`; clients ignore unknown values."
+          },
+          "versionId": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "NotificationsReadRequest": {
+        "type": "object",
+        "description": "Mark notifications read. Send exactly one of `ids` (1–100) or `all: true`.",
+        "properties": {
+          "all": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          }
+        }
+      },
       "PasswordChangeRequest": {
         "type": "object",
         "required": [
@@ -6275,7 +6482,8 @@
         "type": "object",
         "required": [
           "status",
-          "nextCheckSeconds"
+          "nextCheckSeconds",
+          "unreadNotifications"
         ],
         "properties": {
           "nextCheckSeconds": {
@@ -6285,6 +6493,12 @@
           },
           "status": {
             "$ref": "#/components/schemas/ApiUserStatus"
+          },
+          "unreadNotifications": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of the caller's unread notifications (`GET /notifications`). Added in S0.",
+            "minimum": 0
           }
         }
       },
@@ -6822,6 +7036,10 @@
     {
       "name": "adehone-auth",
       "description": "Linked-edition signup, login, and session API"
+    },
+    {
+      "name": "adehone-notifications",
+      "description": "Linked-edition per-user notification inbox (polling)"
     },
     {
       "name": "adehone-sharing",

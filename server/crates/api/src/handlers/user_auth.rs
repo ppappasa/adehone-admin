@@ -977,8 +977,8 @@ pub async fn v1_session_status(
     let token_hash = hash_token(token);
     let now_unix = state.clock.now_unix();
 
-    let row = sqlx::query_as::<_, (String, Option<String>, Option<String>, String)>(
-        r#"SELECT s.expires_at, s.revoked_at, s.revoke_reason, u.status
+    let row = sqlx::query_as::<_, (String, Option<String>, Option<String>, String, String)>(
+        r#"SELECT s.expires_at, s.revoked_at, s.revoke_reason, u.status, s.user_id
            FROM app_sessions s
            JOIN users u ON u.id = s.user_id
            WHERE s.access_hash = ?"#,
@@ -988,7 +988,7 @@ pub async fn v1_session_status(
     .await
     .map_err(|_| ApiError::internal("session status lookup"))?;
 
-    let Some((expires_at, session_revoked_at, revoke_reason, status_str)) = row else {
+    let Some((expires_at, session_revoked_at, revoke_reason, status_str, user_id)) = row else {
         return Err(ApiError::unauthorized(
             "session_revoked",
             "Session is invalid or revoked",
@@ -1021,6 +1021,7 @@ pub async fn v1_session_status(
     Ok(Json(SessionStatusResponse {
         status: ApiUserStatus::Active,
         next_check_seconds: 60,
+        unread_notifications: super::notifications::unread_count(&state, &user_id).await?,
     }))
 }
 
