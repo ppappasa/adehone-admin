@@ -1,7 +1,7 @@
 # ADR-0017: Let owners open a skill to contributed versions, and judge unapproved versions by their publisher
 
 **Date**: 2026-12-09
-**Status**: proposed
+**Status**: accepted
 **Deciders**: adehone-admin project owner and design (`docs/skill-registry-design.md` §3, §5.4)
 
 Amends the "only the owner publishes a new version" rule that follows from [ADR-0007](0007-skill-share-approval-and-scope.md). Approval per version stays.

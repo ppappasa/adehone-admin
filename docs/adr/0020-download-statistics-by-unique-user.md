@@ -1,7 +1,7 @@
 # ADR-0020: Count downloads per unique user and rank skills by recent installers
 
 **Date**: 2026-12-09
-**Status**: proposed
+**Status**: accepted
 **Deciders**: adehone-admin project owner and design (`docs/skill-registry-design.md` §6)
 
 ## Context

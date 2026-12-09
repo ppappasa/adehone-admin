@@ -1,7 +1,7 @@
 # ADR-0008: Delete rejected and unprocessed requests after a configurable retention period, and let system administrators delete decision history
 
 **Date**: 2026-12-03
-**Status**: accepted. [ADR-0021](0021-secret-scan-and-automatic-rejection.md) (proposed) makes one exception: the ciphertext of an automatically rejected version is deleted at once, while its history keeps this retention. Deletion requests ([ADR-0018](0018-skill-deletion-by-request-and-approval.md), proposed) follow these rules.
+**Status**: accepted. [ADR-0021](0021-secret-scan-and-automatic-rejection.md) makes one exception: the ciphertext of an automatically rejected version is deleted at once, while its history keeps this retention. Deletion requests ([ADR-0018](0018-skill-deletion-by-request-and-approval.md)) follow these rules.
 **Deciders**: adehone-admin project owner and design (`docs/user-approval.md` §9)
 
 ## Context
