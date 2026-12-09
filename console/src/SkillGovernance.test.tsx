@@ -305,9 +305,16 @@ describe("Stage 3 console skill governance", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "공유 링크" }));
     const linkCell = await screen.findByText("shr_01");
-    expect(screen.getByText(/공유 링크 행을 선택하면/)).toBeTruthy();
+    // Until a row is chosen the list takes the whole width, with no detail beside it.
+    expect(screen.queryByTestId("inspector")).toBeNull();
 
     fireEvent.click(linkCell);
     expect(await screen.findByRole("button", { name: "공유 링크 폐기" })).toBeTruthy();
+    expect(screen.getByTestId("inspector").className).toContain("inspector-enter");
+
+    // The X closes the detail and the list grows back.
+    fireEvent.click(screen.getByRole("button", { name: "상세 닫기" }));
+    expect(screen.queryByTestId("inspector")).toBeNull();
+    expect(screen.queryByRole("button", { name: "공유 링크 폐기" })).toBeNull();
   });
 });

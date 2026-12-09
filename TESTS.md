@@ -1451,14 +1451,29 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: rule protection, regression protection
 - Source: `docs/design-console.md` §7 item 8, §8 (settings)
 - Representative input: A system administrator and a user administrator opening the settings from the footer gear, choosing pages from the settings menu, switching the language, and going back; the policy, retention and deputy pages opened from the settings menu
-- Observable expectation: The rail shows `콘솔로 돌아가기` and the settings menu instead of the admin menu, without the admin footer, logout or collapse button, which come back with the console's rail; the menu lists `콘솔 표시`, `접근 정책`, `데이터 보존`, `대리 승인` for a system administrator and only `콘솔 표시` otherwise; the settings open on `콘솔 표시`, marked current, with the settings menu and page rising into place (`settings-enter`, 300 ms; the motion itself is not measured in jsdom); each page is titled with its menu name and shows only its own fields; going back returns to the screen the settings were opened from, with the admin menu
+- Observable expectation: The rail shows `콘솔로 돌아가기` and the settings menu instead of the admin menu, without the admin footer, logout or collapse button, which come back with the console's rail; the menu lists `콘솔 표시`, `접근 정책`, `데이터 보존`, `대리 승인` for a system administrator and only `콘솔 표시` otherwise; the settings open on `콘솔 표시`, marked current, with the settings menu and page rising into place (`settings-enter`, 300 ms; the motion itself is not measured in jsdom); each page is titled with its menu name and shows only its own fields; the language and mode buttons show only the chosen value (`한국어`, `라이트 모드`), without the filter's `언어:`/`모드:` prefix, and are named `언어 설정: 한국어`/`모드 설정: …` for screen readers; going back returns to the screen the settings were opened from, with the admin menu
 - Level: component
 - Execution group: Console tests
 - Boundary: Vitest jsdom with a fake `fetch`
 - Test file: `console/src/App.test.tsx`, `console/src/Retention.test.tsx`, `console/src/Deputy.test.tsx`
 - Test node: `defaults to Korean and switches UI language via Settings menu`; `returns from the settings to the screen they were opened from, and shows others only the display page`; the `Server policy settings apply without a save button` and `Deputy appointment settings` suites open their page from the settings menu
 - Command: `npm --prefix console run test`
-- Evidence: Exit 0 — 118 passed (2026-12-08)
+- Evidence: Exit 0 — 119 passed (2026-12-09)
+
+### TEST-UI-019 — The Detail Opens Only for a Chosen Row and Closes from Its X
+
+- State: covered
+- Purpose: rule protection, regression protection
+- Source: `docs/design-console.md` §3 item 5 (split workspace), `docs/architecture.md` §4.6
+- Representative input: The shared split with nothing chosen, then a chosen row, then its close button; the share link list before and after choosing `shr_01` and after closing its detail
+- Observable expectation: With nothing chosen the list takes the whole width (`minmax(0, 1fr)`) with no detail, resize handle, close button or empty-state text; choosing a row opens the detail beside the list at its width, sliding in (`inspector-enter`, 100 ms, 24 px; the motion itself is not measured in jsdom); the `상세 닫기` X over the detail's top-right corner clears the choice and removes the detail at once; a detail that fails to load closes with the failure notice instead of waiting on `처리 중...`
+- Level: component
+- Execution group: Console tests
+- Boundary: Vitest jsdom with a fake `fetch`; the X position and the motion were reviewed by eye in the simulator console (2026-12-09)
+- Test file: `console/src/components/ResizableSplit.test.tsx`, `console/src/SkillGovernance.test.tsx`
+- Test node: `shows the list alone until a row is chosen, and closes the detail from its X`; `renders share links with row selection inspector and revokes on confirm`
+- Command: `npm --prefix console run test`
+- Evidence: Exit 0 — 119 passed (2026-12-09)
 
 ## 5. Manual Verification Exits
 

@@ -208,6 +208,7 @@ export interface ConsoleMessages {
     checkingSession: string;
     refresh: string;
     close: string;
+    closeDetail: string;
     copy: string;
     cancel: string;
     processing: string;
@@ -295,7 +296,6 @@ export interface ConsoleMessages {
     colAction: string;
     colTarget: string;
     empty: string;
-    inspectorEmpty: string;
     deletedAccount: string;
     loginIdLabel: string;
     departmentLabel: string;
@@ -355,7 +355,6 @@ export interface ConsoleMessages {
     colScripts: string;
     colRequestedAt: string;
     empty: string;
-    inspectorEmpty: string;
     scriptsBadge: string;
     publisherLabel: string;
     kindLabel: string;
@@ -470,7 +469,6 @@ export interface ConsoleMessages {
     empty: string;
     approve: string;
     reject: string;
-    inspectorEmpty: string;
     requestedAt: string;
     department: string;
     purposeLabel: string;
@@ -508,7 +506,6 @@ export interface ConsoleMessages {
     colRoles: string;
     colLastLogin: string;
     empty: string;
-    inspectorEmpty: string;
     deptLabel: string;
     sessionsLabel: string;
     purposeLabel: string;
@@ -569,7 +566,6 @@ export interface ConsoleMessages {
     empty: string;
     deletedBadge: string;
     blockedBadge: (count: number) => string;
-    inspectorEmpty: string;
     packageIdLabel: string;
     ownerLabel: string;
     ownerInactiveWarning: (statusText: string) => string;
@@ -643,7 +639,6 @@ export interface ConsoleMessages {
     empty: string;
     revoke: string;
     revokeAria: (id: string) => string;
-    inspectorEmpty: string;
     skillIdLabel: string;
     pinnedVersionLabel: string;
     creatorLabel: string;
@@ -677,7 +672,6 @@ export interface ConsoleMessages {
     colTarget: string;
     colResult: string;
     empty: string;
-    inspectorEmpty: string;
     logIdLabel: string;
     actorLabel: string;
     targetLabel: string;
@@ -693,8 +687,6 @@ export interface ConsoleMessages {
     languageLabel: string;
     languageHelp: string;
     languageAria: string;
-    languageButtonLabel: string;
-    themeButtonLabel: string;
     languageKo: string;
     languageEn: string;
     themeLabel: string;
@@ -726,6 +718,7 @@ const KO_MESSAGES: ConsoleMessages = {
     checkingSession: "세션 확인 중...",
     refresh: "새로고침",
     close: "닫기",
+    closeDetail: "상세 닫기",
     copy: "복사",
     cancel: "취소",
     processing: "처리 중...",
@@ -814,7 +807,6 @@ const KO_MESSAGES: ConsoleMessages = {
     colAction: "처리",
     colTarget: "대상",
     empty: "조건에 맞는 처리 이력이 없습니다.",
-    inspectorEmpty: "처리 이력 행을 선택하면 그 처리의 내용을 확인할 수 있습니다.",
     deletedAccount: "삭제된 사용자",
     loginIdLabel: "아이디",
     departmentLabel: "부서",
@@ -878,7 +870,6 @@ const KO_MESSAGES: ConsoleMessages = {
     colScripts: "실행 파일",
     colRequestedAt: "요청 시각",
     empty: "대기 중인 공유 요청이 없습니다.",
-    inspectorEmpty: "요청을 선택하면 파일과 변경 내용을 확인하고 승인하거나 반려할 수 있습니다.",
     scriptsBadge: "스크립트 포함",
     publisherLabel: "게시자",
     kindLabel: "요청 구분",
@@ -1001,7 +992,6 @@ const KO_MESSAGES: ConsoleMessages = {
     empty: "승인 대기 중인 신청이 없습니다.",
     approve: "승인",
     reject: "반려",
-    inspectorEmpty: "신청 행을 선택하면 사용 목적과 상세 정보를 확인할 수 있습니다.",
     requestedAt: "신청 시각",
     department: "부서",
     purposeLabel: "사용 목적",
@@ -1040,7 +1030,6 @@ const KO_MESSAGES: ConsoleMessages = {
     colRoles: "역할",
     colLastLogin: "최근 접속",
     empty: "조건에 맞는 사용자가 없습니다.",
-    inspectorEmpty: "목록에서 사용자를 선택하면 상세 정보와 통제 동작이 표시됩니다.",
     deptLabel: "부서",
     sessionsLabel: "활성 세션",
     purposeLabel: "사용 목적",
@@ -1104,7 +1093,6 @@ const KO_MESSAGES: ConsoleMessages = {
     empty: "표시할 스킬이 없습니다.",
     deletedBadge: "삭제됨",
     blockedBadge: (count) => `차단 ${count}`,
-    inspectorEmpty: "목록에서 스킬을 선택하면 버전, 파일, 공유 링크와 평문 감사 뷰어가 표시됩니다.",
     packageIdLabel: "패키지 ID",
     ownerLabel: "소유자",
     ownerInactiveWarning: (statusText) =>
@@ -1184,7 +1172,6 @@ const KO_MESSAGES: ConsoleMessages = {
     empty: "공유 링크가 없습니다.",
     revoke: "폐기",
     revokeAria: (id) => `${id} 링크 폐기`,
-    inspectorEmpty: "공유 링크 행을 선택하면 상세 정보와 폐기 동작이 표시됩니다.",
     skillIdLabel: "스킬 ID",
     pinnedVersionLabel: "고정 버전",
     creatorLabel: "생성자",
@@ -1219,7 +1206,6 @@ const KO_MESSAGES: ConsoleMessages = {
     colTarget: "대상",
     colResult: "결과",
     empty: "표시할 감사 로그가 없습니다.",
-    inspectorEmpty: "감사 행을 선택하면 상세 내역이 표시됩니다. 비밀번호와 토큰 원문은 기록하지 않습니다.",
     logIdLabel: "로그 ID",
     actorLabel: "행위자",
     targetLabel: "대상",
@@ -1252,8 +1238,6 @@ const KO_MESSAGES: ConsoleMessages = {
     languageLabel: "언어 설정",
     languageHelp: "관리 콘솔 화면과 오류 메시지 표시 언어를 선택합니다. (기본값: 한국어)",
     languageAria: "언어 설정",
-    languageButtonLabel: "언어",
-    themeButtonLabel: "모드",
     languageKo: "한국어",
     languageEn: "English",
     themeLabel: "모드 설정",
@@ -1285,6 +1269,7 @@ const EN_MESSAGES: ConsoleMessages = {
     checkingSession: "Checking session...",
     refresh: "Refresh",
     close: "Close",
+    closeDetail: "Close details",
     copy: "Copy",
     cancel: "Cancel",
     processing: "Processing...",
@@ -1373,7 +1358,6 @@ const EN_MESSAGES: ConsoleMessages = {
     colAction: "Decision",
     colTarget: "Target",
     empty: "No decisions match these filters.",
-    inspectorEmpty: "Select a decision row to review that decision.",
     deletedAccount: "Deleted user",
     loginIdLabel: "Login ID",
     departmentLabel: "Department",
@@ -1437,7 +1421,6 @@ const EN_MESSAGES: ConsoleMessages = {
     colScripts: "Executables",
     colRequestedAt: "Requested At",
     empty: "No share requests are waiting.",
-    inspectorEmpty: "Select a request to review its files and changes, then approve or reject it.",
     scriptsBadge: "Has scripts",
     publisherLabel: "Publisher",
     kindLabel: "Request",
@@ -1561,7 +1544,6 @@ const EN_MESSAGES: ConsoleMessages = {
     empty: "No pending signup requests.",
     approve: "Approve",
     reject: "Reject",
-    inspectorEmpty: "Select a signup row to inspect its purpose and details.",
     requestedAt: "Requested At",
     department: "Department",
     purposeLabel: "Purpose",
@@ -1600,7 +1582,6 @@ const EN_MESSAGES: ConsoleMessages = {
     colRoles: "Roles",
     colLastLogin: "Last Seen",
     empty: "No matching users found.",
-    inspectorEmpty: "Select a user row to inspect details and controls.",
     deptLabel: "Department",
     sessionsLabel: "Active Sessions",
     purposeLabel: "Purpose",
@@ -1664,7 +1645,6 @@ const EN_MESSAGES: ConsoleMessages = {
     empty: "No skills to display.",
     deletedBadge: "Deleted",
     blockedBadge: (count) => `Blocked ${count}`,
-    inspectorEmpty: "Select a skill to inspect versions, files, share links, and plaintext viewer.",
     packageIdLabel: "Package ID",
     ownerLabel: "Owner",
     ownerInactiveWarning: (statusText) =>
@@ -1744,7 +1724,6 @@ const EN_MESSAGES: ConsoleMessages = {
     empty: "No share links found.",
     revoke: "Revoke",
     revokeAria: (id) => `Revoke link ${id}`,
-    inspectorEmpty: "Select a share link row to inspect details and revoke access.",
     skillIdLabel: "Skill ID",
     pinnedVersionLabel: "Pinned Version",
     creatorLabel: "Created By",
@@ -1779,7 +1758,6 @@ const EN_MESSAGES: ConsoleMessages = {
     colTarget: "Target",
     colResult: "Result",
     empty: "No audit logs found.",
-    inspectorEmpty: "Select an audit row to inspect details. Secrets and tokens are never logged.",
     logIdLabel: "Log ID",
     actorLabel: "Actor",
     targetLabel: "Target",
@@ -1812,8 +1790,6 @@ const EN_MESSAGES: ConsoleMessages = {
     languageLabel: "Language",
     languageHelp: "Select the display language for console UI and error messages. (Default: Korean)",
     languageAria: "Language",
-    languageButtonLabel: "Language",
-    themeButtonLabel: "Mode",
     languageKo: "한국어",
     languageEn: "English",
     themeLabel: "Appearance Mode",

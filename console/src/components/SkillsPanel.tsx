@@ -118,6 +118,8 @@ export function SkillsPanel({
   const [skills, setSkills] = useState<AdminSkillSummaryDto[]>([]);
   const pager = useCursorPager();
   const [counts, setCounts] = useState<AdminSkillCountsResponse | null>(null);
+  // The chosen skill opens the detail at once; its content follows when it arrives.
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<AdminSkillDetailResponse | null>(null);
   const [file, setFile] = useState<{ versionId: string; data: AdminSkillFileContentResponse } | null>(
     null
@@ -162,7 +164,10 @@ export function SkillsPanel({
   }, [loadList]);
 
   useEffect(() => {
-    if (initialSkillId) void loadDetail(initialSkillId);
+    if (initialSkillId) {
+      setSelectedId(initialSkillId);
+      void loadDetail(initialSkillId);
+    }
     // Only the arrival matters; later reloads follow the selection on screen.
   }, [initialSkillId]);
 
@@ -178,6 +183,8 @@ export function SkillsPanel({
       if (seq === detailSeq.current) setDetail(res);
     } catch (e) {
       if (seq !== detailSeq.current) return;
+      // Nothing to show, so the detail closes rather than wait on screen.
+      setSelectedId(null);
       setDetail(null);
       onError(describeFailure(e, t.skills.detailLoadFailed, lang));
     }
@@ -185,6 +192,7 @@ export function SkillsPanel({
 
   function selectSkill(skillId: string) {
     closeFile();
+    setSelectedId(skillId);
     setDetail(null);
     setOwnerInput("");
     void loadDetail(skillId);
@@ -238,6 +246,7 @@ export function SkillsPanel({
         await api.deleteSkill(id, current.skill.version, reason);
         closeFile();
         detailSeq.current += 1;
+        setSelectedId(null);
         setDetail(null);
         return;
       case "revokeShare":
@@ -344,6 +353,16 @@ export function SkillsPanel({
       </ListToolbar>
 
       <ResizableSplit
+        open={selectedId !== null}
+        onClose={() => {
+          detailSeq.current += 1;
+          closeFile();
+          setSelectedId(null);
+          setDetail(null);
+          setOwnerInput("");
+        }}
+        closeLabel={t.common.closeDetail}
+        closePlacement="right-[29px] top-[33px]"
         storageKey="console:skills-inspector-width"
         defaultWidth={480}
         minWidth={340}
@@ -374,7 +393,7 @@ export function SkillsPanel({
                     </tr>
                   )}
                   {skills.map((s) => {
-                    const selected = detail?.skill.id === s.id;
+                    const selected = selectedId === s.id;
                     return (
                       <tr
                         key={s.id}
@@ -448,13 +467,11 @@ export function SkillsPanel({
         right={
           <aside className="min-h-0 min-w-0 flex-1 overflow-auto border-l border-[var(--border-default)] bg-[var(--surface-subtle)] p-5">
             {!detail ? (
-              <div className="rounded-[var(--radius-md)] border border-dashed border-[var(--border-default)] bg-[var(--surface-sheet)] p-5 text-[12.5px] text-[var(--text-muted)]">
-                {t.skills.inspectorEmpty}
-              </div>
+              <p className="text-[12.5px] text-[var(--text-muted)]">{t.common.processing}</p>
             ) : (
               <div className="space-y-4">
                 <div className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] p-4">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 pr-8">
                     <SkillBundleIcon
                       status={detail.skill.status}
                       blockedVersionCount={detail.skill.blockedVersionCount}

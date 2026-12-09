@@ -1116,6 +1116,9 @@ function Console({
               </ListToolbar>
 
               <ResizableSplit
+                open={selectedPendingDetail !== null}
+                onClose={() => setSelectedPendingDetail(null)}
+                closeLabel={t.common.closeDetail}
                 storageKey="console:inspector-width"
                 ariaLabel={t.pending.inspectorResizeLabel}
                 resizeTitle={t.common.dragToResizeTitle}
@@ -1235,11 +1238,7 @@ function Console({
                 }
                 right={
                   <aside className="min-h-0 flex-1 overflow-auto border-l border-[var(--border-default)] bg-[var(--surface-subtle)] p-5">
-                    {!selectedPendingDetail ? (
-                      <div className="rounded-[var(--radius-md)] border border-dashed border-[var(--border-default)] bg-[var(--surface-sheet)] p-4 text-[12.5px] text-[var(--text-muted)]">
-                        {t.pending.inspectorEmpty}
-                      </div>
-                    ) : (
+                    {selectedPendingDetail && (
                       <div className="space-y-4">
                         <div>
                           <UserStatusInline
@@ -1443,6 +1442,9 @@ function Console({
               </ListToolbar>
 
               <ResizableSplit
+                open={selectedUser !== null}
+                onClose={() => setSelectedUser(null)}
+                closeLabel={t.common.closeDetail}
                 storageKey="console:inspector-width"
                 ariaLabel={t.users.inspectorResizeLabel}
                 resizeTitle={t.common.dragToResizeTitle}
@@ -1530,11 +1532,7 @@ function Console({
                 }
                 right={
                   <aside className="min-h-0 flex-1 overflow-auto border-l border-[var(--border-default)] bg-[var(--surface-subtle)] p-5">
-                    {!selectedUser ? (
-                      <div className="rounded-[var(--radius-md)] border border-dashed border-[var(--border-default)] bg-[var(--surface-sheet)] p-4 text-[12.5px] text-[var(--text-muted)]">
-                        {t.users.inspectorEmpty}
-                      </div>
-                    ) : (
+                    {selectedUser && (
                       <div className="space-y-4">
                         <div>
                           <UserStatusInline
@@ -1789,7 +1787,6 @@ function Console({
                           </p>
                         </div>
                         <FilterMenu
-                          label={t.settings.languageButtonLabel}
                           menuLabel={t.settings.languageAria}
                           value={language}
                           options={[
@@ -1811,7 +1808,6 @@ function Console({
                           </p>
                         </div>
                         <FilterMenu
-                          label={t.settings.themeButtonLabel}
                           menuLabel={t.settings.themeAria}
                           value={theme}
                           options={[
@@ -1893,6 +1889,9 @@ function Console({
               </ListToolbar>
 
               <ResizableSplit
+                open={selectedAudit !== null}
+                onClose={() => setSelectedAudit(null)}
+                closeLabel={t.common.closeDetail}
                 storageKey="console:inspector-width"
                 ariaLabel={t.audit.inspectorResizeLabel}
                 resizeTitle={t.common.dragToResizeTitle}
@@ -1965,11 +1964,7 @@ function Console({
                 }
                 right={
                   <aside className="min-h-0 flex-1 overflow-auto border-l border-[var(--border-default)] bg-[var(--surface-subtle)] p-5">
-                    {!selectedAudit ? (
-                      <div className="rounded-[var(--radius-md)] border border-dashed border-[var(--border-default)] bg-[var(--surface-sheet)] p-4 text-[12.5px] text-[var(--text-muted)]">
-                        {t.audit.inspectorEmpty}
-                      </div>
-                    ) : (
+                    {selectedAudit && (
                       <div className="space-y-4">
                         <div>
                           <div className="inline-flex items-center gap-1.5 font-mono text-[13px] font-bold text-[var(--text-primary)]">

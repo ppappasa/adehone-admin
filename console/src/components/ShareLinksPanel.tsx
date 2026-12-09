@@ -185,6 +185,9 @@ export function ShareLinksPanel({
       </ListToolbar>
 
       <ResizableSplit
+        open={selectedShare !== null}
+        onClose={() => setSelectedShare(null)}
+        closeLabel={t.common.closeDetail}
         storageKey="console:inspector-width"
         ariaLabel={t.shares.inspectorResizeLabel}
         resizeTitle={t.common.dragToResizeTitle}
@@ -216,11 +219,7 @@ export function ShareLinksPanel({
         }
         right={
           <aside className="min-h-0 flex-1 overflow-auto border-l border-[var(--border-default)] bg-[var(--surface-subtle)] p-5">
-            {!selectedShare ? (
-              <div className="rounded-[var(--radius-md)] border border-dashed border-[var(--border-default)] bg-[var(--surface-sheet)] p-4 text-[12.5px] text-[var(--text-muted)]">
-                {t.shares.inspectorEmpty}
-              </div>
-            ) : (
+            {selectedShare && (
               <div className="space-y-4">
                 <div>
                   <ShareStateInline state={selectedShare.state} lang={lang} />
