@@ -23,9 +23,12 @@ export interface FilterMenuOption<T extends string> {
 }
 
 interface FilterMenuProps<T extends string> {
-  /** What the filter narrows, shown before the chosen value: `처리: 전체`. */
-  label: string;
-  /** Accessible name of the menu. */
+  /**
+   * What the filter narrows, shown before the chosen value: `처리: 전체`. A setting whose row
+   * already names it leaves this out, and the button shows the value alone.
+   */
+  label?: string;
+  /** Accessible name of the menu; without `label`, it also names the button. */
   menuLabel: string;
   value: T;
   options: FilterMenuOption<T>[];
@@ -107,6 +110,7 @@ export function FilterMenu<T extends string>({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
+        aria-label={label ? undefined : `${menuLabel}: ${chosen?.label ?? ""}`}
         onClick={() => setOpen((v) => !v)}
         onKeyDown={(e) => {
           if (e.key === "ArrowDown" && !open) {
@@ -116,7 +120,7 @@ export function FilterMenu<T extends string>({
         }}
         className={filterButtonClass(active || open)}
       >
-        <span className="text-[var(--text-muted)]">{label}:</span>
+        {label && <span className="text-[var(--text-muted)]">{label}:</span>}
         <span className="font-semibold">{chosen?.label}</span>
         <ChevronDown
           className={`h-3.5 w-3.5 text-[var(--text-muted)] ${open ? "rotate-180" : ""}`}

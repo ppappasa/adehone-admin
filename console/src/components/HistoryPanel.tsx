@@ -142,6 +142,8 @@ export function HistoryPanel({
       if (seq === detailSeq.current) setDetail(res);
     } catch (e) {
       if (seq !== detailSeq.current) return;
+      // Nothing to show, so the detail closes rather than wait on screen.
+      setSelected(null);
       setDetail(null);
       onError(describeFailure(e, t.history.detailLoadFailed, lang));
     }
@@ -482,6 +484,9 @@ export function HistoryPanel({
       </ListToolbar>
 
       <ResizableSplit
+        open={selected !== null}
+        onClose={clearSelection}
+        closeLabel={t.common.closeDetail}
         storageKey="console:inspector-width"
         ariaLabel={t.history.inspectorResizeLabel}
         resizeTitle={t.common.dragToResizeTitle}
@@ -551,9 +556,7 @@ export function HistoryPanel({
         right={
           <aside className="min-h-0 flex-1 overflow-auto border-l border-[var(--border-default)] bg-[var(--surface-subtle)] p-5">
             {!selected || !detail ? (
-              <div className="rounded-[var(--radius-md)] border border-dashed border-[var(--border-default)] bg-[var(--surface-sheet)] p-4 text-[12.5px] text-[var(--text-muted)]">
-                {selected ? t.common.processing : t.history.inspectorEmpty}
-              </div>
+              <p className="text-[12.5px] text-[var(--text-muted)]">{t.common.processing}</p>
             ) : (
               <div className="space-y-4">
                 {inspectorHeader(detail, selected)}

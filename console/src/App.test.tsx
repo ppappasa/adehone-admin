@@ -361,29 +361,31 @@ describe("Console security and Stage 1 UX invariants", () => {
     expect(screen.getByTestId("settings-nav").className).toContain("settings-enter");
     expect(screen.getByTestId("settings-page").className).toContain("settings-enter");
 
-    // Language and mode use the same menu button as the list filters.
+    // Language and mode use the same menu button as the list filters, without the filter's
+    // "언어:" prefix: the row title already names the setting, and the button keeps it in its
+    // accessible name.
     const choose = (button: RegExp, value: string) => {
       fireEvent.click(screen.getByRole("button", { name: button }));
       fireEvent.click(screen.getByRole("menuitemradio", { name: value }));
     };
-    const langButton = screen.getByRole("button", { name: /^언어:/ });
-    expect(langButton.textContent).toBe("언어:한국어");
+    const langButton = screen.getByRole("button", { name: "언어 설정: 한국어" });
+    expect(langButton.textContent).toBe("한국어");
     expect(langButton.getAttribute("aria-haspopup")).toBe("menu");
     // A chosen setting is not a narrowed filter, so the button never reads stronger.
     expect(langButton.className).not.toContain("border-strong");
 
-    expect(screen.getByRole("button", { name: /^모드:/ }).textContent).toBe("모드:라이트 모드");
+    expect(screen.getByRole("button", { name: /^모드 설정:/ }).textContent).toBe("라이트 모드");
     expect(document.documentElement.classList.contains("dark")).toBe(false);
-    choose(/^모드:/, "다크 모드");
+    choose(/^모드 설정:/, "다크 모드");
     expect(document.documentElement.classList.contains("dark")).toBe(true);
     expect(window.localStorage.getItem("console:theme")).toBe("dark");
-    expect(screen.getByRole("button", { name: /^모드:/ }).className).not.toContain("border-strong");
+    expect(screen.getByRole("button", { name: /^모드 설정:/ }).className).not.toContain("border-strong");
 
-    choose(/^언어:/, "English");
+    choose(/^언어 설정:/, "English");
     expect(window.localStorage.getItem("console:language")).toBe("en");
     expect(screen.getByRole("heading", { name: "Console Display", level: 1 })).toBeTruthy();
     // Reset dark class for clean test isolation
-    choose(/^Mode:/, "Light mode");
+    choose(/^Appearance Mode:/, "Light mode");
 
     // Another page from the settings menu.
     fireEvent.click(screen.getByRole("button", { name: "Access Policy" }));

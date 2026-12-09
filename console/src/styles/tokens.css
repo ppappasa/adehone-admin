@@ -171,6 +171,8 @@ pre,
   flex: 1 1 auto;
   grid-template-columns: minmax(0, 1fr) var(--inspector-width);
   grid-template-rows: minmax(0, 1fr);
+  /* The detail slides in from beyond the right edge without widening the page. */
+  overflow-x: clip;
 }
 
 .console-split-wide {
@@ -298,6 +300,28 @@ button[aria-busy="true"]:disabled {
 
 .settings-enter {
   animation: settings-rise 300ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+/*
+ * The detail of a chosen row slides in briefly from the right: a short move and fade, just enough
+ * to read as arriving. Choosing another row while it is open does not replay it; closing removes
+ * it at once.
+ *
+ * No fill mode: an animation that holds its end state keeps the detail a stacking context, which
+ * traps its resize handle under the list's sticky header where the two meet.
+ */
+@keyframes inspector-slide {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    transform: none;
+  }
+}
+
+.inspector-enter {
+  animation: inspector-slide 100ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 @media (prefers-reduced-motion: reduce) {

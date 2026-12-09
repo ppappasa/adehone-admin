@@ -147,6 +147,8 @@ export function SkillReviewPanel({
       setReview({ detail, target });
     } catch (e) {
       if (seq !== detailSeq.current) return;
+      // Nothing to show, so the detail closes rather than wait on screen.
+      setSelected(null);
       setReview(null);
       onError(describeFailure(e, t.reviews.detailLoadFailed, lang));
     }
@@ -448,6 +450,9 @@ export function SkillReviewPanel({
       </ListToolbar>
 
       <ResizableSplit
+        open={selected !== null}
+        onClose={clearSelection}
+        closeLabel={t.common.closeDetail}
         storageKey="console:skills-inspector-width"
         defaultWidth={480}
         minWidth={340}
@@ -551,9 +556,7 @@ export function SkillReviewPanel({
             {review ? (
               renderReview(review)
             ) : (
-              <div className="rounded-[var(--radius-md)] border border-dashed border-[var(--border-default)] bg-[var(--surface-sheet)] p-4 text-[12.5px] text-[var(--text-muted)]">
-                {selected ? t.common.processing : t.reviews.inspectorEmpty}
-              </div>
+              <p className="text-[12.5px] text-[var(--text-muted)]">{t.common.processing}</p>
             )}
           </aside>
         }
