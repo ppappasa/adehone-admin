@@ -519,6 +519,9 @@ session/status (약 60초마다) 응답의 unreadNotifications ≥ 1 ─▶ 배�
 
 **감사 로그 행위(추가):** `skill.policy_change`, `skill.delete_request`, `skill.delete_approve`, `skill.delete_reject`, `skill.delete_withdraw`, `skill.file_view`, `skill.version_auto_reject`. 기존 `skill.download`는 집계와 같은 트랜잭션이 된다.
 
+- **이행(backfill):** `0014`가 기존 데이터를 채운다. 마이그레이션마다 업그레이드 시험을 둔다.
+  - `version_number`: 이미 승인된(`ACTIVE`·`BLOCKED`) 버전에 스킬별로 `created_at`, `id` 순서로 1부터 번호를 매긴다. 반려·대기·취소 버전은 `NULL`로 둔다.
+  - `skill_downloads`: **0에서 시작한다.** 기존 `audit_logs`의 `skill.download`로 채우지 않는다(소유자 본인 제외 규칙, ADR-0020과 일관되게 하고 이행을 단순하게 하기 위해서다). 출시 직후 순위는 비어 있다.
 - 처리 이력에는 폐기 요청의 요청자·처리자·사유를 남긴다. 반려·취소된 폐기 요청은 반려된 버전과 같은 보존 기간(기본 90일)으로 자동 삭제한다([ADR-0008](adr/0008-retention-and-decision-history-deletion.md)). `audit_logs`는 지우지 않는다.
 - 폐기 승인 시 저장 규칙은 관리자의 직접 폐기와 같다(대기 버전 `WITHDRAWN`, 공유 링크 폐기, 스킬 이름 해제).
 
@@ -670,10 +673,12 @@ session/status (약 60초마다) 응답의 unreadNotifications ≥ 1 ─▶ 배�
 
 | 단계 | 내용 | 검증 |
 |---|---|---|
-| S1 | 목록·상세 메타데이터, 통계 수집·순위·`sort`, 파일 열람, 일괄 상태 조회 | 계약 테스트 |
-| S2 | 기여 정책, `baseVersionId`, 게시자 표시, 승인 화면 변경 | 계약 테스트, 콘솔 테스트 |
-| S3 | 폐기 요청(서버·콘솔), 소유자 직접 삭제 제거 | 계약 테스트, 콘솔 테스트 |
-| S4 | 알림 기반(생성·목록·읽음·`session/status` 필드·보존) | 계약 테스트 |
+| S0 | 알림 기반(`notifications` 테이블, 생성 함수, 목록·읽음, `session/status`의 `unreadNotifications`). 이벤트 연결은 각 단계가 한다 | 계약 테스트 |
+| S1 | 목록·상세 메타데이터, 통계 수집·순위·`sort`, 파일 열람, 일괄 상태 조회, `version_number`·`skill_downloads` 이행(8장) | 계약 테스트, 업그레이드 시험 |
+| S2 | 기여 정책, `baseVersionId`, 게시자 표시, 승인 화면 변경, 기여 승인 알림 연결 | 계약 테스트, 콘솔 테스트 |
+| S2b | 비밀 정보 검사(5.12): `finalize` 검사, 자동 반려의 이력·감사·알림, 암호문 즉시 삭제, `secret_scan_rules` 시드. 첫 배포 전에 반드시 포함한다 | 계약 테스트, 값이 남지 않는 시험 |
+| S3 | 폐기 요청(서버·콘솔), 소유자 직접 삭제 제거, 폐기 승인·반려 알림 연결 | 계약 테스트, 콘솔 테스트 |
+| S4 | 알림 나머지: 남은 이벤트 연결(7장), 보존 삭제 작업 | 계약 테스트 |
 | S5 | 시뮬레이터에 스킬 흐름 시나리오 추가(등록·승인·설치·상태·폐기·알림) | `tools/linked-client-sim` |
 | S6 | 공유 링크 기능 제거(별도 PR) | 14장 Q9 결정 후 |
 | S7 | 비밀 정보 검사 규칙 관리(관리자 화면·API, 5.13) | 계약 테스트, 콘솔 테스트 |
