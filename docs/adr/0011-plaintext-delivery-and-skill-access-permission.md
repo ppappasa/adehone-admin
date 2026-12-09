@@ -1,7 +1,7 @@
 # ADR-0011: Deliver content to approved users as plaintext over TLS, keep encryption at rest, and let administrators switch off a user's skill access
 
 **Date**: 2026-12-07
-**Status**: accepted
+**Status**: accepted. Decision 4 was corrected on 2026-12-09 about where the app reads `skillAccess`.
 **Deciders**: adehone-admin project owner and design (`docs/content-sharing.md` §3–§5)
 
 Supersedes the key delivery part of [ADR-0004](0004-envelope-encryption-and-hpke-delivery.md). The envelope encryption at rest stays.
@@ -20,7 +20,7 @@ What the owner needs is the ability to stop one problematic user from getting sk
 4. **Skill access permission.** Each user has a skill access flag, allowed by default. A `SYSTEM_ADMIN` or `USER_ADMIN` switches it off or on from the user's detail screen. Switching it off needs a reason. While it is off, every `/v1/adehone/skills*` and `/v1/adehone/skill-shares*` request of that user (search, detail, download, publish, share links) returns `403 skill_access_denied`. Login, artifacts and everything else keep working.
    - The flag is independent of the account status. Revoking, reinstating or resetting the password does not reset it.
    - Only an `ACTIVE` account that is not the administrator's own can be changed, and accounts protected from `USER_ADMIN` stay protected. A deputy approver cannot change it.
-   - The flag and its audit record are written in one transaction. The app learns the value as `skillAccess` in the user object of login, `session/status` and `GET /me`.
+   - The flag and its audit record are written in one transaction. The app learns the value as `skillAccess` in `GET /me`. (Corrected 2026-12-09: the login `user` object was removed by [ADR-0013](0013-remove-offline-lease-and-device.md), and `session/status` returns only `status` and `nextCheckSeconds`.)
 
 ## Alternatives Considered
 

@@ -683,7 +683,7 @@ session/status (약 60초마다) 응답의 unreadNotifications ≥ 1 ─▶ 배�
 | C4 | 상태 동기화, 알림 | 〃 |
 | C5 | 폐기 요청, 기여 정책 변경 UI | 〃 |
 
-클라이언트 단계는 해당 서버 단계의 계약이 확정된 뒤에 시작한다. 새 결정이 생기면 ADR을 남긴다. 후보: 기여 정책, 폐기 요청, 알림 폴링 구조, 통계 정의(14장 Q11).
+클라이언트 단계는 해당 서버 단계의 계약이 확정된 뒤에 시작한다. ADR 5건을 `proposed`로 함께 올린다: [0017](adr/0017-contribution-policy-and-publisher-based-visibility.md) 기여 정책과 게시자 기준 가시성, [0018](adr/0018-skill-deletion-by-request-and-approval.md) 폐기 요청, [0019](adr/0019-notification-inbox-with-polling.md) 알림함과 폴링, [0020](adr/0020-download-statistics-by-unique-user.md) 통계 정의, [0021](adr/0021-secret-scan-and-automatic-rejection.md) 비밀 정보 검사와 자동 반려. 이 문서가 승인되면 `accepted`로 바꾼다(14장 Q11).
 
 ## 12. 인수 시험
 
@@ -731,7 +731,10 @@ session/status (약 60초마다) 응답의 unreadNotifications ≥ 1 ─▶ 배�
 | 〃 3장 스킬 API | 신규·변경·제거(5장). 공유 링크는 폐기 예정 | 3장의 표를 5.1로 대체하고 링크 항목을 폐기 예정으로 표시 |
 | 〃 3장 "스킬 사용 권한" | `session/status`로 `skillAccess`를 알 수 있다고 적혀 있으나 서버 계약에는 없다. `GET /me`의 `skillAccess`나 `403`으로 안다 | 문장을 고친다 |
 | [user-approval.md](user-approval.md) 9장 | 폐기 요청, 요청 구분, 처리 이력 종류 추가 | 9장 갱신 |
-| ADR-0007 | 소유자의 직접 삭제가 요청·승인이 된다 | 새 ADR로 보완 |
+| ADR-0007 | 소유자의 직접 삭제가 요청·승인이 되고, 새 버전을 소유자만 올리던 규칙이 정책에 따라 완화된다 | ADR-0017, 0018로 보완(상태에 표기함) |
+| ADR-0008 | 자동 반려된 버전의 암호문은 보존 기간 전에 즉시 삭제한다. 폐기 요청은 같은 보존 규칙을 따른다 | ADR-0021로 예외 표기함 |
+| ADR-0009 | 대리 승인자는 폐기 요청을 처리하지 못한다 | ADR-0018로 표기함 |
+| ADR-0011 | 결정 4가 `skillAccess`를 로그인·`session/status`로 안다고 적었으나 계약상 `GET /me`에만 있다 | 문장을 정정함 |
 | 소유자의 `DELETE /skills/{id}` | 제거 | 계약 테스트 수정 |
 | 공유 링크 API·콘솔 `공유 링크` 메뉴·`shares` 응답 | 새 기능에서 쓰지 않는다 | **당분간 유지**하고 S6에서 따로 제거한다. 범위는 서버 5개 파일 이상, 콘솔 메뉴, 계약·콘솔 테스트, 문서다 |
 | `CLAUDE.md` | 권위 문서 목록에 이 문서를 넣는다 | 승인 후 추가 |
@@ -750,7 +753,7 @@ session/status (약 60초마다) 응답의 unreadNotifications ≥ 1 ─▶ 배�
 | Q8 | 차단·폐기된 스킬을 사용자가 수정했다면 | 수정본은 삭제하지 않고 사용 중지하고 확인을 받는다 | 제안 |
 | Q9 | 공유 링크 기능 제거 시점 | 이번 개발과 분리해 S6에서 한다. DB 테이블은 기존 데이터를 확인한 뒤 정한다 | 제안 |
 | Q10 | 관리자 지시 전달의 대상(전체·선택), 읽음 확인 열람 범위 | 후속 설계 | 후속 |
-| Q11 | ADR 작성 | 기여 정책, 폐기 요청, 알림 폴링, 통계 정의 4건 | 제안 |
+| Q11 | ADR 작성 | 5건(기여 정책, 폐기 요청, 알림 폴링, 통계 정의, 비밀 정보 검사)을 `proposed`로 작성했다 | **작성함** |
 | Q12 | 소유자 본인의 내려받기를 통계에서 제외하는가 | 제외한다 | 제안 |
 | Q13 | 기여자의 승인 전 버전을 소유자가 볼 수 있는가 | 볼 수 없다. 소유자에게는 승인된 뒤에 알린다. 예외는 대기 버전이 있다는 사실만 알리는 `409 skill_review_pending` 하나다(D-16, 3장) | **확정** |
 | Q14 | 비밀 정보 검사의 오탐을 어떻게 구제하는가 | 당분간은 게시자가 내용을 바꿔 다시 올린다. 관리자가 허용 목록·규칙을 조정하는 기능을 후속으로 한다(5.13, D-17) | **확정** |
@@ -766,4 +769,4 @@ session/status (약 60초마다) 응답의 unreadNotifications ≥ 1 ─▶ 배�
 - [client-integration-auth.md](client-integration-auth.md): 가입·로그인·세션
 - [architecture.md](architecture.md) 4.5: Orca 번들 형식
 - [skill-sharing-api.md](skill-sharing-api.md): 로컬 버전 분석(연동 대상 아님)
-- ADR: [0007](adr/0007-skill-share-approval-and-scope.md), [0008](adr/0008-retention-and-decision-history-deletion.md), [0009](adr/0009-deputy-approvers.md), [0011](adr/0011-plaintext-delivery-and-skill-access-permission.md)
+- ADR: [0007](adr/0007-skill-share-approval-and-scope.md), [0008](adr/0008-retention-and-decision-history-deletion.md), [0009](adr/0009-deputy-approvers.md), [0011](adr/0011-plaintext-delivery-and-skill-access-permission.md), 새 결정 [0017](adr/0017-contribution-policy-and-publisher-based-visibility.md)~[0021](adr/0021-secret-scan-and-automatic-rejection.md)
