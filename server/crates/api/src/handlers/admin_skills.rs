@@ -168,6 +168,8 @@ struct VersionRow {
     reject_reason: Option<String>,
     published_by_login_id: Option<String>,
     published_by: Option<String>,
+    reject_source: Option<String>,
+    scan_findings_json: Option<String>,
     version_number: Option<i64>,
     base_version_id: Option<String>,
     bundle_digest: String,
@@ -208,6 +210,15 @@ impl VersionRow {
             version: self.version,
             block_reason: self.block_reason,
             rejection_reason: self.reject_reason,
+            reject_source: match self.reject_source.as_deref() {
+                Some("system") => Some(ApiRejectSource::System),
+                Some("admin") => Some(ApiRejectSource::Admin),
+                _ => None,
+            },
+            auto_rejection: self
+                .scan_findings_json
+                .as_deref()
+                .and_then(|json| serde_json::from_str(json).ok()),
             published_by_login_id: self.published_by_login_id,
             is_contribution: self.published_by.as_deref().is_some_and(|p| p != owner_id),
             version_number: self.version_number.map(|n| n.max(0) as u32),
@@ -238,7 +249,8 @@ async fn load_skill_detail(
         r#"SELECT v.id, v.status, v.version, v.block_reason, v.reject_reason,
                   CASE WHEN p.status = 'DELETED' THEN NULL ELSE p.login_id END
                     AS published_by_login_id,
-                  v.published_by, v.version_number, v.base_version_id,
+                  v.published_by, v.reject_source, v.scan_findings_json, v.version_number,
+                  v.base_version_id,
                   v.bundle_digest, v.archive_sha256, v.compressed_bytes, v.manifest_json,
                   v.release_notes, v.created_at
            FROM skill_versions v
@@ -402,7 +414,7 @@ async fn set_version_blocked(
             action: step,
             scope: None,
             reason: reason.as_deref(),
-            actor_id: &admin.user_id,
+            actor_id: Some(&admin.user_id),
         },
     )
     .await?;
@@ -624,7 +636,7 @@ async fn decide_version(
             action: step,
             scope,
             reason,
-            actor_id: &admin.user_id,
+            actor_id: Some(&admin.user_id),
         },
     )
     .await?;
@@ -912,6 +924,10 @@ pub async fn admin_skill_version_file(
     let Some((blob_sha256, wrapped_key_json, status)) = row else {
         return Err(ApiError::not_found());
     };
+    // A version the secret scan rejected has no content: it was never stored.
+    if blob_sha256.is_empty() {
+        return Err(ApiError::not_found());
+    }
     if !admin.manages(DelegateKind::Skill) && status != "PENDING" {
         return Err(deputy_pending_only());
     }

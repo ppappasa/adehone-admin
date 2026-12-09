@@ -288,6 +288,7 @@ const APPROVAL_ACTION_STYLE: Record<
   UNBLOCKED: { Icon: RotateCcw, ...OK_TONE },
   WITHDRAWN: { Icon: Undo2, ...MUTED_TONE },
   OWNER_DELETED: { Icon: Trash2, ...MUTED_TONE },
+  AUTO_REJECTED: { Icon: Ban, ...DANGER_TONE },
   SKILL_ACCESS_REVOKED: { Icon: OctagonAlert, ...DANGER_TONE },
   SKILL_ACCESS_GRANTED: { Icon: RotateCcw, ...OK_TONE },
 };

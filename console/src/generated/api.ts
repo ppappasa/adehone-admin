@@ -1501,6 +1501,7 @@ export interface components {
         };
         AdminSkillVersionDto: {
             archiveSha256: string;
+            autoRejection?: components["schemas"]["SkillAutoRejectionDto"] | null;
             baseVersionId?: string | null;
             blockReason?: string | null;
             bundleDigest: string;
@@ -1513,6 +1514,7 @@ export interface components {
             isContribution: boolean;
             /** @description Who asked for this version to be shared. Absent for deleted accounts. */
             publishedByLoginId?: string | null;
+            rejectSource?: components["schemas"]["ApiRejectSource"] | null;
             rejectionReason?: string | null;
             releaseNotes?: string | null;
             skills: components["schemas"]["AdminBundledSkillDto"][];
@@ -1650,10 +1652,11 @@ export interface components {
          *     own steps and appear only in a target's timeline; the history list holds administrator
          *     decisions. Users: `APPROVED`, `REJECTED`, `REVOKED`, `REINSTATED`, `DELETED`,
          *     `SKILL_ACCESS_REVOKED`, `SKILL_ACCESS_GRANTED`. Skills: `APPROVED`, `REJECTED`, `BLOCKED`,
-         *     `UNBLOCKED`, `DELETED`.
+         *     `UNBLOCKED`, `DELETED`, and `AUTO_REJECTED`, the system's own decision at finalization (the
+         *     item has no actor; the console shows `시스템`).
          * @enum {string}
          */
-        ApiApprovalAction: "REQUESTED" | "RESUBMITTED" | "APPROVED" | "REJECTED" | "REVOKED" | "REINSTATED" | "DELETED" | "BLOCKED" | "UNBLOCKED" | "WITHDRAWN" | "OWNER_DELETED" | "SKILL_ACCESS_REVOKED" | "SKILL_ACCESS_GRANTED";
+        ApiApprovalAction: "REQUESTED" | "RESUBMITTED" | "APPROVED" | "REJECTED" | "REVOKED" | "REINSTATED" | "DELETED" | "BLOCKED" | "UNBLOCKED" | "WITHDRAWN" | "OWNER_DELETED" | "AUTO_REJECTED" | "SKILL_ACCESS_REVOKED" | "SKILL_ACCESS_GRANTED";
         /** @enum {string} */
         ApiApprovalTargetType: "user" | "skill";
         /**
@@ -1661,6 +1664,11 @@ export interface components {
          * @enum {string}
          */
         ApiContributionPolicy: "owner_only" | "open";
+        /**
+         * @description Who rejected a version.
+         * @enum {string}
+         */
+        ApiRejectSource: "ADMIN" | "SYSTEM";
         /** @enum {string} */
         ApiSkillRequestKind: "NEW_SKILL" | "NEW_VERSION";
         /**
@@ -1999,6 +2007,27 @@ export interface components {
             /** @description Version of the privacy terms to show. Send it back unchanged with the signup. */
             termsVersion: string;
         };
+        /**
+         * @description Why the system rejected a version at finalization (`docs/skill-registry-design.md` 5.12,
+         *     ADR-0021). The version is `REJECTED`, never reaches the approval queue and does not block a new
+         *     upload of the same skill.
+         */
+        SkillAutoRejectionDto: {
+            /** @description Always `secret_detected` for now; clients show unknown codes with `message` and the findings. */
+            code: string;
+            /** @description At most 50 findings, in bundle order. */
+            findings: components["schemas"]["SkillScanFindingDto"][];
+            /**
+             * Format: int32
+             * @description Version of the rule set that was applied; it grows with every rule change.
+             */
+            rulesVersion: number;
+            /**
+             * Format: int32
+             * @description Number of findings, which can exceed the 50 listed.
+             */
+            totalFindings: number;
+        };
         SkillBundledSkillFilesDto: {
             files: components["schemas"]["SkillFileDto"][];
             name: string;
@@ -2053,6 +2082,24 @@ export interface components {
             requestedAt: string;
             status: components["schemas"]["ApiSkillVersionStatus"];
             versionId: string;
+        };
+        /**
+         * @description One place where the secret scan found something. The matched value is never part of a
+         *     response, a history entry, an audit record, a notification or a log: only where it is and which
+         *     rule found it.
+         */
+        SkillScanFindingDto: {
+            /**
+             * Format: int32
+             * @description 1-based line of the match.
+             */
+            line: number;
+            /** @description Full path inside the bundle, `skills/<skill name>/<path>`. */
+            path: string;
+            /** @description Stable rule ID, for example `aws_access_key_id`. */
+            ruleId: string;
+            /** @description Display name of the rule, for example `AWS 액세스 키 ID`. */
+            ruleName: string;
         };
         SkillShareCreateRequest: {
             /** Format: int32 */
@@ -2171,6 +2218,7 @@ export interface components {
         };
         SkillVersionDto: {
             archiveSha256: string;
+            autoRejection?: components["schemas"]["SkillAutoRejectionDto"] | null;
             /** @description The version this one was made from, when the publisher said so. */
             baseVersionId?: string | null;
             bundleDigest: string;
@@ -2180,7 +2228,7 @@ export interface components {
             id: string;
             manifest: unknown;
             publisher?: components["schemas"]["SkillPersonDto"] | null;
-            /** @description Why the share request was rejected. Shown to the skill owner only. */
+            /** @description Why the share request was rejected. Shown to the version's publisher only. */
             rejectionReason?: string | null;
             releaseNotes?: string | null;
             skillId: string;
@@ -5380,7 +5428,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Skill version stored and waiting for approval */
+            /** @description Skill version stored. `status` is `PENDING` (waiting for approval) or, when the secret scan found something, `REJECTED` with `autoRejection` (rule, file and line of each finding, never the value). A rejected version is not in the approval queue and a new version can be uploaded at once */
             200: {
                 headers: {
                     [name: string]: unknown;

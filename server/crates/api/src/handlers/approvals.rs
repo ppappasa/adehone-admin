@@ -205,6 +205,7 @@ fn parse_action(raw: &str) -> Option<ApiApprovalAction> {
         "UNBLOCKED" => ApiApprovalAction::Unblocked,
         "WITHDRAWN" => ApiApprovalAction::Withdrawn,
         "OWNER_DELETED" => ApiApprovalAction::OwnerDeleted,
+        "AUTO_REJECTED" => ApiApprovalAction::AutoRejected,
         "SKILL_ACCESS_REVOKED" => ApiApprovalAction::SkillAccessRevoked,
         "SKILL_ACCESS_GRANTED" => ApiApprovalAction::SkillAccessGranted,
         _ => return None,

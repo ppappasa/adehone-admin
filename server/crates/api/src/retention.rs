@@ -244,7 +244,12 @@ pub(crate) async fn purge_skill_version_tx(
             .await
             .map_err(|_| ApiError::internal("purge skill version"))?;
     }
-    Ok(blobs.into_iter().map(|(sha,)| sha).collect())
+    // A version rejected by the secret scan never had ciphertext (its `blob_sha256` is empty).
+    Ok(blobs
+        .into_iter()
+        .map(|(sha,)| sha)
+        .filter(|sha| !sha.is_empty())
+        .collect())
 }
 
 /// Removes a skill that never had an approved version, freeing its name. Open upload

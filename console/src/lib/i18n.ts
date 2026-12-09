@@ -120,6 +120,7 @@ export function approvalActionLabel(
     UNBLOCKED: "차단 해제",
     WITHDRAWN: "요청 취소",
     OWNER_DELETED: "게시자 삭제",
+    AUTO_REJECTED: "자동 반려",
     SKILL_ACCESS_REVOKED: "스킬 사용 차단",
     SKILL_ACCESS_GRANTED: "스킬 사용 허용",
   };
@@ -135,6 +136,7 @@ export function approvalActionLabel(
     UNBLOCKED: "Unblocked",
     WITHDRAWN: "Withdrawn",
     OWNER_DELETED: "Deleted by publisher",
+    AUTO_REJECTED: "Auto-rejected",
     SKILL_ACCESS_REVOKED: "Skill access blocked",
     SKILL_ACCESS_GRANTED: "Skill access allowed",
   };
@@ -297,6 +299,7 @@ export interface ConsoleMessages {
     colTarget: string;
     empty: string;
     deletedAccount: string;
+    systemActor: string;
     loginIdLabel: string;
     departmentLabel: string;
     timelineTitle: string;
@@ -380,6 +383,7 @@ export interface ConsoleMessages {
     baseLabel: string;
     baseValue: (number: number | null | undefined, id: string) => string;
     baseOutdatedWarning: (base: string, latest: string) => string;
+    autoRejectedNotice: string;
     rejectTitle: string;
     rejectDesc: (name: string) => string;
     rejectConfirm: string;
@@ -586,6 +590,8 @@ export interface ConsoleMessages {
     versionNumber: (n: number) => string;
     versionPublisher: (loginId: string) => string;
     contributionBadge: string;
+    autoRejectionTitle: (rulesVersion: number, total: number) => string;
+    autoRejectionMore: (hidden: number) => string;
     newOwnerPlaceholder: string;
     newOwnerAria: string;
     changeOwner: string;
@@ -825,6 +831,7 @@ const KO_MESSAGES: ConsoleMessages = {
     colTarget: "대상",
     empty: "조건에 맞는 처리 이력이 없습니다.",
     deletedAccount: "삭제된 사용자",
+    systemActor: "시스템",
     loginIdLabel: "아이디",
     departmentLabel: "부서",
     timelineTitle: "처리 흐름",
@@ -914,6 +921,8 @@ const KO_MESSAGES: ConsoleMessages = {
     baseValue: (number, id) => (number ? `v${number}` : id),
     baseOutdatedWarning: (base, latest) =>
       `기준 버전(${base})이 최신 승인 버전(${latest})과 다릅니다. 최신 변경이 반영되지 않았을 수 있으니 내용을 비교해 확인하세요.`,
+    autoRejectedNotice:
+      "비밀 정보가 발견되어 시스템이 자동 반려한 요청은 이 목록에 오르지 않습니다. 처리 이력에서 확인하세요.",
     rejectTitle: "공유 요청 반려",
     rejectDesc: (name) => `${name}의 공유 요청을 반려합니다. 입력한 사유는 게시자에게 보입니다.`,
     rejectConfirm: "반려 확정",
@@ -1128,6 +1137,9 @@ const KO_MESSAGES: ConsoleMessages = {
     versionNumber: (n) => `v${n}`,
     versionPublisher: (loginId) => `게시자 ${loginId}`,
     contributionBadge: "소유자가 아닌 사용자의 버전",
+    autoRejectionTitle: (rulesVersion, total) =>
+      `비밀 정보 검사에서 자동 반려됨 (규칙 v${rulesVersion}, ${total}건). 발견된 값은 저장하지 않습니다.`,
+    autoRejectionMore: (hidden) => `외 ${hidden}건`,
     newOwnerPlaceholder: "새 소유자 아이디",
     newOwnerAria: "새 소유자 아이디",
     changeOwner: "소유자 변경",
@@ -1390,6 +1402,7 @@ const EN_MESSAGES: ConsoleMessages = {
     colTarget: "Target",
     empty: "No decisions match these filters.",
     deletedAccount: "Deleted user",
+    systemActor: "System",
     loginIdLabel: "Login ID",
     departmentLabel: "Department",
     timelineTitle: "Flow",
@@ -1480,6 +1493,8 @@ const EN_MESSAGES: ConsoleMessages = {
     baseValue: (number, id) => (number ? `v${number}` : id),
     baseOutdatedWarning: (base, latest) =>
       `The base version (${base}) is not the newest approved version (${latest}). Recent changes may be missing, so compare the contents before approving.`,
+    autoRejectedNotice:
+      "Requests the system rejected automatically after finding secrets do not appear in this list. Check the decision history.",
     rejectTitle: "Reject Share Request",
     rejectDesc: (name) => `Rejects the share request for ${name}. The publisher can read the reason.`,
     rejectConfirm: "Confirm Rejection",
@@ -1694,6 +1709,9 @@ const EN_MESSAGES: ConsoleMessages = {
     versionNumber: (n) => `v${n}`,
     versionPublisher: (loginId) => `Published by ${loginId}`,
     contributionBadge: "Version from someone other than the owner",
+    autoRejectionTitle: (rulesVersion, total) =>
+      `Rejected automatically by the secret scan (rules v${rulesVersion}, ${total} finding${total === 1 ? "" : "s"}). Matched values are never stored.`,
+    autoRejectionMore: (hidden) => `and ${hidden} more`,
     newOwnerPlaceholder: "New owner login ID",
     newOwnerAria: "New owner login ID",
     changeOwner: "Transfer Owner",
