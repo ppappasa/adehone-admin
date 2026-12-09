@@ -1,7 +1,7 @@
 # ADR-0007: Require administrator approval before a published skill version is shared
 
 **Date**: 2026-12-03
-**Status**: accepted
+**Status**: accepted. Two rules are amended by proposals: the owner-only publishing of new versions by [ADR-0017](0017-contribution-policy-and-publisher-based-visibility.md), and the owner's direct deletion by [ADR-0018](0018-skill-deletion-by-request-and-approval.md). Approval per version remains.
 **Deciders**: adehone-admin project owner and design (`docs/content-sharing.md` §3)
 
 ## Context
