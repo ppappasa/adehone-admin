@@ -87,6 +87,23 @@ pub(crate) async fn has_approved_version<'e>(
     Ok(found)
 }
 
+/// Whether the user published any version of the skill, in any state.
+pub(crate) async fn has_published_version<'e>(
+    db: impl SqliteExecutor<'e>,
+    skill_id: &str,
+    user_id: &str,
+) -> Result<bool, ApiError> {
+    let (found,): (bool,) = sqlx::query_as(
+        "SELECT EXISTS(SELECT 1 FROM skill_versions WHERE skill_id = ? AND published_by = ?)",
+    )
+    .bind(skill_id)
+    .bind(user_id)
+    .fetch_one(db)
+    .await
+    .map_err(|_| ApiError::internal("check published versions"))?;
+    Ok(found)
+}
+
 pub(crate) async fn has_pending_version<'e>(
     db: impl SqliteExecutor<'e>,
     skill_id: &str,

@@ -29,8 +29,8 @@ use tower_http::set_header::SetResponseHeaderLayer;
 use crate::dto::{HealthResponse, ReadyzResponse};
 use crate::error::ApiError;
 use crate::handlers::{
-    admin, admin_skills, approvals, artifacts, delegates, notifications, skill_files, skills,
-    user_auth,
+    admin, admin_skills, approvals, artifacts, delegates, notifications, skill_contribution,
+    skill_files, skills, user_auth,
 };
 pub use crate::state::{bootstrap_system_admin, AppState};
 
@@ -102,6 +102,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route(
             "/v1/adehone/skills/:id/versions/:version_id/content",
             get(skills::v1_skill_version_content),
+        )
+        .route(
+            "/v1/adehone/skills/:id/policy",
+            patch(skill_contribution::v1_skill_policy_update),
         )
         .route(
             "/v1/adehone/skills/:id/versions/:version_id/files",

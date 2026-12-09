@@ -402,6 +402,7 @@ async fn test_auth_002_immediate_revocation_and_refresh_family_protection() {
             &SkillUploadReserveRequest {
                 skill_id: None,
                 name: "demo.bundle".into(),
+                ..Default::default()
             },
         )
         .await;
@@ -431,6 +432,7 @@ async fn test_auth_002_immediate_revocation_and_refresh_family_protection() {
             &SkillUploadReserveRequest {
                 skill_id: None,
                 name: "demo.bundle".into(),
+                ..Default::default()
             },
         )
         .await;

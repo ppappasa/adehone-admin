@@ -242,7 +242,12 @@ export function SkillReviewPanel({
     const { detail, target } = current;
     const approvingThis = approving === target.id;
     const diff = diffAgainstApproved(detail.versions, target);
-    const ownerActive = detail.skill.ownerStatus === "ACTIVE";
+    // Approval needs an active publisher; without one on record, an active owner.
+    const approverStatus = selected?.publisherStatus ?? detail.skill.ownerStatus;
+    const ownerActive = approverStatus === "ACTIVE";
+    const contribution = selected?.isContribution ?? target.isContribution;
+    const publisherName = selected?.publisherName || selected?.publisherLoginId;
+    const baseVersionId = selected?.baseVersionId ?? target.baseVersionId;
     return (
       <div className="space-y-4">
         <div>
@@ -255,13 +260,35 @@ export function SkillReviewPanel({
         <dl className="grid grid-cols-[80px_minmax(0,1fr)] gap-y-1.5 border-y border-[var(--border-default)] py-3 text-[12px]">
           <dt className="text-[var(--text-muted)]">{t.reviews.publisherLabel}</dt>
           <dd className="break-all text-[var(--text-primary)]">
-            {detail.skill.ownerName || "-"}{" "}
-            <span className="font-mono text-[var(--text-muted)]">({detail.skill.ownerLoginId})</span>
+            {(publisherName ?? detail.skill.ownerName) || "-"}{" "}
+            <span className="font-mono text-[var(--text-muted)]">
+              ({selected?.publisherLoginId ?? target.publishedByLoginId ?? detail.skill.ownerLoginId})
+            </span>
           </dd>
+          {contribution && (
+            <>
+              <dt className="text-[var(--text-muted)]">{t.reviews.ownerLabel}</dt>
+              <dd className="break-all text-[var(--text-primary)]">
+                {detail.skill.ownerName || "-"}{" "}
+                <span className="font-mono text-[var(--text-muted)]">
+                  ({detail.skill.ownerLoginId})
+                </span>
+              </dd>
+            </>
+          )}
           <dt className="text-[var(--text-muted)]">{t.reviews.kindLabel}</dt>
           <dd className="text-[var(--text-secondary)]">
             {skillRequestKindLabel(selected?.requestKind ?? "NEW_SKILL", lang)}
+            {contribution && <span className={`${WARN_CHIP} ml-2`}>{t.reviews.contributionBadge}</span>}
           </dd>
+          {baseVersionId && (
+            <>
+              <dt className="text-[var(--text-muted)]">{t.reviews.baseLabel}</dt>
+              <dd className="break-all font-mono text-[var(--text-secondary)]">
+                {t.reviews.baseValue(selected?.baseVersionNumber, baseVersionId)}
+              </dd>
+            </>
+          )}
           <dt className="text-[var(--text-muted)]">{t.reviews.versionLabel}</dt>
           <dd className="break-all font-mono text-[var(--text-secondary)]">{target.id}</dd>
           <dt className="text-[var(--text-muted)]">{t.reviews.requestedAtLabel}</dt>
@@ -269,6 +296,18 @@ export function SkillReviewPanel({
             <Timestamp value={target.createdAt} />
           </dd>
         </dl>
+
+        {selected?.baseOutdated && (
+          <p
+            role="note"
+            className="rounded-[var(--radius-sm)] border border-[var(--status-warn)] bg-[var(--status-warn-soft)] px-2.5 py-2 text-[12px] text-[var(--text-primary)]"
+          >
+            {t.reviews.baseOutdatedWarning(
+              t.reviews.baseValue(selected.baseVersionNumber, selected.baseVersionId ?? "-"),
+              t.reviews.baseValue(selected.latestVersionNumber, selected.latestVersionId ?? "-")
+            )}
+          </p>
+        )}
 
         {[
           { label: t.reviews.descriptionLabel, text: target.description },
@@ -377,7 +416,7 @@ export function SkillReviewPanel({
         <div className="flex flex-col gap-2 border-t border-[var(--border-default)] pt-4">
           {!ownerActive && (
             <p className="rounded-[var(--radius-sm)] border border-[var(--status-danger)] bg-[var(--status-danger-soft)] px-2.5 py-2 text-[12px] text-[var(--status-danger)]">
-              {t.reviews.ownerInactive(userStatusLabel(detail.skill.ownerStatus, false, lang))}
+              {t.reviews.ownerInactive(userStatusLabel(approverStatus, false, lang))}
             </p>
           )}
           <BusyButton
@@ -515,10 +554,13 @@ export function SkillReviewPanel({
                           </div>
                         </td>
                         <td className="whitespace-nowrap px-4 py-2.5 font-mono text-[12px] text-[var(--text-secondary)]">
-                          {item.ownerLoginId}
+                          {item.publisherLoginId ?? item.ownerLoginId}
                         </td>
                         <td className="whitespace-nowrap px-4 py-2.5 text-[var(--text-secondary)]">
                           {skillRequestKindLabel(item.requestKind, lang)}
+                          {item.isContribution && (
+                            <span className={`${WARN_CHIP} ml-2`}>{t.reviews.contributionBadge}</span>
+                          )}
                         </td>
                         <td className="px-4 py-2.5">
                           {item.hasScripts ? (

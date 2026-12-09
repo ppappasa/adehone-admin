@@ -41,6 +41,7 @@ async fn test_key_001_restart_preserves_encrypted_data_identity_and_reservations
             &SkillUploadReserveRequest {
                 skill_id: None,
                 name: "corp.durable".into(),
+                ..Default::default()
             },
         )
         .await

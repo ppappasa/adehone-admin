@@ -416,6 +416,9 @@ pub struct SkillVersionDto {
     /// Who published this version. Differs from the owner for a contribution.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub publisher: Option<SkillPersonDto>,
+    /// The version this one was made from, when the publisher said so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_version_id: Option<String>,
     pub status: ApiSkillVersionStatus,
     /// Why the share request was rejected. Shown to the skill owner only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -472,12 +475,29 @@ pub struct SkillShareResolveResponse {
     pub version: SkillVersionDto,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SkillUploadReserveRequest {
+    /// The skill to add a version to. Absent for a new skill.
     #[serde(default)]
     pub skill_id: Option<String>,
     pub name: String,
+    /// The version this one was made from, usually the installed one. Stored for the approval
+    /// screen, which warns when it is not the newest approved version. Must be a version of
+    /// `skillId` (`422 invalid_base_version`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_version_id: Option<String>,
+    /// Who may contribute new versions. Only read for a new skill (`skillId` absent), default
+    /// `owner_only`; ignored otherwise (change it with `PATCH /skills/{id}/policy`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contribution_policy: Option<ApiContributionPolicy>,
+}
+
+/// Change a skill's contribution policy. Owner only.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillPolicyUpdateRequest {
+    pub contribution_policy: ApiContributionPolicy,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -905,6 +925,9 @@ pub struct AdminSkillSummaryDto {
     /// Versions that were approved, whether or not they are blocked now.
     pub approved_version_count: i64,
     pub blocked_version_count: i64,
+    pub contribution_policy: ApiContributionPolicy,
+    /// Downloads and rank, as in the app catalog (the owner's own downloads are not counted).
+    pub stats: SkillStatsDto,
     pub created_at: String,
     #[serde(default)]
     pub deleted_at: Option<String>,
@@ -982,6 +1005,13 @@ pub struct AdminSkillVersionDto {
     /// Who asked for this version to be shared. Absent for deleted accounts.
     #[serde(default)]
     pub published_by_login_id: Option<String>,
+    /// The publisher is not the skill's current owner.
+    pub is_contribution: bool,
+    /// Sequence number among approved versions; absent until approved.
+    #[serde(default)]
+    pub version_number: Option<u32>,
+    #[serde(default)]
+    pub base_version_id: Option<String>,
     pub bundle_digest: String,
     pub archive_sha256: String,
     pub compressed_bytes: u64,
@@ -1077,8 +1107,32 @@ pub struct AdminSkillReviewItemDto {
     pub owner_id: String,
     pub owner_login_id: String,
     pub owner_name: String,
-    /// Approval requires an `ACTIVE` owner.
+    /// The owner's status, for information. Approval needs an `ACTIVE` publisher (see
+    /// `publisherStatus`); when the publisher is unknown, an `ACTIVE` owner.
     pub owner_status: ApiUserStatus,
+    /// Who published this version. Absent when the account no longer exists.
+    #[serde(default)]
+    pub publisher_id: Option<String>,
+    #[serde(default)]
+    pub publisher_login_id: Option<String>,
+    #[serde(default)]
+    pub publisher_name: Option<String>,
+    #[serde(default)]
+    pub publisher_status: Option<ApiUserStatus>,
+    /// The publisher is not the skill's owner ("a version from someone other than the owner").
+    pub is_contribution: bool,
+    /// The version the publisher based this one on.
+    #[serde(default)]
+    pub base_version_id: Option<String>,
+    #[serde(default)]
+    pub base_version_number: Option<u32>,
+    /// Newest approved version now; absent when none is approved.
+    #[serde(default)]
+    pub latest_version_id: Option<String>,
+    #[serde(default)]
+    pub latest_version_number: Option<u32>,
+    /// A base version was given and it is not the newest approved version: the screen warns.
+    pub base_outdated: bool,
     pub request_kind: ApiSkillRequestKind,
     pub has_scripts: bool,
     #[serde(default)]

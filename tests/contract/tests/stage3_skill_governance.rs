@@ -28,6 +28,7 @@ async fn publish(
             &SkillUploadReserveRequest {
                 skill_id: skill_id.map(str::to_owned),
                 name: name.into(),
+                ..Default::default()
             },
         )
         .await
@@ -632,6 +633,7 @@ async fn test_skill_004_rbac_owner_share_and_delete_governance() {
             &SkillUploadReserveRequest {
                 skill_id: Some(published.skill_id.clone()),
                 name: "corp.owned".into(),
+                ..Default::default()
             },
         )
         .await

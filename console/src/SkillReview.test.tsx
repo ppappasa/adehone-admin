@@ -35,6 +35,7 @@ function version(
   return {
     id,
     status,
+    isContribution: false,
     version: lock,
     bundleDigest: "d",
     archiveSha256: "a",
@@ -87,6 +88,8 @@ function detail(ownerStatus: "ACTIVE" | "REVOKED" = "ACTIVE", target = PENDING) 
       pendingVersionCount: 1,
       approvedVersionCount: 2,
       blockedVersionCount: 1,
+      contributionPolicy: "owner_only",
+      stats: { downloadCount: 0, installerCount: 0, recentInstallerCount: 0 },
       createdAt: "2026-12-01T00:00:00Z",
     },
     versions: [target, BLOCKED, ACTIVE],
@@ -103,6 +106,8 @@ const REQUEST: AdminSkillReviewItemDto = {
   ownerLoginId: "alice.dev",
   ownerName: "Alice",
   ownerStatus: "ACTIVE",
+  isContribution: false,
+  baseOutdated: false,
   requestKind: "NEW_VERSION",
   hasScripts: true,
   requestedAt: "2026-12-02T00:00:00Z",
@@ -118,6 +123,7 @@ function fakeApi(
   options: {
     detail?: AdminSkillDetailResponse;
     decision?: () => Promise<Response>;
+    request?: AdminSkillReviewItemDto;
   } = {}
 ) {
   const calls: Call[] = [];
@@ -127,7 +133,7 @@ function fakeApi(
     const method = init?.method ?? "GET";
     calls.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     if (url.includes("/approvals/summary")) return json({ pendingSkills: decided ? 0 : 4 });
-    if (url.startsWith("/admin/api/approvals/skills")) return json({ items: decided ? [] : [REQUEST] });
+    if (url.startsWith("/admin/api/approvals/skills")) return json({ items: decided ? [] : [options.request ?? REQUEST] });
     if (url.includes("/files?")) {
       return json({
         skillName: "guard",
@@ -254,6 +260,38 @@ describe("Skill approval screen", () => {
     expect(
       (screen.getByRole("button", { name: "반려 사유 입력" }) as HTMLButtonElement).disabled
     ).toBe(false);
+  });
+
+  const CONTRIBUTION: AdminSkillReviewItemDto = {
+    ...REQUEST,
+    publisherId: "usr_bob",
+    publisherLoginId: "bob.dev",
+    publisherName: "Bob",
+    publisherStatus: "ACTIVE",
+    isContribution: true,
+    baseVersionId: "ver_old",
+    baseVersionNumber: 1,
+    latestVersionId: "ver_active",
+    latestVersionNumber: 3,
+    baseOutdated: true,
+  };
+
+  it("shows a contribution: its publisher, the owner, the base and a warning when it is outdated", async () => {
+    await openRequest(fakeApi({ request: CONTRIBUTION }));
+    expect((await screen.findAllByText("소유자가 아닌 사용자의 버전")).length).toBeGreaterThan(0);
+    expect(screen.getByText("(bob.dev)")).toBeTruthy();
+    expect(screen.getByText("(alice.dev)")).toBeTruthy();
+    expect(screen.getByText("v1")).toBeTruthy();
+    expect(screen.getByRole("note").textContent).toContain("기준 버전(v1)이 최신 승인 버전(v3)과 다릅니다");
+  });
+
+  it("decides on the publisher's status, not the owner's, and warns about nothing for a current base", async () => {
+    await openRequest(
+      fakeApi({ request: { ...CONTRIBUTION, publisherStatus: "REVOKED", baseOutdated: false } })
+    );
+    expect((await approveButton()).disabled).toBe(true);
+    expect(screen.getByText(/게시자가 활성 상태가 아니어서 승인할 수 없습니다/)).toBeTruthy();
+    expect(screen.queryByRole("note")).toBeNull();
   });
 
   it("does not offer a decision on a request that is no longer pending", async () => {

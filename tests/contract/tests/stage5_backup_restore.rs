@@ -35,6 +35,7 @@ async fn test_bak_001_backup_and_restore_rehearsal() {
             &SkillUploadReserveRequest {
                 skill_id: None,
                 name: "corp.rehearsal".into(),
+                ..Default::default()
             },
         )
         .await
@@ -184,6 +185,7 @@ async fn test_bak_002_corrupt_backup_is_rejected() {
             &SkillUploadReserveRequest {
                 skill_id: None,
                 name: "corp.tamper".into(),
+                ..Default::default()
             },
         )
         .await

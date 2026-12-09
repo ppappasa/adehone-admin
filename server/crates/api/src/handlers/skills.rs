@@ -26,8 +26,8 @@ use crate::idempotency::{
 use crate::pagination::{decode_sorted_cursor, encode_cursor, encode_sorted_cursor, PAGE_SIZE};
 use crate::skill_catalog::{empty_stats, load_stats, record_download_tx};
 use crate::skill_review::{
-    has_approved_version, has_pending_version, record_review_tx, record_skill_deletion_tx,
-    review_pending, ReviewAction, ReviewEntry,
+    has_approved_version, has_pending_version, has_published_version, record_review_tx,
+    record_skill_deletion_tx, review_pending, ReviewAction, ReviewEntry,
 };
 use crate::state::AppState;
 
@@ -61,6 +61,7 @@ struct VersionRow {
     publisher_id: Option<String>,
     publisher_login_id: Option<String>,
     publisher_name: Option<String>,
+    base_version_id: Option<String>,
 }
 
 const VERSION_SELECT: &str = r#"
@@ -68,7 +69,8 @@ SELECT id, skill_id, bundle_digest, archive_sha256, compressed_bytes, manifest_j
        release_notes, status, reject_reason, created_at, version_number,
        published_by AS publisher_id,
        (SELECT login_id FROM users WHERE id = skill_versions.published_by) AS publisher_login_id,
-       (SELECT name FROM users WHERE id = skill_versions.published_by) AS publisher_name
+       (SELECT name FROM users WHERE id = skill_versions.published_by) AS publisher_name,
+       base_version_id
 FROM skill_versions
 "#;
 
@@ -78,8 +80,9 @@ fn version_status(raw: &str) -> Result<ApiSkillVersionStatus, ApiError> {
 }
 
 impl VersionRow {
-    /// The rejection reason is only for the owner.
-    fn into_dto(self, for_owner: bool) -> Result<SkillVersionDto, ApiError> {
+    /// The rejection reason is only for the version's publisher.
+    fn into_dto(self, caller_id: &str) -> Result<SkillVersionDto, ApiError> {
+        let for_owner = self.publisher_id.as_deref() == Some(caller_id);
         Ok(SkillVersionDto {
             status: version_status(&self.status)?,
             version_number: self.version_number.map(|n| n.max(0) as u32),
@@ -88,6 +91,7 @@ impl VersionRow {
                 login_id: self.publisher_login_id.unwrap_or_default(),
                 name: self.publisher_name.unwrap_or_default(),
             }),
+            base_version_id: self.base_version_id,
             rejection_reason: self.reject_reason.filter(|_| for_owner),
             id: self.id,
             skill_id: self.skill_id,
@@ -116,12 +120,13 @@ fn version_not_approved() -> ApiError {
 }
 
 /// Content and keys are issued for `ACTIVE` versions only. An unapproved version does not exist
-/// for anyone but its owner.
-fn require_distributable(status: &str, is_owner: bool) -> Result<(), ApiError> {
+/// for anyone but its publisher; not even the skill's owner sees a contribution before it is
+/// approved (ADR-0017).
+fn require_distributable(status: &str, is_publisher: bool) -> Result<(), ApiError> {
     match version_status(status)? {
         ApiSkillVersionStatus::Active => Ok(()),
         ApiSkillVersionStatus::Blocked => Err(version_blocked()),
-        _ if is_owner => Err(version_not_approved()),
+        _ if is_publisher => Err(version_not_approved()),
         _ => Err(ApiError::not_found()),
     }
 }
@@ -220,6 +225,8 @@ pub async fn v1_skills_list(
                      SELECT 1 FROM skill_versions v
                      WHERE v.skill_id = s.id AND v.status IN ('ACTIVE', 'BLOCKED'))
                    ELSE s.owner_id = ?2
+                        OR EXISTS (SELECT 1 FROM skill_versions p
+                                   WHERE p.skill_id = s.id AND p.published_by = ?2)
                  END"#,
     )
     .bind(&q_like)
@@ -305,7 +312,7 @@ pub async fn v1_skills_list(
         };
 
         let latest_request = if mine {
-            latest_request(&state, &id).await?
+            latest_request(&state, &id, &auth.user_id).await?
         } else {
             None
         };
@@ -346,6 +353,47 @@ pub async fn v1_skills_list(
     Ok(Json(SkillListResponse { items, next_cursor }))
 }
 
+fn policy_to_db(policy: ApiContributionPolicy) -> &'static str {
+    match policy {
+        ApiContributionPolicy::OwnerOnly => "owner_only",
+        ApiContributionPolicy::Open => "open",
+    }
+}
+
+fn invalid_base_version() -> ApiError {
+    ApiError::new(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "invalid_base_version",
+        "baseVersionId is not a version of this skill",
+    )
+}
+
+/// The base must be a version of the skill that the caller may know about: an approved one or one
+/// they published. Anything else looks like an unknown id, so nothing is revealed.
+async fn check_base_version(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    skill_id: &str,
+    base_version_id: &str,
+    caller_id: &str,
+) -> Result<(), ApiError> {
+    let (found,): (bool,) = sqlx::query_as(
+        r#"SELECT EXISTS(SELECT 1 FROM skill_versions
+                         WHERE id = ?1 AND skill_id = ?2
+                           AND (status IN ('ACTIVE', 'BLOCKED') OR published_by = ?3))"#,
+    )
+    .bind(base_version_id)
+    .bind(skill_id)
+    .bind(caller_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|_| ApiError::internal("check base version"))?;
+    if found {
+        Ok(())
+    } else {
+        Err(invalid_base_version())
+    }
+}
+
 fn policy_from_db(raw: &str) -> Result<ApiContributionPolicy, ApiError> {
     match raw {
         "owner_only" => Ok(ApiContributionPolicy::OwnerOnly),
@@ -354,18 +402,23 @@ fn policy_from_db(raw: &str) -> Result<ApiContributionPolicy, ApiError> {
     }
 }
 
+/// The newest version the caller may know about: an approved one, or one the caller published. A
+/// contribution waiting for approval is not the owner's to see.
 async fn latest_request(
     state: &AppState,
     skill_id: &str,
+    caller_id: &str,
 ) -> Result<Option<SkillRequestDto>, ApiError> {
     sqlx::query_as::<_, (String, String, Option<String>, String)>(
-        r#"SELECT id, status, reject_reason, created_at
+        r#"SELECT id, status,
+                  CASE WHEN published_by = ?2 THEN reject_reason END, created_at
            FROM skill_versions
-           WHERE skill_id = ?
+           WHERE skill_id = ?1 AND (status IN ('ACTIVE', 'BLOCKED') OR published_by = ?2)
            ORDER BY created_at DESC, rowid DESC
            LIMIT 1"#,
     )
     .bind(skill_id)
+    .bind(caller_id)
     .fetch_optional(&state.db)
     .await
     .map_err(|_| ApiError::internal("latest share request"))?
@@ -430,22 +483,28 @@ pub async fn v1_skill_detail(
     };
 
     let can_manage = owner_id == auth.user_id;
-    if !can_manage && !has_approved_version(&state.db, &id).await? {
+    // A skill exists for others once a version is approved. Before that only its owner and the
+    // publishers of its versions know it.
+    if !can_manage
+        && !has_approved_version(&state.db, &id).await?
+        && !has_published_version(&state.db, &id, &auth.user_id).await?
+    {
         return Err(ApiError::not_found());
     }
 
+    // Unapproved versions belong to their publisher alone, the owner included (ADR-0017).
     let versions = sqlx::query_as::<_, VersionRow>(&format!(
         r#"{VERSION_SELECT}
-           WHERE skill_id = ?1 AND (?2 OR status IN ('ACTIVE', 'BLOCKED'))
+           WHERE skill_id = ?1 AND (status IN ('ACTIVE', 'BLOCKED') OR published_by = ?2)
            ORDER BY created_at DESC, id DESC"#
     ))
     .bind(&id)
-    .bind(can_manage)
+    .bind(&auth.user_id)
     .fetch_all(&state.db)
     .await
     .map_err(|_| ApiError::internal("skill versions lookup"))?
     .into_iter()
-    .map(|row| row.into_dto(can_manage))
+    .map(|row| row.into_dto(&auth.user_id))
     .collect::<Result<Vec<_>, _>>()?;
 
     let shares = if can_manage {
@@ -526,8 +585,10 @@ pub async fn v1_skill_detail(
         (status = 201, description = "Upload reservation issued", body = SkillUploadReserveResponse),
         (status = 400, description = "Invalid bundle name", body = ErrorBody),
         (status = 401, description = "Session revoked or unauthorized", body = ErrorBody),
-        (status = 403, description = "Skill access is switched off (`skill_access_denied`), or not owner of target skillId", body = ErrorBody),
-        (status = 409, description = "Skill name taken, a share request already pending, or idempotency conflict", body = ErrorBody)
+        (status = 403, description = "Skill access is switched off (`skill_access_denied`), or the caller is not the owner of a skill whose policy is `owner_only` (`not_skill_owner`)", body = ErrorBody),
+        (status = 404, description = "`skillId` is unknown, or has no approved version and the caller does not own it", body = ErrorBody),
+        (status = 409, description = "Skill name taken (`skill_name_taken`), a version already waits for approval (`skill_review_pending`, which says only that one exists), or idempotency conflict", body = ErrorBody),
+        (status = 422, description = "`baseVersionId` is not a version of the skill (`invalid_base_version`)", body = ErrorBody)
     )
 )]
 pub async fn v1_skill_upload_reserve(
@@ -564,24 +625,29 @@ pub async fn v1_skill_upload_reserve(
         .map_err(|_| ApiError::internal("begin upload reserve tx"))?;
 
     let skill_id = if let Some(ref existing_skill_id) = req.skill_id {
-        let row = sqlx::query_as::<_, (String, String)>(
-            "SELECT owner_id, name FROM skills WHERE id = ? AND deleted_at IS NULL",
+        let row = sqlx::query_as::<_, (String, String, String)>(
+            "SELECT owner_id, name, contribution_policy FROM skills WHERE id = ? AND deleted_at IS NULL",
         )
         .bind(existing_skill_id)
         .fetch_optional(&mut *tx)
         .await
         .map_err(|_| ApiError::internal("lookup target skill"))?;
 
-        let Some((owner_id, existing_name)) = row else {
+        let Some((owner_id, existing_name, policy)) = row else {
             return Err(ApiError::not_found());
         };
+        // The owner always may. Anyone else only on a skill with an approved version whose policy
+        // is `open`; a skill nobody approved does not exist for them.
         if owner_id != auth.user_id {
-            return Err(not_owner_error(
-                &mut tx,
-                existing_skill_id,
-                "Only the skill owner can publish a new version",
-            )
-            .await);
+            if !has_approved_version(&mut *tx, existing_skill_id).await? {
+                return Err(ApiError::not_found());
+            }
+            if policy_from_db(&policy)? != ApiContributionPolicy::Open {
+                return Err(ApiError::forbidden(
+                    "not_skill_owner",
+                    "Only the skill owner can publish a new version",
+                ));
+            }
         }
         if existing_name != req.name {
             return Err(ApiError::bad_request(
@@ -592,8 +658,14 @@ pub async fn v1_skill_upload_reserve(
         if has_pending_version(&mut *tx, existing_skill_id).await? {
             return Err(review_pending());
         }
+        if let Some(ref base) = req.base_version_id {
+            check_base_version(&mut tx, existing_skill_id, base, &auth.user_id).await?;
+        }
         existing_skill_id.clone()
     } else {
+        if req.base_version_id.is_some() {
+            return Err(invalid_base_version());
+        }
         // Ensure bundle name is unique across non-deleted skills and active unexpired reservations.
         let taken_skill = sqlx::query_as::<_, (i64,)>(
             "SELECT 1 FROM skills WHERE name = ? AND deleted_at IS NULL LIMIT 1",
@@ -636,8 +708,9 @@ pub async fn v1_skill_upload_reserve(
 
     sqlx::query(
         r#"INSERT INTO skill_uploads
-           (id, user_id, skill_id, version_id, name, status, expires_at, created_at)
-           VALUES (?, ?, ?, ?, ?, 'RESERVED', ?, ?)"#,
+           (id, user_id, skill_id, version_id, name, status, expires_at, created_at,
+            base_version_id, contribution_policy)
+           VALUES (?, ?, ?, ?, ?, 'RESERVED', ?, ?, ?, ?)"#,
     )
     .bind(&upload_id)
     .bind(&auth.user_id)
@@ -646,6 +719,14 @@ pub async fn v1_skill_upload_reserve(
     .bind(&req.name)
     .bind(expires_unix.to_string())
     .bind(&now_iso)
+    .bind(&req.base_version_id)
+    // Only a new skill takes a policy here; for a new version it is ignored.
+    .bind(req.skill_id.is_none().then(|| {
+        policy_to_db(
+            req.contribution_policy
+                .unwrap_or(ApiContributionPolicy::OwnerOnly),
+        )
+    }))
     .execute(&mut *tx)
     .await
     .map_err(|_| ApiError::internal("insert skill_uploads"))?;
@@ -846,10 +927,12 @@ pub async fn v1_skill_upload_finalize(
             String,
             Option<String>,
             Option<String>,
+            Option<String>,
+            Option<String>,
         ),
     >(
         r#"SELECT user_id, skill_id, version_id, name, status, expires_at,
-                  temp_blob_sha256, temp_wrapped_key_json
+                  temp_blob_sha256, temp_wrapped_key_json, base_version_id, contribution_policy
            FROM skill_uploads
            WHERE id = ?"#,
     )
@@ -867,6 +950,8 @@ pub async fn v1_skill_upload_finalize(
         expires_str,
         temp_blob_opt,
         temp_key_json_opt,
+        base_version_id,
+        upload_policy,
     )) = row
     else {
         return Err(ApiError::not_found());
@@ -989,6 +1074,7 @@ pub async fn v1_skill_upload_finalize(
             login_id: auth.login_id.clone(),
             name: auth.name.clone(),
         }),
+        base_version_id: base_version_id.clone(),
         status: ApiSkillVersionStatus::Pending,
         rejection_reason: None,
         created_at: now_iso,
@@ -1003,6 +1089,7 @@ pub async fn v1_skill_upload_finalize(
             .as_deref()
             .map(|key| (route.as_str(), key, req_hash.as_str())),
         version: &resp,
+        contribution_policy: upload_policy.as_deref(),
     };
     if let Err(err) = commit_share_request(&state, &auth.user_id, now_unix, request).await {
         // Nothing refers to the new ciphertext when the request was not recorded.
@@ -1027,6 +1114,8 @@ struct ShareRequest<'a> {
     /// Route, key, and request hash.
     idempotency: Option<(&'a str, &'a str, &'a str)>,
     version: &'a SkillVersionDto,
+    /// Policy a new skill starts with; ignored when the skill exists.
+    contribution_policy: Option<&'a str>,
 }
 
 /// Stores a finalized upload as a pending version: skill, version, history, audit log and the
@@ -1063,8 +1152,8 @@ async fn commit_share_request(
     }
 
     // Upsert skills table (verify ownership if skill already exists)
-    let existing_skill = sqlx::query_as::<_, (String,)>(
-        "SELECT owner_id FROM skills WHERE id = ? AND deleted_at IS NULL",
+    let existing_skill = sqlx::query_as::<_, (String, String)>(
+        "SELECT owner_id, contribution_policy FROM skills WHERE id = ? AND deleted_at IS NULL",
     )
     .bind(skill_id)
     .fetch_optional(&mut *tx)
@@ -1072,8 +1161,12 @@ async fn commit_share_request(
     .map_err(|_| ApiError::internal("check skill in finalize"))?;
 
     match existing_skill {
-        Some((existing_owner,)) => {
-            if existing_owner != user_id {
+        Some((existing_owner, policy)) => {
+            // Checked again here: the policy may have changed since the reservation.
+            if existing_owner != user_id
+                && (policy_from_db(&policy)? != ApiContributionPolicy::Open
+                    || !has_approved_version(&mut *tx, skill_id).await?)
+            {
                 return Err(ApiError::forbidden(
                     "not_skill_owner",
                     "Only the skill owner can publish a new version",
@@ -1091,13 +1184,15 @@ async fn commit_share_request(
         }
         None => {
             let insert_skill = sqlx::query(
-                r#"INSERT INTO skills (id, owner_id, name, visibility, status, created_at)
-                   VALUES (?, ?, ?, 'org', 'ACTIVE', ?)"#,
+                r#"INSERT INTO skills
+                   (id, owner_id, name, visibility, status, created_at, contribution_policy)
+                   VALUES (?, ?, ?, 'org', 'ACTIVE', ?, ?)"#,
             )
             .bind(skill_id)
             .bind(user_id)
             .bind(request.bundle_name)
             .bind(&version.created_at)
+            .bind(request.contribution_policy.unwrap_or("owner_only"))
             .execute(&mut *tx)
             .await;
             if let Err(err) = insert_skill {
@@ -1115,8 +1210,9 @@ async fn commit_share_request(
     sqlx::query(
         r#"INSERT INTO skill_versions
            (id, skill_id, bundle_digest, archive_sha256, blob_sha256, compressed_bytes,
-            manifest_json, wrapped_key_json, release_notes, status, published_by, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)"#,
+            manifest_json, wrapped_key_json, release_notes, status, published_by, created_at,
+            base_version_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?)"#,
     )
     .bind(&version.id)
     .bind(skill_id)
@@ -1129,6 +1225,7 @@ async fn commit_share_request(
     .bind(&version.release_notes)
     .bind(user_id)
     .bind(&version.created_at)
+    .bind(&version.base_version_id)
     .execute(&mut *tx)
     .await
     .map_err(|_| ApiError::internal("insert skill_version"))?;
@@ -1224,7 +1321,7 @@ pub async fn v1_skill_version_withdraw(
         .await
         .map_err(|_| ApiError::internal("lock withdrawn version"))?;
     let current = sqlx::query_as::<_, (String, String)>(
-        r#"SELECT v.status, s.owner_id FROM skill_versions v
+        r#"SELECT v.status, COALESCE(v.published_by, s.owner_id) FROM skill_versions v
            JOIN skills s ON s.id = v.skill_id
            WHERE v.id = ? AND v.skill_id = ? AND s.deleted_at IS NULL"#,
     )
@@ -1233,15 +1330,16 @@ pub async fn v1_skill_version_withdraw(
     .fetch_optional(&mut *tx)
     .await
     .map_err(|_| ApiError::internal("lookup withdrawn version"))?;
-    let Some((status, owner_id)) = current else {
+    let Some((status, publisher_id)) = current else {
         return Err(ApiError::not_found());
     };
     let status = version_status(&status)?;
-    if owner_id != auth.user_id {
+    // Only the publisher cancels a request; to everyone else an unapproved version is unknown.
+    if publisher_id != auth.user_id {
         return Err(match status {
             ApiSkillVersionStatus::Active | ApiSkillVersionStatus::Blocked => ApiError::forbidden(
                 "not_skill_owner",
-                "Only the skill owner can withdraw a share request",
+                "Only the publisher can withdraw a share request",
             ),
             _ => ApiError::not_found(),
         });
@@ -1296,7 +1394,7 @@ pub async fn v1_skill_version_withdraw(
         .fetch_one(&mut *tx)
         .await
         .map_err(|_| ApiError::internal("read withdrawn version"))?
-        .into_dto(true)?;
+        .into_dto(&auth.user_id)?;
     tx.commit()
         .await
         .map_err(|_| ApiError::internal("commit withdraw"))?;
@@ -1332,8 +1430,10 @@ pub async fn v1_skill_version_content(
     auth: SkillAuth,
     Path((skill_id, version_id)): Path<(String, String)>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let row = sqlx::query_as::<_, (String, String, String, String, String)>(
-        r#"SELECT v.blob_sha256, v.status, s.owner_id, v.wrapped_key_json, v.archive_sha256
+    #[allow(clippy::type_complexity)]
+    let row = sqlx::query_as::<_, (String, String, String, String, String, String)>(
+        r#"SELECT v.blob_sha256, v.status, s.owner_id, v.wrapped_key_json, v.archive_sha256,
+                  COALESCE(v.published_by, '')
            FROM skill_versions v
            JOIN skills s ON s.id = v.skill_id
            WHERE v.skill_id = ? AND v.id = ? AND s.deleted_at IS NULL"#,
@@ -1344,10 +1444,11 @@ pub async fn v1_skill_version_content(
     .await
     .map_err(|_| ApiError::internal("skill version content lookup"))?;
 
-    let Some((blob_sha256, status, owner_id, wrapped_key_json, archive_sha256)) = row else {
+    let Some((blob_sha256, status, owner_id, wrapped_key_json, archive_sha256, published_by)) = row
+    else {
         return Err(ApiError::not_found());
     };
-    require_distributable(&status, owner_id == auth.user_id)?;
+    require_distributable(&status, published_by == auth.user_id)?;
 
     // Each permit holds one decrypted archive in memory, the same bound as upload validation.
     let _permit = state
@@ -1497,18 +1598,21 @@ pub async fn v1_skill_share_create(
     }
 
     if let Some(ref pinned_id) = req.pinned_version_id {
-        let ver_row = sqlx::query_as::<_, (String,)>(
-            "SELECT status FROM skill_versions WHERE id = ? AND skill_id = ?",
+        let ver_row = sqlx::query_as::<_, (String, Option<String>)>(
+            "SELECT status, published_by FROM skill_versions WHERE id = ? AND skill_id = ?",
         )
         .bind(pinned_id)
         .bind(&skill_id)
         .fetch_optional(&mut *tx)
         .await
         .map_err(|_| ApiError::internal("lookup pinned version"))?;
-        let Some((v_status,)) = ver_row else {
+        let Some((v_status, published_by)) = ver_row else {
             return Err(ApiError::not_found());
         };
-        require_distributable(&v_status, true)?;
+        require_distributable(
+            &v_status,
+            published_by.as_deref() == Some(auth.user_id.as_str()),
+        )?;
     }
 
     let share_id = generate_prefixed_id("shr");
@@ -1592,7 +1696,7 @@ pub async fn v1_skill_share_create(
 )]
 pub async fn v1_skill_share_resolve(
     State(state): State<Arc<AppState>>,
-    _auth: SkillAuth,
+    auth: SkillAuth,
     Path(share_id): Path<String>,
 ) -> Result<Json<SkillShareResolveResponse>, ApiError> {
     let now_unix = state.clock.now_unix();
@@ -1670,7 +1774,7 @@ pub async fn v1_skill_share_resolve(
     };
     // A link never reveals a version that was not approved.
     require_distributable(&ver_row.status, false)?;
-    let version = ver_row.into_dto(false)?;
+    let version = ver_row.into_dto(&auth.user_id)?;
 
     let share = SkillShareSummaryDto {
         id,

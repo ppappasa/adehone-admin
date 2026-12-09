@@ -50,6 +50,7 @@ struct SkillRow {
     version: i64,
     created_at: String,
     deleted_at: Option<String>,
+    contribution_policy: String,
     version_count: i64,
     pending_version_count: i64,
     approved_version_count: i64,
@@ -77,6 +78,13 @@ impl From<SkillRow> for AdminSkillSummaryDto {
             pending_version_count: row.pending_version_count,
             approved_version_count: row.approved_version_count,
             blocked_version_count: row.blocked_version_count,
+            contribution_policy: if row.contribution_policy == "open" {
+                ApiContributionPolicy::Open
+            } else {
+                ApiContributionPolicy::OwnerOnly
+            },
+            // Filled in from the statistics of all skills by the caller.
+            stats: crate::skill_catalog::empty_stats(),
             created_at: row.created_at,
             deleted_at: row.deleted_at,
         }
@@ -86,7 +94,7 @@ impl From<SkillRow> for AdminSkillSummaryDto {
 const SKILL_SELECT: &str = r#"
 SELECT s.id, s.name, s.owner_id, u.login_id AS owner_login_id,
        COALESCE(u.name, '') AS owner_name, u.status AS owner_status,
-       s.version, s.created_at, s.deleted_at,
+       s.version, s.created_at, s.deleted_at, s.contribution_policy,
        (SELECT COUNT(*) FROM skill_versions v WHERE v.skill_id = s.id) AS version_count,
        (SELECT COUNT(*) FROM skill_versions v
          WHERE v.skill_id = s.id AND v.status = 'PENDING') AS pending_version_count,
@@ -159,6 +167,9 @@ struct VersionRow {
     block_reason: Option<String>,
     reject_reason: Option<String>,
     published_by_login_id: Option<String>,
+    published_by: Option<String>,
+    version_number: Option<i64>,
+    base_version_id: Option<String>,
     bundle_digest: String,
     archive_sha256: String,
     compressed_bytes: i64,
@@ -168,7 +179,7 @@ struct VersionRow {
 }
 
 impl VersionRow {
-    fn into_dto(self) -> Result<AdminSkillVersionDto, ApiError> {
+    fn into_dto(self, owner_id: &str) -> Result<AdminSkillVersionDto, ApiError> {
         let manifest: BundleManifest = serde_json::from_str(&self.manifest_json)
             .map_err(|_| ApiError::internal("parse stored manifest"))?;
         let skills = manifest
@@ -198,6 +209,9 @@ impl VersionRow {
             block_reason: self.block_reason,
             rejection_reason: self.reject_reason,
             published_by_login_id: self.published_by_login_id,
+            is_contribution: self.published_by.as_deref().is_some_and(|p| p != owner_id),
+            version_number: self.version_number.map(|n| n.max(0) as u32),
+            base_version_id: self.base_version_id,
             bundle_digest: self.bundle_digest,
             archive_sha256: self.archive_sha256,
             compressed_bytes: self.compressed_bytes.max(0) as u64,
@@ -224,6 +238,7 @@ async fn load_skill_detail(
         r#"SELECT v.id, v.status, v.version, v.block_reason, v.reject_reason,
                   CASE WHEN p.status = 'DELETED' THEN NULL ELSE p.login_id END
                     AS published_by_login_id,
+                  v.published_by, v.version_number, v.base_version_id,
                   v.bundle_digest, v.archive_sha256, v.compressed_bytes, v.manifest_json,
                   v.release_notes, v.created_at
            FROM skill_versions v
@@ -236,7 +251,7 @@ async fn load_skill_detail(
     .await
     .map_err(|_| ApiError::internal("admin skill versions"))?
     .into_iter()
-    .map(VersionRow::into_dto)
+    .map(|row| row.into_dto(&skill.owner_id))
     .collect::<Result<Vec<_>, _>>()?;
 
     let now_unix = state.clock.now_unix();
@@ -251,8 +266,14 @@ async fn load_skill_detail(
     .map(|row| row.into_dto(now_unix))
     .collect();
 
+    let mut skill: AdminSkillSummaryDto = skill.into();
+    skill.stats = crate::skill_catalog::load_stats(&state.db, now_unix)
+        .await?
+        .remove(&skill.id)
+        .unwrap_or_else(crate::skill_catalog::empty_stats);
+
     Ok(AdminSkillDetailResponse {
-        skill: skill.into(),
+        skill,
         versions,
         shares,
     })
@@ -406,6 +427,48 @@ async fn set_version_blocked(
     load_skill_detail(state, skill_id).await.map(Json)
 }
 
+/// Tells the owner that a version published by someone else is now shared.
+async fn notify_contribution_approved(
+    tx: &mut Transaction<'_, Sqlite>,
+    now_unix: i64,
+    owner_id: &str,
+    publisher_id: &str,
+    skill_id: &str,
+    version_id: &str,
+    skill_name: &str,
+) -> Result<(), ApiError> {
+    let (publisher, number) = sqlx::query_as::<_, (String, Option<i64>)>(
+        r#"SELECT COALESCE((SELECT COALESCE(NULLIF(name, ''), login_id) FROM users WHERE id = ?1), ''),
+                  (SELECT version_number FROM skill_versions WHERE id = ?2)"#,
+    )
+    .bind(publisher_id)
+    .bind(version_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|_| ApiError::internal("lookup contribution details"))?;
+    let version_label = number.map(|n| format!(" v{n}")).unwrap_or_default();
+    let who = if publisher.is_empty() {
+        "다른 사용자".to_owned()
+    } else {
+        publisher
+    };
+    crate::handlers::notifications::notify_tx(
+        tx,
+        now_unix,
+        owner_id,
+        "skill.contribution_approved",
+        "다른 사용자의 새 버전이 공유되었습니다",
+        &format!("{who}님이 올린 {skill_name}{version_label}이 승인되어 공유되었습니다."),
+        Some(&NotificationRefDto {
+            ref_type: "skill".to_owned(),
+            skill_id: Some(skill_id.to_owned()),
+            version_id: Some(version_id.to_owned()),
+        }),
+    )
+    .await?;
+    Ok(())
+}
+
 async fn bump_skill_tx(tx: &mut Transaction<'_, Sqlite>, skill_id: &str) -> Result<(), ApiError> {
     sqlx::query("UPDATE skills SET version = version + 1 WHERE id = ?")
         .bind(skill_id)
@@ -452,10 +515,13 @@ async fn decide_version(
     .execute(&mut *tx)
     .await
     .map_err(|_| ApiError::internal("claim pending version"))?;
-    let current = sqlx::query_as::<_, (String, String)>(
-        r#"SELECT v.status, u.status FROM skill_versions v
+    // Approval needs an ACTIVE publisher; for a version whose publisher is unknown, the owner.
+    let current = sqlx::query_as::<_, (String, String, String, Option<String>, String)>(
+        r#"SELECT v.status, COALESCE(pu.status, ou.status), s.owner_id, v.published_by, s.name
+           FROM skill_versions v
            JOIN skills s ON s.id = v.skill_id
-           JOIN users u ON u.id = s.owner_id
+           JOIN users ou ON ou.id = s.owner_id
+           LEFT JOIN users pu ON pu.id = v.published_by
            WHERE v.id = ? AND v.skill_id = ? AND s.deleted_at IS NULL"#,
     )
     .bind(version_id)
@@ -463,7 +529,7 @@ async fn decide_version(
     .fetch_optional(&mut *tx)
     .await
     .map_err(|_| ApiError::internal("lookup pending version"))?;
-    let Some((status, owner_status)) = current else {
+    let Some((status, owner_status, owner_id, published_by, skill_name)) = current else {
         return Err(ApiError::not_found());
     };
     if claimed.rows_affected() == 0 {
@@ -502,6 +568,19 @@ async fn decide_version(
             .execute(&mut *tx)
             .await
             .map_err(|_| ApiError::internal("approve version"))?;
+            // The owner learns of someone else's version only once it is approved (ADR-0017).
+            if let Some(publisher_id) = published_by.as_deref().filter(|p| *p != owner_id) {
+                notify_contribution_approved(
+                    &mut tx,
+                    now_unix,
+                    &owner_id,
+                    publisher_id,
+                    skill_id,
+                    version_id,
+                    &skill_name,
+                )
+                .await?;
+            }
             sqlx::query("UPDATE skills SET visibility = ? WHERE id = ?")
                 .bind(scope)
                 .bind(skill_id)
@@ -682,8 +761,20 @@ pub async fn admin_skills_list(
         .filter(|_| has_more)
         .map(|row| encode_cursor(&row.created_at, &row.id));
 
+    let mut stats = crate::skill_catalog::load_stats(&state.db, state.clock.now_unix()).await?;
+    let items = rows
+        .into_iter()
+        .map(|row| {
+            let mut dto: AdminSkillSummaryDto = row.into();
+            if let Some(found) = stats.remove(&dto.id) {
+                dto.stats = found;
+            }
+            dto
+        })
+        .collect();
+
     Ok(Json(AdminSkillListResponse {
-        items: rows.into_iter().map(Into::into).collect(),
+        items,
         next_cursor,
         total: total.max(0) as u64,
     }))

@@ -493,6 +493,19 @@ export function SkillsPanel({
                         ({detail.skill.ownerLoginId})
                       </span>
                     </dd>
+                    <dt className="text-[var(--text-muted)]">{t.skills.policyLabel}</dt>
+                    <dd className="text-[var(--text-primary)]">
+                      {t.skills.policyValue(detail.skill.contributionPolicy)}
+                    </dd>
+                    <dt className="text-[var(--text-muted)]">{t.skills.statsLabel}</dt>
+                    <dd className="tabular-nums text-[var(--text-primary)]">
+                      {t.skills.statsValue(
+                        detail.skill.stats.downloadCount,
+                        detail.skill.stats.installerCount,
+                        detail.skill.stats.recentInstallerCount,
+                        detail.skill.stats.popularityRank
+                      )}
+                    </dd>
                   </dl>
 
                   {detail.skill.ownerStatus !== "ACTIVE" && (
@@ -552,14 +565,21 @@ export function SkillsPanel({
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <h3 className="break-all font-mono text-[12.5px] font-semibold text-[var(--text-primary)]">
+                            {v.versionNumber ? `${t.skills.versionNumber(v.versionNumber)} · ` : ""}
                             {v.id}
                           </h3>
                           <span className="text-[11.5px]">
                             <SkillVersionStatusInline status={v.status} lang={lang} />
                           </span>
+                          {v.isContribution && (
+                            <span className={WARN_CHIP}>{t.skills.contributionBadge}</span>
+                          )}
                         </div>
                         <p className="tabular-nums mt-0.5 text-[11.5px] text-[var(--text-muted)]">
                           <Timestamp value={v.createdAt} />
+                          {v.publishedByLoginId && (
+                            <span> · {t.skills.versionPublisher(v.publishedByLoginId)}</span>
+                          )}
                         </p>
                       </div>
                       {live && (v.status === "ACTIVE" || v.status === "BLOCKED") && (

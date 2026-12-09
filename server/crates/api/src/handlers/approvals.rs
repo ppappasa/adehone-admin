@@ -271,6 +271,14 @@ struct ReviewRow {
     owner_login_id: String,
     owner_name: String,
     owner_status: String,
+    publisher_id: Option<String>,
+    publisher_login_id: Option<String>,
+    publisher_name: Option<String>,
+    publisher_status: Option<String>,
+    base_version_id: Option<String>,
+    base_version_number: Option<i64>,
+    latest_version_id: Option<String>,
+    latest_version_number: Option<i64>,
     approved_before: bool,
     manifest_json: String,
     release_notes: Option<String>,
@@ -282,6 +290,24 @@ impl ReviewRow {
         let manifest: BundleManifest = serde_json::from_str(&self.manifest_json)
             .map_err(|_| ApiError::internal("parse stored manifest"))?;
         Ok(AdminSkillReviewItemDto {
+            is_contribution: self
+                .publisher_id
+                .as_deref()
+                .is_some_and(|p| p != self.owner_id),
+            base_outdated: self.base_version_id.is_some()
+                && self.base_version_id != self.latest_version_id,
+            publisher_status: self.publisher_status.as_deref().map(|status| {
+                UserStatus::from_db_str(status)
+                    .unwrap_or(UserStatus::Deleted)
+                    .into()
+            }),
+            publisher_id: self.publisher_id,
+            publisher_login_id: self.publisher_login_id,
+            publisher_name: self.publisher_name,
+            base_version_id: self.base_version_id,
+            base_version_number: self.base_version_number.map(|n| n.max(0) as u32),
+            latest_version_id: self.latest_version_id,
+            latest_version_number: self.latest_version_number.map(|n| n.max(0) as u32),
             has_scripts: manifest
                 .skills
                 .iter()
@@ -342,6 +368,17 @@ pub async fn admin_approvals_skills(
         r#"SELECT s.id AS skill_id, s.name AS skill_name, v.id AS version_id, v.version,
                   s.owner_id, u.login_id AS owner_login_id, COALESCE(u.name, '') AS owner_name,
                   u.status AS owner_status,
+                  v.published_by AS publisher_id, pu.login_id AS publisher_login_id,
+                  pu.name AS publisher_name, pu.status AS publisher_status,
+                  v.base_version_id,
+                  (SELECT b.version_number FROM skill_versions b
+                   WHERE b.id = v.base_version_id AND b.skill_id = s.id) AS base_version_number,
+                  (SELECT l.id FROM skill_versions l
+                   WHERE l.skill_id = s.id AND l.status = 'ACTIVE'
+                   ORDER BY l.created_at DESC, l.id DESC LIMIT 1) AS latest_version_id,
+                  (SELECT l.version_number FROM skill_versions l
+                   WHERE l.skill_id = s.id AND l.status = 'ACTIVE'
+                   ORDER BY l.created_at DESC, l.id DESC LIMIT 1) AS latest_version_number,
                   EXISTS(SELECT 1 FROM skill_versions a
                          WHERE a.skill_id = s.id AND a.status IN ('ACTIVE', 'BLOCKED'))
                     AS approved_before,
@@ -349,6 +386,7 @@ pub async fn admin_approvals_skills(
            FROM skill_versions v
            JOIN skills s ON s.id = v.skill_id
            JOIN users u ON u.id = s.owner_id
+           LEFT JOIN users pu ON pu.id = v.published_by
            WHERE {QUEUE_FILTERS}
              AND (?5 IS NULL OR v.created_at < ?5 OR (v.created_at = ?5 AND v.id < ?6))
            ORDER BY v.created_at DESC, v.id DESC

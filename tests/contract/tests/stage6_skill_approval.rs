@@ -86,6 +86,7 @@ async fn reserve(client: &TestClient, name: &str, skill_id: Option<&str>) -> Tes
             &SkillUploadReserveRequest {
                 skill_id: skill_id.map(str::to_owned),
                 name: name.into(),
+                ..Default::default()
             },
         )
         .await

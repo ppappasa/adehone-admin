@@ -25,6 +25,7 @@ async fn test_skill_001_encrypted_publish_no_plaintext_and_idempotency() {
     let reserve_req = SkillUploadReserveRequest {
         skill_id: None,
         name: "corp.review-kit".into(),
+        ..Default::default()
     };
     let r1 = alice_client
         .post_json_with_headers(
@@ -55,6 +56,7 @@ async fn test_skill_001_encrypted_publish_no_plaintext_and_idempotency() {
             &SkillUploadReserveRequest {
                 skill_id: None,
                 name: "corp.other-kit".into(),
+                ..Default::default()
             },
             &[("idempotency-key", "idem-res-1")],
         )
@@ -208,6 +210,7 @@ async fn test_skill_001_encrypted_publish_no_plaintext_and_idempotency() {
     let new_version = SkillUploadReserveRequest {
         skill_id: Some(res1.skill_id.clone()),
         name: "corp.review-kit".into(),
+        ..Default::default()
     };
     let hidden = bob_client
         .post_json("/v1/adehone/skills/uploads", &new_version)
@@ -238,6 +241,7 @@ async fn test_skill_002_plaintext_delivery_revocation_blocking_and_shares() {
             &SkillUploadReserveRequest {
                 skill_id: None,
                 name: "corp.deploy-guard".into(),
+                ..Default::default()
             },
         )
         .await
