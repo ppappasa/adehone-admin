@@ -3836,6 +3836,16 @@
             }
           },
           {
+            "name": "sort",
+            "in": "query",
+            "description": "`recent` (default, newest first), `popular` (by `popularityRank`) or `name`. A `cursor` only works with the `sort` it came from",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "description": "Opaque cursor from `nextCursor`",
@@ -3869,6 +3879,78 @@
           },
           "403": {
             "description": "Skill access is switched off (`skill_access_denied`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unknown `sort`, or a `cursor` from another `sort` (`validation_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/adehone/skills/status": {
+      "post": {
+        "tags": [
+          "adehone-sharing"
+        ],
+        "summary": "Asks the current state of installed skill versions in one call. Read only. Answers `NOT_FOUND`",
+        "description": "for anything the caller could not see, so unapproved skills are not revealed.",
+        "operationId": "v1_skills_status",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillStatusRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "One entry per requested item, in request order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillStatusResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Skill access is switched off (`skill_access_denied`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "More than 200 items (`validation_error`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4377,6 +4459,179 @@
           },
           "404": {
             "description": "Skill or version not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/adehone/skills/{id}/versions/{version_id}/files": {
+      "get": {
+        "tags": [
+          "adehone-sharing"
+        ],
+        "summary": "Lists the files of a version's bundle without downloading the archive.",
+        "description": "Same visibility as downloading: `ACTIVE` for every approved user, `BLOCKED` is refused, an\nunapproved version is visible only to its publisher. Not counted as a download.",
+        "operationId": "v1_skill_version_files",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Skill package ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "Skill version ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Files grouped by bundled skill",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillFilesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Skill access is switched off (`skill_access_denied`), the version is blocked (`version_blocked`), or the publisher asked for a version not yet approved (`version_not_approved`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Skill or version not found, or not visible to the caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/adehone/skills/{id}/versions/{version_id}/files/content": {
+      "get": {
+        "tags": [
+          "adehone-sharing"
+        ],
+        "summary": "Returns one text file of a version as plain text. The plaintext is decrypted in memory only and",
+        "description": "every successful read is audit logged as `skill.file_view`; it is not a download.",
+        "operationId": "v1_skill_version_file_content",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Skill package ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "Skill version ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "description": "File path inside the bundle, as listed by `files`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "File text",
+            "content": {
+              "text/plain; charset=utf-8": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Skill access is switched off, the version is blocked, or not yet approved (as for `files`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Skill, version or file not found, or not visible to the caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The file is larger than 4 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The file is binary (`binary_file`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5578,6 +5833,14 @@
           "skill"
         ]
       },
+      "ApiContributionPolicy": {
+        "type": "string",
+        "description": "Who may publish new versions of a skill besides its owner.",
+        "enum": [
+          "owner_only",
+          "open"
+        ]
+      },
       "ApiSkillRequestKind": {
         "type": "string",
         "enum": [
@@ -5602,11 +5865,27 @@
           "SKILL_DELETED"
         ]
       },
+      "ApiSkillState": {
+        "type": "string",
+        "enum": [
+          "ACTIVE",
+          "DELETED",
+          "NOT_FOUND"
+        ]
+      },
       "ApiSkillStatus": {
         "type": "string",
         "enum": [
           "ACTIVE",
           "DELETED"
+        ]
+      },
+      "ApiSkillVersionState": {
+        "type": "string",
+        "enum": [
+          "ACTIVE",
+          "BLOCKED",
+          "NOT_FOUND"
         ]
       },
       "ApiSkillVersionStatus": {
@@ -6648,12 +6927,33 @@
           }
         }
       },
+      "SkillBundledSkillFilesDto": {
+        "type": "object",
+        "required": [
+          "name",
+          "files"
+        ],
+        "properties": {
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillFileDto"
+            }
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "SkillDetailResponse": {
         "type": "object",
         "required": [
           "id",
           "name",
           "ownerId",
+          "owner",
+          "contributionPolicy",
+          "stats",
           "visibility",
           "canManage",
           "createdAt",
@@ -6664,6 +6964,9 @@
           "canManage": {
             "type": "boolean"
           },
+          "contributionPolicy": {
+            "$ref": "#/components/schemas/ApiContributionPolicy"
+          },
           "createdAt": {
             "type": "string"
           },
@@ -6672,6 +6975,9 @@
           },
           "name": {
             "type": "string"
+          },
+          "owner": {
+            "$ref": "#/components/schemas/SkillPersonDto"
           },
           "ownerId": {
             "type": "string"
@@ -6682,6 +6988,9 @@
               "$ref": "#/components/schemas/SkillShareSummaryDto"
             }
           },
+          "stats": {
+            "$ref": "#/components/schemas/SkillStatsDto"
+          },
           "versions": {
             "type": "array",
             "items": {
@@ -6689,6 +6998,52 @@
             }
           },
           "visibility": {
+            "type": "string"
+          }
+        }
+      },
+      "SkillFileDto": {
+        "type": "object",
+        "description": "One file of a version's bundle, listed before installing.",
+        "required": [
+          "path",
+          "size",
+          "executable",
+          "classification"
+        ],
+        "properties": {
+          "classification": {
+            "type": "string",
+            "description": "`text` or `binary`. Only text files can be read."
+          },
+          "executable": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string",
+            "description": "Full path inside the bundle, `skills/<skill name>/<path>`. Pass it as `path` to read the\nfile."
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "SkillFilesResponse": {
+        "type": "object",
+        "required": [
+          "versionId",
+          "skills"
+        ],
+        "properties": {
+          "skills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillBundledSkillFilesDto"
+            }
+          },
+          "versionId": {
             "type": "string"
           }
         }
@@ -6708,6 +7063,26 @@
           "nextCursor": {
             "type": "string",
             "nullable": true
+          }
+        }
+      },
+      "SkillPersonDto": {
+        "type": "object",
+        "description": "A user as other users see them: login ID and name only.",
+        "required": [
+          "id",
+          "loginId",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "loginId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
           }
         }
       },
@@ -6808,16 +7183,143 @@
           }
         }
       },
+      "SkillStatsDto": {
+        "type": "object",
+        "description": "Download statistics (`docs/skill-registry-design.md` 6). The owner's own downloads are not\ncounted.",
+        "required": [
+          "downloadCount",
+          "installerCount",
+          "recentInstallerCount"
+        ],
+        "properties": {
+          "downloadCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Archive deliveries so far, repeated downloads by one user included.",
+            "minimum": 0
+          },
+          "installerCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Distinct users who downloaded so far.",
+            "minimum": 0
+          },
+          "popularityRank": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Rank among skills with an approved version, 1 = most popular. Absent without one.",
+            "nullable": true,
+            "minimum": 0
+          },
+          "recentInstallerCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Distinct users who downloaded in the last 30 days (UTC dates).",
+            "minimum": 0
+          }
+        }
+      },
+      "SkillStatusItem": {
+        "type": "object",
+        "required": [
+          "skillId",
+          "versionId",
+          "skillState",
+          "versionStatus",
+          "updateAvailable"
+        ],
+        "properties": {
+          "latestVersionId": {
+            "type": "string",
+            "description": "Newest approved version of the skill, when it is still shared.",
+            "nullable": true
+          },
+          "latestVersionNumber": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true,
+            "minimum": 0
+          },
+          "skillId": {
+            "type": "string"
+          },
+          "skillState": {
+            "$ref": "#/components/schemas/ApiSkillState"
+          },
+          "updateAvailable": {
+            "type": "boolean",
+            "description": "A newer `ACTIVE` version exists."
+          },
+          "versionId": {
+            "type": "string"
+          },
+          "versionStatus": {
+            "$ref": "#/components/schemas/ApiSkillVersionState"
+          }
+        }
+      },
+      "SkillStatusQueryItem": {
+        "type": "object",
+        "description": "One installed skill version the client asks about.",
+        "required": [
+          "skillId",
+          "versionId"
+        ],
+        "properties": {
+          "skillId": {
+            "type": "string"
+          },
+          "versionId": {
+            "type": "string"
+          }
+        }
+      },
+      "SkillStatusRequest": {
+        "type": "object",
+        "description": "Up to 200 items.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillStatusQueryItem"
+            }
+          }
+        }
+      },
+      "SkillStatusResponse": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillStatusItem"
+            }
+          }
+        }
+      },
       "SkillSummaryDto": {
         "type": "object",
         "required": [
           "id",
           "name",
           "ownerId",
+          "owner",
+          "contributionPolicy",
           "visibility",
-          "createdAt"
+          "createdAt",
+          "updatedAt",
+          "stats"
         ],
         "properties": {
+          "contributionPolicy": {
+            "$ref": "#/components/schemas/ApiContributionPolicy"
+          },
           "createdAt": {
             "type": "string"
           },
@@ -6841,11 +7343,28 @@
             "description": "Newest `ACTIVE` version, if any.",
             "nullable": true
           },
+          "latestVersionNumber": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Sequence number of the newest `ACTIVE` version (1, 2, 3, ...).",
+            "nullable": true,
+            "minimum": 0
+          },
           "name": {
             "type": "string"
           },
+          "owner": {
+            "$ref": "#/components/schemas/SkillPersonDto"
+          },
           "ownerId": {
             "type": "string"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/SkillStatsDto"
+          },
+          "updatedAt": {
+            "type": "string",
+            "description": "When the newest `ACTIVE` version was approved; `createdAt` if there is none."
           },
           "visibility": {
             "type": "string"
@@ -6942,6 +7461,14 @@
             "type": "string"
           },
           "manifest": {},
+          "publisher": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SkillPersonDto"
+              }
+            ],
+            "nullable": true
+          },
           "rejectionReason": {
             "type": "string",
             "description": "Why the share request was rejected. Shown to the skill owner only.",
@@ -6956,6 +7483,13 @@
           },
           "status": {
             "$ref": "#/components/schemas/ApiSkillVersionStatus"
+          },
+          "versionNumber": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Sequence number among the skill's approved versions. Absent until approved.",
+            "nullable": true,
+            "minimum": 0
           }
         }
       },

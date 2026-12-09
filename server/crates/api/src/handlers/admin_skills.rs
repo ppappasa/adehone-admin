@@ -487,11 +487,21 @@ async fn decide_version(
             let scope = match scope {
                 ApiSkillScope::Org => "org",
             };
-            sqlx::query("UPDATE skill_versions SET status = 'ACTIVE' WHERE id = ?")
-                .bind(version_id)
-                .execute(&mut *tx)
-                .await
-                .map_err(|_| ApiError::internal("approve version"))?;
+            // The next number among this skill's approved versions; rejections and retention
+            // deletions never renumber it (design 8).
+            sqlx::query(
+                r#"UPDATE skill_versions
+                   SET status = 'ACTIVE', approved_at = ?1,
+                       version_number = (SELECT COALESCE(MAX(version_number), 0) + 1
+                                         FROM skill_versions WHERE skill_id = ?2)
+                   WHERE id = ?3"#,
+            )
+            .bind(format_unix_utc(now_unix))
+            .bind(skill_id)
+            .bind(version_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal("approve version"))?;
             sqlx::query("UPDATE skills SET visibility = ? WHERE id = ?")
                 .bind(scope)
                 .bind(skill_id)
