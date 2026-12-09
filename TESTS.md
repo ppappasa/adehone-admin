@@ -250,7 +250,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: rule protection, regression protection
 - Source: `docs/adr/0013-remove-offline-lease-and-device.md`, `docs/user-approval.md` §6
 - Representative input: A login that still sends an old `device` object; `session/status` with and without a body; `GET /me`
-- Observable expectation: The login response holds only `session`; the status response holds only `status` and `nextCheckSeconds`; `/me` still reports `skillAccess`
+- Observable expectation: The login response holds only `session`; the status response holds only `status`, `nextCheckSeconds` and `unreadNotifications`; `/me` still reports `skillAccess`
 - Level: integration, contract
 - Execution group: Provider contract tests
 - Boundary: Real auth handlers on SQLite
@@ -1279,6 +1279,66 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test node: `test_mig_007_upgrade_copies_current_terms_text`
 - Command: `cargo test -p adehone-storage --test upgrade_consent_terms_text`
 - Evidence: Exit 0 — passed (2026-12-08)
+
+### TEST-MIG-008 — Upgrade Adds an Empty Notification Inbox
+
+- State: covered
+- Purpose: regression protection
+- Source: `server/crates/storage/migrations/0014_notifications.sql`, `docs/skill-registry-design.md` §8
+- Representative input: A database at migration 0013 with one user
+- Observable expectation: The user is kept, the inbox is empty, a notification for the user can be stored, one for an unknown user is refused, and deleting the user removes their notifications
+- Level: integration
+- Execution group: Default server tests
+- Boundary: Real migrations on a file SQLite database
+- Test file: `server/crates/storage/tests/upgrade_notifications.rs`
+- Test node: `test_mig_008_upgrade_adds_empty_notification_inbox`
+- Command: `cargo test -p adehone-storage --test upgrade_notifications`
+- Evidence: Exit 0 — passed (2026-12-09)
+
+### TEST-NTF-001 — Notification List Is Own, Newest First and Paged
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/skill-registry-design.md` §5.10, §7, ADR-0019
+- Representative input: Two users with notifications; `unread=true`, `unread=false`, `unread=maybe`; 53 notifications for one user
+- Observable expectation: A user sees only their own notifications, newest first, with plain text title and a reference; the unread filter works; pages hold 50 and a cursor continues; a bad `unread` gives `400 validation_error`
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, in-process; rows written with `notify_tx`
+- Test file: `tests/contract/tests/notifications.rs`
+- Test node: `test_ntf_001_list_is_own_newest_first_and_paged`
+- Command: `cargo test -p adehone-contract-tests --test notifications`
+- Evidence: Exit 0 — passed (2026-12-09)
+
+### TEST-NTF-002 — Marking Read Is Scoped and Validated
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/skill-registry-design.md` §5.10
+- Representative input: Reading another user's id and an unknown id; `all: true`; empty, both, neither, and 101 ids
+- Observable expectation: Other users' and unknown ids are ignored with `204` and change nothing; `all` marks only the caller's rows; malformed bodies give `400 validation_error`
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, in-process
+- Test file: `tests/contract/tests/notifications.rs`
+- Test node: `test_ntf_002_mark_read_is_scoped_and_validated`
+- Command: `cargo test -p adehone-contract-tests --test notifications`
+- Evidence: Exit 0 — passed (2026-12-09)
+
+### TEST-NTF-003 — Status Count and Independence From Skill Access
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/skill-registry-design.md` §5.10, ADR-0011, ADR-0019
+- Representative input: Unread notifications; a user whose skill access is switched off; a request without a token
+- Observable expectation: `session/status` reports `unreadNotifications`; the inbox works with skill access off while `/skills` stays `403`; no token gives `401`
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, in-process
+- Test file: `tests/contract/tests/notifications.rs`
+- Test node: `test_ntf_003_status_count_and_access_independence`
+- Command: `cargo test -p adehone-contract-tests --test notifications`
+- Evidence: Exit 0 — passed (2026-12-09)
 
 ### TEST-UI-010 — Console Rail Width Is Adjustable Within Bounds
 

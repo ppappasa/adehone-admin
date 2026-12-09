@@ -869,6 +869,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/adehone/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lists the caller's notifications, newest first, 50 per page.
+         * @description Notifications are independent of the skill access permission: this route never returns
+         *     `403 skill_access_denied`.
+         */
+        get: operations["v1_notifications_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/adehone/notifications/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Marks notifications read. Ids that do not exist or belong to someone else are ignored. */
+        post: operations["v1_notifications_read"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/adehone/session/status": {
         parameters: {
             query?: never;
@@ -1726,6 +1764,38 @@ export interface components {
             loginId: string;
             password: string;
         };
+        NotificationDto: {
+            /** @description Plain text made by the server. Never interpret as markup. */
+            body: string;
+            createdAt: string;
+            id: string;
+            /**
+             * @description Event kind such as `skill.version_approved`. The set grows over time; clients show unknown
+             *     kinds with `title` and `body` and never fail on them.
+             */
+            kind: string;
+            /** @description `null` while unread. */
+            readAt?: string | null;
+            ref?: components["schemas"]["NotificationRefDto"] | null;
+            /** @description Plain text made by the server. Never interpret as markup. */
+            title: string;
+        };
+        NotificationListResponse: {
+            items: components["schemas"]["NotificationDto"][];
+            nextCursor?: string | null;
+        };
+        /** @description What a notification points at, so the client can open the matching screen. */
+        NotificationRefDto: {
+            skillId?: string | null;
+            /** @description Target kind. Currently `skill`; clients ignore unknown values. */
+            type: string;
+            versionId?: string | null;
+        };
+        /** @description Mark notifications read. Send exactly one of `ids` (1–100) or `all: true`. */
+        NotificationsReadRequest: {
+            all?: boolean | null;
+            ids?: string[] | null;
+        };
         PasswordChangeRequest: {
             currentPassword: string;
             newPassword: string;
@@ -1752,6 +1822,11 @@ export interface components {
             /** Format: int32 */
             nextCheckSeconds: number;
             status: components["schemas"]["ApiUserStatus"];
+            /**
+             * Format: int32
+             * @description Number of the caller's unread notifications (`GET /notifications`). Added in S0.
+             */
+            unreadNotifications: number;
         };
         SessionSummaryDto: {
             expiresAt: string;
@@ -4464,6 +4539,89 @@ export interface operations {
                 };
             };
             /** @description Session revoked */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    v1_notifications_list: {
+        parameters: {
+            query?: {
+                /** @description `true` returns only unread notifications */
+                unread?: boolean | null;
+                /** @description Opaque cursor from `nextCursor` */
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paginated notifications */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationListResponse"];
+                };
+            };
+            /** @description Invalid `unread` or `cursor` (`validation_error`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    v1_notifications_read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationsReadRequest"];
+            };
+        };
+        responses: {
+            /** @description Marked read */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Neither or both of `ids` and `all`, or more than 100 ids (`validation_error`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unauthorized */
             401: {
                 headers: {
                     [name: string]: unknown;
