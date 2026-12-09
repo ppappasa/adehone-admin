@@ -1,7 +1,7 @@
 # ADR-0021: Scan published bundles for secrets and reject them automatically
 
 **Date**: 2026-12-09
-**Status**: proposed
+**Status**: accepted
 **Deciders**: adehone-admin project owner and design (`docs/skill-registry-design.md` §5.12, §5.13)
 
 Adds an exception to the retention of rejected versions in [ADR-0008](0008-retention-and-decision-history-deletion.md): the ciphertext of an automatically rejected version is deleted at once.

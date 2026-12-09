@@ -1,7 +1,7 @@
 # ADR-0019: Provide notifications as a per-user inbox that clients poll
 
 **Date**: 2026-12-09
-**Status**: proposed
+**Status**: accepted
 **Deciders**: adehone-admin project owner and design (`docs/skill-registry-design.md` §5.10, §7)
 
 ## Context

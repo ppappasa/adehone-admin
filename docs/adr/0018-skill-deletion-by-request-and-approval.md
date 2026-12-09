@@ -1,7 +1,7 @@
 # ADR-0018: Make skill deletion a request that an administrator approves
 
 **Date**: 2026-12-09
-**Status**: proposed
+**Status**: accepted
 **Deciders**: adehone-admin project owner and design (`docs/skill-registry-design.md` §4.6, §5.8)
 
 Amends the owner's direct deletion of a skill. The administrator's direct deletion from the console stays.
