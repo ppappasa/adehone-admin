@@ -1451,7 +1451,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: rule protection, regression protection
 - Source: `docs/design-console.md` §7 item 8, §8 (settings)
 - Representative input: A system administrator and a user administrator opening the settings from the footer gear, choosing pages from the settings menu, switching the language, and going back; the policy, retention and deputy pages opened from the settings menu
-- Observable expectation: The rail shows `콘솔로 돌아가기` and the settings menu instead of the admin menu, without the admin footer, logout or collapse button, which come back with the console's rail; the menu lists `콘솔 표시`, `접근 정책`, `데이터 보존`, `대리 승인` for a system administrator and only `콘솔 표시` otherwise; the settings open on `콘솔 표시`, marked current; each page is titled with its menu name and shows only its own fields; going back returns to the screen the settings were opened from, with the admin menu
+- Observable expectation: The rail shows `콘솔로 돌아가기` and the settings menu instead of the admin menu, without the admin footer, logout or collapse button, which come back with the console's rail; the menu lists `콘솔 표시`, `접근 정책`, `데이터 보존`, `대리 승인` for a system administrator and only `콘솔 표시` otherwise; the settings open on `콘솔 표시`, marked current, with the settings menu and page rising into place (`settings-enter`, 300 ms; the motion itself is not measured in jsdom); each page is titled with its menu name and shows only its own fields; going back returns to the screen the settings were opened from, with the admin menu
 - Level: component
 - Execution group: Console tests
 - Boundary: Vitest jsdom with a fake `fetch`

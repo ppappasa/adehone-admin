@@ -1765,7 +1765,7 @@ function Console({
           )}
 
           {tab === "settings" && (
-            <section className="flex min-h-0 flex-1 flex-col">
+            <section data-testid="settings-page" className="settings-enter flex min-h-0 flex-1 flex-col">
               <div className="shrink-0 border-b border-[var(--border-default)] px-6 py-4">
                 <h1 className="text-[19px] font-bold leading-tight tracking-[-0.025em] text-[var(--text-primary)]">
                   {t.settings.sections[activeSettings].title}
