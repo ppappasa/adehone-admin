@@ -21,6 +21,7 @@ async fn publish(admin: &TestClient, client: &TestClient, name: &str) -> (String
             &SkillUploadReserveRequest {
                 skill_id: None,
                 name: name.into(),
+                ..Default::default()
             },
         )
         .await
@@ -208,6 +209,7 @@ async fn test_skill_006_permission_gates_every_skill_route_and_is_audited() {
                 &SkillUploadReserveRequest {
                     skill_id: None,
                     name: "corp.blocked-upload".into(),
+                    ..Default::default()
                 },
             )
             .await,

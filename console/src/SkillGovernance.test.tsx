@@ -35,6 +35,8 @@ const summary: AdminSkillSummaryDto = {
   pendingVersionCount: 0,
   approvedVersionCount: 1,
   blockedVersionCount: 0,
+  contributionPolicy: "owner_only",
+  stats: { downloadCount: 0, installerCount: 0, recentInstallerCount: 0 },
   createdAt: "2026-12-01T00:00:00Z",
 };
 
@@ -44,6 +46,7 @@ const detail: AdminSkillDetailResponse = {
     {
       id: "ver_1",
       status: "ACTIVE",
+      isContribution: false,
       version: 5,
       bundleDigest: "d",
       archiveSha256: "a",

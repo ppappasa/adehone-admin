@@ -1430,6 +1430,81 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `cargo test -p adehone-contract-tests --test skill_catalog`
 - Evidence: Exit 0 — passed (2026-12-09)
 
+### TEST-MIG-010 — Upgrade Adds a Base Version Without a Foreign Key
+
+- State: covered
+- Purpose: regression protection
+- Source: `server/crates/storage/migrations/0016_skill_contribution.sql`, `docs/skill-registry-design.md` §8
+- Representative input: A database at migration 0015 with an approved version and an open reservation
+- Observable expectation: Existing rows keep their data and have no base version or policy; a version may point at a base that does not exist and deleting the base is not blocked; the reservation policy only takes `owner_only` or `open`
+- Level: integration
+- Execution group: Default server tests
+- Boundary: Real migrations on a file SQLite database
+- Test file: `server/crates/storage/tests/upgrade_skill_contribution.rs`
+- Test node: `test_mig_010_upgrade_adds_base_version_without_a_foreign_key`
+- Command: `cargo test -p adehone-storage --test upgrade_skill_contribution`
+- Evidence: Exit 0 — passed (2026-12-09)
+
+### TEST-CTB-001 — Policy Is Owner Only and Audited
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/skill-registry-design.md` §3, §5.7, ADR-0017
+- Representative input: The owner and another user changing the policy, the same value twice, an unknown skill, a new skill reserved as open, a skill nobody approved
+- Observable expectation: Only the owner changes the policy and a real change records `skill.policy_change`; the same value records nothing; a new skill can start `open`; a skill nobody approved is `404` for others
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, in-process
+- Test file: `tests/contract/tests/skill_contribution.rs`
+- Test node: `test_ctb_001_policy_is_owner_only_and_audited`
+- Command: `cargo test -p adehone-contract-tests --test skill_contribution`
+- Evidence: Exit 0 — passed (2026-12-09)
+
+### TEST-CTB-002 — Reserving Contributions Follows the Policy
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/skill-registry-design.md` §5.4, §5.11, ADR-0017
+- Representative input: Another user reserving a version under `owner_only` and `open`, a wrong name, bases from another skill or unknown, a base on a new skill, a waiting version
+- Observable expectation: `owner_only` gives `403 not_skill_owner`, `open` allows it; a wrong name is `400`; a base that is not a version of the skill is `422 invalid_base_version`; a valid base is kept and the publisher is the contributor; a waiting version gives owner and contributor a bare `409 skill_review_pending` without publisher or version details
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, in-process
+- Test file: `tests/contract/tests/skill_contribution.rs`
+- Test node: `test_ctb_002_reserving_contributions`
+- Command: `cargo test -p adehone-contract-tests --test skill_contribution`
+- Evidence: Exit 0 — passed (2026-12-09)
+
+### TEST-CTB-003 — Unapproved Contribution Belongs to Its Publisher
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/skill-registry-design.md` §3 (contribution permissions), ADR-0017
+- Representative input: Bob contributes to Alice's skill; Alice and Bob read, list, download, cancel; an administrator rejects it
+- Observable expectation: The owner sees no trace: not in the detail, `mine`, files, content or cancel (all `404`); the publisher sees the version, gets `403 version_not_approved` for its content, finds the skill under `mine` with the request state, reads the rejection reason alone and can cancel
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, in-process
+- Test file: `tests/contract/tests/skill_contribution.rs`
+- Test node: `test_ctb_003_publisher_based_visibility`
+- Command: `cargo test -p adehone-contract-tests --test skill_contribution`
+- Evidence: Exit 0 — passed (2026-12-09)
+
+### TEST-CTB-004 — Approval Data and Owner Notice
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/skill-registry-design.md` §3, §7, §9.2, ADR-0017
+- Representative input: The owner's own version and a contribution with an outdated base in the queue; approval with a revoked publisher; approval of the contribution
+- Observable expectation: The queue shows publisher, `isContribution`, base and newest versions and `baseOutdated`; approval needs an ACTIVE publisher (`owner_not_active`); the owner gets `skill.contribution_approved` only once the contribution is approved and none for their own versions; the console detail shows policy, publisher, number and base
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, in-process
+- Test file: `tests/contract/tests/skill_contribution.rs`
+- Test node: `test_ctb_004_approval_data_and_owner_notice`
+- Command: `cargo test -p adehone-contract-tests --test skill_contribution`
+- Evidence: Exit 0 — passed (2026-12-09)
+
 ### TEST-UI-010 — Console Rail Width Is Adjustable Within Bounds
 
 - State: covered
@@ -1624,6 +1699,21 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test node: `shows the list alone until a row is chosen, and closes the detail from its X`; `renders share links with row selection inspector and revokes on confirm`
 - Command: `npm --prefix console run test`
 - Evidence: Exit 0 — 119 passed (2026-12-09)
+
+### TEST-UI-020 — Approval Screen Shows Contributions and Decides on the Publisher
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/skill-registry-design.md` §3, §9.2, ADR-0017
+- Representative input: A queue item published by someone other than the owner, with a base version older than the newest approved one; the same item with a revoked publisher and a current base
+- Observable expectation: The screen shows the publisher and the owner, the `소유자가 아닌 사용자의 버전` mark in the list and the detail, the base version, and a warning naming both versions when the base is outdated; approval is disabled with the inactive-publisher message when the publisher (not the owner) is not active, rejection stays possible, and no warning shows for a current base
+- Level: component
+- Execution group: Console tests
+- Boundary: Vitest jsdom with a fake `fetch`
+- Test file: `console/src/SkillReview.test.tsx`
+- Test node: `shows a contribution: its publisher, the owner, the base and a warning when it is outdated`; `decides on the publisher's status, not the owner's, and warns about nothing for a current base`
+- Command: `npm --prefix console run test`
+- Evidence: Exit 0 — 121 passed (2026-12-09)
 
 ## 5. Manual Verification Exits
 

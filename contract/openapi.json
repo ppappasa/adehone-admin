@@ -4011,7 +4011,17 @@
             }
           },
           "403": {
-            "description": "Skill access is switched off (`skill_access_denied`), or not owner of target skillId",
+            "description": "Skill access is switched off (`skill_access_denied`), or the caller is not the owner of a skill whose policy is `owner_only` (`not_skill_owner`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`skillId` is unknown, or has no approved version and the caller does not own it",
             "content": {
               "application/json": {
                 "schema": {
@@ -4021,7 +4031,17 @@
             }
           },
           "409": {
-            "description": "Skill name taken, a share request already pending, or idempotency conflict",
+            "description": "Skill name taken (`skill_name_taken`), a version already waits for approval (`skill_review_pending`, which says only that one exists), or idempotency conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`baseVersionId` is not a version of the skill (`invalid_base_version`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4298,6 +4318,79 @@
           },
           "404": {
             "description": "Skill not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/adehone/skills/{id}/policy": {
+      "patch": {
+        "tags": [
+          "adehone-sharing"
+        ],
+        "summary": "Changes who may contribute new versions of a skill. Only the current owner may. Versions of",
+        "description": "others that are already waiting stay as they are; the audit record is `skill.policy_change`.\nThe response is the updated skill detail.",
+        "operationId": "v1_skill_policy_update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Skill package ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillPolicyUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated skill",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillDetailResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Skill access is switched off (`skill_access_denied`), or the caller is not the owner (`not_skill_owner`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Skill not found, or not visible to the caller",
             "content": {
               "application/json": {
                 "schema": {
@@ -5158,13 +5251,45 @@
           "ownerLoginId",
           "ownerName",
           "ownerStatus",
+          "isContribution",
+          "baseOutdated",
           "requestKind",
           "hasScripts",
           "requestedAt"
         ],
         "properties": {
+          "baseOutdated": {
+            "type": "boolean",
+            "description": "A base version was given and it is not the newest approved version: the screen warns."
+          },
+          "baseVersionId": {
+            "type": "string",
+            "description": "The version the publisher based this one on.",
+            "nullable": true
+          },
+          "baseVersionNumber": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true,
+            "minimum": 0
+          },
           "hasScripts": {
             "type": "boolean"
+          },
+          "isContribution": {
+            "type": "boolean",
+            "description": "The publisher is not the skill's owner (\"a version from someone other than the owner\")."
+          },
+          "latestVersionId": {
+            "type": "string",
+            "description": "Newest approved version now; absent when none is approved.",
+            "nullable": true
+          },
+          "latestVersionNumber": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true,
+            "minimum": 0
           },
           "ownerId": {
             "type": "string"
@@ -5177,6 +5302,27 @@
           },
           "ownerStatus": {
             "$ref": "#/components/schemas/ApiUserStatus"
+          },
+          "publisherId": {
+            "type": "string",
+            "description": "Who published this version. Absent when the account no longer exists.",
+            "nullable": true
+          },
+          "publisherLoginId": {
+            "type": "string",
+            "nullable": true
+          },
+          "publisherName": {
+            "type": "string",
+            "nullable": true
+          },
+          "publisherStatus": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ApiUserStatus"
+              }
+            ],
+            "nullable": true
           },
           "releaseNotes": {
             "type": "string",
@@ -5357,6 +5503,8 @@
           "pendingVersionCount",
           "approvedVersionCount",
           "blockedVersionCount",
+          "contributionPolicy",
+          "stats",
           "createdAt"
         ],
         "properties": {
@@ -5368,6 +5516,9 @@
           "blockedVersionCount": {
             "type": "integer",
             "format": "int64"
+          },
+          "contributionPolicy": {
+            "$ref": "#/components/schemas/ApiContributionPolicy"
           },
           "createdAt": {
             "type": "string"
@@ -5398,6 +5549,9 @@
             "type": "integer",
             "format": "int64"
           },
+          "stats": {
+            "$ref": "#/components/schemas/SkillStatsDto"
+          },
           "status": {
             "$ref": "#/components/schemas/ApiSkillStatus"
           },
@@ -5418,6 +5572,7 @@
           "id",
           "status",
           "version",
+          "isContribution",
           "bundleDigest",
           "archiveSha256",
           "compressedBytes",
@@ -5428,6 +5583,10 @@
         "properties": {
           "archiveSha256": {
             "type": "string"
+          },
+          "baseVersionId": {
+            "type": "string",
+            "nullable": true
           },
           "blockReason": {
             "type": "string",
@@ -5449,6 +5608,10 @@
           },
           "id": {
             "type": "string"
+          },
+          "isContribution": {
+            "type": "boolean",
+            "description": "The publisher is not the skill's current owner."
           },
           "publishedByLoginId": {
             "type": "string",
@@ -5476,6 +5639,13 @@
             "type": "integer",
             "format": "int64",
             "description": "Optimistic lock counter for approval, rejection, block and unblock."
+          },
+          "versionNumber": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Sequence number among approved versions; absent until approved.",
+            "nullable": true,
+            "minimum": 0
           }
         }
       },
@@ -7086,6 +7256,18 @@
           }
         }
       },
+      "SkillPolicyUpdateRequest": {
+        "type": "object",
+        "description": "Change a skill's contribution policy. Owner only.",
+        "required": [
+          "contributionPolicy"
+        ],
+        "properties": {
+          "contributionPolicy": {
+            "$ref": "#/components/schemas/ApiContributionPolicy"
+          }
+        }
+      },
       "SkillRequestDto": {
         "type": "object",
         "description": "Where the owner's newest share request stands.",
@@ -7398,11 +7580,25 @@
           "name"
         ],
         "properties": {
+          "baseVersionId": {
+            "type": "string",
+            "description": "The version this one was made from, usually the installed one. Stored for the approval\nscreen, which warns when it is not the newest approved version. Must be a version of\n`skillId` (`422 invalid_base_version`).",
+            "nullable": true
+          },
+          "contributionPolicy": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ApiContributionPolicy"
+              }
+            ],
+            "nullable": true
+          },
           "name": {
             "type": "string"
           },
           "skillId": {
             "type": "string",
+            "description": "The skill to add a version to. Absent for a new skill.",
             "nullable": true
           }
         }
@@ -7445,6 +7641,11 @@
         "properties": {
           "archiveSha256": {
             "type": "string"
+          },
+          "baseVersionId": {
+            "type": "string",
+            "description": "The version this one was made from, when the publisher said so.",
+            "nullable": true
           },
           "bundleDigest": {
             "type": "string"

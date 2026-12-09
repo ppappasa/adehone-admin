@@ -4,6 +4,7 @@ pub mod approvals;
 pub mod artifacts;
 pub mod delegates;
 pub mod notifications;
+pub mod skill_contribution;
 pub mod skill_files;
 pub mod skills;
 pub mod user_auth;

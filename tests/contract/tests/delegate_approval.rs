@@ -186,6 +186,7 @@ async fn request_share(
                 &SkillUploadReserveRequest {
                     skill_id: skill_id.map(str::to_owned),
                     name: name.into(),
+                    ..Default::default()
                 },
             )
             .await,

@@ -375,6 +375,11 @@ export interface ConsoleMessages {
     approve: string;
     reject: string;
     ownerInactive: (statusText: string) => string;
+    contributionBadge: string;
+    ownerLabel: string;
+    baseLabel: string;
+    baseValue: (number: number | null | undefined, id: string) => string;
+    baseOutdatedWarning: (base: string, latest: string) => string;
     rejectTitle: string;
     rejectDesc: (name: string) => string;
     rejectConfirm: string;
@@ -569,6 +574,18 @@ export interface ConsoleMessages {
     packageIdLabel: string;
     ownerLabel: string;
     ownerInactiveWarning: (statusText: string) => string;
+    policyLabel: string;
+    policyValue: (policy: "owner_only" | "open") => string;
+    statsLabel: string;
+    statsValue: (
+      downloads: number,
+      installers: number,
+      recentInstallers: number,
+      rank: number | null | undefined
+    ) => string;
+    versionNumber: (n: number) => string;
+    versionPublisher: (loginId: string) => string;
+    contributionBadge: string;
     newOwnerPlaceholder: string;
     newOwnerAria: string;
     changeOwner: string;
@@ -891,6 +908,12 @@ const KO_MESSAGES: ConsoleMessages = {
     reject: "반려 사유 입력",
     ownerInactive: (statusText) =>
       `게시자가 활성 상태가 아니어서 승인할 수 없습니다 (${statusText}). 반려하거나 소유자를 변경하세요.`,
+    contributionBadge: "소유자가 아닌 사용자의 버전",
+    ownerLabel: "소유자",
+    baseLabel: "기준 버전",
+    baseValue: (number, id) => (number ? `v${number}` : id),
+    baseOutdatedWarning: (base, latest) =>
+      `기준 버전(${base})이 최신 승인 버전(${latest})과 다릅니다. 최신 변경이 반영되지 않았을 수 있으니 내용을 비교해 확인하세요.`,
     rejectTitle: "공유 요청 반려",
     rejectDesc: (name) => `${name}의 공유 요청을 반려합니다. 입력한 사유는 게시자에게 보입니다.`,
     rejectConfirm: "반려 확정",
@@ -1097,6 +1120,14 @@ const KO_MESSAGES: ConsoleMessages = {
     ownerLabel: "소유자",
     ownerInactiveWarning: (statusText) =>
       `소유자가 활성 상태가 아닙니다 (${statusText}). 소유자를 변경하거나 버전을 차단하세요.`,
+    policyLabel: "기여 정책",
+    policyValue: (policy) => (policy === "open" ? "다른 사용자도 새 버전 제안 가능" : "소유자만"),
+    statsLabel: "다운로드",
+    statsValue: (downloads, installers, recentInstallers, rank) =>
+      `${downloads}회 · 사용자 ${installers}명 (최근 30일 ${recentInstallers}명)${rank ? ` · 인기 ${rank}위` : ""}`,
+    versionNumber: (n) => `v${n}`,
+    versionPublisher: (loginId) => `게시자 ${loginId}`,
+    contributionBadge: "소유자가 아닌 사용자의 버전",
     newOwnerPlaceholder: "새 소유자 아이디",
     newOwnerAria: "새 소유자 아이디",
     changeOwner: "소유자 변경",
@@ -1443,6 +1474,12 @@ const EN_MESSAGES: ConsoleMessages = {
     reject: "Enter Rejection Reason",
     ownerInactive: (statusText) =>
       `The publisher is not active (${statusText}), so this cannot be approved. Reject it or change the owner.`,
+    contributionBadge: "Version from someone other than the owner",
+    ownerLabel: "Owner",
+    baseLabel: "Based on",
+    baseValue: (number, id) => (number ? `v${number}` : id),
+    baseOutdatedWarning: (base, latest) =>
+      `The base version (${base}) is not the newest approved version (${latest}). Recent changes may be missing, so compare the contents before approving.`,
     rejectTitle: "Reject Share Request",
     rejectDesc: (name) => `Rejects the share request for ${name}. The publisher can read the reason.`,
     rejectConfirm: "Confirm Rejection",
@@ -1649,6 +1686,14 @@ const EN_MESSAGES: ConsoleMessages = {
     ownerLabel: "Owner",
     ownerInactiveWarning: (statusText) =>
       `Owner is not active (${statusText}). Transfer ownership or block versions.`,
+    policyLabel: "Contribution policy",
+    policyValue: (policy) => (policy === "open" ? "Others may propose new versions" : "Owner only"),
+    statsLabel: "Downloads",
+    statsValue: (downloads, installers, recentInstallers, rank) =>
+      `${downloads} downloads · ${installers} users (${recentInstallers} in the last 30 days)${rank ? ` · popularity #${rank}` : ""}`,
+    versionNumber: (n) => `v${n}`,
+    versionPublisher: (loginId) => `Published by ${loginId}`,
+    contributionBadge: "Version from someone other than the owner",
     newOwnerPlaceholder: "New owner login ID",
     newOwnerAria: "New owner login ID",
     changeOwner: "Transfer Owner",

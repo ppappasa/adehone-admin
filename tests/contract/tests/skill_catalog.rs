@@ -69,6 +69,7 @@ async fn publish(w: &World, client: &TestClient, name: &str, skill_id: Option<&s
                 &SkillUploadReserveRequest {
                     skill_id: skill_id.map(str::to_owned),
                     name: name.into(),
+                    ..Default::default()
                 },
             )
             .await,

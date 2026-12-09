@@ -1116,6 +1116,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/adehone/skills/{id}/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Changes who may contribute new versions of a skill. Only the current owner may. Versions of
+         * @description others that are already waiting stay as they are; the audit record is `skill.policy_change`.
+         *     The response is the updated skill detail.
+         */
+        patch: operations["v1_skill_policy_update"];
+        trace?: never;
+    };
     "/v1/adehone/skills/{id}/shares": {
         parameters: {
             query?: never;
@@ -1360,11 +1381,28 @@ export interface components {
         };
         /** @description One share request waiting for a decision. */
         AdminSkillReviewItemDto: {
+            /** @description A base version was given and it is not the newest approved version: the screen warns. */
+            baseOutdated: boolean;
+            /** @description The version the publisher based this one on. */
+            baseVersionId?: string | null;
+            /** Format: int32 */
+            baseVersionNumber?: number | null;
             hasScripts: boolean;
+            /** @description The publisher is not the skill's owner ("a version from someone other than the owner"). */
+            isContribution: boolean;
+            /** @description Newest approved version now; absent when none is approved. */
+            latestVersionId?: string | null;
+            /** Format: int32 */
+            latestVersionNumber?: number | null;
             ownerId: string;
             ownerLoginId: string;
             ownerName: string;
             ownerStatus: components["schemas"]["ApiUserStatus"];
+            /** @description Who published this version. Absent when the account no longer exists. */
+            publisherId?: string | null;
+            publisherLoginId?: string | null;
+            publisherName?: string | null;
+            publisherStatus?: components["schemas"]["ApiUserStatus"] | null;
             releaseNotes?: string | null;
             requestKind: components["schemas"]["ApiSkillRequestKind"];
             requestedAt: string;
@@ -1440,6 +1478,7 @@ export interface components {
             approvedVersionCount: number;
             /** Format: int64 */
             blockedVersionCount: number;
+            contributionPolicy: components["schemas"]["ApiContributionPolicy"];
             createdAt: string;
             deletedAt?: string | null;
             id: string;
@@ -1450,6 +1489,7 @@ export interface components {
             ownerStatus: components["schemas"]["ApiUserStatus"];
             /** Format: int64 */
             pendingVersionCount: number;
+            stats: components["schemas"]["SkillStatsDto"];
             status: components["schemas"]["ApiSkillStatus"];
             /**
              * Format: int64
@@ -1461,6 +1501,7 @@ export interface components {
         };
         AdminSkillVersionDto: {
             archiveSha256: string;
+            baseVersionId?: string | null;
             blockReason?: string | null;
             bundleDigest: string;
             /** Format: int64 */
@@ -1468,6 +1509,8 @@ export interface components {
             createdAt: string;
             description: string;
             id: string;
+            /** @description The publisher is not the skill's current owner. */
+            isContribution: boolean;
             /** @description Who asked for this version to be shared. Absent for deleted accounts. */
             publishedByLoginId?: string | null;
             rejectionReason?: string | null;
@@ -1479,6 +1522,11 @@ export interface components {
              * @description Optimistic lock counter for approval, rejection, block and unblock.
              */
             version: number;
+            /**
+             * Format: int32
+             * @description Sequence number among approved versions; absent until approved.
+             */
+            versionNumber?: number | null;
         };
         AdminStateTransitionRequest: {
             reason?: string | null;
@@ -1995,6 +2043,10 @@ export interface components {
             loginId: string;
             name: string;
         };
+        /** @description Change a skill's contribution policy. Owner only. */
+        SkillPolicyUpdateRequest: {
+            contributionPolicy: components["schemas"]["ApiContributionPolicy"];
+        };
         /** @description Where the owner's newest share request stands. */
         SkillRequestDto: {
             rejectionReason?: string | null;
@@ -2100,7 +2152,15 @@ export interface components {
             releaseNotes?: string | null;
         };
         SkillUploadReserveRequest: {
+            /**
+             * @description The version this one was made from, usually the installed one. Stored for the approval
+             *     screen, which warns when it is not the newest approved version. Must be a version of
+             *     `skillId` (`422 invalid_base_version`).
+             */
+            baseVersionId?: string | null;
+            contributionPolicy?: components["schemas"]["ApiContributionPolicy"] | null;
             name: string;
+            /** @description The skill to add a version to. Absent for a new skill. */
             skillId?: string | null;
         };
         SkillUploadReserveResponse: {
@@ -2111,6 +2171,8 @@ export interface components {
         };
         SkillVersionDto: {
             archiveSha256: string;
+            /** @description The version this one was made from, when the publisher said so. */
+            baseVersionId?: string | null;
             bundleDigest: string;
             /** Format: int64 */
             compressedBytes: number;
@@ -5194,7 +5256,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Skill access is switched off (`skill_access_denied`), or not owner of target skillId */
+            /** @description Skill access is switched off (`skill_access_denied`), or the caller is not the owner of a skill whose policy is `owner_only` (`not_skill_owner`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -5203,8 +5265,26 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Skill name taken, a share request already pending, or idempotency conflict */
+            /** @description `skillId` is unknown, or has no approved version and the caller does not own it */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Skill name taken (`skill_name_taken`), a version already waits for approval (`skill_review_pending`, which says only that one exists), or idempotency conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `baseVersionId` is not a version of the skill (`invalid_base_version`) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5426,6 +5506,60 @@ export interface operations {
                 };
             };
             /** @description Skill not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    v1_skill_policy_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Skill package ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkillPolicyUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated skill */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillDetailResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Skill access is switched off (`skill_access_denied`), or the caller is not the owner (`not_skill_owner`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Skill not found, or not visible to the caller */
             404: {
                 headers: {
                     [name: string]: unknown;
