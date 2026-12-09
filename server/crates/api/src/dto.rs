@@ -399,6 +399,48 @@ pub struct SkillListResponse {
     pub next_cursor: Option<String>,
 }
 
+/// One place where the secret scan found something. The matched value is never part of a
+/// response, a history entry, an audit record, a notification or a log: only where it is and which
+/// rule found it.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillScanFindingDto {
+    /// Full path inside the bundle, `skills/<skill name>/<path>`.
+    pub path: String,
+    /// 1-based line of the match.
+    pub line: u32,
+    /// Stable rule ID, for example `aws_access_key_id`.
+    pub rule_id: String,
+    /// Display name of the rule, for example `AWS 액세스 키 ID`.
+    pub rule_name: String,
+}
+
+/// Why the system rejected a version at finalization (`docs/skill-registry-design.md` 5.12,
+/// ADR-0021). The version is `REJECTED`, never reaches the approval queue and does not block a new
+/// upload of the same skill.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillAutoRejectionDto {
+    /// Always `secret_detected` for now; clients show unknown codes with `message` and the findings.
+    pub code: String,
+    /// Version of the rule set that was applied; it grows with every rule change.
+    pub rules_version: u32,
+    /// Number of findings, which can exceed the 50 listed.
+    pub total_findings: u32,
+    /// At most 50 findings, in bundle order.
+    pub findings: Vec<SkillScanFindingDto>,
+}
+
+/// Who rejected a version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ApiRejectSource {
+    /// An administrator decided.
+    Admin,
+    /// The server rejected it on its own (secret scan).
+    System,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SkillVersionDto {
@@ -420,9 +462,13 @@ pub struct SkillVersionDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_version_id: Option<String>,
     pub status: ApiSkillVersionStatus,
-    /// Why the share request was rejected. Shown to the skill owner only.
+    /// Why the share request was rejected. Shown to the version's publisher only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rejection_reason: Option<String>,
+    /// Present when the system rejected the version (`rejectionReason` then summarizes it).
+    /// Shown to the version's publisher only; the finalize response carries it too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_rejection: Option<SkillAutoRejectionDto>,
     pub created_at: String,
 }
 
@@ -1002,6 +1048,12 @@ pub struct AdminSkillVersionDto {
     pub block_reason: Option<String>,
     #[serde(default)]
     pub rejection_reason: Option<String>,
+    /// Absent unless the version was rejected.
+    #[serde(default)]
+    pub reject_source: Option<ApiRejectSource>,
+    /// Present when `rejectSource` is `SYSTEM`: the rules, files and lines (never the values).
+    #[serde(default)]
+    pub auto_rejection: Option<SkillAutoRejectionDto>,
     /// Who asked for this version to be shared. Absent for deleted accounts.
     #[serde(default)]
     pub published_by_login_id: Option<String>,
@@ -1232,7 +1284,8 @@ pub enum ApiApprovalTargetType {
 /// own steps and appear only in a target's timeline; the history list holds administrator
 /// decisions. Users: `APPROVED`, `REJECTED`, `REVOKED`, `REINSTATED`, `DELETED`,
 /// `SKILL_ACCESS_REVOKED`, `SKILL_ACCESS_GRANTED`. Skills: `APPROVED`, `REJECTED`, `BLOCKED`,
-/// `UNBLOCKED`, `DELETED`.
+/// `UNBLOCKED`, `DELETED`, and `AUTO_REJECTED`, the system's own decision at finalization (the
+/// item has no actor; the console shows `시스템`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ApiApprovalAction {
@@ -1247,6 +1300,8 @@ pub enum ApiApprovalAction {
     Unblocked,
     Withdrawn,
     OwnerDeleted,
+    /// The server rejected a version because the secret scan found something (ADR-0021).
+    AutoRejected,
     /// A user's skill access was switched off (ADR-0011).
     SkillAccessRevoked,
     /// A user's skill access was switched back on.

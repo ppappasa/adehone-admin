@@ -12,6 +12,7 @@ pub mod keystore;
 pub mod openapi;
 mod pagination;
 pub mod retention;
+mod secret_scan;
 mod skill_catalog;
 mod skill_review;
 pub mod state;

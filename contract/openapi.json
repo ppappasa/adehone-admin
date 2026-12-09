@@ -4172,7 +4172,7 @@
         },
         "responses": {
           "200": {
-            "description": "Skill version stored and waiting for approval",
+            "description": "Skill version stored. `status` is `PENDING` (waiting for approval) or, when the secret scan found something, `REJECTED` with `autoRejection` (rule, file and line of each finding, never the value). A rejected version is not in the approval queue and a new version can be uploaded at once",
             "content": {
               "application/json": {
                 "schema": {
@@ -5584,6 +5584,14 @@
           "archiveSha256": {
             "type": "string"
           },
+          "autoRejection": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SkillAutoRejectionDto"
+              }
+            ],
+            "nullable": true
+          },
           "baseVersionId": {
             "type": "string",
             "nullable": true
@@ -5616,6 +5624,14 @@
           "publishedByLoginId": {
             "type": "string",
             "description": "Who asked for this version to be shared. Absent for deleted accounts.",
+            "nullable": true
+          },
+          "rejectSource": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ApiRejectSource"
+              }
+            ],
             "nullable": true
           },
           "rejectionReason": {
@@ -5979,7 +5995,7 @@
       },
       "ApiApprovalAction": {
         "type": "string",
-        "description": "`REQUESTED`, `RESUBMITTED`, `WITHDRAWN` and `OWNER_DELETED` are the applicant's or publisher's\nown steps and appear only in a target's timeline; the history list holds administrator\ndecisions. Users: `APPROVED`, `REJECTED`, `REVOKED`, `REINSTATED`, `DELETED`,\n`SKILL_ACCESS_REVOKED`, `SKILL_ACCESS_GRANTED`. Skills: `APPROVED`, `REJECTED`, `BLOCKED`,\n`UNBLOCKED`, `DELETED`.",
+        "description": "`REQUESTED`, `RESUBMITTED`, `WITHDRAWN` and `OWNER_DELETED` are the applicant's or publisher's\nown steps and appear only in a target's timeline; the history list holds administrator\ndecisions. Users: `APPROVED`, `REJECTED`, `REVOKED`, `REINSTATED`, `DELETED`,\n`SKILL_ACCESS_REVOKED`, `SKILL_ACCESS_GRANTED`. Skills: `APPROVED`, `REJECTED`, `BLOCKED`,\n`UNBLOCKED`, `DELETED`, and `AUTO_REJECTED`, the system's own decision at finalization (the\nitem has no actor; the console shows `시스템`).",
         "enum": [
           "REQUESTED",
           "RESUBMITTED",
@@ -5992,6 +6008,7 @@
           "UNBLOCKED",
           "WITHDRAWN",
           "OWNER_DELETED",
+          "AUTO_REJECTED",
           "SKILL_ACCESS_REVOKED",
           "SKILL_ACCESS_GRANTED"
         ]
@@ -6009,6 +6026,14 @@
         "enum": [
           "owner_only",
           "open"
+        ]
+      },
+      "ApiRejectSource": {
+        "type": "string",
+        "description": "Who rejected a version.",
+        "enum": [
+          "ADMIN",
+          "SYSTEM"
         ]
       },
       "ApiSkillRequestKind": {
@@ -7097,6 +7122,41 @@
           }
         }
       },
+      "SkillAutoRejectionDto": {
+        "type": "object",
+        "description": "Why the system rejected a version at finalization (`docs/skill-registry-design.md` 5.12,\nADR-0021). The version is `REJECTED`, never reaches the approval queue and does not block a new\nupload of the same skill.",
+        "required": [
+          "code",
+          "rulesVersion",
+          "totalFindings",
+          "findings"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Always `secret_detected` for now; clients show unknown codes with `message` and the findings."
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillScanFindingDto"
+            },
+            "description": "At most 50 findings, in bundle order."
+          },
+          "rulesVersion": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Version of the rule set that was applied; it grows with every rule change.",
+            "minimum": 0
+          },
+          "totalFindings": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of findings, which can exceed the 50 listed.",
+            "minimum": 0
+          }
+        }
+      },
       "SkillBundledSkillFilesDto": {
         "type": "object",
         "required": [
@@ -7289,6 +7349,36 @@
           },
           "versionId": {
             "type": "string"
+          }
+        }
+      },
+      "SkillScanFindingDto": {
+        "type": "object",
+        "description": "One place where the secret scan found something. The matched value is never part of a\nresponse, a history entry, an audit record, a notification or a log: only where it is and which\nrule found it.",
+        "required": [
+          "path",
+          "line",
+          "ruleId",
+          "ruleName"
+        ],
+        "properties": {
+          "line": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1-based line of the match.",
+            "minimum": 0
+          },
+          "path": {
+            "type": "string",
+            "description": "Full path inside the bundle, `skills/<skill name>/<path>`."
+          },
+          "ruleId": {
+            "type": "string",
+            "description": "Stable rule ID, for example `aws_access_key_id`."
+          },
+          "ruleName": {
+            "type": "string",
+            "description": "Display name of the rule, for example `AWS 액세스 키 ID`."
           }
         }
       },
@@ -7642,6 +7732,14 @@
           "archiveSha256": {
             "type": "string"
           },
+          "autoRejection": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SkillAutoRejectionDto"
+              }
+            ],
+            "nullable": true
+          },
           "baseVersionId": {
             "type": "string",
             "description": "The version this one was made from, when the publisher said so.",
@@ -7672,7 +7770,7 @@
           },
           "rejectionReason": {
             "type": "string",
-            "description": "Why the share request was rejected. Shown to the skill owner only.",
+            "description": "Why the share request was rejected. Shown to the version's publisher only.",
             "nullable": true
           },
           "releaseNotes": {

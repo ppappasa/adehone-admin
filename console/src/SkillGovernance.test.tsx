@@ -95,7 +95,10 @@ interface Call {
   body?: unknown;
 }
 
-function setup(onBlock: () => Promise<Response> = async () => json(detail)) {
+function setup(
+  onBlock: () => Promise<Response> = async () => json(detail),
+  shown: AdminSkillDetailResponse = detail
+) {
   const calls: Call[] = [];
   const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
     const url = String(input);
@@ -121,7 +124,7 @@ function setup(onBlock: () => Promise<Response> = async () => json(detail)) {
       return json({ total: 75, active: 60, expired: 9, revoked: 6 });
     }
     if (url.startsWith("/admin/api/skill-shares")) return json({ items: [] });
-    if (url.startsWith("/admin/api/skills/pkg_1")) return json(detail);
+    if (url.startsWith("/admin/api/skills/pkg_1")) return json(shown);
     if (url.startsWith("/admin/api/skills")) return json({ items: [summary] });
     if (url.startsWith("/admin/api/approvals/summary")) return json({ pendingSkills: 0 });
     if (url.startsWith("/admin/api/approvals/skills")) return json({ items: [] });
@@ -186,6 +189,42 @@ describe("Skill and share link summaries", () => {
 });
 
 describe("Stage 3 console skill governance", () => {
+  it("shows what the secret scan found by rule, file and line, and the shown text holds no value", async () => {
+    const rejected: AdminSkillDetailResponse = {
+      ...detail,
+      versions: [
+        {
+          ...detail.versions[0]!,
+          id: "ver_auto",
+          status: "REJECTED",
+          rejectSource: "SYSTEM",
+          rejectionReason: "자동 반려 요약",
+          autoRejection: {
+            code: "secret_detected",
+            rulesVersion: 3,
+            totalFindings: 52,
+            findings: [
+              {
+                path: "skills/corp-review/scripts/check.sh",
+                line: 3,
+                ruleId: "aws_access_key_id",
+                ruleName: "AWS 액세스 키 ID",
+              },
+            ],
+          },
+        },
+      ],
+    };
+    setup(undefined, rejected);
+    fireEvent.click(await screen.findByRole("button", { name: "corp.guard" }));
+    expect(
+      await screen.findByText(/비밀 정보 검사에서 자동 반려됨 \(규칙 v3, 52건\)/)
+    ).toBeTruthy();
+    expect(screen.getByText(/AWS 액세스 키 ID/)).toBeTruthy();
+    expect(screen.getByText("skills/corp-review/scripts/check.sh:3")).toBeTruthy();
+    expect(screen.getByText("외 51건")).toBeTruthy();
+  });
+
   it("shows a SkillAdmin only skill menus and calls only skill endpoints", async () => {
     const { calls } = setup();
     await screen.findByRole("button", { name: "corp.guard" });

@@ -19,6 +19,8 @@ pub(crate) enum ReviewAction {
     /// Deleted by an administrator, including disposal with its owner's account.
     Deleted,
     OwnerDeleted,
+    /// Rejected by the server itself after the secret scan; it has no actor.
+    AutoRejected,
 }
 
 impl ReviewAction {
@@ -32,6 +34,7 @@ impl ReviewAction {
             Self::Unblocked => "UNBLOCKED",
             Self::Deleted => "DELETED",
             Self::OwnerDeleted => "OWNER_DELETED",
+            Self::AutoRejected => "AUTO_REJECTED",
         }
     }
 }
@@ -43,7 +46,8 @@ pub(crate) struct ReviewEntry<'a> {
     pub action: ReviewAction,
     pub scope: Option<&'a str>,
     pub reason: Option<&'a str>,
-    pub actor_id: &'a str,
+    /// `None` for steps the system takes itself.
+    pub actor_id: Option<&'a str>,
 }
 
 /// Appends a history entry inside the transaction that changes the state it records.
@@ -154,7 +158,7 @@ pub(crate) async fn record_skill_deletion_tx(
             action,
             scope: None,
             reason,
-            actor_id,
+            actor_id: Some(actor_id),
         },
     )
     .await?;

@@ -608,7 +608,32 @@ export function SkillsPanel({
                       </p>
                     )}
 
-                    {v.rejectionReason && (
+                    {v.autoRejection && (
+                      <div className="mt-2.5 rounded-[var(--radius-sm)] bg-[var(--status-danger-soft)] px-2.5 py-1.5 text-[12px] text-[var(--status-danger)]">
+                        <p>
+                          {t.skills.autoRejectionTitle(
+                            v.autoRejection.rulesVersion,
+                            v.autoRejection.totalFindings
+                          )}
+                        </p>
+                        <ul className="mt-1 space-y-0.5">
+                          {v.autoRejection.findings.map((f) => (
+                            <li key={`${f.path}:${f.line}:${f.ruleId}`} className="break-all">
+                              {f.ruleName} · <span className="font-mono">{f.path}:{f.line}</span>
+                            </li>
+                          ))}
+                        </ul>
+                        {v.autoRejection.totalFindings > v.autoRejection.findings.length && (
+                          <p className="mt-1">
+                            {t.skills.autoRejectionMore(
+                              v.autoRejection.totalFindings - v.autoRejection.findings.length
+                            )}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {v.rejectionReason && !v.autoRejection && (
                       <p className="mt-2.5 whitespace-pre-wrap break-words rounded-[var(--radius-sm)] bg-[var(--status-danger-soft)] px-2.5 py-1.5 text-[12px] text-[var(--status-danger)]">
                         {t.skills.rejectionReasonPrefix(v.rejectionReason)}
                       </p>

@@ -411,20 +411,23 @@ session/status (약 60초마다) 응답의 unreadNotifications ≥ 1 ─▶ 배�
 | 발견 없음 | 지금과 같이 `PENDING` |
 | 발견 | 버전을 `REJECTED`로 확정한다(**시스템 자동 반려**). 관리자 승인 대기열과 대기 건수에 오르지 않는다 |
 
-확정 응답(`200`)은 버전이 만들어졌으므로 `200`이며, 발견되면 다음을 더한다.
+확정 응답(`200`)은 버전이 만들어졌으므로 `200`이다. 응답은 지금과 같이 **버전 객체 그대로**(`SkillVersionDto`)이고, 발견되면 `status`가 `REJECTED`가 되며 `autoRejection`이 더해진다(같은 필드가 게시자의 스킬 상세에도 나온다).
 
 ```json
-{ "version": { "id": "ver_04", "status": "REJECTED" },
-  "autoRejection": { "code": "secret_detected", "rulesVersion": 1, "findings": [
+{ "id": "ver_04", "status": "REJECTED",
+  "rejectionReason": "비밀 정보로 보이는 내용이 발견되어 자동 반려되었습니다: AWS 액세스 키 ID (skills/guard/scripts/run.sh:12). 해당 내용을 지우고 새 버전으로 다시 올려 주세요.",
+  "autoRejection": { "code": "secret_detected", "rulesVersion": 1, "totalFindings": 1, "findings": [
     { "path": "skills/guard/scripts/run.sh", "line": 12, "ruleId": "aws_access_key_id", "ruleName": "AWS 액세스 키 ID" } ] } }
 ```
+
+- `findings`는 번들 순서로 **최대 50건**이고, 전체 건수는 `totalFindings`다. `path`는 번들 안의 전체 경로다.
 
 - **발견된 값은 어디에도 저장·표시·기록하지 않는다.** 경로, 줄 번호, 규칙 ID만 남긴다(응답, 이력, 감사 로그, 알림, 서버 로그 모두).
 - **기록(같은 트랜잭션):**
   - 처리 이력: 스킬 이력 `AUTO_REJECTED`. 콘솔에는 처리 종류 `자동 반려`, 처리자 `시스템`, 게시자(올린 사용자), 사유(규칙·파일·줄)로 보인다.
   - 감사 로그 `skill.version_auto_reject`(행위자 시스템, 대상 스킬·버전, 발견 건수와 규칙 ID).
   - 게시자에게 알림 `skill.version_rejected`(자동 반려 사유 포함).
-- **내용은 바로 폐기한다**(ADR-0021): 자동 반려된 버전의 암호문은 즉시 지운다. 아무도 볼 일이 없고 비밀이 서버에 오래 남지 않게 하기 위해서다. 이력 메타데이터는 반려와 같은 보존 기간(기본 90일)을 따른다.
+- **내용은 바로 폐기한다**(ADR-0021): 자동 반려된 버전은 **암호문을 아예 저장하지 않는다**(임시 업로드 암호문도 지운다). 그래서 버전 행의 `blob_sha256`은 빈 문자열이고 내용 열람·백업·보존 삭제는 이를 건너뛴다. 아무도 볼 일이 없고 비밀이 서버에 오래 남지 않게 하기 위해서다. 이력 메타데이터는 반려와 같은 보존 기간(기본 90일)을 따른다.
 - **대기 슬롯을 차지하지 않는다.** 자동 반려된 버전은 `PENDING`이 아니므로 `409 skill_review_pending`을 만들지 않는다. 비밀을 고친 새 버전을 바로 다시 올릴 수 있다. 스킬 이름 보유 규칙은 일반 반려와 같다.
 - 소유자가 올린 버전과 기여 버전 모두 같은 검사를 받는다.
 - **초기 규칙**(Q15, ADR-0021): 형식이 분명한 것만 검사하고, 발견되면 **자동 반려**한다.

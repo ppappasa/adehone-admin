@@ -216,8 +216,11 @@ export function HistoryPanel({
     setFilters((prev) => ({ ...prev, ...patch }));
   }
 
-  const actorName = (actorLoginId: string | undefined | null) =>
-    actorLoginId ?? t.history.deletedAccount;
+  // The system rejects on its own, so that step has no actor.
+  const actorName = (
+    actorLoginId: string | undefined | null,
+    action?: ApprovalHistoryItemDto["action"]
+  ) => (action === "AUTO_REJECTED" ? t.history.systemActor : (actorLoginId ?? t.history.deletedAccount));
 
   function deleteBlocker(target: ApprovalHistoryDetailResponse): string | null {
     const pending =
@@ -364,7 +367,7 @@ export function HistoryPanel({
             </dd>
             <dt className={label}>{t.history.actorLabel}</dt>
             <dd className="break-all font-mono text-[var(--text-primary)]">
-              {actorName(item.actorLoginId)}
+              {actorName(item.actorLoginId, item.action)}
             </dd>
             {item.versionId && (
               <>

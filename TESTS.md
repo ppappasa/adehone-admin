@@ -1715,6 +1715,81 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `npm --prefix console run test`
 - Evidence: Exit 0 — 121 passed (2026-12-09)
 
+### TEST-MIG-011 — Upgrade Keeps Review History and Seeds the Built-in Rules
+
+- State: covered
+- Purpose: regression protection
+- Source: `server/crates/storage/migrations/0017_secret_scan.sql`, `docs/skill-registry-design.md` §5.12, §8
+- Representative input: A database at migration 0016 with a rejected and an approved version and review history with and without an actor
+- Observable expectation: History and versions survive the rebuild; earlier rejections are marked `admin`; `AUTO_REJECTED` without an actor is accepted while unknown actions and sources are refused; seven built-in rules are seeded with action `reject` and the rule set starts at version 1
+- Level: integration
+- Execution group: Default server tests
+- Boundary: Real migrations on a file SQLite database
+- Test file: `server/crates/storage/tests/upgrade_secret_scan.rs`
+- Test node: `test_mig_011_upgrade_keeps_history_and_seeds_built_in_rules`
+- Command: `cargo test -p adehone-storage --test upgrade_secret_scan`
+- Evidence: Exit 0 — passed (2026-12-09)
+
+### TEST-SCN-001 — Built-in Rules Reject and Look-alikes Pass
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/skill-registry-design.md` §5.12, ADR-0021
+- Representative input: One made-up value per built-in rule on the third line of a script; assignments, addresses and short or partial strings
+- Observable expectation: Each value gives a `REJECTED` version with `secret_detected`, rules version 1, one finding with rule ID and name, `skills/…/check.sh` and line 3, a reason that names rule and place, and no value anywhere in the response; the look-alikes become `PENDING`
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, in-process; the made-up secrets are built from pieces at run time
+- Test file: `tests/contract/tests/secret_scan.rs`
+- Test node: `test_scn_001_built_in_rules_reject_and_lookalikes_pass`
+- Command: `cargo test -p adehone-contract-tests --test secret_scan`
+- Evidence: Exit 0 — passed (2026-12-09)
+
+### TEST-SCN-002 — A Rejection Stores No Content and No Value
+
+- State: covered
+- Purpose: rule protection
+- Source: `CLAUDE.md` (secret scan, no plaintext on disk), `docs/skill-registry-design.md` §5.12, ADR-0021
+- Representative input: An AWS-style value in a new skill; the database file and its log, the blob directory and every response read afterwards; the approval queue; a new upload; retention after 91 days
+- Observable expectation: The version is born `REJECTED` by `system` with findings and no ciphertext, and no blob file is left; history has the request then `AUTO_REJECTED` without actor; the audit record has no actor and holds rule IDs and counts; the publisher is notified with rule and place; the value is in no database byte, backup file or response and a backup still verifies; it is not in the queue or count, does not block a new upload, has no admin file view, and retention removes it
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, in-process; the made-up secrets are built from pieces at run time
+- Test file: `tests/contract/tests/secret_scan.rs`
+- Test node: `test_scn_002_records_without_content_or_value`
+- Command: `cargo test -p adehone-contract-tests --test secret_scan`
+- Evidence: Exit 0 — passed (2026-12-09)
+
+### TEST-SCN-003 — Contribution Rejection and the Rule Table
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/skill-registry-design.md` §3, §5.12, §9.2, ADR-0017, ADR-0021
+- Representative input: A contributor's version with a made-up Slack-style value on an open skill; history filter `AUTO_REJECTED`; a rule set to `off`; the rule set version raised
+- Observable expectation: The owner sees no trace and gets no notification while the contributor is told; the console shows source `SYSTEM` and the findings; the history entry has no actor and names the publisher and skill; a rule set to `off` is skipped; the rule set version in force is the one reported
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, in-process; the made-up secrets are built from pieces at run time
+- Test file: `tests/contract/tests/secret_scan.rs`
+- Test node: `test_scn_003_contribution_history_and_rule_table`
+- Command: `cargo test -p adehone-contract-tests --test secret_scan`
+- Evidence: Exit 0 — passed (2026-12-09)
+
+### TEST-UI-021 — Console Shows Automatic Rejections and the System as Actor
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/skill-registry-design.md` §9.2, ADR-0021
+- Representative input: A rejected version with 52 findings of which one is listed; a decision timeline with an automatic rejection
+- Observable expectation: The skill screen shows the rule set version, the count, rule, file and line and `외 51건`; the timeline names `시스템` (`System`) instead of a deleted account for the automatic rejection; the labels are written in Korean and English
+- Level: component
+- Execution group: Console tests
+- Boundary: Vitest jsdom with a fake `fetch`
+- Test file: `console/src/SkillGovernance.test.tsx`, `console/src/components/DecisionTimeline.test.tsx`
+- Test node: `shows what the secret scan found by rule, file and line, and the shown text holds no value`; `names the system as the actor of an automatic rejection, never a deleted account`; `writes the English labels too`
+- Command: `npm --prefix console run test`
+- Evidence: Exit 0 — 124 passed (2026-12-09)
+
 ## 5. Manual Verification Exits
 
 Use only when automation is genuinely unavailable.

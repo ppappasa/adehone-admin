@@ -99,8 +99,10 @@ fn io_ctx<T>(r: io::Result<T>, what: &str, path: &Path) -> anyhow::Result<T> {
 /// Ciphertext the database points at. Live skills and artifacts must have theirs.
 async fn referenced_blobs(db: &SqlitePool) -> anyhow::Result<Vec<BlobRef>> {
     let rows = sqlx::query_as::<_, (String, i64)>(
+        // A version rejected by the secret scan has no ciphertext (its `blob_sha256` is empty).
         r#"SELECT v.blob_sha256, (s.deleted_at IS NULL) FROM skill_versions v
                JOIN skills s ON s.id = v.skill_id
+               WHERE v.blob_sha256 <> ''
            UNION ALL
            SELECT blob_sha256, (deleted_at IS NULL) FROM artifacts
            UNION ALL

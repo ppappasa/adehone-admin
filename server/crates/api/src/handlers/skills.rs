@@ -20,10 +20,12 @@ use serde_json::{json, Value};
 use crate::auth_extractors::{record_audit_tx, SkillAuth};
 use crate::dto::*;
 use crate::error::ApiError;
+use crate::handlers::notifications::notify_tx;
 use crate::idempotency::{
     extract_idempotency_key, hash_json_payload, lookup_idempotency, IDEMPOTENCY_TTL_SECONDS,
 };
 use crate::pagination::{decode_sorted_cursor, encode_cursor, encode_sorted_cursor, PAGE_SIZE};
+use crate::secret_scan::{load_rules, scan_archive, summarize};
 use crate::skill_catalog::{empty_stats, load_stats, record_download_tx};
 use crate::skill_review::{
     has_approved_version, has_pending_version, has_published_version, record_review_tx,
@@ -62,6 +64,7 @@ struct VersionRow {
     publisher_login_id: Option<String>,
     publisher_name: Option<String>,
     base_version_id: Option<String>,
+    scan_findings_json: Option<String>,
 }
 
 const VERSION_SELECT: &str = r#"
@@ -70,7 +73,7 @@ SELECT id, skill_id, bundle_digest, archive_sha256, compressed_bytes, manifest_j
        published_by AS publisher_id,
        (SELECT login_id FROM users WHERE id = skill_versions.published_by) AS publisher_login_id,
        (SELECT name FROM users WHERE id = skill_versions.published_by) AS publisher_name,
-       base_version_id
+       base_version_id, scan_findings_json
 FROM skill_versions
 "#;
 
@@ -93,6 +96,12 @@ impl VersionRow {
             }),
             base_version_id: self.base_version_id,
             rejection_reason: self.reject_reason.filter(|_| for_owner),
+            // Like the rejection reason, the findings are for the publisher only.
+            auto_rejection: self
+                .scan_findings_json
+                .as_deref()
+                .filter(|_| for_owner)
+                .and_then(|json| serde_json::from_str(json).ok()),
             id: self.id,
             skill_id: self.skill_id,
             bundle_digest: self.bundle_digest,
@@ -885,7 +894,7 @@ pub async fn v1_skill_upload_content(
     request_body = SkillUploadFinalizeRequest,
     responses(
         (status = 403, description = "Skill access is switched off (`skill_access_denied`)", body = ErrorBody),
-        (status = 200, description = "Skill version stored and waiting for approval", body = SkillVersionDto),
+        (status = 200, description = "Skill version stored. `status` is `PENDING` (waiting for approval) or, when the secret scan found something, `REJECTED` with `autoRejection` (rule, file and line of each finding, never the value). A rejected version is not in the approval queue and a new version can be uploaded at once", body = SkillVersionDto),
         (status = 400, description = "Archive verification or checksum failed", body = ErrorBody),
         (status = 401, description = "Unauthorized", body = ErrorBody),
         (status = 409, description = "Idempotency, state, or pending share request conflict", body = ErrorBody)
@@ -1035,17 +1044,30 @@ pub async fn v1_skill_upload_finalize(
     )
     .map_err(|e| ApiError::bad_request("invalid_skill_package", e.to_string()))?;
 
+    // Secret scan (ADR-0021): in memory, over the plaintext, before anything is stored. A finding
+    // rejects the version; only paths, lines and rule IDs are kept, never the matched text.
+    let rules = load_rules(&state.db).await?;
+    let scan = scan_archive(&rules, &plaintext)?;
+    let rejection = (scan.total > 0).then(|| scan.into_rejection(rules.version));
+
     // Encrypt finalized archive under a brand-new per-version content key with target-bound AAD.
-    let final_key = generate_content_key();
-    let final_aad = skill_aad(&skill_id, &version_id);
-    let final_ct = encrypt_content(&final_key, &final_aad, &plaintext)
-        .map_err(|_| ApiError::internal("encrypt finalized skill archive"))?;
-    let final_wrapped = state
-        .master_keys
-        .wrap_content_key(&final_key, &final_aad)
-        .map_err(|_| ApiError::internal("wrap finalized content key"))?;
-    let final_wrapped_json = serde_json::to_string(&final_wrapped)
-        .map_err(|_| ApiError::internal("serialize finalized wrapped key"))?;
+    // A rejected version gets no ciphertext at all: nobody will read it, and the secret must not
+    // stay on the server.
+    let sealed = if rejection.is_none() {
+        let final_key = generate_content_key();
+        let final_aad = skill_aad(&skill_id, &version_id);
+        let final_ct = encrypt_content(&final_key, &final_aad, &plaintext)
+            .map_err(|_| ApiError::internal("encrypt finalized skill archive"))?;
+        let final_wrapped = state
+            .master_keys
+            .wrap_content_key(&final_key, &final_aad)
+            .map_err(|_| ApiError::internal("wrap finalized content key"))?;
+        let final_wrapped_json = serde_json::to_string(&final_wrapped)
+            .map_err(|_| ApiError::internal("serialize finalized wrapped key"))?;
+        Some((final_ct, final_wrapped_json))
+    } else {
+        None
+    };
     let manifest_json = serde_json::to_string(&verified.manifest)
         .map_err(|_| ApiError::internal("serialize manifest"))?;
     let manifest_val = serde_json::to_value(&verified.manifest).unwrap_or(Value::Null);
@@ -1054,11 +1076,18 @@ pub async fn v1_skill_upload_finalize(
     drop(plaintext);
     drop(permit);
 
-    let final_blob_sha = state
-        .blobs
-        .put_ciphertext(&final_ct)
-        .await
-        .map_err(|_| ApiError::internal("store finalized skill ciphertext"))?;
+    let (final_blob_sha, final_wrapped_json) = match sealed {
+        Some((final_ct, final_wrapped_json)) => (
+            state
+                .blobs
+                .put_ciphertext(&final_ct)
+                .await
+                .map_err(|_| ApiError::internal("store finalized skill ciphertext"))?,
+            final_wrapped_json,
+        ),
+        None => (String::new(), "{}".to_owned()),
+    };
+    let rejection_reason = rejection.as_ref().map(summarize);
 
     let resp = SkillVersionDto {
         id: version_id,
@@ -1075,8 +1104,13 @@ pub async fn v1_skill_upload_finalize(
             name: auth.name.clone(),
         }),
         base_version_id: base_version_id.clone(),
-        status: ApiSkillVersionStatus::Pending,
-        rejection_reason: None,
+        status: if rejection.is_some() {
+            ApiSkillVersionStatus::Rejected
+        } else {
+            ApiSkillVersionStatus::Pending
+        },
+        rejection_reason,
+        auto_rejection: rejection,
         created_at: now_iso,
     };
     let request = ShareRequest {
@@ -1093,7 +1127,9 @@ pub async fn v1_skill_upload_finalize(
     };
     if let Err(err) = commit_share_request(&state, &auth.user_id, now_unix, request).await {
         // Nothing refers to the new ciphertext when the request was not recorded.
-        let _ = state.blobs.delete_ciphertext(&final_blob_sha).await;
+        if !final_blob_sha.is_empty() {
+            let _ = state.blobs.delete_ciphertext(&final_blob_sha).await;
+        }
         return Err(err);
     }
 
@@ -1207,12 +1243,18 @@ async fn commit_share_request(
         }
     }
 
+    // A version the secret scan rejected is born REJECTED by the system and never pending.
+    let auto_rejection = version.auto_rejection.as_ref();
+    let findings_json = auto_rejection
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|_| ApiError::internal("serialize scan findings"))?;
     sqlx::query(
         r#"INSERT INTO skill_versions
            (id, skill_id, bundle_digest, archive_sha256, blob_sha256, compressed_bytes,
             manifest_json, wrapped_key_json, release_notes, status, published_by, created_at,
-            base_version_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?)"#,
+            base_version_id, reject_reason, reject_source, scan_findings_json, closed_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
     )
     .bind(&version.id)
     .bind(skill_id)
@@ -1223,9 +1265,19 @@ async fn commit_share_request(
     .bind(request.manifest_json)
     .bind(request.wrapped_key_json)
     .bind(&version.release_notes)
+    .bind(if auto_rejection.is_some() {
+        "REJECTED"
+    } else {
+        "PENDING"
+    })
     .bind(user_id)
     .bind(&version.created_at)
     .bind(&version.base_version_id)
+    .bind(auto_rejection.and(version.rejection_reason.as_deref()))
+    .bind(auto_rejection.map(|_| "system"))
+    .bind(&findings_json)
+    // The retention period of a rejected version starts here.
+    .bind(auto_rejection.map(|_| format_unix_utc(now_unix)))
     .execute(&mut *tx)
     .await
     .map_err(|_| ApiError::internal("insert skill_version"))?;
@@ -1239,7 +1291,7 @@ async fn commit_share_request(
             action: ReviewAction::Requested,
             scope: None,
             reason: None,
-            actor_id: user_id,
+            actor_id: Some(user_id),
         },
     )
     .await?;
@@ -1260,6 +1312,18 @@ async fn commit_share_request(
         })),
     )
     .await?;
+
+    if let Some(rejection) = auto_rejection {
+        record_auto_rejection_tx(
+            &mut tx,
+            now_unix,
+            user_id,
+            request.bundle_name,
+            version,
+            rejection,
+        )
+        .await?;
+    }
 
     if let Some((route, key, req_hash)) = request.idempotency {
         let body_json = serde_json::to_string(version).unwrap_or_default();
@@ -1283,6 +1347,75 @@ async fn commit_share_request(
     tx.commit()
         .await
         .map_err(|_| ApiError::internal("commit finalize"))
+}
+
+/// Records the system's rejection in the transaction that stores the version: history, audit log
+/// and the publisher's notification. Everything written here names rules, files and lines only.
+async fn record_auto_rejection_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    now_unix: i64,
+    publisher_id: &str,
+    bundle_name: &str,
+    version: &SkillVersionDto,
+    rejection: &SkillAutoRejectionDto,
+) -> Result<(), ApiError> {
+    let reason = version.rejection_reason.as_deref().unwrap_or_default();
+    record_review_tx(
+        tx,
+        now_unix,
+        ReviewEntry {
+            skill_id: &version.skill_id,
+            version_id: Some(&version.id),
+            action: ReviewAction::AutoRejected,
+            scope: None,
+            reason: Some(reason),
+            actor_id: None,
+        },
+    )
+    .await?;
+
+    let mut rule_ids: Vec<&str> = rejection
+        .findings
+        .iter()
+        .map(|f| f.rule_id.as_str())
+        .collect();
+    rule_ids.sort_unstable();
+    rule_ids.dedup();
+    record_audit_tx(
+        tx,
+        now_unix,
+        None,
+        "skill.version_auto_reject",
+        "skill_version",
+        Some(&version.id),
+        None,
+        "SUCCESS",
+        Some(&json!({
+            "skillId": version.skill_id,
+            "bundleName": bundle_name,
+            "publisherId": publisher_id,
+            "rulesVersion": rejection.rules_version,
+            "totalFindings": rejection.total_findings,
+            "ruleIds": rule_ids,
+        })),
+    )
+    .await?;
+
+    notify_tx(
+        tx,
+        now_unix,
+        publisher_id,
+        "skill.version_rejected",
+        "스킬이 자동 반려되었습니다",
+        reason,
+        Some(&NotificationRefDto {
+            ref_type: "skill".to_owned(),
+            skill_id: Some(version.skill_id.clone()),
+            version_id: Some(version.id.clone()),
+        }),
+    )
+    .await?;
+    Ok(())
 }
 
 /// Cancels the caller's own pending share request.
@@ -1373,7 +1506,7 @@ pub async fn v1_skill_version_withdraw(
             action: ReviewAction::Withdrawn,
             scope: None,
             reason: None,
-            actor_id: &auth.user_id,
+            actor_id: Some(&auth.user_id),
         },
     )
     .await?;

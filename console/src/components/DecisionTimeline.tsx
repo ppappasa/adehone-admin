@@ -74,7 +74,9 @@ export function DecisionTimeline({
                 <div className="break-all">
                   {t.history.actorLabel}{" "}
                   <span className="font-mono">
-                    {entry.actorLoginId ?? t.history.deletedAccount}
+                    {entry.action === "AUTO_REJECTED"
+                      ? t.history.systemActor
+                      : (entry.actorLoginId ?? t.history.deletedAccount)}
                   </span>
                 </div>
               </div>
