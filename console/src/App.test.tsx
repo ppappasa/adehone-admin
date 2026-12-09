@@ -357,6 +357,9 @@ describe("Console security and Stage 1 UX invariants", () => {
     ).toBe("page");
     // Each page shows only its own settings.
     expect(screen.queryByRole("switch", { name: "신규 가입 접수" })).toBeNull();
+    // The settings menu and page rise into place when the settings open.
+    expect(screen.getByTestId("settings-nav").className).toContain("settings-enter");
+    expect(screen.getByTestId("settings-page").className).toContain("settings-enter");
 
     // Language and mode use the same menu button as the list filters.
     const choose = (button: RegExp, value: string) => {
