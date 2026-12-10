@@ -1,4 +1,6 @@
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::time::Duration;
 
 use adehone_crypto::{
     decrypt_content, encrypt_content, generate_content_key, generate_prefixed_id, skill_aad,
@@ -25,7 +27,7 @@ use crate::idempotency::{
     extract_idempotency_key, hash_json_payload, lookup_idempotency, IDEMPOTENCY_TTL_SECONDS,
 };
 use crate::pagination::{decode_sorted_cursor, encode_cursor, encode_sorted_cursor, PAGE_SIZE};
-use crate::secret_scan::{load_rules, scan_archive, summarize};
+use crate::secret_scan::{load_rules, scan_archive, summarize, ScanFailure};
 use crate::skill_catalog::{empty_stats, load_stats, record_download_tx};
 use crate::skill_review::{
     deletion_pending, deletion_status_from_db, has_approved_version, has_pending_deletion_request,
@@ -66,6 +68,7 @@ struct VersionRow {
     publisher_name: Option<String>,
     base_version_id: Option<String>,
     scan_findings_json: Option<String>,
+    reject_source: Option<String>,
 }
 
 const VERSION_SELECT: &str = r#"
@@ -74,7 +77,7 @@ SELECT id, skill_id, bundle_digest, archive_sha256, compressed_bytes, manifest_j
        published_by AS publisher_id,
        (SELECT login_id FROM users WHERE id = skill_versions.published_by) AS publisher_login_id,
        (SELECT name FROM users WHERE id = skill_versions.published_by) AS publisher_name,
-       base_version_id, scan_findings_json
+       base_version_id, scan_findings_json, reject_source
 FROM skill_versions
 "#;
 
@@ -87,8 +90,17 @@ impl VersionRow {
     /// The rejection reason is only for the version's publisher.
     fn into_dto(self, caller_id: &str) -> Result<SkillVersionDto, ApiError> {
         let for_owner = self.publisher_id.as_deref() == Some(caller_id);
+        let status = version_status(&self.status)?;
+        // Findings belong to the publisher only. A system rejection carries the rejection; any
+        // other version carries the warnings of `warn` rules until it is approved (5.13).
+        let findings = self.scan_findings_json.as_deref().filter(|_| for_owner);
+        let system_rejected = self.reject_source.as_deref() == Some("system");
+        let approved = matches!(
+            status,
+            ApiSkillVersionStatus::Active | ApiSkillVersionStatus::Blocked
+        );
         Ok(SkillVersionDto {
-            status: version_status(&self.status)?,
+            status,
             version_number: self.version_number.map(|n| n.max(0) as u32),
             publisher: self.publisher_id.map(|id| SkillPersonDto {
                 id,
@@ -97,11 +109,11 @@ impl VersionRow {
             }),
             base_version_id: self.base_version_id,
             rejection_reason: self.reject_reason.filter(|_| for_owner),
-            // Like the rejection reason, the findings are for the publisher only.
-            auto_rejection: self
-                .scan_findings_json
-                .as_deref()
-                .filter(|_| for_owner)
+            auto_rejection: findings
+                .filter(|_| system_rejected)
+                .and_then(|json| serde_json::from_str(json).ok()),
+            scan_warnings: findings
+                .filter(|_| !system_rejected && !approved)
                 .and_then(|json| serde_json::from_str(json).ok()),
             id: self.id,
             skill_id: self.skill_id,
@@ -1018,11 +1030,44 @@ pub async fn v1_skill_upload_finalize(
     )
     .map_err(|e| ApiError::bad_request("invalid_skill_package", e.to_string()))?;
 
-    // Secret scan (ADR-0021): in memory, over the plaintext, before anything is stored. A finding
-    // rejects the version; only paths, lines and rule IDs are kept, never the matched text.
+    // Secret scan (ADR-0021, 5.13): in memory, over the plaintext, before anything is stored, on a
+    // blocking thread and within a time budget. A finding of a `reject` rule rejects the version;
+    // findings of `warn` rules only travel with it. Only paths, lines and rule IDs are kept, never
+    // the matched text.
     let rules = load_rules(&state.db).await?;
-    let scan = scan_archive(&rules, &plaintext)?;
-    let rejection = (scan.total > 0).then(|| scan.into_rejection(rules.version));
+    let rules_version = rules.version;
+    let budget = Duration::from_millis(state.secret_scan_budget_ms.load(Ordering::Relaxed));
+    let (plaintext, scanned) = tokio::task::spawn_blocking(move || {
+        let scanned = scan_archive(&rules, &plaintext, budget);
+        (plaintext, scanned)
+    })
+    .await
+    .map_err(|_| ApiError::internal("run secret scan"))?;
+    let scan = match scanned {
+        Ok(scan) => scan,
+        Err(ScanFailure::Timeout) => {
+            drop(plaintext);
+            drop(permit);
+            record_scan_timeout(&state, &auth.user_id, &skill_id, &version_id, rules_version)
+                .await?;
+            return Err(ApiError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "secret_scan_timeout",
+                "The secret scan did not finish in time; finalize the same upload again later",
+            ));
+        }
+        Err(ScanFailure::Archive) => {
+            return Err(ApiError::internal("read archive for secret scan"))
+        }
+    };
+    let (rejection, scan_warnings) = if scan.reject.total > 0 {
+        // The version is rejected anyway, so its warnings are not kept.
+        (Some(scan.reject.into_rejection(rules_version)), None)
+    } else if scan.warn.total > 0 {
+        (None, Some(scan.warn.into_warnings(rules_version)))
+    } else {
+        (None, None)
+    };
 
     // Encrypt finalized archive under a brand-new per-version content key with target-bound AAD.
     // A rejected version gets no ciphertext at all: nobody will read it, and the secret must not
@@ -1085,6 +1130,7 @@ pub async fn v1_skill_upload_finalize(
         },
         rejection_reason,
         auto_rejection: rejection,
+        scan_warnings,
         created_at: now_iso,
     };
     let request = ShareRequest {
@@ -1113,6 +1159,38 @@ pub async fn v1_skill_upload_finalize(
     }
 
     Ok((StatusCode::OK, Json(resp)))
+}
+
+/// Records a finalization the secret scan could not finish in time (5.13). Nothing else changes:
+/// the upload stays ready, so the same request can be sent again.
+async fn record_scan_timeout(
+    state: &AppState,
+    user_id: &str,
+    skill_id: &str,
+    version_id: &str,
+    rules_version: u32,
+) -> Result<(), ApiError> {
+    let now_unix = state.clock.now_unix();
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("begin scan timeout audit tx"))?;
+    record_audit_tx(
+        &mut tx,
+        now_unix,
+        Some(user_id),
+        "skill.secret_scan_timeout",
+        "skill",
+        Some(skill_id),
+        None,
+        "FAILURE",
+        Some(&json!({ "versionId": version_id, "rulesVersion": rules_version })),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("commit scan timeout audit"))
 }
 
 struct ShareRequest<'a> {
@@ -1218,11 +1296,16 @@ async fn commit_share_request(
     }
 
     // A version the secret scan rejected is born REJECTED by the system and never pending.
+    // A version with findings of `warn` rules is pending as usual and keeps them for the publisher
+    // and the approver; `reject_source` tells the two kinds of findings apart.
     let auto_rejection = version.auto_rejection.as_ref();
-    let findings_json = auto_rejection
-        .map(serde_json::to_string)
-        .transpose()
-        .map_err(|_| ApiError::internal("serialize scan findings"))?;
+    let findings_json = match (auto_rejection, version.scan_warnings.as_ref()) {
+        (Some(rejection), _) => Some(serde_json::to_string(rejection)),
+        (None, Some(warnings)) => Some(serde_json::to_string(warnings)),
+        (None, None) => None,
+    }
+    .transpose()
+    .map_err(|_| ApiError::internal("serialize scan findings"))?;
     sqlx::query(
         r#"INSERT INTO skill_versions
            (id, skill_id, bundle_digest, archive_sha256, blob_sha256, compressed_bytes,

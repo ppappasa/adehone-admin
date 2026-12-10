@@ -841,6 +841,7 @@ describe("Open queues follow the polled count (issue #13)", () => {
       ownerStatus: "ACTIVE",
       requestKind: "NEW_SKILL",
       hasScripts: false,
+      scanWarningCount: 0,
       requestedAt: "2026-12-02T00:00:00Z",
     });
     let items = [request("pkg_1", "corp.guard")];

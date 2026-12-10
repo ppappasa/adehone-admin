@@ -1,3 +1,4 @@
+use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -24,6 +25,9 @@ pub struct AppState {
     pub clock: Arc<dyn Clock>,
     pub archive_validation_permits: Arc<Semaphore>,
     pub started_at: Instant,
+    /// Time one bundle's secret scan may take, in milliseconds (`docs/skill-registry-design.md`
+    /// 5.13). Tests lower it to provoke `503 secret_scan_timeout`.
+    pub secret_scan_budget_ms: AtomicU64,
 }
 
 impl AppState {
@@ -65,6 +69,7 @@ impl AppState {
                 max_concurrent_archive_validations.max(1),
             )),
             started_at: Instant::now(),
+            secret_scan_budget_ms: AtomicU64::new(crate::secret_scan::SCAN_BUDGET_MS),
         })
     }
 }

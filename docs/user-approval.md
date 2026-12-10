@@ -193,7 +193,8 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | 화면 | 기능 |
 |---|---|
 | 사용자 승인 | 신청 정보 열람, 승인, 반려(사유 필수), 일괄 승인, 대기 건수 표시 |
-| 스킬 승인 | 요청 구분 필터(`신규`·`새 버전`·`폐기`). 공유 요청: 열람, 소유자가 아닌 사용자의 버전(기여) 표시와 기준 버전이 최신 `ACTIVE`가 아닐 때의 경고, 설명(`releaseNotes`), 파일·스크립트 확인, 가장 최근 `ACTIVE` 버전 대비 추가·변경·삭제 파일, 공유 범위 선택, 승인, 반려(사유 필수). 폐기 요청: 사유 열람, 승인(비밀번호 재확인), 반려(사유 필수). 대기 건수 표시(폐기 요청 포함). 자동 반려된 버전은 대기열에 오르지 않고 처리 이력에서 본다([skill-registry-design.md](skill-registry-design.md) 9.2) |
+| 스킬 승인 | 요청 구분 필터(`신규`·`새 버전`·`폐기`). 공유 요청: 열람, 소유자가 아닌 사용자의 버전(기여) 표시와 기준 버전이 최신 `ACTIVE`가 아닐 때의 경고, 설명(`releaseNotes`), 파일·스크립트 확인, 가장 최근 `ACTIVE` 버전 대비 추가·변경·삭제 파일, 공유 범위 선택, 승인, 반려(사유 필수). 폐기 요청: 사유 열람, 승인(비밀번호 재확인), 반려(사유 필수). 대기 건수 표시(폐기 요청 포함). 자동 반려된 버전은 대기열에 오르지 않고 처리 이력에서 본다. `경고` 필터 규칙에 걸린 요청은 목록에 `경고 N건`, 상세에 규칙·파일·줄을 보여 준다([skill-registry-design.md](skill-registry-design.md) 5.13, 9.2) |
+| 설정 > 필터 규칙 | 스킬 확정 때 비밀 정보 검사 규칙. 규칙마다 `차단`·`경고`·`해제`, 사용자 정의 규칙(글자 그대로·정규식) 추가·수정·삭제(추가·수정 창에서 패턴 시험), 규칙별 예외 편집. 변경은 시스템 관리자(사유·비밀번호 재확인), 스킬 관리자는 조회만([skill-registry-design.md](skill-registry-design.md) 5.13) |
 | 처리 이력 | 사용자·스킬의 처리 내역 최신 순 목록, 대상·처리 종류 필터, 상세 흐름, 이력 삭제(시스템 관리자) |
 | 사용자 목록 | 상태·이름 검색, 최근 접속 |
 | 사용자 상세 | 정보 변경, 승인 철회(사유 필수), 재승인, 삭제, 비밀번호 초기화, 잠금 해제, 세션 강제 종료, 상태 이력, 소유 스킬 |
@@ -292,6 +293,8 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | 스킬·아티팩트 관리 | O | | O | |
 | 스킬 승인·반려 | O | | O | |
 | 스킬 폐기 요청 승인·반려 | O | | O | |
+| 필터 규칙 조회·시험 | O | | O | |
+| 필터 규칙 변경 | O | | | |
 | 처리 이력 조회: 사용자 | O | O | | O |
 | 처리 이력 조회: 스킬 | O | | O | O |
 | 처리 이력 삭제 | O | | | |
@@ -393,6 +396,9 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | GET `/delegates` | 유효한 대리 지정 목록. 시스템 관리자 |
 | POST `/delegates` | 대리자 지정 `{kind: user\|skill, loginId, expiresAt?}`. 시스템 관리자, 재확인 필요 |
 | DELETE `/delegates/{delegateId}` | 대리 해제. 시스템 관리자, 재확인 필요 |
+| GET `/secret-scan/rules` | 필터 규칙 목록, `rulesVersion`, `maxRules`. 시스템 관리자·스킬 관리자 |
+| POST `/secret-scan/rules` · PATCH·DELETE `/secret-scan/rules/{id}` | 사용자 정의 규칙 추가·변경·삭제, 내장 규칙은 동작·허용 목록만 변경. 시스템 관리자, 사유·재확인 필요 |
+| POST `/secret-scan/test` | 저장하지 않은 패턴도 샘플로 시험(위치만 반환, 샘플은 저장·기록 안 함). 시스템 관리자·스킬 관리자 |
 | GET `/skills?q=&status=&cursor=` · GET `/skills/{id}` | 스킬 목록·상세. 목록 응답의 `total`은 조건에 맞는 전체 건수 |
 | GET `/skills/summary` | 스킬 화면 요약: 삭제되지 않은 스킬의 `total`, 승인 버전이 있는 `approved`, 전체 `versions`, `blockedVersions`. 목록의 필터·페이지와 무관 |
 | GET `/skills/{id}/versions/{versionId}/files` | 스킬 파일·스크립트 평문 열람 (감사 로그 기록) |

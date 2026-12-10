@@ -40,6 +40,8 @@ interface FilterMenuProps<T extends string> {
   emphasizeChange?: boolean;
   /** The side the menu lines up with; `right` for a button at the right edge of a row. */
   align?: "left" | "right";
+  /** Shows the value without letting it change, for a read-only view. */
+  disabled?: boolean;
 }
 
 /**
@@ -54,6 +56,7 @@ export function FilterMenu<T extends string>({
   onChange,
   emphasizeChange = true,
   align = "left",
+  disabled = false,
 }: FilterMenuProps<T>) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -111,6 +114,7 @@ export function FilterMenu<T extends string>({
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         aria-label={label ? undefined : `${menuLabel}: ${chosen?.label ?? ""}`}
+        disabled={disabled}
         onClick={() => setOpen((v) => !v)}
         onKeyDown={(e) => {
           if (e.key === "ArrowDown" && !open) {
@@ -118,7 +122,7 @@ export function FilterMenu<T extends string>({
             setOpen(true);
           }
         }}
-        className={filterButtonClass(active || open)}
+        className={`${filterButtonClass(active || open)} disabled:cursor-default disabled:opacity-60 disabled:hover:bg-[var(--surface-sheet)]`}
       >
         {label && <span className="text-[var(--text-muted)]">{label}:</span>}
         <span className="font-semibold">{chosen?.label}</span>

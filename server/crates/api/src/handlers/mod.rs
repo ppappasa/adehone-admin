@@ -5,6 +5,7 @@ pub mod approvals;
 pub mod artifacts;
 pub mod delegates;
 pub mod notifications;
+pub mod secret_scan_rules;
 pub mod skill_contribution;
 pub mod skill_deletion;
 pub mod skill_files;

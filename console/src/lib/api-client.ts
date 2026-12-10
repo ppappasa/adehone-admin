@@ -42,6 +42,17 @@ export type ApprovalHistoryListResponse = components["schemas"]["ApprovalHistory
 export type ApprovalHistoryDetailResponse = components["schemas"]["ApprovalHistoryDetailResponse"];
 export type SignupApplicationDto = components["schemas"]["SignupApplicationDto"];
 export type ApprovalHistoryDeleteRequest = components["schemas"]["ApprovalHistoryDeleteRequest"];
+export type ApiSecretScanAction = components["schemas"]["ApiSecretScanAction"];
+export type ApiSecretScanMatchType = components["schemas"]["ApiSecretScanMatchType"];
+export type ApiSecretScanAllowKind = components["schemas"]["ApiSecretScanAllowKind"];
+export type SecretScanAllowEntryDto = components["schemas"]["SecretScanAllowEntryDto"];
+export type SecretScanRuleDto = components["schemas"]["SecretScanRuleDto"];
+export type SecretScanRuleListResponse = components["schemas"]["SecretScanRuleListResponse"];
+export type SecretScanRuleCreateRequest = components["schemas"]["SecretScanRuleCreateRequest"];
+export type SecretScanRuleUpdateRequest = components["schemas"]["SecretScanRuleUpdateRequest"];
+export type SecretScanTestRequest = components["schemas"]["SecretScanTestRequest"];
+export type SecretScanTestResponse = components["schemas"]["SecretScanTestResponse"];
+export type SkillScanWarningsDto = components["schemas"]["SkillScanWarningsDto"];
 
 export class ApiClientError extends Error {
   readonly status: number;
@@ -136,6 +147,38 @@ export class AdminApiClient {
 
   async reauth(password: string): Promise<void> {
     await this.request<void>("POST", "/admin/api/auth/reauth", { password });
+  }
+
+  async listSecretScanRules(): Promise<SecretScanRuleListResponse> {
+    return this.request<SecretScanRuleListResponse>("GET", "/admin/api/secret-scan/rules");
+  }
+
+  async createSecretScanRule(body: SecretScanRuleCreateRequest): Promise<SecretScanRuleDto> {
+    return this.request<SecretScanRuleDto>("POST", "/admin/api/secret-scan/rules", body);
+  }
+
+  async updateSecretScanRule(
+    ruleId: string,
+    body: SecretScanRuleUpdateRequest
+  ): Promise<SecretScanRuleDto> {
+    return this.request<SecretScanRuleDto>(
+      "PATCH",
+      `/admin/api/secret-scan/rules/${encodeURIComponent(ruleId)}`,
+      body
+    );
+  }
+
+  async deleteSecretScanRule(ruleId: string, version: number, reason: string): Promise<void> {
+    await this.request<void>(
+      "DELETE",
+      `/admin/api/secret-scan/rules/${encodeURIComponent(ruleId)}`,
+      { version, reason }
+    );
+  }
+
+  /** Tries a pattern on sample text. The server keeps nothing and returns positions only. */
+  async testSecretScanPattern(body: SecretScanTestRequest): Promise<SecretScanTestResponse> {
+    return this.request<SecretScanTestResponse>("POST", "/admin/api/secret-scan/test", body);
   }
 
   async listDelegates(): Promise<DelegateListResponse> {

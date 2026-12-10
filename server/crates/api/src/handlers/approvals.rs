@@ -301,6 +301,8 @@ struct ReviewRow {
     manifest_json: String,
     release_notes: Option<String>,
     created_at: String,
+    /// Warnings of `warn` rules; a pending version is never a system rejection (5.13).
+    scan_findings_json: Option<String>,
 }
 
 impl ReviewRow {
@@ -335,6 +337,11 @@ impl ReviewRow {
             } else {
                 ApiSkillRequestKind::NewSkill
             },
+            scan_warning_count: self
+                .scan_findings_json
+                .as_deref()
+                .and_then(|json| serde_json::from_str::<SkillScanWarningsDto>(json).ok())
+                .map_or(0, |warnings| warnings.total_findings),
             owner_status: UserStatus::from_db_str(&self.owner_status)
                 .unwrap_or(UserStatus::Deleted)
                 .into(),
@@ -400,7 +407,7 @@ pub async fn admin_approvals_skills(
                   EXISTS(SELECT 1 FROM skill_versions a
                          WHERE a.skill_id = s.id AND a.status IN ('ACTIVE', 'BLOCKED'))
                     AS approved_before,
-                  v.manifest_json, v.release_notes, v.created_at
+                  v.manifest_json, v.release_notes, v.created_at, v.scan_findings_json
            FROM skill_versions v
            JOIN skills s ON s.id = v.skill_id
            JOIN users u ON u.id = s.owner_id

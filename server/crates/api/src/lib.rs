@@ -31,7 +31,7 @@ use crate::dto::{HealthResponse, ReadyzResponse};
 use crate::error::ApiError;
 use crate::handlers::{
     admin, admin_skill_deletions, admin_skills, approvals, artifacts, delegates, notifications,
-    skill_contribution, skill_deletion, skill_files, skills, user_auth,
+    secret_scan_rules, skill_contribution, skill_deletion, skill_files, skills, user_auth,
 };
 pub use crate::state::{bootstrap_system_admin, AppState};
 
@@ -206,6 +206,21 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route(
             "/admin/api/settings",
             get(admin::admin_settings_get).put(admin::admin_settings_update),
+        )
+        // Secret scan rules ("필터 규칙", docs/skill-registry-design.md 5.13)
+        .route(
+            "/admin/api/secret-scan/rules",
+            get(secret_scan_rules::admin_secret_scan_rules_list)
+                .post(secret_scan_rules::admin_secret_scan_rule_create),
+        )
+        .route(
+            "/admin/api/secret-scan/rules/:id",
+            patch(secret_scan_rules::admin_secret_scan_rule_update)
+                .delete(secret_scan_rules::admin_secret_scan_rule_delete),
+        )
+        .route(
+            "/admin/api/secret-scan/test",
+            post(secret_scan_rules::admin_secret_scan_test),
         )
         // Admin Console Skill Governance API (Stage 3)
         .route("/admin/api/skills", get(admin_skills::admin_skills_list))

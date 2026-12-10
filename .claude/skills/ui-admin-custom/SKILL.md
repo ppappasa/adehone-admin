@@ -62,6 +62,11 @@ The admin console (`/console`) is an embedded static React SPA served directly b
 - Keep shared primitives cleanly separated under `console/src/components/` (e.g., `ActionConfirmModal.tsx`, `StatusIndicator.tsx`).
 - Korean composition handling (`console/src/lib/ime.ts`) must be used by every `input` and `textarea` so Enter/Escape never prematurely submit or corrupt Hangul composition.
 - Any library that injects runtime `<style>` tags (dialogs, toasts) must be checked against the production CSP.
+- **One control per kind of choice** (user decision, 2026-12-10). Reuse the existing component instead of a native or new one, so the same choice looks and behaves the same everywhere:
+  - Picking one value from a list (filters, settings values such as the console language, a field's type): `FilterMenu` (`emphasizeChange={false}` for a setting; `disabled` for a read-only view). Never a native `<select>`.
+  - Turning something on or off: `ToggleSwitch`.
+  - Explaining a control: `InfoTip`, a `? label` button (question-mark icon and a short label such as `필터 동작`) beside the heading of what it explains. Pressing it opens a light card below with a title and the text; pressing again, Escape or a click elsewhere closes it. No hover bubbles, `title` tooltips or extra legend boxes. The card is drawn on the top layer so no pane cuts it.
+  - Deleting one row inside a form: a `Trash2` icon button with an `aria-label`, not a text button.
 
 ## 4. Security & CSP Rules in the Console
 

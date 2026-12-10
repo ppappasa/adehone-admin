@@ -14,7 +14,7 @@
 2. 스킬 패키지는 Orca의 번들 형식을 그대로 쓴다([architecture.md](architecture.md) 4.5).
 3. 공유된 스킬·아티팩트는 서버 디스크에 암호화해 보관한다. 승인된 사용자에게는 서버가 메모리에서 복호화해 **TLS로 평문**을 내려준다. PC 쪽 복호화와 기기 키는 쓰지 않는다([ADR-0011](adr/0011-plaintext-delivery-and-skill-access-permission.md)).
 4. 모든 공유 API는 로그인과 `ACTIVE` 상태가 필요하다.
-5. 게시한 스킬 버전은 관리자가 승인해야 공유된다. 비밀 정보가 든 버전은 승인 대기에 오르기 전에 시스템이 반려한다([ADR-0021](adr/0021-secret-scan-and-automatic-rejection.md)).
+5. 게시한 스킬 버전은 관리자가 승인해야 공유된다. 비밀 정보가 든 버전은 승인 대기에 오르기 전에 시스템이 반려한다([ADR-0021](adr/0021-secret-scan-and-automatic-rejection.md)). 관리자가 `경고`로 둔 필터 규칙에 걸리면 반려하지 않고 승인 대기에 경고를 붙인다([skill-registry-design.md](skill-registry-design.md) 5.13).
 6. 관리자는 사용자별로 스킬 사용 권한을 끌 수 있다.
 7. 소유자가 허용하면 다른 사용자도 같은 스킬의 새 버전을 올릴 수 있다([ADR-0017](adr/0017-contribution-policy-and-publisher-based-visibility.md)).
 8. 스킬 폐기는 소유자가 요청하고 관리자가 결정한다. 소유자가 직접 삭제하지 않는다([ADR-0018](adr/0018-skill-deletion-by-request-and-approval.md)).
@@ -56,7 +56,7 @@ API의 "스킬"은 번들 하나(스킬 1개 이상)다. `{id}`는 매니페스�
 | GET `/skills/{id}` | 상세: 버전(번호, 게시자, 설명), 매니페스트, 기여 정책, 통계. 소유자에게는 최근 폐기 요청 |
 | POST `/skills/uploads` (멱등키) | `{name, skillId?, baseVersionId?, contributionPolicy?}` → `{uploadId, skillId, versionId, expiresAt}`. 이름과 ID를 예약. `skillId`를 보내면 새 버전이며, 소유자 또는 기여 정책이 `open`인 스킬의 승인 사용자가 올릴 수 있다 |
 | PUT `/skills/uploads/{id}/content` | 발급받은 ID로 만든 아카이브 전송. 받는 즉시 암호화해 임시 보관 |
-| POST `/skills/uploads/{id}/finalize` (멱등키) | `{archiveSha256, compressedBytes, releaseNotes?}` → 재검증과 비밀 정보 검사, 버전 확정. 통과하면 `PENDING`(공유 요청), 비밀 정보가 발견되면 `REJECTED`(`autoRejection`에 파일·줄·규칙, 값은 없음) |
+| POST `/skills/uploads/{id}/finalize` (멱등키) | `{archiveSha256, compressedBytes, releaseNotes?}` → 재검증과 비밀 정보 검사, 버전 확정. 통과하면 `PENDING`(공유 요청), 비밀 정보가 발견되면 `REJECTED`(`autoRejection`에 파일·줄·규칙, 값은 없음). `경고` 규칙만 걸리면 `PENDING`에 `scanWarnings`. 검사가 5초를 넘으면 `503 secret_scan_timeout`(같은 업로드로 다시 확정) |
 | POST `/skills/{id}/versions/{versionId}/withdraw` | 게시자가 대기 중인 공유 요청을 취소 |
 | GET `/skills/{id}/versions/{versionId}/content` | 아카이브 **평문**(서버가 메모리에서 복호화). 응답 헤더 `X-Skill-Archive-Sha256`(매니페스트의 `archiveSha256`), `X-Skill-Version-Id`. 내려받기 집계와 감사 로그 `skill.download`를 같은 트랜잭션으로 남긴다 |
 | GET `/skills/{id}/versions/{versionId}/files` · `/files/content?path=` | 설치 전 파일 목록과 텍스트 파일 하나의 평문. 감사 로그 `skill.file_view`, 집계하지 않음 |

@@ -157,6 +157,13 @@ impl TestServer {
         .expect("bootstrap system admin")
     }
 
+    /// Sets how long one bundle's secret scan may take; `0` makes every finalization time out.
+    pub fn set_secret_scan_budget_ms(&self, ms: u64) {
+        self.state
+            .secret_scan_budget_ms
+            .store(ms, std::sync::atomic::Ordering::Relaxed);
+    }
+
     pub fn client(&self) -> TestClient {
         TestClient {
             base_url: format!("http://{}", self.addr),

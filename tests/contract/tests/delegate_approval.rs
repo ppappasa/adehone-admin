@@ -383,6 +383,7 @@ async fn admitted(client: &TestClient, history_target: &str) -> BTreeSet<String>
         "loginId": "probe.user", "signupEnabled": true,
         "maxPendingSignups": 10, "termsVersion": "v", "termsText": "t",
         "autoDeleteEnabled": true, "retentionDays": 90, "active": true, "scope": "org", "allowed": false,
+        "pattern": "probe", "sample": "probe",
     })
     .to_string();
     let mut open = BTreeSet::new();

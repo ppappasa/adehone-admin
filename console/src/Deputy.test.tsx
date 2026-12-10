@@ -147,6 +147,8 @@ describe("Deputy appointment settings", () => {
     render(<App client={api.client} initialAdmin={signedIn(["SYSTEM_ADMIN"])} />);
     openSettings("대리 승인");
     const section = await screen.findByRole("region", { name: "사용자 승인 대리자" });
+    // No introduction above the deputies; the page description says what this is.
+    expect(screen.queryByText(/자리를 비울 때 대신할 사용자를 지정합니다/)).toBeNull();
     const search = within(section).getByRole("combobox", {
       name: "사용자 승인 대리자 검색",
     }) as HTMLInputElement;

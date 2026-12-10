@@ -155,6 +155,7 @@ impl VersionRow {
                     .collect(),
             })
             .collect();
+        let system_rejected = self.reject_source.as_deref() == Some("system");
         Ok(AdminSkillVersionDto {
             id: self.id,
             status: ApiSkillVersionStatus::from_db_str(&self.status)
@@ -167,9 +168,16 @@ impl VersionRow {
                 Some("admin") => Some(ApiRejectSource::Admin),
                 _ => None,
             },
+            // `reject_source` tells a system rejection from the warnings of `warn` rules (5.13).
             auto_rejection: self
                 .scan_findings_json
                 .as_deref()
+                .filter(|_| system_rejected)
+                .and_then(|json| serde_json::from_str(json).ok()),
+            scan_warnings: self
+                .scan_findings_json
+                .as_deref()
+                .filter(|_| !system_rejected)
                 .and_then(|json| serde_json::from_str(json).ok()),
             published_by_login_id: self.published_by_login_id,
             is_contribution: self.published_by.as_deref().is_some_and(|p| p != owner_id),
