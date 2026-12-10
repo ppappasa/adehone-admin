@@ -3571,7 +3571,7 @@
           "adehone-auth"
         ],
         "summary": "Changes password via either an active Bearer session or a one-time `changeToken`,",
-        "description": "revoking all other sessions and returning a fresh session.",
+        "description": "revoking all other sessions and returning a fresh session.\n\nA wrong current password counts toward the same lock as login: the fifth in a row locks the\naccount for 15 minutes, and while locked both this route and login answer\n`429 too_many_attempts` with `Retry-After`, even to the right password. The lock does not end\nthe session. A successful change clears the count.",
         "operationId": "v1_auth_password",
         "requestBody": {
           "content": {
@@ -3613,6 +3613,16 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Locked after five wrong passwords (`too_many_attempts`, `Retry-After`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         }
       }
@@ -3623,7 +3633,7 @@
           "adehone-auth"
         ],
         "summary": "Rotates refresh token with a 60-second encrypted retry grace window;",
-        "description": "reuse after the grace window revokes the entire session family.",
+        "description": "reuse after the grace window revokes the entire session family.\n\nConcurrent requests with the same refresh token all receive the one stored successor pair, as a\nretry within the grace window does; a `200` never carries tokens the server did not keep.",
         "operationId": "v1_auth_refresh",
         "requestBody": {
           "content": {
@@ -3637,7 +3647,7 @@
         },
         "responses": {
           "200": {
-            "description": "Rotated session tokens",
+            "description": "Rotated session tokens (the stored successor pair, also for concurrent and retried requests)",
             "content": {
               "application/json": {
                 "schema": {

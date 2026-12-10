@@ -141,7 +141,7 @@
 
 - `403 account_*`는 **비밀번호가 맞을 때만** 반환한다. 틀리면 존재 여부와 관계없이 `invalid_credentials`이며, 없는 아이디도 같은 해시 연산을 수행한다.
 - 삭제된 계정도 `invalid_credentials`를 반환한다.
-- `signups/resubmit`은 `currentPassword`로 본인 확인을 거치며, 비밀번호 실패 횟수 잠금·레이트리밋을 로그인과 동일하게 적용한다.
+- `signups/resubmit`과 `auth/password`는 `currentPassword`로 본인 확인을 거치며, 비밀번호 실패 횟수 잠금·레이트리밋을 로그인과 동일하게 적용한다(같은 횟수를 함께 센다). `auth/password`는 Bearer 액세스 토큰과 `changeToken` 어느 쪽으로 호출해도 같다.
 - `session/status`는 폐기된 토큰에도 사유를 알려 주기 위해 토큰 해시를 폐기 후 30일간 보관한다. 이 경로에서만 `403 account_revoked`를 반환한다.
 - 가입 API의 409로 아이디 존재 여부를 알 수 있다. 사용성을 위해 허용하되 IP별 횟수를 제한한다(IP별 제한은 아직 구현하지 않았다. 11장).
 

@@ -91,25 +91,36 @@ async fn issue_app_session_tx(
     })
 }
 
+/// Counts one wrong password for login, signup resubmission and password change alike, and locks
+/// the account at the fifth. The count is increased in the database, so parallel wrong guesses are
+/// all counted instead of overwriting each other.
 async fn record_failed_login_attempt(
     state: &AppState,
     user_id: &str,
-    current_failed: i64,
     now_unix: i64,
 ) -> Result<(), ApiError> {
-    let next_failed = current_failed + 1;
-    let locked_until = if next_failed >= LOCKOUT_MAX_FAILURES {
-        Some((now_unix + LOCKOUT_DURATION_SECONDS).to_string())
-    } else {
-        None
-    };
-    sqlx::query("UPDATE users SET failed_count = ?, locked_until = ? WHERE id = ?")
-        .bind(next_failed)
-        .bind(&locked_until)
-        .bind(user_id)
-        .execute(&state.db)
-        .await
-        .map_err(|_| ApiError::internal("update failed_count"))?;
+    sqlx::query(
+        r#"UPDATE users
+           SET failed_count = failed_count + 1,
+               locked_until = CASE WHEN failed_count + 1 >= ?1 THEN ?2 ELSE NULL END
+           WHERE id = ?3"#,
+    )
+    .bind(LOCKOUT_MAX_FAILURES)
+    .bind((now_unix + LOCKOUT_DURATION_SECONDS).to_string())
+    .bind(user_id)
+    .execute(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("update failed_count"))?;
+    Ok(())
+}
+
+/// `429 too_many_attempts` while the account is locked.
+fn refuse_while_locked(locked_until: Option<&str>, now_unix: i64) -> Result<(), ApiError> {
+    if let Some(lock_unix) = locked_until.and_then(|s| s.parse::<i64>().ok()) {
+        if lock_unix > now_unix {
+            return Err(ApiError::too_many_attempts((lock_unix - now_unix) as u64));
+        }
+    }
     Ok(())
 }
 
@@ -388,15 +399,15 @@ pub async fn v1_signups_resubmit(
     let now_unix = state.clock.now_unix();
     let normalized_login = req.login_id.trim().to_ascii_lowercase();
 
-    let row = sqlx::query_as::<_, (String, Option<String>, String, i64, Option<String>)>(
-        "SELECT id, password_hash, status, failed_count, locked_until FROM users WHERE login_id = ?",
+    let row = sqlx::query_as::<_, (String, Option<String>, String, Option<String>)>(
+        "SELECT id, password_hash, status, locked_until FROM users WHERE login_id = ?",
     )
     .bind(&normalized_login)
     .fetch_optional(&state.db)
     .await
     .map_err(|_| ApiError::internal("resubmit user lookup"))?;
 
-    let Some((user_id, password_hash_opt, status_str, failed_count, locked_until)) = row else {
+    let Some((user_id, password_hash_opt, status_str, locked_until)) = row else {
         let _ = verify_password(&req.current_password, &state.dummy_password_hash);
         return Err(ApiError::unauthorized(
             "invalid_credentials",
@@ -412,19 +423,13 @@ pub async fn v1_signups_resubmit(
         ));
     }
 
-    if let Some(lock_str) = &locked_until {
-        if let Ok(lock_unix) = lock_str.parse::<i64>() {
-            if lock_unix > now_unix {
-                return Err(ApiError::too_many_attempts((lock_unix - now_unix) as u64));
-            }
-        }
-    }
+    refuse_while_locked(locked_until.as_deref(), now_unix)?;
 
     let hash_ref = password_hash_opt
         .as_deref()
         .unwrap_or(state.dummy_password_hash.as_str());
     if !verify_password(&req.current_password, hash_ref) {
-        record_failed_login_attempt(&state, &user_id, failed_count, now_unix).await?;
+        record_failed_login_attempt(&state, &user_id, now_unix).await?;
         return Err(ApiError::unauthorized(
             "invalid_credentials",
             "Invalid login ID or password",
@@ -625,19 +630,13 @@ pub async fn v1_auth_login(
         ));
     }
 
-    if let Some(lock_str) = &locked_until {
-        if let Ok(lock_unix) = lock_str.parse::<i64>() {
-            if lock_unix > now_unix {
-                return Err(ApiError::too_many_attempts((lock_unix - now_unix) as u64));
-            }
-        }
-    }
+    refuse_while_locked(locked_until.as_deref(), now_unix)?;
 
     let hash_ref = password_hash_opt
         .as_deref()
         .unwrap_or(state.dummy_password_hash.as_str());
     if !verify_password(&req.password, hash_ref) {
-        record_failed_login_attempt(&state, &user_id, failed_count, now_unix).await?;
+        record_failed_login_attempt(&state, &user_id, now_unix).await?;
         return Err(ApiError::unauthorized(
             "invalid_credentials",
             "Invalid login ID or password",
@@ -760,6 +759,11 @@ pub async fn v1_auth_login(
 
 /// Changes password via either an active Bearer session or a one-time `changeToken`,
 /// revoking all other sessions and returning a fresh session.
+///
+/// A wrong current password counts toward the same lock as login: the fifth in a row locks the
+/// account for 15 minutes, and while locked both this route and login answer
+/// `429 too_many_attempts` with `Retry-After`, even to the right password. The lock does not end
+/// the session. A successful change clears the count.
 #[utoipa::path(
     post,
     path = "/v1/adehone/auth/password",
@@ -768,7 +772,8 @@ pub async fn v1_auth_login(
     responses(
         (status = 200, description = "Password changed and fresh session issued", body = AuthLoginResponse),
         (status = 400, description = "Password policy violation", body = ErrorBody),
-        (status = 401, description = "Invalid token or current password", body = ErrorBody)
+        (status = 401, description = "Invalid token or current password", body = ErrorBody),
+        (status = 429, description = "Locked after five wrong passwords (`too_many_attempts`, `Retry-After`)", body = ErrorBody)
     )
 )]
 pub async fn v1_auth_password(
@@ -835,8 +840,18 @@ pub async fn v1_auth_password(
         }
     };
 
-    let user_row = sqlx::query_as::<_, (String, Option<String>, String, Option<String>)>(
-        r#"SELECT login_id, password_hash, status, temp_password_expires_at
+    #[allow(clippy::type_complexity)]
+    let user_row = sqlx::query_as::<
+        _,
+        (
+            String,
+            Option<String>,
+            String,
+            Option<String>,
+            Option<String>,
+        ),
+    >(
+        r#"SELECT login_id, password_hash, status, temp_password_expires_at, locked_until
            FROM users WHERE id = ?"#,
     )
     .bind(&user_id)
@@ -844,7 +859,7 @@ pub async fn v1_auth_password(
     .await
     .map_err(|_| ApiError::internal("user lookup for password change"))?;
 
-    let Some((login_id, pw_hash_opt, status_str, temp_exp_opt)) = user_row else {
+    let Some((login_id, pw_hash_opt, status_str, temp_exp_opt, locked_until)) = user_row else {
         return Err(ApiError::unauthorized("session_revoked", "User not found"));
     };
     if status_str != "ACTIVE" {
@@ -853,6 +868,9 @@ pub async fn v1_auth_password(
             "Account is not active",
         ));
     }
+    // The current password is checked against the same count and lock as login, so a leaked
+    // access token or change token cannot be used to guess it (client-integration-auth §10-2).
+    refuse_while_locked(locked_until.as_deref(), now_unix)?;
 
     if let Some(exp_str) = &temp_exp_opt {
         if let Ok(exp_unix) = exp_str.parse::<i64>() {
@@ -869,6 +887,7 @@ pub async fn v1_auth_password(
         .as_deref()
         .unwrap_or(state.dummy_password_hash.as_str());
     if !verify_password(&req.current_password, hash_ref) {
+        record_failed_login_attempt(&state, &user_id, now_unix).await?;
         return Err(ApiError::unauthorized(
             "invalid_credentials",
             "Current password is incorrect",
@@ -914,6 +933,7 @@ pub async fn v1_auth_password(
     sqlx::query(
         r#"UPDATE users
            SET password_hash = ?, must_change_password = 0, temp_password_expires_at = NULL,
+               failed_count = 0, locked_until = NULL,
                last_login_at = ?, version = version + 1
            WHERE id = ?"#,
     )
@@ -1059,13 +1079,16 @@ pub async fn v1_me(
 
 /// Rotates refresh token with a 60-second encrypted retry grace window;
 /// reuse after the grace window revokes the entire session family.
+///
+/// Concurrent requests with the same refresh token all receive the one stored successor pair, as a
+/// retry within the grace window does; a `200` never carries tokens the server did not keep.
 #[utoipa::path(
     post,
     path = "/v1/adehone/auth/refresh",
     tag = "adehone-auth",
     request_body = RefreshRequest,
     responses(
-        (status = 200, description = "Rotated session tokens", body = RefreshResponse),
+        (status = 200, description = "Rotated session tokens (the stored successor pair, also for concurrent and retried requests)", body = RefreshResponse),
         (status = 401, description = "Invalid or reused refresh token", body = ErrorBody)
     )
 )]
@@ -1199,7 +1222,7 @@ pub async fn v1_auth_refresh(
     let grace_enc = encrypt_grace_session(&state, &aad, &new_session)?;
     let grace_until = (now_unix + REFRESH_GRACE_SECONDS).to_string();
 
-    sqlx::query(
+    let rotated = sqlx::query(
         r#"UPDATE app_sessions
            SET access_hash = ?,
                refresh_hash = ?,
@@ -1207,7 +1230,7 @@ pub async fn v1_auth_refresh(
                prev_refresh_grace_until = ?,
                grace_response_enc = ?,
                expires_at = ?
-           WHERE id = ? AND refresh_hash = ?"#,
+           WHERE id = ? AND refresh_hash = ? AND revoked_at IS NULL"#,
     )
     .bind(hash_token(&new_access))
     .bind(hash_token(&new_refresh))
@@ -1221,9 +1244,37 @@ pub async fn v1_auth_refresh(
     .await
     .map_err(|_| ApiError::internal("rotate session"))?;
 
-    Ok(Json(RefreshResponse {
-        session: new_session,
-    }))
+    if rotated.rows_affected() == 1 {
+        return Ok(Json(RefreshResponse {
+            session: new_session,
+        }));
+    }
+
+    // Another request with the same refresh token rotated the session first, so the pair made here
+    // was never stored. Answer with the stored successor, exactly as a retry within the grace
+    // window would get (client-integration-auth §10-1); otherwise refuse without revoking the
+    // family, since this is a race and not a reuse.
+    let stored = sqlx::query_as::<_, (Option<String>, Option<String>)>(
+        r#"SELECT prev_refresh_grace_until, grace_response_enc
+           FROM app_sessions
+           WHERE id = ? AND prev_refresh_hash = ? AND revoked_at IS NULL"#,
+    )
+    .bind(&session_id)
+    .bind(&current_refresh_hash)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("refresh race lookup"))?;
+    if let Some((Some(until), Some(enc_json))) = stored {
+        if until.parse::<i64>().is_ok_and(|until| now_unix <= until) {
+            if let Ok(payload) = decrypt_grace_session(&state, &aad, &enc_json) {
+                return Ok(Json(RefreshResponse { session: payload }));
+            }
+        }
+    }
+    Err(ApiError::unauthorized(
+        "session_revoked",
+        "Refresh token was already used",
+    ))
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
