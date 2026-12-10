@@ -16,11 +16,12 @@ Read these before designing or implementing features:
 - `docs/architecture.md` — Architecture, Orca bundle spec (§4.5), console rules (§4.6), data model, stages 0–6, D1–D22
 - `docs/design-console.md` — Console design spec (layout, tokens, status icons, security checklist)
 - `docs/user-approval.md` — User lifecycle, auth/signup API, `/admin/api/*`, RBAC, acceptance criteria (§12)
-- `docs/content-sharing.md` — Skill & artifact sharing API, encryption at rest, plaintext delivery, skill access
+- `docs/content-sharing.md` — Artifact API, encryption at rest, plaintext delivery, skill share approval and skill access rules (its skill API section summarizes `skill-registry-design.md`)
+- `docs/client-integration-auth.md` — Linked-client signup, login and session rules, known server gaps (§10)
 - `docs/adr/README.md` — Architectural Decision Records
 - `TESTS.md` — Test asset map and required `TEST-*` points
 
-> Until `content-sharing.md` and `user-approval.md` are updated, `skill-registry-design.md` and ADR-0017 to ADR-0021 win where they differ.
+> For skills, `skill-registry-design.md` is the baseline; the other documents were aligned with it on 2026-12-10. If they ever differ, fix the other document rather than following it.
 
 > **IMPORTANT**: `docs/skill-sharing-api.md` analyzes the local edition only and is **not** an integration target. Do not implement its `/v1/skill-packages/*` or `/v1/desktop/auth/*` endpoints; only the bundle format (`docs/architecture.md` §4.5) is reused.
 

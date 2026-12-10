@@ -193,7 +193,7 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | 화면 | 기능 |
 |---|---|
 | 사용자 승인 | 신청 정보 열람, 승인, 반려(사유 필수), 일괄 승인, 대기 건수 표시 |
-| 스킬 승인 | 대기 중인 공유 요청 열람, 파일·스크립트 확인, 가장 최근 `ACTIVE` 버전 대비 추가·변경·삭제 파일, 공유 범위 선택, 승인, 반려(사유 필수), 대기 건수 표시 |
+| 스킬 승인 | 요청 구분 필터(`신규`·`새 버전`·`폐기`). 공유 요청: 열람, 소유자가 아닌 사용자의 버전(기여) 표시와 기준 버전이 최신 `ACTIVE`가 아닐 때의 경고, 설명(`releaseNotes`), 파일·스크립트 확인, 가장 최근 `ACTIVE` 버전 대비 추가·변경·삭제 파일, 공유 범위 선택, 승인, 반려(사유 필수). 폐기 요청: 사유 열람, 승인(비밀번호 재확인), 반려(사유 필수). 대기 건수 표시(폐기 요청 포함). 자동 반려된 버전은 대기열에 오르지 않고 처리 이력에서 본다([skill-registry-design.md](skill-registry-design.md) 9.2) |
 | 처리 이력 | 사용자·스킬의 처리 내역 최신 순 목록, 대상·처리 종류 필터, 상세 흐름, 이력 삭제(시스템 관리자) |
 | 사용자 목록 | 상태·이름 검색, 최근 접속 |
 | 사용자 상세 | 정보 변경, 승인 철회(사유 필수), 재승인, 삭제, 비밀번호 초기화, 잠금 해제, 세션 강제 종료, 상태 이력, 소유 스킬 |
@@ -208,10 +208,11 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | 대상 | 목록에 표시하는 처리 | 상세 흐름에만 표시 | 원본 |
 |---|---|---|---|
 | 사용자 | 승인, 반려, 철회, 재승인, 삭제, 스킬 사용 차단, 스킬 사용 허용 | 가입 신청, 재신청 | `user_status_history`, `user_skill_access_history` |
-| 스킬 | 승인, 반려, 차단, 차단 해제, 삭제 | 게시 요청, 요청 취소, 게시자 삭제 | `skill_review_history` |
+| 스킬 | 승인, 반려, 자동 반려, 차단, 차단 해제, 삭제(폐기), 폐기 요청 반려 | 게시 요청, 요청 취소, 폐기 요청, 폐기 요청 취소, 게시자 삭제(소유자 직접 삭제를 없애기 전의 기록) | `skill_review_history` |
 
 - 사용자 처리 종류는 상태 전이로 판단한다: `PENDING→ACTIVE` 승인, `REVOKED→ACTIVE` 재승인, `→REJECTED` 반려, `→REVOKED` 철회, `→DELETED` 삭제. 일괄 승인은 승인으로 표시한다.
 - 스킬 사용 권한을 끄고 켠 기록(아래 "스킬 사용 권한")은 사용자 처리로 함께 보여 준다. 끈 사유를 표시하고, 상세 흐름에서는 같은 계정의 승인·철회 단계와 시간 순서대로 놓인다([ADR-0014](adr/0014-skill-access-in-decision-history.md)).
+- 자동 반려는 비밀 정보 검사가 확정 단계에서 한 처리라 처리자가 `시스템`이고, 사유에 규칙·파일·줄을 보여 준다(발견된 값은 없다). 폐기 요청 승인은 `삭제`로 표시하고 처리 사유에 관리자의 승인 사유를 남긴다.
 - 비밀번호 초기화, 잠금 해제, 세션 종료, 소유자 변경은 승인 처리가 아니므로 감사 로그에만 남긴다.
 - 목록 위 도구 줄 맨 앞에 `대상: 전체`, `처리: 전체` 필터 버튼을 둔다. 버튼을 누르면 아래로 값 목록이 열리고(처리 종류는 상태 아이콘과 함께), 하나를 고르면 닫히며 버튼에 고른 값이 나온다. 초기값은 둘 다 `전체`이다. 대상 필터는 두 대상을 모두 읽을 수 있는 역할에만 보인다.
 - 그 옆의 `기간` 필터는 `최근 30일`로 시작한다. 빠른 선택(전체, 오늘, 최근 7일·30일·90일, 오늘 포함)은 누르면 바로 적용된다. `직접 지정`은 시작일·종료일을 넣고 `적용`을 눌러야 조회하며, 한쪽만 넣을 수 있고 시작일이 종료일보다 늦으면 적용할 수 없다. 빠른 선택은 조회할 때마다 오늘 기준으로 다시 계산한다. 날짜는 관리자 PC의 하루(00:00~23:59:59)를 UTC로 바꿔 보낸다. 대상·기간 검색도 제공한다. 필터는 서버에서 적용하고 `(시각, ID)` 복합 커서로 나눠 받는다.
@@ -236,9 +237,11 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 |---|---|---|
 | 반려된 가입 신청(`REJECTED`) | 반려 시각 | 신청 정보(계정 행, 개인정보, 약관 동의)와 사용자 이력 |
 | 처리하지 않은 가입 신청(`PENDING`) | 마지막 신청·재신청 시각 | 위와 같음 |
-| 반려·취소된 스킬 버전(`REJECTED`, `WITHDRAWN`) | 반려·취소 시각 | 버전 정보, 감싼 키, 암호문 파일, 그 버전의 이력 |
+| 반려·취소된 스킬 버전(`REJECTED`, `WITHDRAWN`, 자동 반려 포함) | 반려·취소 시각 | 버전 정보, 감싼 키, 암호문 파일(자동 반려는 처음부터 없음), 그 버전의 이력 |
+| 반려·취소된 스킬 폐기 요청(`REJECTED`, `WITHDRAWN`) | 반려·취소 시각 | 요청과 그 요청의 이력(`request_id`로 연결) |
 
-- 대기 중인 스킬 요청, 승인된 사용자(이후 철회·삭제 포함), 승인되었거나 차단된 스킬 버전과 그 이력은 자동으로 지우지 않는다.
+- 대기 중인 스킬 요청과 폐기 요청, 승인된 사용자(이후 철회·삭제 포함), 승인되었거나 차단된 스킬 버전과 그 이력, 승인된 폐기 요청은 자동으로 지우지 않는다.
+- **사용자 알림**은 위 설정과 관계없이 읽은 알림은 읽은 지 30일, 읽지 않은 알림은 만든 지 90일 뒤 지운다. 한 번 정리할 때 지운 것이 있으면 건수를 담은 감사 로그 `notification.auto_delete`를 1건 남긴다([ADR-0019](adr/0019-notification-inbox-with-polling.md)).
 - 자동 삭제로 스킬에 남은 버전이 없으면 스킬과 남은 이력도 지우고 이름을 풀어 준다. 그 스킬에 열려 있던 업로드 예약은 닫는다.
 - 정리는 서버 시작 때와 1시간마다 실행한다. 대상마다 하나의 트랜잭션에서 상태와 기간을 다시 확인한 뒤 삭제하고 감사 로그를 남긴다.
 - 보존 기간 설정이 없는 이전 버전의 저장값에는 기본값(켜짐, 90일)이 적용된다. 따라서 업그레이드 후 첫 시작 때 90일이 지난 반려·미처리 신청이 삭제된다.
@@ -252,9 +255,9 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 |---|---|---|
 | 반려된 가입 신청 | 신청 정보와 이력 | 감사 로그 |
 | 승인·철회·삭제된 사용자 | 처리 이력 | 계정(삭제된 사용자는 지워진 상태 그대로) |
-| 승인된 버전이 있는 스킬 | 처리 이력, 반려·취소된 버전의 데이터 | 스킬, 승인·차단된 버전, 공유 링크 |
+| 승인된 버전이 있는 스킬 | 처리 이력, 반려·취소된 버전의 데이터, 반려·취소된 폐기 요청 | 스킬, 승인·차단된 버전, 공유 링크 |
 | 승인된 적 없이 반려·취소된 버전만 있는 스킬 | 스킬, 버전 데이터, 이력 | 감사 로그 |
-| 대기 중인 요청이 있는 사용자·스킬 | 삭제 불가(`409 pending_review_exists`). 먼저 승인하거나 반려한다 | 전부 |
+| 대기 중인 요청(가입 신청, 공유 요청, 폐기 요청)이 있는 사용자·스킬 | 삭제 불가(`409 pending_review_exists`). 먼저 승인하거나 반려한다 | 전부 |
 
 - 사유 입력과 최근 비밀번호 재확인이 필요하며, 대상의 `version`을 포함한다. 되돌릴 수 없다.
 - 자기 계정을 대상으로 한 처리 이력은 삭제할 수 없다(`403 self_action_forbidden`).
@@ -288,6 +291,7 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | 관리자 역할 변경·설정 | O | | | |
 | 스킬·아티팩트 관리 | O | | O | |
 | 스킬 승인·반려 | O | | O | |
+| 스킬 폐기 요청 승인·반려 | O | | O | |
 | 처리 이력 조회: 사용자 | O | O | | O |
 | 처리 이력 조회: 스킬 | O | | O | O |
 | 처리 이력 삭제 | O | | | |
@@ -297,7 +301,7 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 - 감사자는 기록을 확인하는 역할이며 승인·반려·변경을 할 수 없다.
 - 사용자 관리자는 관리자 역할이 있는 계정을 변경할 수 없다(권한 상승 방지).
 - 자기 **계정**은 승인·철회·삭제할 수 없고, 자신의 역할도 바꿀 수 없다. 시스템 관리자도 같다.
-- 이 본인 제한은 **스킬 승인에는 적용하지 않는다.** 게시자가 승인 권한을 가지면 자기 스킬 버전을 승인할 수 있다([ADR-0007](adr/0007-skill-share-approval-and-scope.md)).
+- 이 본인 제한은 **스킬 승인에는 적용하지 않는다.** 게시자가 승인 권한을 가지면 자기 스킬 버전을 승인할 수 있고, 소유자가 관리자이면 자기 폐기 요청을 승인할 수 있다([ADR-0007](adr/0007-skill-share-approval-and-scope.md), [ADR-0018](adr/0018-skill-deletion-by-request-and-approval.md)).
 - **마지막 시스템 관리자**는 철회·삭제·역할 회수가 불가능하다.
 - 사용자별 권한 부여 방식은 추후 정한다([architecture.md](architecture.md) D20). 현재는 시스템 관리자가 위 역할을 사용자에게 부여·회수한다.
 - 최초 시스템 관리자는 서버에서 설치 명령으로만 생성한다. 기본 계정과 비밀번호를 제품에 넣지 않는다.
@@ -346,10 +350,11 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | 콘솔 로그인(자기 계정) | O | O |
 | 대기 건수 | 사용자 | 스킬 |
 | 승인 대기(`PENDING`) 가입 신청의 목록·상세, 승인·일괄 승인·반려 | O | |
-| 대기 중인 스킬 요청의 목록·상세·평문 열람(감사 기록), 승인·반려 | | O |
+| 대기 중인 스킬 공유 요청의 목록·상세·평문 열람(감사 기록), 승인·반려 | | O |
+| 스킬 폐기 요청의 목록·승인·반려 | | 불가 |
 | 처리 이력 조회 | 사용자 | 스킬 |
 
-- 그 밖의 관리 API는 모두 `403`이다. 정보 변경, 철회, 재승인, 비밀번호 초기화, 세션 종료, 삭제, 스킬 목록·차단·소유자 변경·삭제, 공유 링크, 감사 로그, 설정, 처리 이력 삭제는 할 수 없다.
+- 그 밖의 관리 API는 모두 `403`이다. 정보 변경, 철회, 재승인, 비밀번호 초기화, 세션 종료, 삭제, 스킬 목록·차단·소유자 변경·삭제, **스킬 폐기 요청**, 공유 링크, 감사 로그, 설정, 처리 이력 삭제는 할 수 없다. 대리자의 대기 건수에는 폐기 요청(`pendingSkillDeletions`)이 없다([ADR-0018](adr/0018-skill-deletion-by-request-and-approval.md)).
 - 대기 상태가 아닌 가입 신청의 상세, 대기 버전이 없는 스킬의 상세, 대기 중이 아닌 버전의 평문 열람도 `403`이다. 대리자의 스킬 상세에는 공유 링크를 담지 않는다.
 - 스킬 승인 대리자도 자기가 게시한 버전을 승인할 수 있다([ADR-0007](adr/0007-skill-share-approval-and-scope.md)).
 - 유효한 대리 지정이 있는 계정은 관리자 역할이 있는 계정과 같이 보호한다. 사용자 관리자는 그 계정을 변경할 수 없다(`403 privilege_escalation_forbidden`).
@@ -392,11 +397,14 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | GET `/skills/summary` | 스킬 화면 요약: 삭제되지 않은 스킬의 `total`, 승인 버전이 있는 `approved`, 전체 `versions`, `blockedVersions`. 목록의 필터·페이지와 무관 |
 | GET `/skills/{id}/versions/{versionId}/files` | 스킬 파일·스크립트 평문 열람 (감사 로그 기록) |
 | POST `/skills/{id}/versions/{versionId}/block` · `/unblock` | 버전 차단·해제 |
-| PATCH `/skills/{id}/owner` · DELETE `/skills/{id}` | 소유자 변경·삭제 |
+| PATCH `/skills/{id}/owner` · DELETE `/skills/{id}` | 소유자 변경·관리자 직접 폐기(사유, 재확인 필요). 직접 폐기하면 열려 있던 폐기 요청은 `APPROVED`로 닫힌다 |
 | GET `/skill-shares?state=&q=&from=&to=&cursor=` · DELETE `/skill-shares/{shareId}` | 공유 링크 조회·폐기. `state`는 `active`·`expired`·`revoked`(목록 행과 같은 기준), `q`는 스킬 이름 또는 만든 사람 아이디, `from`·`to`는 생성 시각. 목록 응답의 `total`은 조건에 맞는 전체 건수 |
 | GET `/skill-shares/summary` | 공유 링크 화면 요약: 전체 `total`, `active`(사용 가능), `expired`(만료), `revoked`(폐기). 목록 행과 같은 기준이며 페이지와 무관 |
-| GET `/approvals/summary` | 대기 건수 `{pendingUsers?, pendingSkills?}`. 권한이 없는 항목은 생략 |
-| GET `/approvals/skills?q=&kind=&from=&to=&cursor=` | 대기 중인 스킬 공유 요청(최신 순). `q`는 번들 이름 또는 소유자 아이디, `kind`는 `new_skill`·`new_version`, `from`·`to`는 요청 시각 |
+| GET `/approvals/summary` | 대기 건수 `{pendingUsers?, pendingSkills?, pendingSkillDeletions?}`. 권한이 없는 항목은 생략(대리자에게 `pendingSkillDeletions`는 없다) |
+| GET `/approvals/skills?q=&kind=&from=&to=&cursor=` | 대기 중인 스킬 공유 요청(최신 순). `q`는 번들 이름 또는 소유자 아이디, `kind`는 `new_skill`·`new_version`, `from`·`to`는 요청 시각. 항목에 게시자, 기여 여부(`isContribution`), 기준 버전과 최신 승인 버전(`baseOutdated`), 설명이 있다 |
+| GET `/approvals/skill-deletions?q=&from=&to=&cursor=` | 대기 중인 폐기 요청(최신 순). `q`는 번들 이름 또는 소유자 아이디. 시스템 관리자·스킬 관리자 |
+| POST `/skills/{id}/deletion-requests/{requestId}/approve` | 폐기 요청 승인 `{version, reason?}`. 재확인 필요. 스킬을 폐기한다(관리자 직접 폐기와 같은 처리) |
+| POST `/skills/{id}/deletion-requests/{requestId}/reject` | 폐기 요청 반려 `{version, reason}` |
 | POST `/skills/{id}/versions/{versionId}/approve` | 승인 `{version, scope?}`. `scope`는 현재 `org`(범위 지정 없음, 기본값)만 허용 |
 | POST `/skills/{id}/versions/{versionId}/reject` | 반려 `{version, reason}` |
 | GET `/approvals/history?targetType=&action=&q=&from=&to=&cursor=` | 처리 이력 목록. `targetType`은 `user`, `skill` |
@@ -410,9 +418,10 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 
 승인 API의 세부 규칙:
 
-- 스킬 대기 목록·승인·반려는 시스템 관리자와 스킬 관리자만 호출한다. 상태와 전이 규칙은 [content-sharing.md](content-sharing.md) 3장.
+- 스킬 대기 목록·승인·반려는 시스템 관리자와 스킬 관리자, 스킬 승인 대리자가 호출한다. 폐기 요청 목록·승인·반려는 시스템 관리자와 스킬 관리자만 호출한다. 상태와 전이 규칙은 [content-sharing.md](content-sharing.md) 3장과 [skill-registry-design.md](skill-registry-design.md) 3장·5.8.
+- 폐기 요청의 `version`은 요청 행의 잠금 값이다. 이미 반려·취소된 요청은 `409 deletion_request_closed`, 승인되어 스킬이 폐기된 뒤에는 `404`다.
 - 처리 이력은 역할에 허용된 대상만 반환한다. `targetType`을 생략하면 허용된 대상만 합쳐 반환하고, 허용되지 않은 대상을 지정하면 403이다.
-- 목록의 `action` 필터는 관리자 처리만 받는다. 가입 신청·재신청, 요청 취소, 게시자 삭제는 상세 흐름에만 나온다.
+- 목록의 `action` 필터는 관리자 처리(와 자동 반려)만 받는다. 가입 신청·재신청, 요청 취소, 폐기 요청, 폐기 요청 취소, 게시자 삭제는 상세 흐름에만 나온다.
 - `from`·`to`는 저장 형식과 같은 `YYYY-MM-DDTHH:MM:SSZ`만 받는다.
 - `approvals/summary`는 콘솔이 주기적으로(기본 60초) 조회하므로 **유휴 만료를 연장하지 않는다.**
 
