@@ -13,6 +13,7 @@ import {
 } from "./lib/api-client";
 import { diffAgainstApproved } from "./lib/skill-diff";
 import { json } from "./testing/json";
+import { withSession } from "./testing/session";
 
 afterEach(() => {
   cleanup();
@@ -153,7 +154,7 @@ function fakeApi(
     if (url === "/admin/api/skills/pkg_1") return json(options.detail ?? detail());
     return json({ items: [] });
   });
-  return { calls, client: new AdminApiClient({ fetchImpl }) };
+  return { calls, client: new AdminApiClient({ fetchImpl: withSession(fetchImpl) }) };
 }
 
 async function openRequest(api = fakeApi()) {
@@ -386,7 +387,7 @@ describe("Skill decision history", () => {
       if (url.includes("/approvals/summary")) return json({});
       return json({ items: [] });
     });
-    render(<App client={new AdminApiClient({ fetchImpl })} initialAdmin={adminWith(...roles)} />);
+    render(<App client={new AdminApiClient({ fetchImpl: withSession(fetchImpl) })} initialAdmin={adminWith(...roles)} />);
     fireEvent.click(screen.getByRole("button", { name: "처리 이력" }));
     await screen.findByText("corp.guard");
     return { calls };

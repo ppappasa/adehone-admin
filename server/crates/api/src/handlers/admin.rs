@@ -19,8 +19,8 @@ use serde_json::json;
 use sqlx::{Sqlite, Transaction};
 
 use crate::auth_extractors::{
-    load_settings, record_audit_tx, AdminAuth, ADMIN_COOKIE_NAME, ADMIN_SESSION_IDLE_SECONDS,
-    MAX_RETENTION_DAYS,
+    load_settings, record_audit_tx, AdminAuth, PassiveAdminAuth, ADMIN_COOKIE_NAME,
+    CONSOLE_IDLE_PRESETS_MINUTES, MAX_RETENTION_DAYS,
 };
 use crate::delegation::{active_delegations, release_all_tx, require_may_modify_tx};
 use crate::dto::*;
@@ -34,8 +34,9 @@ use crate::SERVER_VERSION;
 const TEMP_PASSWORD_TTL_SECONDS: i64 = 24 * 3600; // 24 hours
 
 /// The session cookie carries no `Max-Age`: a lifetime fixed at sign-in would drop the cookie
-/// 30 minutes later even while the administrator keeps working. The server alone enforces the
-/// sliding idle timeout (`ADMIN_SESSION_IDLE_SECONDS`) on every request, and sign-out clears it.
+/// once it passed even while the administrator keeps working. The server alone enforces the
+/// sliding idle timeout (the account's `users.console_idle_minutes`) on every request, and
+/// sign-out clears it.
 fn build_admin_cookie(token: &str, clear: bool) -> HeaderValue {
     let raw = if clear {
         format!(
@@ -107,15 +108,15 @@ pub async fn admin_auth_login(
     let now_unix = state.clock.now_unix();
     let normalized_login = req.login_id.trim().to_ascii_lowercase();
 
-    let row = sqlx::query_as::<_, (String, Option<String>, Option<String>, String)>(
-        "SELECT id, password_hash, name, status FROM users WHERE login_id = ?",
+    let row = sqlx::query_as::<_, (String, Option<String>, Option<String>, String, i64)>(
+        "SELECT id, password_hash, name, status, console_idle_minutes FROM users WHERE login_id = ?",
     )
     .bind(&normalized_login)
     .fetch_optional(&state.db)
     .await
     .map_err(|_| ApiError::internal("admin login lookup"))?;
 
-    let Some((user_id, pw_hash_opt, name_opt, status_str)) = row else {
+    let Some((user_id, pw_hash_opt, name_opt, status_str, idle_minutes)) = row else {
         let _ = verify_password(&req.password, &state.dummy_password_hash);
         return Err(ApiError::unauthorized(
             "invalid_credentials",
@@ -170,7 +171,7 @@ pub async fn admin_auth_login(
     let session_id = generate_prefixed_id("adm");
     let cookie_token = generate_opaque_token();
     let csrf_token = generate_opaque_token();
-    let expires_str = (now_unix + ADMIN_SESSION_IDLE_SECONDS).to_string();
+    let expires_str = (now_unix + idle_minutes * 60).to_string();
 
     let mut tx = state
         .db
@@ -351,6 +352,137 @@ pub async fn admin_auth_reauth(
         .map_err(|_| ApiError::internal("update reauth_at"))?;
 
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The caller's session as the server holds it now.
+async fn admin_session_status(
+    state: &AppState,
+    admin: &AdminAuth,
+) -> Result<AdminSessionResponse, ApiError> {
+    let (expires_at,): (String,) =
+        sqlx::query_as("SELECT expires_at FROM admin_sessions WHERE id = ?")
+            .bind(&admin.session_id)
+            .fetch_one(&state.db)
+            .await
+            .map_err(|_| ApiError::internal("admin session lookup"))?;
+    let expires_unix = expires_at.parse::<i64>().unwrap_or(0);
+    Ok(AdminSessionResponse {
+        idle_minutes: admin.idle_minutes,
+        remaining_seconds: (expires_unix - state.clock.now_unix()).max(0),
+    })
+}
+
+/// Reports how long the session lasts if it stays unused. Checking does not count as use, so it
+/// never extends the session.
+#[utoipa::path(
+    get,
+    path = "/admin/api/auth/session",
+    tag = "admin-auth",
+    responses(
+        (status = 200, description = "Idle timeout and the time left", body = AdminSessionResponse),
+        (status = 401, description = "Admin session missing or expired", body = ErrorBody)
+    )
+)]
+pub async fn admin_auth_session(
+    State(state): State<Arc<AppState>>,
+    PassiveAdminAuth(admin): PassiveAdminAuth,
+) -> Result<Json<AdminSessionResponse>, ApiError> {
+    admin_session_status(&state, &admin).await.map(Json)
+}
+
+/// Restarts the idle timeout. The console sends it while the administrator works on screen without
+/// any other request, such as typing or scrolling, at most about once a minute.
+#[utoipa::path(
+    post,
+    path = "/admin/api/auth/session/extend",
+    tag = "admin-auth",
+    responses(
+        (status = 200, description = "Idle timeout restarted", body = AdminSessionResponse),
+        (status = 401, description = "Admin session missing or expired", body = ErrorBody),
+        (status = 403, description = "Missing or invalid CSRF token", body = ErrorBody)
+    )
+)]
+pub async fn admin_auth_session_extend(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+) -> Result<Json<AdminSessionResponse>, ApiError> {
+    // Authenticating as `AdminAuth` already slid the idle timeout.
+    admin_session_status(&state, &admin).await.map(Json)
+}
+
+/// Sets the idle timeout of the caller's own console sessions. It applies to this account only, in
+/// every browser it is signed in to: this session restarts with the new timeout, and the account's
+/// other sessions are cut to it if they would outlive it, or take a longer one on their next use.
+#[utoipa::path(
+    put,
+    path = "/admin/api/auth/idle-timeout",
+    tag = "admin-auth",
+    request_body = AdminIdleTimeoutUpdateRequest,
+    responses(
+        (status = 200, description = "Idle timeout changed; this session as it now stands", body = AdminSessionResponse),
+        (status = 400, description = "Not one of the presets", body = ErrorBody),
+        (status = 401, description = "Admin session missing or expired", body = ErrorBody),
+        (status = 403, description = "Missing or invalid CSRF token", body = ErrorBody)
+    )
+)]
+pub async fn admin_auth_idle_timeout_update(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+    Json(req): Json<AdminIdleTimeoutUpdateRequest>,
+) -> Result<Json<AdminSessionResponse>, ApiError> {
+    if !CONSOLE_IDLE_PRESETS_MINUTES.contains(&req.idle_minutes) {
+        return Err(ApiError::bad_request(
+            "validation_error",
+            "idleMinutes must be one of 15, 30, 60, 180, 360",
+        ));
+    }
+    let now_unix = state.clock.now_unix();
+    let latest_expiry = now_unix + i64::from(req.idle_minutes) * 60;
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("begin idle timeout tx"))?;
+
+    // A preference of the account holder: `version` guards administrators' edits and stays.
+    sqlx::query("UPDATE users SET console_idle_minutes = ? WHERE id = ?")
+        .bind(i64::from(req.idle_minutes))
+        .bind(&admin.user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("save idle timeout"))?;
+    sqlx::query(
+        "UPDATE admin_sessions SET expires_at = ? \
+         WHERE user_id = ? AND (id = ? OR CAST(expires_at AS INTEGER) > ?)",
+    )
+    .bind(latest_expiry.to_string())
+    .bind(&admin.user_id)
+    .bind(&admin.session_id)
+    .bind(latest_expiry)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("apply idle timeout"))?;
+
+    record_audit_tx(
+        &mut tx,
+        now_unix,
+        Some(&admin.user_id),
+        "admin.idle_timeout.update",
+        "user",
+        Some(&admin.user_id),
+        None,
+        "SUCCESS",
+        Some(&json!({ "from": admin.idle_minutes, "to": req.idle_minutes })),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("commit idle timeout"))?;
+
+    Ok(Json(AdminSessionResponse {
+        idle_minutes: req.idle_minutes,
+        remaining_seconds: latest_expiry - now_unix,
+    }))
 }
 
 #[derive(Debug, Deserialize)]

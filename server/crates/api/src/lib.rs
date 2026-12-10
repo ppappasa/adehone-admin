@@ -151,6 +151,15 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/admin/api/auth/logout", post(admin::admin_auth_logout))
         .route("/admin/api/auth/me", get(admin::admin_auth_me))
         .route("/admin/api/auth/reauth", post(admin::admin_auth_reauth))
+        .route("/admin/api/auth/session", get(admin::admin_auth_session))
+        .route(
+            "/admin/api/auth/session/extend",
+            post(admin::admin_auth_session_extend),
+        )
+        .route(
+            "/admin/api/auth/idle-timeout",
+            put(admin::admin_auth_idle_timeout_update),
+        )
         .route("/admin/api/users", get(admin::admin_users_list))
         .route("/admin/api/users/summary", get(admin::admin_users_summary))
         .route(

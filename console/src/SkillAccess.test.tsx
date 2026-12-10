@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { AdminApiClient, type AdminMeResponse } from "./lib/api-client";
 import { json } from "./testing/json";
+import { withSession } from "./testing/session";
 
 afterEach(() => {
   cleanup();
@@ -83,7 +84,7 @@ function open(failWith?: Response) {
     }
     return json({ items: [] });
   });
-  render(<App client={new AdminApiClient({ fetchImpl })} initialAdmin={ADMIN} />);
+  render(<App client={new AdminApiClient({ fetchImpl: withSession(fetchImpl) })} initialAdmin={ADMIN} />);
   fireEvent.click(screen.getByRole("button", { name: "사용자" }));
   const choose = async (loginId: string) => {
     fireEvent.click(await screen.findByText(loginId, { selector: "td span" }));

@@ -4,6 +4,7 @@ import { App } from "./App";
 import { describeFailure, explainFailure } from "./lib/admin-errors";
 import { AdminApiClient, ApiClientError, type AdminMeResponse } from "./lib/api-client";
 import { json } from "./testing/json";
+import { withSession } from "./testing/session";
 
 afterEach(() => {
   cleanup();
@@ -98,7 +99,7 @@ describe("Failure banner", () => {
       if (url.startsWith("/admin/api/users?")) return json({ items: PENDING });
       return json({ items: [] });
     });
-    return render(<App client={new AdminApiClient({ fetchImpl })} initialAdmin={ADMIN} />);
+    return render(<App client={new AdminApiClient({ fetchImpl: withSession(fetchImpl) })} initialAdmin={ADMIN} />);
   }
 
   const approveButtons = () => screen.findAllByRole("button", { name: "승인" });
@@ -185,7 +186,7 @@ describe("Temporary password dialog", () => {
       }
       return json({ items: [] });
     });
-    render(<App client={new AdminApiClient({ fetchImpl })} initialAdmin={ADMIN} />);
+    render(<App client={new AdminApiClient({ fetchImpl: withSession(fetchImpl) })} initialAdmin={ADMIN} />);
     fireEvent.click(screen.getByRole("button", { name: "사용자" }));
     fireEvent.click(await screen.findByText("alice.kim", { selector: "td span" }));
     fireEvent.click(await screen.findByRole("button", { name: "비밀번호 초기화" }));

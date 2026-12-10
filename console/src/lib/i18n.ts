@@ -245,6 +245,11 @@ export interface ConsoleMessages {
     submit: string;
     submitting: string;
     fallbackError: string;
+    /**
+     * Shown after the console signed out an unused session. It names no time: whoever sees the
+     * login screen next need not learn the account's setting.
+     */
+    idleSignedOut: string;
   };
   rail: {
     groups: {
@@ -744,7 +749,7 @@ export interface ConsoleMessages {
     navAriaLabel: string;
     /** Each settings menu item: its name in the rail and the title and description of its page. */
     sections: Record<
-      "display" | "policy" | "retention" | "delegates" | "filterRules",
+      "display" | "policy" | "session" | "retention" | "delegates" | "filterRules",
       { title: string; subtitle: string }
     >;
     languageLabel: string;
@@ -770,7 +775,31 @@ export interface ConsoleMessages {
     termsFailed: string;
     autoDeleteFailed: string;
     retentionFailed: string;
+    sessionIdleLabel: string;
+    sessionIdleHelp: string;
+    sessionIdleAria: string;
+    /** One idle timeout choice, e.g. `30분`, `1시간`. */
+    durationLabel: (minutes: number) => string;
+    sessionIdleFailed: string;
+    sessionLoadFailed: string;
   };
+}
+
+/** `30분`, `1시간`, `1시간 30분`. */
+function koDuration(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours === 0) return `${rest}분`;
+  return rest === 0 ? `${hours}시간` : `${hours}시간 ${rest}분`;
+}
+
+/** `30 minutes`, `1 hour`, `3 hours`. */
+function enDuration(minutes: number): string {
+  const unit = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours === 0) return unit(rest, "minute");
+  return rest === 0 ? unit(hours, "hour") : `${unit(hours, "hour")} ${unit(rest, "minute")}`;
 }
 
 const KO_MESSAGES: ConsoleMessages = {
@@ -826,6 +855,7 @@ const KO_MESSAGES: ConsoleMessages = {
     submit: "로그인",
     submitting: "확인 중...",
     fallbackError: "로그인에 실패했습니다. 다시 시도해 주세요.",
+    idleSignedOut: "세션 만료 시간이 초과되었습니다.",
   },
   rail: {
     groups: {
@@ -1381,6 +1411,11 @@ const KO_MESSAGES: ConsoleMessages = {
         title: "접근 정책",
         subtitle: "신규 가입 접수 여부와 가입할 때 동의받는 약관을 관리합니다.",
       },
+      session: {
+        title: "로그인 세션",
+        subtitle:
+          "관리 콘솔을 사용하지 않는 상태가 얼마나 이어지면 자동으로 로그아웃할지 정합니다. 내 계정에만 적용되며, 이 계정으로 로그인한 모든 브라우저에 적용됩니다.",
+      },
       retention: {
         title: "데이터 보존",
         subtitle: "처리가 끝난 신청과 요청의 기록을 자동으로 삭제할지와 보존 기간을 정합니다.",
@@ -1417,6 +1452,13 @@ const KO_MESSAGES: ConsoleMessages = {
     termsFailed: "약관을 바꾸지 못했습니다.",
     autoDeleteFailed: "자동 삭제 설정을 바꾸지 못했습니다.",
     retentionFailed: "보존 기간을 바꾸지 못했습니다.",
+    sessionIdleLabel: "세션 만료 시간",
+    sessionIdleHelp:
+      "클릭·입력·스크롤·마우스 이동이 없는 상태로 이 시간이 지나면 로그아웃됩니다. (기본값: 30분)",
+    sessionIdleAria: "세션 만료 시간",
+    durationLabel: koDuration,
+    sessionIdleFailed: "세션 만료 시간을 바꾸지 못했습니다.",
+    sessionLoadFailed: "세션 만료 시간을 불러오지 못했습니다.",
   },
 };
 
@@ -1473,6 +1515,7 @@ const EN_MESSAGES: ConsoleMessages = {
     submit: "Sign In",
     submitting: "Signing in...",
     fallbackError: "Sign in failed. Please try again.",
+    idleSignedOut: "Your session timed out.",
   },
   rail: {
     groups: {
@@ -2030,6 +2073,11 @@ const EN_MESSAGES: ConsoleMessages = {
         title: "Access Policy",
         subtitle: "Manage whether new signups are accepted and the terms applicants agree to.",
       },
+      session: {
+        title: "Sign-in Session",
+        subtitle:
+          "Choose how long the admin console may go unused before it signs out on its own. Applies to your account only, in every browser it is signed in to.",
+      },
       retention: {
         title: "Data Retention",
         subtitle: "Decide whether records of finished requests are deleted automatically, and after how long.",
@@ -2066,6 +2114,13 @@ const EN_MESSAGES: ConsoleMessages = {
     termsFailed: "Could not change the terms.",
     autoDeleteFailed: "Could not change automatic deletion.",
     retentionFailed: "Could not change the retention period.",
+    sessionIdleLabel: "Session timeout",
+    sessionIdleHelp:
+      "Signs out after this long without clicks, typing, scrolling or pointer movement. (Default: 30 minutes)",
+    sessionIdleAria: "Session timeout",
+    durationLabel: enDuration,
+    sessionIdleFailed: "Could not change the session timeout.",
+    sessionLoadFailed: "Could not load the session timeout.",
   },
 };
 

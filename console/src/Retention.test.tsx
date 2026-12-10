@@ -4,6 +4,7 @@ import { App } from "./App";
 import { AdminApiClient, type AdminMeResponse, type ApiAdminRole } from "./lib/api-client";
 import { widensDeletion } from "./lib/retention";
 import { json } from "./testing/json";
+import { withSession } from "./testing/session";
 
 afterEach(() => {
   cleanup();
@@ -92,7 +93,7 @@ function fakeApi(
     return json({ items: [] });
   });
   const saves = () => calls.filter((c) => c.method === "PUT");
-  return { calls, saves, client: new AdminApiClient({ fetchImpl }) };
+  return { calls, saves, client: new AdminApiClient({ fetchImpl: withSession(fetchImpl) }) };
 }
 
 /** Changes the terms version and leaves the terms row for `away`, which applies it. */

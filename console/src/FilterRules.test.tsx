@@ -8,6 +8,7 @@ import {
   type SecretScanRuleDto,
 } from "./lib/api-client";
 import { json } from "./testing/json";
+import { withSession } from "./testing/session";
 
 afterEach(() => {
   cleanup();
@@ -97,7 +98,7 @@ function fakeApi(options: { test?: unknown; rules?: SecretScanRuleDto[] } = {}) 
   });
   const writes = () =>
     calls.filter((c) => c.url.startsWith("/admin/api/secret-scan/rules") && c.method !== "GET");
-  return { calls, writes, client: new AdminApiClient({ fetchImpl }) };
+  return { calls, writes, client: new AdminApiClient({ fetchImpl: withSession(fetchImpl) }) };
 }
 
 async function openFilterRules(roles: ApiAdminRole[], api = fakeApi()) {
@@ -389,7 +390,7 @@ describe("Settings > Filter rules", () => {
       within(menu)
         .getAllByRole("button")
         .map((b) => b.textContent)
-    ).toEqual(["콘솔 표시", "필터 규칙"]);
+    ).toEqual(["콘솔 표시", "로그인 세션", "필터 규칙"]);
     // No note says so; the disabled controls show it.
     expect(screen.queryByText(/조회만 할 수 있습니다/)).toBeNull();
     for (const radio of within(row("aws_access_key_id")).getAllByRole("radio")) {

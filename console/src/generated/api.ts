@@ -113,6 +113,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/api/auth/idle-timeout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Sets the idle timeout of the caller's own console sessions. It applies to this account only, in
+         * @description every browser it is signed in to: this session restarts with the new timeout, and the account's
+         *     other sessions are cut to it if they would outlive it, or take a longer one on their next use.
+         */
+        put: operations["admin_auth_idle_timeout_update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/api/auth/login": {
         parameters: {
             query?: never;
@@ -175,6 +196,46 @@ export interface paths {
         put?: never;
         /** Re-authenticates the admin's password for 5 minutes before destructive actions. */
         post: operations["admin_auth_reauth"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/auth/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Reports how long the session lasts if it stays unused. Checking does not count as use, so it
+         * @description never extends the session.
+         */
+        get: operations["admin_auth_session"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/auth/session/extend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restarts the idle timeout. The console sends it while the administrator works on screen without
+         * @description any other request, such as typing or scrolling, at most about once a minute.
+         */
+        post: operations["admin_auth_session_extend"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1323,6 +1384,14 @@ export interface components {
             files: components["schemas"]["AdminSkillFileDto"][];
             name: string;
         };
+        /** @description The idle timeout the signed-in account chooses for its own console sessions. */
+        AdminIdleTimeoutUpdateRequest: {
+            /**
+             * Format: int32
+             * @description One of 15, 30, 60, 180 or 360. There is no unlimited choice.
+             */
+            idleMinutes: number;
+        };
         AdminLoginRequest: {
             loginId: string;
             password: string;
@@ -1347,6 +1416,23 @@ export interface components {
             roles: components["schemas"]["ApiAdminRole"][];
             /** Format: int64 */
             version: number;
+        };
+        /**
+         * @description The caller's console session, which the console uses to sign out on its own once the session
+         *     has gone unused for the configured idle timeout.
+         */
+        AdminSessionResponse: {
+            /**
+             * Format: int32
+             * @description The account's own idle timeout in minutes, chosen by the account holder (default 30).
+             */
+            idleMinutes: number;
+            /**
+             * Format: int64
+             * @description Seconds until the session ends unless it is used. Relative to the server's clock, so a
+             *     browser whose clock is off still counts down correctly.
+             */
+            remainingSeconds: number;
         };
         AdminSettingsDto: {
             /**
@@ -2876,6 +2962,57 @@ export interface operations {
             };
         };
     };
+    admin_auth_idle_timeout_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminIdleTimeoutUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Idle timeout changed; this session as it now stands */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSessionResponse"];
+                };
+            };
+            /** @description Not one of the presets */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admin session missing or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing or invalid CSRF token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     admin_auth_login: {
         parameters: {
             query?: never;
@@ -2996,6 +3133,73 @@ export interface operations {
             };
             /** @description Invalid password */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_auth_session: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Idle timeout and the time left */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSessionResponse"];
+                };
+            };
+            /** @description Admin session missing or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_auth_session_extend: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Idle timeout restarted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSessionResponse"];
+                };
+            };
+            /** @description Admin session missing or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing or invalid CSRF token */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

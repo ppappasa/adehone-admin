@@ -51,6 +51,7 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Stage 6: Approval inbox pending counts and user decision history API | integration, contract | rule protection, critical path, specialized protection | Provider contract tests | SQLite tempdir | `tests/contract/tests/stage6_approval_inbox.rs` | required |
 | Stage 6: Console inbox navigation, pending badge, decision history screen | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/ApprovalInbox.test.tsx` | required |
 | Stage 6: Retention settings, automatic signup cleanup, manual history deletion | integration, contract, E2E | rule protection, specialized protection | Provider contract tests, Default server tests | SQLite tempdir | `tests/contract/tests/stage6_retention.rs`, `server/crates/api/tests/e2e.rs` | required |
+| Console idle timeout chosen by each account, session check and extension, idle sign-out (ADR-0023) | contract, integration, unit | rule protection, specialized protection, regression protection | Provider contract tests, Default server tests, Consumer contract tests | SQLite tempdir, manual clock, jsdom with fake timers | `tests/contract/tests/admin_session_timeout.rs`, `server/crates/storage/tests/upgrade_console_idle_minutes.rs`, `console/src/SessionTimeout.test.tsx` | required |
 | Stage 6: Console retention settings and history deletion | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/Retention.test.tsx` | required |
 | Stage 6: Skill share approval, skill history, skill retention and deletion | integration, contract | rule protection, critical path, specialized protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage6_skill_approval.rs` | required |
 | Stage 6: Upgrade of an installation that already holds skills | integration | critical path, regression protection | Default server tests | SQLite tempdir | `server/crates/storage/tests/upgrade_skill_approval.rs` | required |
@@ -240,7 +241,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: regression protection, rule protection
 - Source: `docs/user-approval.md` §9 (console session), bug found 2026-12-08: the cookie's `Max-Age=1800` was set at sign-in and never renewed, so the browser dropped it 30 minutes after sign-in while the server still slid the session
 - Representative input: Sign-in; one request every 20 minutes for an hour; then 30 minutes and one second idle; sign-out
-- Observable expectation: The sign-in cookie keeps `HttpOnly; Secure; SameSite=Strict; Path=/admin/api` and has neither `Max-Age` nor `Expires`; the session stays valid for the hour of use; idle beyond 30 minutes returns `401`; sign-out answers with `Max-Age=0` and the session no longer works
+- Observable expectation: The sign-in cookie keeps `HttpOnly; Secure; SameSite=Strict; Path=/admin/api` and has neither `Max-Age` nor `Expires`; the session stays valid for the hour of use; idle beyond the default 30 minutes returns `401` (other limits: TEST-AUTH-016); sign-out answers with `Max-Age=0` and the session no longer works
 - Level: integration, contract
 - Execution group: Provider contract tests
 - Boundary: Real handlers with `ManualClock`; the test client sends the cookie regardless of its lifetime, so the browser's own expiry is pinned through the absence of `Max-Age`/`Expires`
@@ -248,6 +249,51 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test node: `test_auth_012_admin_cookie_outlives_thirty_minutes_of_use`
 - Command: `cargo test -p adehone-contract-tests --test stage1_user_approval`
 - Evidence: Exit 0 — passed (2026-12-08); fails on the code before the fix (cookie carried `Max-Age=1800`)
+
+### TEST-AUTH-016 — Each Account Chooses Its Console Idle Timeout
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #41, [ADR-0023](docs/adr/0023-configurable-admin-idle-timeout.md) decisions 1–2, `docs/user-approval.md` §9
+- Representative input: A SystemAdmin and an Auditor signed in; `idleMinutes` of 0, 45, 720, 1440, -1, `null` and missing; the change without the CSRF token; each preset; the Auditor changing its own; a new session left idle just under and just over 6 hours
+- Observable expectation: Every account starts at 30 and the server settings carry no idle field; only 15, 30, 60, 180 and 360 are accepted (`400 validation_error` or `422`), so there is no "no limit"; without the CSRF token `403 csrf_invalid`; each change answers the session restarted at the new limit, is audited as `admin.idle_timeout.update` with `{from, to}` and leaves the account's `version` alone; an account without the SystemAdmin role sets its own and the other account keeps its value; a new session lasts the account's idle time and use slides it
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers with `ManualClock`
+- Test file: `tests/contract/tests/admin_session_timeout.rs`
+- Test node: `test_auth_016_each_account_chooses_its_idle_timeout`
+- Command: `cargo test -p adehone-contract-tests --test admin_session_timeout`
+- Evidence: Exit 0 — passed (2026-12-10)
+
+### TEST-AUTH-017 — Idle Timeout Changes Reach the Account's Own Sessions Only
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: [ADR-0023](docs/adr/0023-configurable-admin-idle-timeout.md) decision 3
+- Representative input: One account signed in twice under 6 hours and another account signed in; the first account cuts its limit to 15 minutes; later two fresh sessions of the first account, one raising the limit to 1 hour and the other used afterwards
+- Observable expectation: Shortening cuts the account's other session to 15 minutes from the change and both end 15 minutes and one second later, while the other account's session keeps its own time; lengthening restarts the session that changed it at the new hour and leaves the other session's time until its next use, which slides it to the new hour
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers with `ManualClock`
+- Test file: `tests/contract/tests/admin_session_timeout.rs`
+- Test node: `test_auth_017_idle_timeout_change_reaches_own_sessions_only`
+- Command: `cargo test -p adehone-contract-tests --test admin_session_timeout`
+- Evidence: Exit 0 — passed (2026-12-10)
+
+### TEST-AUTH-018 — Session Check Never Extends, Extension Does
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: [ADR-0023](docs/adr/0023-configurable-admin-idle-timeout.md) decisions 4–5, `docs/user-approval.md` §9 (admin API)
+- Representative input: `GET /admin/api/auth/session` after 20 and 25 idle minutes; `POST /admin/api/auth/session/extend` with and without `X-CSRF-Token`; the check, the extension and the idle timeout change at and after the limit; no cookie
+- Observable expectation: The check reports `idleMinutes` and a `remainingSeconds` that keeps falling; the extension restarts it at the full limit and without the CSRF token gets `403 csrf_invalid`; once the session ended, or without a cookie, all answer `401 unauthorized`
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers with `ManualClock`
+- Test file: `tests/contract/tests/admin_session_timeout.rs`
+- Test node: `test_auth_018_session_check_and_extension`
+- Command: `cargo test -p adehone-contract-tests --test admin_session_timeout`
+- Evidence: Exit 0 — passed (2026-12-10)
 
 ### TEST-AUTH-007 — App Token vs Admin Cookie/CSRF Isolation
 
@@ -789,6 +835,21 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test node: `Server policy settings apply without a save button`, `Decision history deletion`
 - Command: `npm --prefix console test`
 - Evidence: Exit 0 — 114 passed across the console suite (2026-12-08)
+
+### TEST-UI-024 — Console Session Timeout Setting and Idle Sign-out
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: [ADR-0023](docs/adr/0023-configurable-admin-idle-timeout.md), `docs/design-console.md` §7 (settings)
+- Representative input: Each role and a deputy opening the settings; picking `6시간` in `설정 > 로그인 세션`; a refused change; a session left idle to its end; a session another tab kept alive; a session ended elsewhere; a timeout cut to 15 minutes from the menu; pointer, key, wheel and scroll events within one minute; events in a hidden tab and the return to it; signing out by hand
+- Observable expectation: Every account sees `로그인 세션` (after `콘솔 표시`), and only a SystemAdmin the server settings; the value uses the language setting's `FilterMenu`, stays on one line, offers exactly `15분`, `30분`, `1시간`, `3시간`, `6시간`, sends only `PUT /admin/api/auth/idle-timeout {idleMinutes}` and shows the confirmed value; a refusal shows `세션 만료 시간을 바꾸지 못했습니다.` and keeps the held value; the console asks at most every five minutes and when the time is up, never extending, and signs out only on `401`, showing `세션 만료 시간이 초과되었습니다.` with no time in it; a session kept alive elsewhere stays, one ended elsewhere is noticed within five minutes; a changed timeout counts anew; use extends at once and at most once more at the end of the minute, never without use; hidden-tab events are not use and the return only checks; signing out by hand shows no notice
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: Vitest jsdom with a fake `fetch` whose session follows the fake clock, and fake timers. Other console tests answer the session endpoints through `console/src/testing/session.ts`. A manual pass on the test board showed `6시간` broken over two lines, fixed by keeping `FilterMenu` buttons from wrapping (2026-12-10)
+- Test file: `console/src/SessionTimeout.test.tsx`
+- Test node: `Session timeout setting`, `Idle sign-out`
+- Command: `npm --prefix console test`
+- Evidence: Exit 0 — 149 passed across the console suite (2026-12-10)
 
 ### TEST-APR-004 — Unapproved Skill Versions Are Unreachable
 
@@ -1960,6 +2021,20 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `cargo test -p adehone-storage --test upgrade_secret_scan_rule_match_type`
 - Evidence: Exit 0 — passed (2026-12-10)
 
+### TEST-MIG-015 — Upgrade Gives Every Account the Default Idle Timeout
+
+- State: covered
+- Purpose: regression protection
+- Source: `server/crates/storage/migrations/0021_console_idle_minutes.sql`, [ADR-0023](docs/adr/0023-configurable-admin-idle-timeout.md) decision 1
+- Representative input: A database at migration 0020 with an active account at version 4 and a pending one
+- Observable expectation: Both accounts keep their rows and version and get 30 minutes; the column takes every preset and refuses 0, 45, 720 and -1
+- Level: integration
+- Execution group: Default server tests
+- Boundary: Real migrations on a file SQLite database
+- Test file: `server/crates/storage/tests/upgrade_console_idle_minutes.rs`
+- Test node: `test_mig_015_upgrade_gives_accounts_the_default_idle_timeout`
+- Command: `cargo test -p adehone-storage --test upgrade_console_idle_minutes`
+- Evidence: Exit 0 — passed (2026-12-10)
 ### TEST-DLR-001 — The Owner Requests and Withdraws a Deletion
 
 - State: covered
