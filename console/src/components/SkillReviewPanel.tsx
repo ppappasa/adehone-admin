@@ -21,6 +21,7 @@ import { ActionConfirmModal } from "./ActionConfirmModal";
 import { BusyButton } from "./BusyButton";
 import { DANGER_CHIP, MUTED_CHIP, OK_CHIP, WARN_CHIP } from "./chips";
 import { PlaintextViewer } from "./PlaintextViewer";
+import { InspectorPane } from "./InspectorPane";
 import { ResizableSplit } from "./ResizableSplit";
 import { FilterMenu } from "./FilterMenu";
 import { Pager, useCursorPager } from "./Pager";
@@ -255,235 +256,240 @@ export function SkillReviewPanel({
     const publisherName = selected?.publisherName || selected?.publisherLoginId;
     const baseVersionId = selected?.baseVersionId ?? target.baseVersionId;
     return (
-      <div className="space-y-4">
-        <div>
-          <SkillVersionStatusInline status={target.status} lang={lang} />
-          <h2 className="mt-1.5 break-all font-mono text-[15.5px] font-bold tracking-[-0.015em] text-[var(--text-primary)]">
-            {detail.skill.name}
-          </h2>
-        </div>
-
-        <dl className="grid grid-cols-[80px_minmax(0,1fr)] gap-y-1.5 border-y border-[var(--border-default)] py-3 text-[12px]">
-          <dt className="text-[var(--text-muted)]">{t.reviews.publisherLabel}</dt>
-          <dd className="break-all text-[var(--text-primary)]">
-            {(publisherName ?? detail.skill.ownerName) || "-"}{" "}
-            <span className="font-mono text-[var(--text-muted)]">
-              ({selected?.publisherLoginId ?? target.publishedByLoginId ?? detail.skill.ownerLoginId})
-            </span>
-          </dd>
-          {contribution && (
-            <>
-              <dt className="text-[var(--text-muted)]">{t.reviews.ownerLabel}</dt>
-              <dd className="break-all text-[var(--text-primary)]">
-                {detail.skill.ownerName || "-"}{" "}
-                <span className="font-mono text-[var(--text-muted)]">
-                  ({detail.skill.ownerLoginId})
-                </span>
-              </dd>
-            </>
-          )}
-          <dt className="text-[var(--text-muted)]">{t.reviews.kindLabel}</dt>
-          <dd className="text-[var(--text-secondary)]">
-            {skillRequestKindLabel(selected?.requestKind ?? "NEW_SKILL", lang)}
-            {contribution && <span className={`${WARN_CHIP} ml-2`}>{t.reviews.contributionBadge}</span>}
-          </dd>
-          {baseVersionId && (
-            <>
-              <dt className="text-[var(--text-muted)]">{t.reviews.baseLabel}</dt>
-              <dd className="break-all font-mono text-[var(--text-secondary)]">
-                {t.reviews.baseValue(selected?.baseVersionNumber, baseVersionId)}
-              </dd>
-            </>
-          )}
-          <dt className="text-[var(--text-muted)]">{t.reviews.versionLabel}</dt>
-          <dd className="break-all font-mono text-[var(--text-secondary)]">{target.id}</dd>
-          <dt className="text-[var(--text-muted)]">{t.reviews.requestedAtLabel}</dt>
-          <dd className="tabular-nums text-[var(--text-secondary)]">
-            <Timestamp value={target.createdAt} />
-          </dd>
-        </dl>
-
-        {selected?.baseOutdated && (
-          <p
-            role="note"
-            className="rounded-[var(--radius-sm)] border border-[var(--status-warn)] bg-[var(--status-warn-soft)] px-2.5 py-2 text-[12px] text-[var(--text-primary)]"
-          >
-            {t.reviews.baseOutdatedWarning(
-              t.reviews.baseValue(selected.baseVersionNumber, selected.baseVersionId ?? "-"),
-              t.reviews.baseValue(selected.latestVersionNumber, selected.latestVersionId ?? "-")
-            )}
-          </p>
-        )}
-
-        {target.scanWarnings && target.scanWarnings.totalFindings > 0 && (
-          <section
-            role="note"
-            aria-label={t.reviews.scanWarningTitle(target.scanWarnings.totalFindings)}
-            className="rounded-[var(--radius-sm)] border border-[var(--status-warn)] bg-[var(--status-warn-soft)] px-2.5 py-2 text-[12px] text-[var(--text-primary)]"
-          >
-            <div className="flex items-center gap-1.5 font-semibold">
-              <ShieldAlert
-                className="h-3.5 w-3.5 shrink-0 text-[var(--status-warn)]"
-                strokeWidth={2.1}
-                aria-hidden="true"
-              />
-              {t.reviews.scanWarningTitle(target.scanWarnings.totalFindings)}
+      <InspectorPane
+        header={
+          <div>
+            <SkillVersionStatusInline status={target.status} lang={lang} />
+            <h2 className="mt-1.5 break-all font-mono text-[15.5px] font-bold tracking-[-0.015em] text-[var(--text-primary)]">
+              {detail.skill.name}
+            </h2>
+          </div>
+        }
+        footer={
+            <div className="flex flex-col gap-2">
+              {!ownerActive && (
+                <p className="rounded-[var(--radius-sm)] border border-[var(--status-danger)] bg-[var(--status-danger-soft)] px-2.5 py-2 text-[12px] text-[var(--status-danger)]">
+                  {t.reviews.ownerInactive(userStatusLabel(approverStatus, false, lang))}
+                </p>
+              )}
+              <BusyButton
+                disabled={busy || !ownerActive}
+                busy={approvingThis}
+                busyText={t.common.processing}
+                onClick={() => void approve(current)}
+                className="w-full rounded-[var(--radius-md)] bg-[var(--accent-primary)] px-3.5 py-2 text-[12.5px] font-semibold text-[var(--accent-primary-fg)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
+              >
+                {t.reviews.approve}
+              </BusyButton>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setModalError(null);
+                  setRejecting(current);
+                }}
+                className="w-full rounded-[var(--radius-md)] border border-[var(--status-danger)] bg-[var(--status-danger-soft)] px-3.5 py-2 text-[12.5px] font-semibold text-[var(--status-danger)] disabled:opacity-40"
+              >
+                {t.reviews.reject}
+              </button>
             </div>
-            <p className="mt-1 text-[11.5px] text-[var(--text-secondary)]">
-              {t.reviews.scanWarningHelp}
-            </p>
-            <ul className="mt-1.5 space-y-0.5">
-              {target.scanWarnings.findings.map((f, i) => (
-                <li key={i} className="break-all">
-                  <span className="font-medium">{f.ruleName}</span>{" "}
-                  <span className="font-mono text-[11.5px] text-[var(--text-secondary)]">
-                    {f.path}:{f.line}
+        }
+      >
+        <div className="space-y-4">
+          <dl className="grid grid-cols-[80px_minmax(0,1fr)] gap-y-1.5 border-b border-[var(--border-default)] pb-3 text-[12px]">
+            <dt className="text-[var(--text-muted)]">{t.reviews.publisherLabel}</dt>
+            <dd className="break-all text-[var(--text-primary)]">
+              {(publisherName ?? detail.skill.ownerName) || "-"}{" "}
+              <span className="font-mono text-[var(--text-muted)]">
+                ({selected?.publisherLoginId ?? target.publishedByLoginId ?? detail.skill.ownerLoginId})
+              </span>
+            </dd>
+            {contribution && (
+              <>
+                <dt className="text-[var(--text-muted)]">{t.reviews.ownerLabel}</dt>
+                <dd className="break-all text-[var(--text-primary)]">
+                  {detail.skill.ownerName || "-"}{" "}
+                  <span className="font-mono text-[var(--text-muted)]">
+                    ({detail.skill.ownerLoginId})
                   </span>
-                </li>
-              ))}
-            </ul>
-            {target.scanWarnings.totalFindings > target.scanWarnings.findings.length && (
-              <p className="mt-1 text-[11.5px] text-[var(--text-muted)]">
-                {t.reviews.scanWarningMore(
-                  target.scanWarnings.totalFindings - target.scanWarnings.findings.length
-                )}
-              </p>
+                </dd>
+              </>
             )}
-          </section>
-        )}
+            <dt className="text-[var(--text-muted)]">{t.reviews.kindLabel}</dt>
+            <dd className="text-[var(--text-secondary)]">
+              {skillRequestKindLabel(selected?.requestKind ?? "NEW_SKILL", lang)}
+              {contribution && <span className={`${WARN_CHIP} ml-2`}>{t.reviews.contributionBadge}</span>}
+            </dd>
+            {baseVersionId && (
+              <>
+                <dt className="text-[var(--text-muted)]">{t.reviews.baseLabel}</dt>
+                <dd className="break-all font-mono text-[var(--text-secondary)]">
+                  {t.reviews.baseValue(selected?.baseVersionNumber, baseVersionId)}
+                </dd>
+              </>
+            )}
+            <dt className="text-[var(--text-muted)]">{t.reviews.versionLabel}</dt>
+            <dd className="break-all font-mono text-[var(--text-secondary)]">{target.id}</dd>
+            <dt className="text-[var(--text-muted)]">{t.reviews.requestedAtLabel}</dt>
+            <dd className="tabular-nums text-[var(--text-secondary)]">
+              <Timestamp value={target.createdAt} />
+            </dd>
+          </dl>
 
-        {[
-          { label: t.reviews.descriptionLabel, text: target.description },
-          { label: t.reviews.releaseNotesLabel, text: target.releaseNotes },
-        ].map(({ label, text }) => (
-          <div key={label}>
-            <div className="text-[11.5px] font-semibold text-[var(--text-muted)]">{label}</div>
-            <p className="mt-1.5 whitespace-pre-wrap break-words rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] p-3 text-[12.5px] text-[var(--text-primary)]">
-              {text || "-"}
-            </p>
-          </div>
-        ))}
-
-        <div>
-          <div className="text-[11.5px] font-semibold text-[var(--text-muted)]">
-            {t.reviews.changesLabel}
-          </div>
-          <p className="mt-1 break-all text-[12px] text-[var(--text-secondary)]">
-            {diff.baseline ? t.reviews.comparedWith(diff.baseline.id) : t.reviews.noBaseline}
-          </p>
-          {diff.baseline && (
-            <p className="tabular-nums text-[12px] text-[var(--text-primary)]">
-              {t.reviews.changeSummary(diff.counts.added, diff.counts.changed, diff.counts.removed)}
+          {selected?.baseOutdated && (
+            <p
+              role="note"
+              className="rounded-[var(--radius-sm)] border border-[var(--status-warn)] bg-[var(--status-warn-soft)] px-2.5 py-2 text-[12px] text-[var(--text-primary)]"
+            >
+              {t.reviews.baseOutdatedWarning(
+                t.reviews.baseValue(selected.baseVersionNumber, selected.baseVersionId ?? "-"),
+                t.reviews.baseValue(selected.latestVersionNumber, selected.latestVersionId ?? "-")
+              )}
             </p>
           )}
 
-          {target.skills.map((bundled) => (
-            <div key={bundled.name} className="mt-2.5">
-              <h3 className="font-mono text-[12px] font-semibold text-[var(--text-primary)]">
-                {bundled.name}
-              </h3>
-              <p className="mt-0.5 whitespace-pre-wrap text-[11.5px] text-[var(--text-muted)]">
-                {bundled.description}
+          {target.scanWarnings && target.scanWarnings.totalFindings > 0 && (
+            <section
+              role="note"
+              aria-label={t.reviews.scanWarningTitle(target.scanWarnings.totalFindings)}
+              className="rounded-[var(--radius-sm)] border border-[var(--status-warn)] bg-[var(--status-warn-soft)] px-2.5 py-2 text-[12px] text-[var(--text-primary)]"
+            >
+              <div className="flex items-center gap-1.5 font-semibold">
+                <ShieldAlert
+                  className="h-3.5 w-3.5 shrink-0 text-[var(--status-warn)]"
+                  strokeWidth={2.1}
+                  aria-hidden="true"
+                />
+                {t.reviews.scanWarningTitle(target.scanWarnings.totalFindings)}
+              </div>
+              <p className="mt-1 text-[11.5px] text-[var(--text-secondary)]">
+                {t.reviews.scanWarningHelp}
               </p>
-              <ul className="mt-1.5 divide-y divide-[var(--border-soft)] rounded-[var(--radius-sm)] border border-[var(--border-soft)] bg-[var(--surface-sheet)] px-2.5">
-                {bundled.files.map((f) => (
-                  <li key={f.path} className="flex flex-wrap items-center gap-2 py-1.5 text-[12px]">
-                    <span className="min-w-0 flex-1 break-all font-mono text-[var(--text-primary)]">
-                      {f.path}
+              <ul className="mt-1.5 space-y-0.5">
+                {target.scanWarnings.findings.map((f, i) => (
+                  <li key={i} className="break-all">
+                    <span className="font-medium">{f.ruleName}</span>{" "}
+                    <span className="font-mono text-[11.5px] text-[var(--text-secondary)]">
+                      {f.path}:{f.line}
                     </span>
-                    {changeChip(diff.changeOf(bundled.name, f.path))}
-                    {f.executable && (
-                      <span className={WARN_CHIP}>
-                        <Terminal className="h-3 w-3" strokeWidth={2.1} aria-hidden="true" />
-                        <span>{t.skills.executableBadge}</span>
-                      </span>
-                    )}
-                    {f.classification === "binary" && (
-                      <span className={MUTED_CHIP}>{t.skills.binaryBadge}</span>
-                    )}
-                    <span className="tabular-nums text-[11px] text-[var(--text-muted)]">
-                      {f.size} B
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void openFile(current, bundled.name, f.path)}
-                      aria-label={t.skills.viewFileAria(bundled.name, f.path)}
-                      className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
-                    >
-                      <Eye className="h-3 w-3" aria-hidden="true" />
-                      <span>{t.skills.viewFile}</span>
-                    </button>
                   </li>
                 ))}
               </ul>
+              {target.scanWarnings.totalFindings > target.scanWarnings.findings.length && (
+                <p className="mt-1 text-[11.5px] text-[var(--text-muted)]">
+                  {t.reviews.scanWarningMore(
+                    target.scanWarnings.totalFindings - target.scanWarnings.findings.length
+                  )}
+                </p>
+              )}
+            </section>
+          )}
+
+          {[
+            { label: t.reviews.descriptionLabel, text: target.description },
+            { label: t.reviews.releaseNotesLabel, text: target.releaseNotes },
+          ].map(({ label, text }) => (
+            <div key={label}>
+              <div className="text-[11.5px] font-semibold text-[var(--text-muted)]">{label}</div>
+              <p className="mt-1.5 whitespace-pre-wrap break-words rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] p-3 text-[12.5px] text-[var(--text-primary)]">
+                {text || "-"}
+              </p>
             </div>
           ))}
 
-          {diff.removed.length > 0 && (
-            <ul className="mt-2.5 divide-y divide-[var(--border-soft)] rounded-[var(--radius-sm)] border border-[var(--border-soft)] bg-[var(--surface-sheet)] px-2.5">
-              {diff.removed.map((f) => (
-                <li
-                  key={`${f.skillName}/${f.path}`}
-                  className="flex items-center gap-2 py-1.5 text-[12px]"
-                >
-                  <span className="min-w-0 flex-1 break-all font-mono text-[var(--text-muted)]">
-                    {f.skillName}/{f.path}
-                  </span>
-                  <span className={DANGER_CHIP}>{t.reviews.removed}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          {file && <PlaintextViewer file={file} lang={lang} onClose={closeFile} />}
-        </div>
-
-        <fieldset className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] p-3">
-          <legend className="px-1 text-[11.5px] font-semibold text-[var(--text-muted)]">
-            {t.reviews.scopeLabel}
-          </legend>
-          <label className="flex items-center gap-2 text-[12.5px] text-[var(--text-primary)]">
-            <input
-              type="radio"
-              name="share-scope"
-              value="org"
-              checked
-              readOnly
-              className="accent-[var(--text-primary)]"
-            />
-            <span>{t.reviews.scopeNone}</span>
-          </label>
-          <p className="mt-1 text-[11.5px] text-[var(--text-muted)]">{t.reviews.scopeHelp}</p>
-        </fieldset>
-
-        <div className="flex flex-col gap-2 border-t border-[var(--border-default)] pt-4">
-          {!ownerActive && (
-            <p className="rounded-[var(--radius-sm)] border border-[var(--status-danger)] bg-[var(--status-danger-soft)] px-2.5 py-2 text-[12px] text-[var(--status-danger)]">
-              {t.reviews.ownerInactive(userStatusLabel(approverStatus, false, lang))}
+          <div>
+            <div className="text-[11.5px] font-semibold text-[var(--text-muted)]">
+              {t.reviews.changesLabel}
+            </div>
+            <p className="mt-1 break-all text-[12px] text-[var(--text-secondary)]">
+              {diff.baseline ? t.reviews.comparedWith(diff.baseline.id) : t.reviews.noBaseline}
             </p>
-          )}
-          <BusyButton
-            disabled={busy || !ownerActive}
-            busy={approvingThis}
-            busyText={t.common.processing}
-            onClick={() => void approve(current)}
-            className="w-full rounded-[var(--radius-md)] bg-[var(--accent-primary)] px-3.5 py-2 text-[12.5px] font-semibold text-[var(--accent-primary-fg)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
-          >
-            {t.reviews.approve}
-          </BusyButton>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              setModalError(null);
-              setRejecting(current);
-            }}
-            className="w-full rounded-[var(--radius-md)] border border-[var(--status-danger)] bg-[var(--status-danger-soft)] px-3.5 py-2 text-[12.5px] font-semibold text-[var(--status-danger)] disabled:opacity-40"
-          >
-            {t.reviews.reject}
-          </button>
+            {diff.baseline && (
+              <p className="tabular-nums text-[12px] text-[var(--text-primary)]">
+                {t.reviews.changeSummary(diff.counts.added, diff.counts.changed, diff.counts.removed)}
+              </p>
+            )}
+
+            {target.skills.map((bundled) => (
+              <div key={bundled.name} className="mt-2.5">
+                <h3 className="font-mono text-[12px] font-semibold text-[var(--text-primary)]">
+                  {bundled.name}
+                </h3>
+                <p className="mt-0.5 whitespace-pre-wrap text-[11.5px] text-[var(--text-muted)]">
+                  {bundled.description}
+                </p>
+                <ul className="mt-1.5 divide-y divide-[var(--border-soft)] rounded-[var(--radius-sm)] border border-[var(--border-soft)] bg-[var(--surface-sheet)] px-2.5">
+                  {bundled.files.map((f) => (
+                    <li key={f.path} className="flex flex-wrap items-center gap-2 py-1.5 text-[12px]">
+                      <span className="min-w-0 flex-1 break-all font-mono text-[var(--text-primary)]">
+                        {f.path}
+                      </span>
+                      {changeChip(diff.changeOf(bundled.name, f.path))}
+                      {f.executable && (
+                        <span className={WARN_CHIP}>
+                          <Terminal className="h-3 w-3" strokeWidth={2.1} aria-hidden="true" />
+                          <span>{t.skills.executableBadge}</span>
+                        </span>
+                      )}
+                      {f.classification === "binary" && (
+                        <span className={MUTED_CHIP}>{t.skills.binaryBadge}</span>
+                      )}
+                      <span className="tabular-nums text-[11px] text-[var(--text-muted)]">
+                        {f.size} B
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void openFile(current, bundled.name, f.path)}
+                        aria-label={t.skills.viewFileAria(bundled.name, f.path)}
+                        className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
+                      >
+                        <Eye className="h-3 w-3" aria-hidden="true" />
+                        <span>{t.skills.viewFile}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+
+            {diff.removed.length > 0 && (
+              <ul className="mt-2.5 divide-y divide-[var(--border-soft)] rounded-[var(--radius-sm)] border border-[var(--border-soft)] bg-[var(--surface-sheet)] px-2.5">
+                {diff.removed.map((f) => (
+                  <li
+                    key={`${f.skillName}/${f.path}`}
+                    className="flex items-center gap-2 py-1.5 text-[12px]"
+                  >
+                    <span className="min-w-0 flex-1 break-all font-mono text-[var(--text-muted)]">
+                      {f.skillName}/{f.path}
+                    </span>
+                    <span className={DANGER_CHIP}>{t.reviews.removed}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {file && <PlaintextViewer file={file} lang={lang} onClose={closeFile} />}
+          </div>
+
+          <fieldset className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] p-3">
+            <legend className="px-1 text-[11.5px] font-semibold text-[var(--text-muted)]">
+              {t.reviews.scopeLabel}
+            </legend>
+            <label className="flex items-center gap-2 text-[12.5px] text-[var(--text-primary)]">
+              <input
+                type="radio"
+                name="share-scope"
+                value="org"
+                checked
+                readOnly
+                className="accent-[var(--text-primary)]"
+              />
+              <span>{t.reviews.scopeNone}</span>
+            </label>
+            <p className="mt-1 text-[11.5px] text-[var(--text-muted)]">{t.reviews.scopeHelp}</p>
+          </fieldset>
         </div>
-      </div>
+      </InspectorPane>
     );
   }
 
@@ -667,13 +673,13 @@ export function SkillReviewPanel({
             </div>
           }
           right={
-            <aside className="min-h-0 min-w-0 flex-1 overflow-auto border-l border-[var(--border-default)] bg-[var(--surface-subtle)] p-5">
-              {review ? (
-                renderReview(review)
-              ) : (
+            review ? (
+              renderReview(review)
+            ) : (
+              <InspectorPane>
                 <p className="text-[12.5px] text-[var(--text-muted)]">{t.common.processing}</p>
-              )}
-            </aside>
+              </InspectorPane>
+            )
           }
         />
       )}

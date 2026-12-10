@@ -65,6 +65,7 @@ import { ResizeHandle } from "./components/ResizeHandle";
 import { useResizableWidth } from "./components/useResizableWidth";
 import { PolicySettings } from "./components/PolicySettings";
 import { SessionSettings } from "./components/SessionSettings";
+import { InspectorPane } from "./components/InspectorPane";
 import { SkillReviewPanel } from "./components/SkillReviewPanel";
 import { SkillsPanel } from "./components/SkillsPanel";
 import { TempPasswordDialog } from "./components/TempPasswordDialog";
@@ -1276,9 +1277,9 @@ function Console({
                   </div>
                 }
                 right={
-                  <aside className="min-h-0 flex-1 overflow-auto border-l border-[var(--border-default)] bg-[var(--surface-subtle)] p-5">
-                    {selectedPendingDetail && (
-                      <div className="space-y-4">
+                  selectedPendingDetail ? (
+                    <InspectorPane
+                      header={
                         <div>
                           <UserStatusInline
                             status={selectedPendingDetail.status}
@@ -1292,33 +1293,9 @@ function Console({
                             {selectedPendingDetail.loginId}
                           </p>
                         </div>
-
-                        <dl className="grid grid-cols-[88px_minmax(0,1fr)] gap-y-1.5 border-t border-[var(--border-default)] pt-3 text-[12px]">
-                          <dt className="text-[var(--text-muted)]">{t.pending.requestedAt}</dt>
-                          <dd className="tabular-nums text-[var(--text-primary)]">
-                            <Timestamp value={selectedPendingDetail.createdAt} />
-                          </dd>
-                          <dt className="text-[var(--text-muted)]">{t.pending.department}</dt>
-                          <dd className="break-words text-[var(--text-primary)]">
-                            {selectedPendingDetail.department ?? "-"}
-                          </dd>
-                          {/* A long purpose wraps within the value column, left-aligned under its first line. */}
-                          <dt className="text-[var(--text-muted)]">{t.pending.purposeLabel}</dt>
-                          <dd
-                            data-testid="pending-purpose"
-                            className="min-w-0 whitespace-pre-wrap break-words text-left text-[var(--text-primary)]"
-                          >
-                            {selectedPendingDetail.purpose || "-"}
-                          </dd>
-                          <TermsAgreement
-                            key={selectedPendingDetail.id}
-                            version={selectedPendingDetail.termsVersion}
-                            text={selectedPendingDetail.termsText}
-                            lang={language}
-                          />
-                        </dl>
-
-                        <div className="flex flex-col gap-2 border-t border-[var(--border-default)] pt-4">
+                      }
+                      footer={
+                        <div className="flex flex-col gap-2">
                           <BusyButton
                             {...whileRunning(`approve:${selectedPendingDetail.id}`)}
                             onClick={() => void handleApprove(selectedPendingDetail)}
@@ -1342,9 +1319,36 @@ function Console({
                             {t.pending.rejectReasonBtn}
                           </button>
                         </div>
-                      </div>
-                    )}
-                  </aside>
+                      }
+                    >
+                        <dl className="grid grid-cols-[88px_minmax(0,1fr)] gap-y-1.5 text-[12px]">
+                          <dt className="text-[var(--text-muted)]">{t.pending.requestedAt}</dt>
+                          <dd className="tabular-nums text-[var(--text-primary)]">
+                            <Timestamp value={selectedPendingDetail.createdAt} />
+                          </dd>
+                          <dt className="text-[var(--text-muted)]">{t.pending.department}</dt>
+                          <dd className="break-words text-[var(--text-primary)]">
+                            {selectedPendingDetail.department ?? "-"}
+                          </dd>
+                          {/* A long purpose wraps within the value column, left-aligned under its first line. */}
+                          <dt className="text-[var(--text-muted)]">{t.pending.purposeLabel}</dt>
+                          <dd
+                            data-testid="pending-purpose"
+                            className="min-w-0 whitespace-pre-wrap break-words text-left text-[var(--text-primary)]"
+                          >
+                            {selectedPendingDetail.purpose || "-"}
+                          </dd>
+                          <TermsAgreement
+                            key={selectedPendingDetail.id}
+                            version={selectedPendingDetail.termsVersion}
+                            text={selectedPendingDetail.termsText}
+                            lang={language}
+                          />
+                        </dl>
+                    </InspectorPane>
+                  ) : (
+                    <InspectorPane />
+                  )
                 }
               />
             </section>
@@ -1571,9 +1575,9 @@ function Console({
                   </div>
                 }
                 right={
-                  <aside className="min-h-0 flex-1 overflow-auto border-l border-[var(--border-default)] bg-[var(--surface-subtle)] p-5">
-                    {selectedUser && (
-                      <div className="space-y-4">
+                  selectedUser ? (
+                    <InspectorPane
+                      header={
                         <div>
                           <UserStatusInline
                             status={selectedUser.status}
@@ -1587,92 +1591,9 @@ function Console({
                             {selectedUser.loginId}
                           </p>
                         </div>
-
-                        <dl className="grid grid-cols-[88px_minmax(0,1fr)] gap-y-1.5 border-t border-[var(--border-default)] pt-3 text-[12px]">
-                          <dt className="text-[var(--text-muted)]">{t.users.deptLabel}</dt>
-                          <dd className="text-[var(--text-primary)]">
-                            {selectedUser.department ?? "-"}
-                          </dd>
-                          {/* A long purpose wraps within the value column, left-aligned under its first line. */}
-                          <dt className="text-[var(--text-muted)]">{t.users.purposeLabel}</dt>
-                          <dd
-                            data-testid="user-purpose"
-                            className="min-w-0 whitespace-pre-wrap break-words text-left text-[var(--text-primary)]"
-                          >
-                            {selectedUser.purpose || "-"}
-                          </dd>
-                          <TermsAgreement
-                            key={selectedUser.id}
-                            version={selectedUser.termsVersion}
-                            text={selectedUser.termsText}
-                            lang={language}
-                          />
-                          <dt className="text-[var(--text-muted)]">{t.users.sessionsLabel}</dt>
-                          <dd className="tabular-nums text-[var(--text-primary)]">
-                            {countLabel(selectedUser.activeSessions.length, "건", "active", language)}
-                          </dd>
-                          <dt className="text-[var(--text-muted)]">{t.users.skillAccessLabel}</dt>
-                          <dd data-testid="skill-access-state" className="text-[var(--text-primary)]">
-                            {selectedUser.skillAccess ? (
-                              t.users.skillAccessAllowed
-                            ) : (
-                              <span className="inline-flex items-center gap-1.5 font-medium text-[var(--status-danger)]">
-                                <OctagonAlert className="h-3.5 w-3.5" strokeWidth={2.1} aria-hidden="true" />
-                                {t.users.skillAccessBlocked}
-                              </span>
-                            )}
-                          </dd>
-                          {!selectedUser.skillAccess && selectedUser.skillAccessReason && (
-                            <>
-                              <dt className="text-[var(--text-muted)]">{t.users.skillAccessReason}</dt>
-                              <dd className="whitespace-pre-wrap text-[var(--text-secondary)]">
-                                {selectedUser.skillAccessReason}
-                              </dd>
-                            </>
-                          )}
-                        </dl>
-
-                        <DecisionFlow
-                          api={api}
-                          targetType="user"
-                          targetId={selectedUser.id}
-                          reloadKey={selectedUser.version}
-                          lang={language}
-                          onError={setFailure}
-                        />
-
-                        <div className="border-t border-[var(--border-default)] pt-3">
-                          <h3 className="text-[11.5px] font-semibold text-[var(--text-muted)]">
-                            {t.users.adminRolesHeading}
-                          </h3>
-                          <div className="mt-2 flex flex-wrap gap-1.5">
-                            {ALL_ROLES.map((role) => {
-                              const checked = selectedUser.roles.includes(role);
-                              return (
-                                <button
-                                  key={role}
-                                  type="button"
-                                  onClick={() => {
-                                    const nextRoles = checked
-                                      ? selectedUser.roles.filter((r) => r !== role)
-                                      : [...selectedUser.roles, role];
-                                    setModalError(null);
-                                    setModalAction({ kind: "roles", user: selectedUser, nextRoles });
-                                  }}
-                                  className={
-                                    checked
-                                      ? "rounded-[var(--radius-sm)] border border-[var(--accent-primary)] bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--accent-ink)]"
-                                      : "rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-2 py-0.5 text-[11px] text-[var(--text-muted)] hover:bg-[var(--surface-hover)]"
-                                  }
-                                >
-                                  {roleLabel(role, language)}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-
-                        <div className="space-y-2 border-t border-[var(--border-default)] pt-3">
+                      }
+                      footer={
+                        <div className="space-y-2">
                           {selectedUser.status === "REVOKED" && (
                             <BusyButton
                               {...whileRunning(`reinstate:${selectedUser.id}`)}
@@ -1776,10 +1697,97 @@ function Console({
                             </button>
                           </div>
                         </div>
+                      }
+                    >
+                      <div className="space-y-4">
+                        <dl className="grid grid-cols-[88px_minmax(0,1fr)] gap-y-1.5 text-[12px]">
+                          <dt className="text-[var(--text-muted)]">{t.users.deptLabel}</dt>
+                          <dd className="text-[var(--text-primary)]">
+                            {selectedUser.department ?? "-"}
+                          </dd>
+                          {/* A long purpose wraps within the value column, left-aligned under its first line. */}
+                          <dt className="text-[var(--text-muted)]">{t.users.purposeLabel}</dt>
+                          <dd
+                            data-testid="user-purpose"
+                            className="min-w-0 whitespace-pre-wrap break-words text-left text-[var(--text-primary)]"
+                          >
+                            {selectedUser.purpose || "-"}
+                          </dd>
+                          <TermsAgreement
+                            key={selectedUser.id}
+                            version={selectedUser.termsVersion}
+                            text={selectedUser.termsText}
+                            lang={language}
+                          />
+                          <dt className="text-[var(--text-muted)]">{t.users.sessionsLabel}</dt>
+                          <dd className="tabular-nums text-[var(--text-primary)]">
+                            {countLabel(selectedUser.activeSessions.length, "건", "active", language)}
+                          </dd>
+                          <dt className="text-[var(--text-muted)]">{t.users.skillAccessLabel}</dt>
+                          <dd data-testid="skill-access-state" className="text-[var(--text-primary)]">
+                            {selectedUser.skillAccess ? (
+                              t.users.skillAccessAllowed
+                            ) : (
+                              <span className="inline-flex items-center gap-1.5 font-medium text-[var(--status-danger)]">
+                                <OctagonAlert className="h-3.5 w-3.5" strokeWidth={2.1} aria-hidden="true" />
+                                {t.users.skillAccessBlocked}
+                              </span>
+                            )}
+                          </dd>
+                          {!selectedUser.skillAccess && selectedUser.skillAccessReason && (
+                            <>
+                              <dt className="text-[var(--text-muted)]">{t.users.skillAccessReason}</dt>
+                              <dd className="whitespace-pre-wrap text-[var(--text-secondary)]">
+                                {selectedUser.skillAccessReason}
+                              </dd>
+                            </>
+                          )}
+                        </dl>
 
+                        <DecisionFlow
+                          api={api}
+                          targetType="user"
+                          targetId={selectedUser.id}
+                          reloadKey={selectedUser.version}
+                          lang={language}
+                          onError={setFailure}
+                        />
+
+                        <div className="border-t border-[var(--border-default)] pt-3">
+                          <h3 className="text-[11.5px] font-semibold text-[var(--text-muted)]">
+                            {t.users.adminRolesHeading}
+                          </h3>
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {ALL_ROLES.map((role) => {
+                              const checked = selectedUser.roles.includes(role);
+                              return (
+                                <button
+                                  key={role}
+                                  type="button"
+                                  onClick={() => {
+                                    const nextRoles = checked
+                                      ? selectedUser.roles.filter((r) => r !== role)
+                                      : [...selectedUser.roles, role];
+                                    setModalError(null);
+                                    setModalAction({ kind: "roles", user: selectedUser, nextRoles });
+                                  }}
+                                  className={
+                                    checked
+                                      ? "rounded-[var(--radius-sm)] border border-[var(--accent-primary)] bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--accent-ink)]"
+                                      : "rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-2 py-0.5 text-[11px] text-[var(--text-muted)] hover:bg-[var(--surface-hover)]"
+                                  }
+                                >
+                                  {roleLabel(role, language)}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
                       </div>
-                    )}
-                  </aside>
+                    </InspectorPane>
+                  ) : (
+                    <InspectorPane />
+                  )
                 }
               />
             </section>
@@ -2013,9 +2021,9 @@ function Console({
                   </div>
                 }
                 right={
-                  <aside className="min-h-0 flex-1 overflow-auto border-l border-[var(--border-default)] bg-[var(--surface-subtle)] p-5">
-                    {selectedAudit && (
-                      <div className="space-y-4">
+                  selectedAudit ? (
+                    <InspectorPane
+                      header={
                         <div>
                           <div className="inline-flex items-center gap-1.5 font-mono text-[13px] font-bold text-[var(--text-primary)]">
                             <AuditActionIcon action={selectedAudit.action} />
@@ -2025,7 +2033,10 @@ function Console({
                             <Timestamp value={selectedAudit.createdAt} />
                           </p>
                         </div>
-                        <dl className="grid grid-cols-[80px_minmax(0,1fr)] gap-y-2 border-y border-[var(--border-default)] py-3 text-[12px]">
+                      }
+                    >
+                      <div className="space-y-4">
+                        <dl className="grid grid-cols-[80px_minmax(0,1fr)] gap-y-2 border-b border-[var(--border-default)] pb-3 text-[12px]">
                           <dt className="text-[var(--text-muted)]">{t.audit.logIdLabel}</dt>
                           <dd className="break-all font-mono text-[var(--text-primary)]">
                             {selectedAudit.id}
@@ -2047,8 +2058,10 @@ function Console({
                           {t.audit.appendOnlyNotice}
                         </p>
                       </div>
-                    )}
-                  </aside>
+                    </InspectorPane>
+                  ) : (
+                    <InspectorPane />
+                  )
                 }
               />
             </section>

@@ -204,6 +204,14 @@ describe("Console security and Stage 1 UX invariants", () => {
     expect(version.className).not.toContain("font-mono");
     expect(screen.getAllByText("백엔드개발팀")).toHaveLength(2);
     expect(screen.queryByText("v1")).toBeNull();
+
+    // The status and name stay at the top and the decision at the bottom; the facts scroll between.
+    const header = screen.getByTestId("inspector-header");
+    const footer = screen.getByTestId("inspector-footer");
+    expect(within(header).getByRole("heading").textContent).toBe(item.name);
+    expect(screen.getByTestId("inspector-body").contains(list)).toBe(true);
+    expect(within(footer).getByRole("button", { name: "승인 확정" })).toBeTruthy();
+    expect(within(footer).getByRole("button", { name: "반려 사유 입력" })).toBeTruthy();
   });
 
   it("toggles desktop rail collapse and respects narrow desktop auto-collapse", async () => {

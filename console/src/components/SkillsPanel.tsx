@@ -25,6 +25,7 @@ import { FilterMenu } from "./FilterMenu";
 import { Pager, useCursorPager } from "./Pager";
 import { ListToolbar, ToolbarSearch } from "./ToolbarSearch";
 import { PlaintextViewer } from "./PlaintextViewer";
+import { InspectorPane } from "./InspectorPane";
 import { ResizableSplit } from "./ResizableSplit";
 import { SkillBundleIcon, SkillVersionStatusInline } from "./StatusIndicator";
 import { Timestamp } from "./Timestamp";
@@ -347,7 +348,6 @@ export function SkillsPanel({
           setOwnerInput("");
         }}
         closeLabel={t.common.closeDetail}
-        closePlacement="right-[29px] top-[33px]"
         storageKey="console:skills-inspector-width"
         defaultWidth={480}
         minWidth={340}
@@ -449,23 +449,60 @@ export function SkillsPanel({
           </div>
         }
         right={
-          <aside className="min-h-0 min-w-0 flex-1 overflow-auto border-l border-[var(--border-default)] bg-[var(--surface-subtle)] p-5">
-            {!detail ? (
+          !detail ? (
+            <InspectorPane>
               <p className="text-[12.5px] text-[var(--text-muted)]">{t.common.processing}</p>
-            ) : (
+            </InspectorPane>
+          ) : (
+            <InspectorPane
+              header={
+                <div className="flex items-center gap-2">
+                  <SkillBundleIcon
+                    status={detail.skill.status}
+                    blockedVersionCount={detail.skill.blockedVersionCount}
+                  />
+                  <h2 className="break-all font-mono text-[15px] font-bold tracking-[-0.015em] text-[var(--text-primary)]">
+                    {detail.skill.name}
+                  </h2>
+                </div>
+              }
+              footer={
+                live && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      aria-label={t.skills.newOwnerAria}
+                      placeholder={t.skills.newOwnerPlaceholder}
+                      value={ownerInput}
+                      onChange={(e) => setOwnerInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !isImeComposing(e)) requestOwnerChange();
+                      }}
+                      className="min-w-[140px] flex-1 rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-2.5 py-1 text-[12px] text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={!ownerInput.trim() || busy}
+                      onClick={requestOwnerChange}
+                      className={OUTLINE_BUTTON}
+                    >
+                      {t.skills.changeOwner}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => choose({ kind: "delete", skill: detail.skill })}
+                      className={DANGER_BUTTON}
+                    >
+                      {t.skills.deleteSkill}
+                    </button>
+                  </div>
+                )
+              }
+            >
               <div className="space-y-4">
                 <div className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] p-4">
-                  <div className="flex items-center gap-2 pr-8">
-                    <SkillBundleIcon
-                      status={detail.skill.status}
-                      blockedVersionCount={detail.skill.blockedVersionCount}
-                    />
-                    <h2 className="break-all font-mono text-[15px] font-bold tracking-[-0.015em] text-[var(--text-primary)]">
-                      {detail.skill.name}
-                    </h2>
-                  </div>
-
-                  <dl className="mt-3 grid grid-cols-[80px_minmax(0,1fr)] gap-y-1.5 text-[12px]">
+                  <dl className="grid grid-cols-[80px_minmax(0,1fr)] gap-y-1.5 text-[12px]">
                     <dt className="text-[var(--text-muted)]">{t.skills.packageIdLabel}</dt>
                     <dd className="break-all font-mono text-[var(--text-secondary)]">
                       {detail.skill.id}
@@ -498,38 +535,6 @@ export function SkillsPanel({
                         userStatusLabel(detail.skill.ownerStatus, false, lang)
                       )}
                     </p>
-                  )}
-
-                  {live && (
-                    <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[var(--border-soft)] pt-3">
-                      <input
-                        type="text"
-                        aria-label={t.skills.newOwnerAria}
-                        placeholder={t.skills.newOwnerPlaceholder}
-                        value={ownerInput}
-                        onChange={(e) => setOwnerInput(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" && !isImeComposing(e)) requestOwnerChange();
-                        }}
-                        className="min-w-[140px] flex-1 rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-2.5 py-1 text-[12px] text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        disabled={!ownerInput.trim() || busy}
-                        onClick={requestOwnerChange}
-                        className={OUTLINE_BUTTON}
-                      >
-                        {t.skills.changeOwner}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => choose({ kind: "delete", skill: detail.skill })}
-                        className={DANGER_BUTTON}
-                      >
-                        {t.skills.deleteSkill}
-                      </button>
-                    </div>
                   )}
 
                   {!live && (
@@ -702,8 +707,8 @@ export function SkillsPanel({
                   onError={onError}
                 />
               </div>
-            )}
-          </aside>
+            </InspectorPane>
+          )
         }
       />
 

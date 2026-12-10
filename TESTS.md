@@ -2185,6 +2185,21 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `npm --prefix console test`
 - Evidence: Exit 0 — 138 passed across the console suite (2026-12-10)
 
+### TEST-UI-025 — Every Detail Pins Its Heading and Buttons, Scrolling Only the Body
+
+- State: covered
+- Purpose: rule protection, regression protection
+- Source: issue #43, `docs/design-console.md` §3 item 5
+- Representative input: A detail pane with a heading, a body and buttons; the same pane while loading; the user approval detail and the skill approval detail with a selected request
+- Observable expectation: Every detail (user approvals, users, skill approvals, deletion requests, skills, history, audit logs) is one non-scrolling column of a heading (status and name, with room on the right for the `상세 닫기` X), a body and a button area; only the body scrolls (`overflow-auto`, `min-h-0`, `flex-1`) while the heading and buttons keep their height (`shrink-0`); `승인 확정` and `반려 사유 입력` sit in the button area and not in the body, the name sits in the heading, and the facts sit in the body; a pane without buttons or a heading (loading, audit log) draws no empty area for them
+- Level: component
+- Execution group: Console tests
+- Boundary: Vitest jsdom checks structure and classes, not real scrolling; the scrolling itself is checked by eye on the test board
+- Test file: `console/src/components/InspectorPane.test.tsx`, `console/src/App.test.tsx`, `console/src/SkillReview.test.tsx`
+- Test node: `InspectorPane`, `shows the department in the pending list, and the department and agreed terms in its detail`, `pins the status and name above the scrolling detail and the decision below it`
+- Command: `npm --prefix console test`
+- Evidence: Exit 0 — 154 passed across the console suite (2026-12-11)
+
 ## 5. Manual Verification Exits
 
 Use only when automation is genuinely unavailable.

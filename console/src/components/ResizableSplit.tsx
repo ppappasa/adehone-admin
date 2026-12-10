@@ -12,12 +12,6 @@ interface ResizableSplitProps {
   onClose: () => void;
   /** Accessible name of the close button. */
   closeLabel: string;
-  /**
-   * Where the close button sits over the detail's top-right corner. The default lines it up
-   * with the first line of a detail padded by `p-5`; a detail that opens with a bordered card
-   * moves it inside that card.
-   */
-  closePlacement?: string;
   storageKey: string;
   defaultWidth?: number;
   minWidth?: number;
@@ -38,7 +32,6 @@ export function ResizableSplit({
   open,
   onClose,
   closeLabel,
-  closePlacement = "right-3 top-3",
   storageKey,
   defaultWidth = 330,
   minWidth = 280,
@@ -84,7 +77,7 @@ export function ResizableSplit({
             onClick={onClose}
             aria-label={closeLabel}
             title={closeLabel}
-            className={`absolute ${closePlacement} z-10 inline-flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]`}
+            className={`absolute right-3 top-3 z-10 inline-flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]`}
           >
             <X className="h-4 w-4" strokeWidth={2.1} aria-hidden="true" />
           </button>
