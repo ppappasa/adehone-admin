@@ -37,6 +37,8 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Signup settings, free-text department, removal of managed departments and `extra`, `users` rebuild with foreign keys checked (ADR-0015) | integration, contract | rule protection, regression protection | Provider contract tests, Default server tests | SQLite tempdir | `tests/contract/tests/signup_department.rs`, `server/crates/storage/tests/upgrade_signup_department_text.rs` | required |
 | Console skill access switch and list badge | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillAccess.test.tsx` | required |
 | Stage 3: Admin console skill inspection, version blocking, share link management API | integration, contract | rule protection, critical path, specialized protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage3_skill_governance.rs` | required |
+| Skill deletion by request and approval (ADR-0018): owner request and withdrawal, administrator decision, owner direct deletion removed | integration, contract | rule protection, critical path, specialized protection | Provider contract tests, Default server tests | SQLite + blob tempdir | `tests/contract/tests/skill_deletion.rs`, `server/crates/storage/tests/upgrade_skill_deletion_requests.rs` | required |
+| Console deletion requests in the skill approval screen | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillDeletion.test.tsx` | required |
 | Stage 3: Console skill & share link screens | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillGovernance.test.tsx` | required |
 | Server keys: persistence across restart, fail-closed loading, CLI `init` | unit, integration, E2E | critical path, specialized protection, regression protection | Default server tests, Provider contract tests | SQLite + key file tempdir | `server/crates/api/src/keystore_tests.rs`, `tests/contract/tests/key_persistence.rs`, `server/crates/api/tests/cli.rs` | required |
 | Stage 4: Artifact CRUD, revision binding, encrypted delivery | integration, contract | critical path, rule protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage4_artifacts.rs`, `server/crates/domain/src/lib.rs` | required |
@@ -820,8 +822,8 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - State: covered
 - Purpose: rule protection
 - Source: `docs/content-sharing.md` §3
-- Representative input: Owner delete, administrator delete, owner change, and account disposal while a request is pending
-- Observable expectation: Deletion withdraws the request and records it; after a transfer the new owner handles the request and history keeps the original publisher
+- Representative input: Administrator delete, owner change, and account disposal while a request is pending (the owner's direct delete was removed by ADR-0018)
+- Observable expectation: Deletion withdraws the request and records it; after an owner change the previous owner, who published it, still sees the request and its reason while the new owner does not; after a transfer the new owner handles the request and history keeps the original publisher
 - Level: integration, contract
 - Execution group: Provider contract tests
 - Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
@@ -1789,6 +1791,96 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test node: `shows what the secret scan found by rule, file and line, and the shown text holds no value`; `names the system as the actor of an automatic rejection, never a deleted account`; `writes the English labels too`
 - Command: `npm --prefix console run test`
 - Evidence: Exit 0 — 124 passed (2026-12-09)
+
+### TEST-MIG-012 — Upgrade Keeps Review History and Adds Deletion Requests
+
+- State: covered
+- Purpose: regression protection
+- Source: `server/crates/storage/migrations/0018_skill_deletion_requests.sql`, `docs/skill-registry-design.md` §8, ADR-0018
+- Representative input: A database at migration 0017 with an approved version and review history with and without an actor
+- Observable expectation: History survives the rebuild with `request_id` empty; the three deletion actions and `request_id` are accepted while unknown actions are refused; a skill takes one pending request at a time and a decided one frees the slot; unknown request states are refused
+- Level: integration
+- Execution group: Default server tests
+- Boundary: Real migrations on a file SQLite database
+- Test file: `server/crates/storage/tests/upgrade_skill_deletion_requests.rs`
+- Test node: `test_mig_012_upgrade_keeps_history_and_adds_deletion_requests`
+- Command: `cargo test -p adehone-storage --test upgrade_skill_deletion_requests`
+- Evidence: Exit 0 — passed (2026-12-10)
+
+### TEST-DLR-001 — The Owner Requests and Withdraws a Deletion
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/skill-registry-design.md` §5.8, §5.11, ADR-0018
+- Representative input: A non-owner, an empty or 501-character reason, a skill without an approved version, a second request, a new version reserved while pending, a withdrawal by someone else and by the owner twice, the owner's `DELETE /skills/{id}`
+- Observable expectation: Only the owner asks (`403 not_skill_owner`, `400`, `404`); a second request is `409 deletion_request_pending`; only the owner sees `deletionRequest`; the skill stays downloadable while pending but a new version is `409 skill_deletion_pending`; withdrawing works once (`409 deletion_request_closed` after) and frees new versions; the owner's direct deletion answers `405`; history and audit hold `DELETE_REQUESTED` and `DELETE_REQUEST_WITHDRAWN`
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
+- Test file: `tests/contract/tests/skill_deletion.rs`
+- Test node: `test_dlr_001_owner_requests_and_withdraws`
+- Command: `cargo test -p adehone-contract-tests --test skill_deletion`
+- Evidence: Exit 0 — passed (2026-12-10)
+
+### TEST-DLR-002 — Approval Deletes the Skill and Tells the Owner
+
+- State: covered
+- Purpose: critical path
+- Source: `docs/skill-registry-design.md` §4.6, §5.8, §9.3, ADR-0018
+- Representative input: A pending request on a skill with a waiting version and a share link; approval without recent re-authentication, with a stale lock value, with an unknown request id, then approval, then a second decision
+- Observable expectation: The queue and `pendingSkillDeletions` show the request; approval needs `reauth_required` cleared and the lock value; afterwards the skill is gone for everyone, the waiting version is `WITHDRAWN`, the link is revoked, the name is free, the timeline ends with `DELETED` by the administrator after `DELETE_REQUESTED`, `skill.delete_approve` is audited once and the owner has one `skill.deletion_approved` notification; a second decision finds no skill (`404`)
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
+- Test file: `tests/contract/tests/skill_deletion.rs`
+- Test node: `test_dlr_002_approval_deletes_the_skill`
+- Command: `cargo test -p adehone-contract-tests --test skill_deletion`
+- Evidence: Exit 0 — passed (2026-12-10)
+
+### TEST-DLR-003 — Rejection Keeps the Skill
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/skill-registry-design.md` §5.8, §9.3, ADR-0018
+- Representative input: Rejection without a reason, with one, then again; a new request; an administrator's direct deletion with a request open
+- Observable expectation: A reason is required; rejection leaves the skill, the owner reads the status and reason in the detail and in a `skill.deletion_rejected` notification, the decision is in the history list under `DELETE_REQUEST_REJECTED` while the owner's own steps are refused as an `action` filter, a second decision is `409 deletion_request_closed`, the owner may ask again, and a direct deletion settles the open request
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
+- Test file: `tests/contract/tests/skill_deletion.rs`
+- Test node: `test_dlr_003_rejection_keeps_the_skill`
+- Command: `cargo test -p adehone-contract-tests --test skill_deletion`
+- Evidence: Exit 0 — passed (2026-12-10)
+
+### TEST-DLR-004 — An Administrator May Approve Their Own Request
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/skill-registry-design.md` §9.3, ADR-0018
+- Representative input: The system administrator owns a skill, asks for its deletion and approves it in the console
+- Observable expectation: The approval succeeds (`204`) and the owner's account receives the approval notification
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP, SQLite + blob tempdir
+- Test file: `tests/contract/tests/skill_deletion.rs`
+- Test node: `test_dlr_004_an_administrator_may_approve_their_own_request`
+- Command: `cargo test -p adehone-contract-tests --test skill_deletion`
+- Evidence: Exit 0 — passed (2026-12-10)
+
+### TEST-UI-022 — Console Lists and Decides Deletion Requests
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/skill-registry-design.md` §9.2, §9.3, ADR-0018
+- Representative input: A pending request with a hostile reason text; approval with a password, rejection with a reason, a `409` answer, and a deputy session
+- Observable expectation: The badge adds versions and deletions; the reason shows as inert text; approval first re-authenticates and sends the lock value and shows no success before the server answers; rejection needs a reason; a stale request reloads with an explanation; a deputy gets no `폐기` filter
+- Level: component
+- Execution group: Console tests
+- Boundary: Vitest jsdom with a fake `fetch`
+- Test file: `console/src/SkillDeletion.test.tsx`
+- Test node: `counts versions and deletion requests in one badge, and shows the request as inert text`; `asks for the password before approving, then reloads only after the server confirms`; `requires a reason to reject`; `reloads and explains when the request was already decided`; `offers no deletion filter to a deputy, who cannot decide deletions`
+- Command: `npm --prefix console run test`
+- Evidence: Exit 0 — 129 passed (2026-12-10)
 
 ## 5. Manual Verification Exits
 

@@ -205,6 +205,8 @@ function Console({
   // Exact server count; the pending list itself is paginated.
   const [pendingCount, setPendingCount] = useState<number | null>(null);
   const [pendingSkillCount, setPendingSkillCount] = useState<number | null>(null);
+  // Whether the caller may decide deletion requests (deputies may not).
+  const [deletionsEnabled, setDeletionsEnabled] = useState(false);
   // The skill to show when another screen links to the skill list.
   const [linkedSkillId, setLinkedSkillId] = useState<string | undefined>(undefined);
   const summarySeq = useRef(0);
@@ -356,13 +358,20 @@ function Console({
     if (!canDecide) {
       setPendingCount(null);
       setPendingSkillCount(null);
+      setDeletionsEnabled(false);
       return;
     }
     try {
       const res = await api.getApprovalSummary();
       if (seq === summarySeq.current) {
         setPendingCount(res.pendingUsers ?? null);
-        setPendingSkillCount(res.pendingSkills ?? null);
+        // The badge counts versions and deletion requests together.
+        setPendingSkillCount(
+          res.pendingSkills == null && res.pendingSkillDeletions == null
+            ? null
+            : (res.pendingSkills ?? 0) + (res.pendingSkillDeletions ?? 0)
+        );
+        setDeletionsEnabled(res.pendingSkillDeletions != null);
         // An appointment can lapse or be added while the console is open; the counts show it.
         if (
           isDeputy &&
@@ -1318,6 +1327,7 @@ function Console({
               onDecided={() => void refreshSummary()}
               onError={setFailure}
               pendingCount={pendingSkillCount}
+              deletionsEnabled={deletionsEnabled}
             />
           )}
 

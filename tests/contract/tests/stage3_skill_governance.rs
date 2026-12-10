@@ -507,7 +507,15 @@ async fn test_skill_004_rbac_owner_share_and_delete_governance() {
     assert!(as_bob.can_manage);
     assert_error(
         alice_client
-            .delete(&format!("/v1/adehone/skills/{}", published.skill_id))
+            .post_json(
+                &format!(
+                    "/v1/adehone/skills/{}/deletion-requests",
+                    published.skill_id
+                ),
+                &SkillDeletionRequestCreate {
+                    reason: "no longer the owner".into(),
+                },
+            )
             .await,
         StatusCode::FORBIDDEN,
         "not_skill_owner",

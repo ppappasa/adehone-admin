@@ -359,7 +359,12 @@ async fn test_apr_004_unapproved_version_is_unreachable() {
         w.bob
             .post_json(&format!("{}/withdraw", request.app()), &json!({}))
             .await,
-        w.bob.delete(&skill_url).await,
+        w.bob
+            .post_json(
+                &format!("{skill_url}/deletion-requests"),
+                &json!({ "reason": "peek" }),
+            )
+            .await,
     ] {
         refused(resp, StatusCode::NOT_FOUND, "not_found");
     }
@@ -1046,17 +1051,9 @@ async fn test_apr_007_queue_counts_history_and_roles() {
 #[tokio::test]
 async fn test_apr_008_deletion_and_transfer_of_pending_requests() {
     let w = world().await;
-    let by_owner = request_share(&w.server, &w.alice, "corp.owner-del", None).await;
     let by_admin = request_share(&w.server, &w.alice, "corp.admin-del", None).await;
     let moved = request_share(&w.server, &w.alice, "corp.moved", None).await;
 
-    w.server.clock.advance(1);
-    expect(
-        w.alice
-            .delete(&format!("/v1/adehone/skills/{}", by_owner.skill_id))
-            .await,
-        StatusCode::NO_CONTENT,
-    );
     w.server.clock.advance(1);
     reauth(&w.admin).await;
     let skill = console_detail(&w.admin, &by_admin.skill_id).await.skill;
@@ -1071,10 +1068,7 @@ async fn test_apr_008_deletion_and_transfer_of_pending_requests() {
     );
     let queue: AdminSkillReviewListResponse = w.admin.get(QUEUE).await.json();
     assert_eq!(queue.items.len(), 1);
-    for (request, action) in [
-        (&by_owner, ApiApprovalAction::OwnerDeleted),
-        (&by_admin, ApiApprovalAction::Deleted),
-    ] {
+    for (request, action) in [(&by_admin, ApiApprovalAction::Deleted)] {
         let flow = timeline(&w.admin, &request.skill_id).await;
         assert!(flow.target_deleted);
         assert_eq!(flow.entries.last().unwrap().action, action);
@@ -1103,8 +1097,10 @@ async fn test_apr_008_deletion_and_transfer_of_pending_requests() {
             .await,
         StatusCode::OK,
     );
+    // Visibility follows the publisher (ADR-0017): the new owner can neither see nor withdraw
+    // the previous owner's pending version.
     refused(
-        w.alice
+        w.bob
             .post_json(&format!("{}/withdraw", moved.app()), &json!({}))
             .await,
         StatusCode::NOT_FOUND,
@@ -1112,9 +1108,10 @@ async fn test_apr_008_deletion_and_transfer_of_pending_requests() {
     );
     let queue: AdminSkillReviewListResponse = w.admin.get(QUEUE).await.json();
     assert_eq!(queue.items[0].owner_login_id, "bob.dev");
+    assert!(queue.items[0].is_contribution);
     reject(&w.server, &w.admin, &moved, "새 소유자 확인용").await;
     let seen: SkillDetailResponse = w
-        .bob
+        .alice
         .get(&format!("/v1/adehone/skills/{}", moved.skill_id))
         .await
         .json();

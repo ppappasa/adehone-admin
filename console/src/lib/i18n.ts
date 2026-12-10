@@ -121,6 +121,9 @@ export function approvalActionLabel(
     WITHDRAWN: "요청 취소",
     OWNER_DELETED: "게시자 삭제",
     AUTO_REJECTED: "자동 반려",
+    DELETE_REQUESTED: "폐기 요청",
+    DELETE_REQUEST_REJECTED: "폐기 요청 반려",
+    DELETE_REQUEST_WITHDRAWN: "폐기 요청 취소",
     SKILL_ACCESS_REVOKED: "스킬 사용 차단",
     SKILL_ACCESS_GRANTED: "스킬 사용 허용",
   };
@@ -137,6 +140,9 @@ export function approvalActionLabel(
     WITHDRAWN: "Withdrawn",
     OWNER_DELETED: "Deleted by publisher",
     AUTO_REJECTED: "Auto-rejected",
+    DELETE_REQUESTED: "Deletion requested",
+    DELETE_REQUEST_REJECTED: "Deletion request rejected",
+    DELETE_REQUEST_WITHDRAWN: "Deletion request withdrawn",
     SKILL_ACCESS_REVOKED: "Skill access blocked",
     SKILL_ACCESS_GRANTED: "Skill access allowed",
   };
@@ -384,6 +390,28 @@ export interface ConsoleMessages {
     baseValue: (number: number | null | undefined, id: string) => string;
     baseOutdatedWarning: (base: string, latest: string) => string;
     autoRejectedNotice: string;
+    kindDeletion: string;
+    deletionEmpty: string;
+    deletionColOwner: string;
+    deletionColReason: string;
+    deletionColInstallers: string;
+    deletionOwnerLabel: string;
+    deletionRequesterLabel: string;
+    deletionReasonLabel: string;
+    deletionImpactLabel: string;
+    deletionImpact: (installers: number, downloads: number) => string;
+    deletionPendingVersion: string;
+    deletionNotice: string;
+    deletionApprove: string;
+    deletionApproveTitle: string;
+    deletionApproveDesc: (name: string) => string;
+    deletionApproveConfirm: string;
+    deletionApproveFailed: (name: string) => string;
+    deletionRejectTitle: string;
+    deletionRejectDesc: (name: string) => string;
+    deletionRejectFailed: (name: string) => string;
+    deletionLoadFailed: string;
+    deletionAlreadyDecided: string;
     rejectTitle: string;
     rejectDesc: (name: string) => string;
     rejectConfirm: string;
@@ -923,6 +951,33 @@ const KO_MESSAGES: ConsoleMessages = {
       `기준 버전(${base})이 최신 승인 버전(${latest})과 다릅니다. 최신 변경이 반영되지 않았을 수 있으니 내용을 비교해 확인하세요.`,
     autoRejectedNotice:
       "비밀 정보가 발견되어 시스템이 자동 반려한 요청은 이 목록에 오르지 않습니다. 처리 이력에서 확인하세요.",
+    kindDeletion: "폐기",
+    deletionEmpty: "대기 중인 폐기 요청이 없습니다.",
+    deletionColOwner: "소유자",
+    deletionColReason: "사유",
+    deletionColInstallers: "설치한 사용자",
+    deletionOwnerLabel: "소유자",
+    deletionRequesterLabel: "요청자",
+    deletionReasonLabel: "폐기 사유",
+    deletionImpactLabel: "영향",
+    deletionImpact: (installers, downloads) =>
+      `내려받은 사용자 ${installers}명, 내려받은 횟수 ${downloads}회`,
+    deletionPendingVersion:
+      "검토 대기 중인 버전이 있습니다. 폐기를 승인하면 그 버전은 취소됩니다.",
+    deletionNotice:
+      "폐기를 승인하면 스킬이 삭제되고 공유 링크가 폐기됩니다. 이미 설치한 사용자는 상태 조회에서 폐기를 알게 됩니다. 되돌릴 수 없습니다.",
+    deletionApprove: "폐기 승인",
+    deletionApproveTitle: "스킬 폐기 승인",
+    deletionApproveDesc: (name) =>
+      `${name}을(를) 폐기합니다. 이 작업은 되돌릴 수 없으므로 관리자 비밀번호를 다시 확인합니다.`,
+    deletionApproveConfirm: "폐기 확정",
+    deletionApproveFailed: (name) => `${name} 폐기 요청을 승인하지 못했습니다.`,
+    deletionRejectTitle: "폐기 요청 반려",
+    deletionRejectDesc: (name) =>
+      `${name}의 폐기 요청을 반려합니다. 스킬은 유지되고 입력한 사유는 소유자에게 보입니다.`,
+    deletionRejectFailed: (name) => `${name} 폐기 요청을 반려하지 못했습니다.`,
+    deletionLoadFailed: "대기 중인 폐기 요청을 불러오지 못했습니다.",
+    deletionAlreadyDecided: "이미 처리되었거나 취소된 요청입니다. 목록을 다시 불러왔습니다.",
     rejectTitle: "공유 요청 반려",
     rejectDesc: (name) => `${name}의 공유 요청을 반려합니다. 입력한 사유는 게시자에게 보입니다.`,
     rejectConfirm: "반려 확정",
@@ -943,7 +998,7 @@ const KO_MESSAGES: ConsoleMessages = {
     failed: "사용자를 검색하지 못했습니다. 다시 입력해 주세요.",
   },
   delegates: {
-    help: "자리를 비울 때 대신할 사용자를 지정합니다. 대리자는 대기 중인 요청의 승인과 반려만 할 수 있습니다.",
+    help: "자리를 비울 때 대신할 사용자를 지정합니다. 대리자는 대기 중인 요청의 승인과 반려만 할 수 있으며, 스킬 폐기 요청은 처리할 수 없습니다.",
     userTitle: "사용자 승인 대리자",
     skillTitle: "스킬 승인 대리자",
     empty: "지정한 대리자가 없습니다.",
@@ -1495,6 +1550,33 @@ const EN_MESSAGES: ConsoleMessages = {
       `The base version (${base}) is not the newest approved version (${latest}). Recent changes may be missing, so compare the contents before approving.`,
     autoRejectedNotice:
       "Requests the system rejected automatically after finding secrets do not appear in this list. Check the decision history.",
+    kindDeletion: "Deletion",
+    deletionEmpty: "No deletion requests are waiting.",
+    deletionColOwner: "Owner",
+    deletionColReason: "Reason",
+    deletionColInstallers: "Users who downloaded",
+    deletionOwnerLabel: "Owner",
+    deletionRequesterLabel: "Requested by",
+    deletionReasonLabel: "Reason for deletion",
+    deletionImpactLabel: "Impact",
+    deletionImpact: (installers, downloads) =>
+      `${installers} users downloaded it, ${downloads} downloads in all`,
+    deletionPendingVersion:
+      "A version is waiting for review. Approving the deletion withdraws it.",
+    deletionNotice:
+      "Approving deletes the skill and revokes its share links. Users who installed it learn of the deletion from the status check. This cannot be undone.",
+    deletionApprove: "Approve deletion",
+    deletionApproveTitle: "Approve Skill Deletion",
+    deletionApproveDesc: (name) =>
+      `Deletes ${name}. This cannot be undone, so the administrator password is checked again.`,
+    deletionApproveConfirm: "Confirm Deletion",
+    deletionApproveFailed: (name) => `Could not approve the deletion request for ${name}.`,
+    deletionRejectTitle: "Reject Deletion Request",
+    deletionRejectDesc: (name) =>
+      `Rejects the deletion request for ${name}. The skill stays and the owner can read the reason.`,
+    deletionRejectFailed: (name) => `Could not reject the deletion request for ${name}.`,
+    deletionLoadFailed: "Failed to load pending deletion requests.",
+    deletionAlreadyDecided: "This request was already decided or withdrawn. The list has been reloaded.",
     rejectTitle: "Reject Share Request",
     rejectDesc: (name) => `Rejects the share request for ${name}. The publisher can read the reason.`,
     rejectConfirm: "Confirm Rejection",
@@ -1515,7 +1597,7 @@ const EN_MESSAGES: ConsoleMessages = {
     failed: "Could not search users. Type again.",
   },
   delegates: {
-    help: "Appoint users to stand in while you are away. A deputy can only approve or reject pending requests.",
+    help: "Appoint users to stand in while you are away. A deputy can only approve or reject pending requests, and cannot decide skill deletion requests.",
     userTitle: "User Approval Deputies",
     skillTitle: "Skill Approval Deputies",
     empty: "No deputy appointed.",

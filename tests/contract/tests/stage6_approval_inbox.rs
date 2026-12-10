@@ -207,7 +207,7 @@ async fn test_apr_001_pending_summary_counts_roles_and_idle_timeout() {
         (
             "skill.admin",
             ApiAdminRole::SkillAdmin,
-            json!({ "pendingSkills": 0 }),
+            json!({ "pendingSkills": 0, "pendingSkillDeletions": 0 }),
         ),
         ("audit.reader", ApiAdminRole::Auditor, json!({})),
     ] {

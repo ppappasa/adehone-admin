@@ -784,6 +784,8 @@ async fn test_del_005_expiry_and_release_apply_at_once() {
     let summary: ApprovalSummaryResponse = deputy.get(SUMMARY).await.json();
     assert_eq!(summary.pending_users, None);
     assert!(summary.pending_skills.is_some());
+    // Deletion requests are not for deputies (ADR-0018).
+    assert_eq!(summary.pending_skill_deletions, None);
     refused(
         deputy.get("/admin/api/users?status=PENDING").await,
         StatusCode::FORBIDDEN,

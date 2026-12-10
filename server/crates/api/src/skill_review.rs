@@ -18,9 +18,12 @@ pub(crate) enum ReviewAction {
     Unblocked,
     /// Deleted by an administrator, including disposal with its owner's account.
     Deleted,
-    OwnerDeleted,
     /// Rejected by the server itself after the secret scan; it has no actor.
     AutoRejected,
+    /// The owner asked for the skill to be deleted (ADR-0018).
+    DeleteRequested,
+    DeleteRequestRejected,
+    DeleteRequestWithdrawn,
 }
 
 impl ReviewAction {
@@ -33,8 +36,10 @@ impl ReviewAction {
             Self::Blocked => "BLOCKED",
             Self::Unblocked => "UNBLOCKED",
             Self::Deleted => "DELETED",
-            Self::OwnerDeleted => "OWNER_DELETED",
             Self::AutoRejected => "AUTO_REJECTED",
+            Self::DeleteRequested => "DELETE_REQUESTED",
+            Self::DeleteRequestRejected => "DELETE_REQUEST_REJECTED",
+            Self::DeleteRequestWithdrawn => "DELETE_REQUEST_WITHDRAWN",
         }
     }
 }
@@ -56,10 +61,30 @@ pub(crate) async fn record_review_tx(
     now_unix: i64,
     entry: ReviewEntry<'_>,
 ) -> Result<(), ApiError> {
+    insert_review_tx(tx, now_unix, entry, None).await
+}
+
+/// Appends a step of a deletion request. `request_id` lets retention remove the step together
+/// with a rejected or withdrawn request.
+pub(crate) async fn record_deletion_request_review_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    now_unix: i64,
+    entry: ReviewEntry<'_>,
+    request_id: &str,
+) -> Result<(), ApiError> {
+    insert_review_tx(tx, now_unix, entry, Some(request_id)).await
+}
+
+async fn insert_review_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    now_unix: i64,
+    entry: ReviewEntry<'_>,
+    request_id: Option<&str>,
+) -> Result<(), ApiError> {
     sqlx::query(
         r#"INSERT INTO skill_review_history
-           (id, skill_id, version_id, action, scope, reason, actor_id, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)"#,
+           (id, skill_id, version_id, action, scope, reason, actor_id, created_at, request_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
     )
     .bind(generate_prefixed_id("srh"))
     .bind(entry.skill_id)
@@ -69,6 +94,7 @@ pub(crate) async fn record_review_tx(
     .bind(entry.reason)
     .bind(entry.actor_id)
     .bind(format_unix_utc(now_unix))
+    .bind(request_id)
     .execute(&mut **tx)
     .await
     .map_err(|_| ApiError::internal("insert skill review history"))?;
@@ -149,6 +175,21 @@ pub(crate) async fn record_skill_deletion_tx(
     .fetch_optional(&mut **tx)
     .await
     .map_err(|_| ApiError::internal("withdraw pending version of deleted skill"))?;
+    // A deletion request that is still open has just been fulfilled by another route.
+    sqlx::query(
+        r#"UPDATE skill_deletion_requests
+           SET status = 'APPROVED', decided_by = ?, decision_reason = ?, decided_at = ?,
+               closed_at = ?, version = version + 1
+           WHERE skill_id = ? AND status = 'PENDING'"#,
+    )
+    .bind(actor_id)
+    .bind(reason)
+    .bind(format_unix_utc(now_unix))
+    .bind(format_unix_utc(now_unix))
+    .bind(skill_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|_| ApiError::internal("close deletion request of deleted skill"))?;
     record_review_tx(
         tx,
         now_unix,
@@ -163,4 +204,78 @@ pub(crate) async fn record_skill_deletion_tx(
     )
     .await?;
     Ok(withdrawn.map(|(id,)| id))
+}
+
+pub(crate) fn deletion_pending() -> ApiError {
+    ApiError::conflict(
+        "skill_deletion_pending",
+        "A deletion request for this skill is waiting for a decision",
+    )
+}
+
+/// Whether a deletion request for the skill is waiting for a decision.
+pub(crate) async fn has_pending_deletion_request<'e>(
+    db: impl SqliteExecutor<'e>,
+    skill_id: &str,
+) -> Result<bool, ApiError> {
+    let (found,): (bool,) = sqlx::query_as(
+        "SELECT EXISTS(SELECT 1 FROM skill_deletion_requests WHERE skill_id = ? AND status = 'PENDING')",
+    )
+    .bind(skill_id)
+    .fetch_one(db)
+    .await
+    .map_err(|_| ApiError::internal("check pending deletion request"))?;
+    Ok(found)
+}
+
+pub(crate) fn deletion_status_from_db(
+    raw: &str,
+) -> Result<crate::dto::ApiDeletionRequestStatus, ApiError> {
+    use crate::dto::ApiDeletionRequestStatus as S;
+    match raw {
+        "PENDING" => Ok(S::Pending),
+        "APPROVED" => Ok(S::Approved),
+        "REJECTED" => Ok(S::Rejected),
+        "WITHDRAWN" => Ok(S::Withdrawn),
+        _ => Err(ApiError::internal("unknown deletion request status")),
+    }
+}
+
+/// Deletes a skill on an administrator's decision: the skill is marked deleted (which frees its
+/// name), its share links are revoked, a version waiting for review is withdrawn and a deletion
+/// request still open is closed. Returns the withdrawn version. The caller records the audit
+/// entry in the same transaction.
+pub(crate) async fn delete_skill_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    now_unix: i64,
+    skill_id: &str,
+    actor_id: &str,
+    reason: Option<&str>,
+) -> Result<Option<String>, ApiError> {
+    let now_iso = format_unix_utc(now_unix);
+    sqlx::query(
+        "UPDATE skills SET status = 'DELETED', deleted_at = ?, version = version + 1 WHERE id = ?",
+    )
+    .bind(&now_iso)
+    .bind(skill_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|_| ApiError::internal("soft delete skill"))?;
+    sqlx::query(
+        "UPDATE skill_shares SET revoked_at = ?, version = version + 1 WHERE skill_id = ? AND revoked_at IS NULL",
+    )
+    .bind(&now_iso)
+    .bind(skill_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|_| ApiError::internal("revoke shares on skill delete"))?;
+    record_skill_deletion_tx(
+        tx,
+        now_unix,
+        skill_id,
+        actor_id,
+        ReviewAction::Deleted,
+        reason,
+    )
+    .await
 }

@@ -501,6 +501,10 @@ pub struct SkillDetailResponse {
     pub created_at: String,
     pub versions: Vec<SkillVersionDto>,
     pub shares: Vec<SkillShareSummaryDto>,
+    /// Owner only: the most recent deletion request, whatever its state. Absent when there is
+    /// none, and for everyone else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deletion_request: Option<SkillDeletionRequestDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -544,6 +548,46 @@ pub struct SkillUploadReserveRequest {
 #[serde(rename_all = "camelCase")]
 pub struct SkillPolicyUpdateRequest {
     pub contribution_policy: ApiContributionPolicy,
+}
+
+/// State of a deletion request (ADR-0018). Only `PENDING` can still change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ApiDeletionRequestStatus {
+    Pending,
+    /// An administrator approved it and the skill is deleted.
+    Approved,
+    /// An administrator rejected it; the skill stays (`decisionReason` says why).
+    Rejected,
+    /// The owner withdrew it.
+    Withdrawn,
+}
+
+/// Asks an administrator to delete a skill. Owner only.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillDeletionRequestCreate {
+    /// 1 to 500 characters after trimming.
+    pub reason: String,
+}
+
+/// A deletion request as its owner sees it.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillDeletionRequestDto {
+    pub id: String,
+    pub status: ApiDeletionRequestStatus,
+    pub reason: String,
+    /// The administrator's reason, present on a `REJECTED` request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision_reason: Option<String>,
+    pub requested_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillDeletionRequestResponse {
+    pub request: SkillDeletionRequestDto,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -974,6 +1018,9 @@ pub struct AdminSkillSummaryDto {
     pub contribution_policy: ApiContributionPolicy,
     /// Downloads and rank, as in the app catalog (the owner's own downloads are not counted).
     pub stats: SkillStatsDto,
+    /// The pending deletion request, if any. It is decided in the approval queue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_deletion_request_id: Option<String>,
     pub created_at: String,
     #[serde(default)]
     pub deleted_at: Option<String>,
@@ -1202,6 +1249,43 @@ pub struct AdminSkillReviewListResponse {
     pub total: u64,
 }
 
+/// One deletion request waiting for a decision (ADR-0018). Deletion requests are not versions,
+/// so they have their own queue; the skill screen shows both under one list.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSkillDeletionRequestDto {
+    pub id: String,
+    pub skill_id: String,
+    pub skill_name: String,
+    /// Optimistic lock value of the request, required to decide it.
+    pub version: i64,
+    /// The current owner. The requester can differ if ownership changed after the request.
+    pub owner_id: String,
+    pub owner_login_id: String,
+    pub owner_name: String,
+    pub owner_status: ApiUserStatus,
+    /// Absent when the requester's account no longer exists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested_by_login_id: Option<String>,
+    pub reason: String,
+    pub latest_version_number: Option<u32>,
+    /// Downloads and installers, to judge who a deletion affects.
+    pub stats: SkillStatsDto,
+    /// A version is waiting for review; approving the deletion withdraws it.
+    pub has_pending_version: bool,
+    pub requested_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSkillDeletionRequestListResponse {
+    pub items: Vec<AdminSkillDeletionRequestDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+    /// Rows matching the filters across all pages.
+    pub total: u64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminSkillOwnerUpdateRequest {
@@ -1271,6 +1355,10 @@ pub struct ApprovalSummaryResponse {
     pub pending_users: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pending_skills: Option<u64>,
+    /// Pending skill deletion requests. Absent for deputy approvers, who cannot decide them
+    /// (ADR-0009, ADR-0018). The approval badge is `pendingSkills + pendingSkillDeletions`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pending_skill_deletions: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -1280,11 +1368,11 @@ pub enum ApiApprovalTargetType {
     Skill,
 }
 
-/// `REQUESTED`, `RESUBMITTED`, `WITHDRAWN` and `OWNER_DELETED` are the applicant's or publisher's
-/// own steps and appear only in a target's timeline; the history list holds administrator
+/// `REQUESTED`, `RESUBMITTED`, `WITHDRAWN`, `OWNER_DELETED`, `DELETE_REQUESTED` and
+/// `DELETE_REQUEST_WITHDRAWN` are the applicant's, publisher's or owner's own steps and appear only in a target's timeline; the history list holds administrator
 /// decisions. Users: `APPROVED`, `REJECTED`, `REVOKED`, `REINSTATED`, `DELETED`,
 /// `SKILL_ACCESS_REVOKED`, `SKILL_ACCESS_GRANTED`. Skills: `APPROVED`, `REJECTED`, `BLOCKED`,
-/// `UNBLOCKED`, `DELETED`, and `AUTO_REJECTED`, the system's own decision at finalization (the
+/// `UNBLOCKED`, `DELETED` (a direct deletion, or an approved deletion request), `DELETE_REQUEST_REJECTED`, and `AUTO_REJECTED`, the system's own decision at finalization (the
 /// item has no actor; the console shows `시스템`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -1299,9 +1387,16 @@ pub enum ApiApprovalAction {
     Blocked,
     Unblocked,
     Withdrawn,
+    /// Historical: the owner's direct deletion, which ADR-0018 removed. Old rows keep it.
     OwnerDeleted,
     /// The server rejected a version because the secret scan found something (ADR-0021).
     AutoRejected,
+    /// The owner asked for the skill to be deleted (ADR-0018). Timeline only.
+    DeleteRequested,
+    /// An administrator rejected a deletion request; the skill stays.
+    DeleteRequestRejected,
+    /// The owner withdrew a deletion request. Timeline only.
+    DeleteRequestWithdrawn,
     /// A user's skill access was switched off (ADR-0011).
     SkillAccessRevoked,
     /// A user's skill access was switched back on.

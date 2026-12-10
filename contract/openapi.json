@@ -264,6 +264,99 @@
         }
       }
     },
+    "/admin/api/approvals/skill-deletions": {
+      "get": {
+        "tags": [
+          "admin-approvals"
+        ],
+        "summary": "Lists deletion requests waiting for a decision, newest first. Deputy approvers get `403`.",
+        "operationId": "admin_skill_deletions_list",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Skill name or owner login ID contains this text",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Earliest request time, `YYYY-MM-DDTHH:MM:SSZ`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Latest request time, `YYYY-MM-DDTHH:MM:SSZ`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`nextCursor` of the previous page",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Pending deletion requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSkillDeletionRequestListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid cursor or time",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin login required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin or SkillAdmin; deputies are refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/api/approvals/skills": {
       "get": {
         "tags": [
@@ -1361,6 +1454,196 @@
           },
           "409": {
             "description": "Version conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/skills/{id}/deletion-requests/{request_id}/approve": {
+      "post": {
+        "tags": [
+          "admin-skills"
+        ],
+        "summary": "Approves a deletion request: the skill is deleted, a version waiting for review is",
+        "description": "`WITHDRAWN`, share links are revoked and the name is freed, exactly as in a direct deletion.\nThe status change, history (`DELETED`), audit (`skill.delete_approve`) and the owner's\n`skill.deletion_approved` notification are written in one transaction.\n\nNeeds a recent password re-authentication, like a direct deletion. An owner who is an\nadministrator may approve their own request. `reason` is optional here.",
+        "operationId": "admin_skill_deletion_approve",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Skill package ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "request_id",
+            "in": "path",
+            "description": "Deletion request ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminStateTransitionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Request approved and skill deleted"
+          },
+          "400": {
+            "description": "Reason longer than 500 characters (`validation_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin login required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin or SkillAdmin (deputies are refused), CSRF failure, or recent re-authentication missing (`reauth_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Skill or request not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict, or the request is no longer pending (`deletion_request_closed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/skills/{id}/deletion-requests/{request_id}/reject": {
+      "post": {
+        "tags": [
+          "admin-skills"
+        ],
+        "summary": "Rejects a deletion request with a reason the owner can read; the skill stays. The status",
+        "description": "change, history (`DELETE_REQUEST_REJECTED`), audit (`skill.delete_reject`) and the owner's\n`skill.deletion_rejected` notification are written in one transaction.",
+        "operationId": "admin_skill_deletion_reject",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Skill package ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "request_id",
+            "in": "path",
+            "description": "Deletion request ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminStateTransitionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Request rejected"
+          },
+          "400": {
+            "description": "Reason missing (`validation_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin login required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin or SkillAdmin (deputies are refused), or CSRF failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Skill or request not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict, or the request is no longer pending (`deletion_request_closed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4284,13 +4567,16 @@
             }
           }
         }
-      },
-      "delete": {
+      }
+    },
+    "/v1/adehone/skills/{id}/deletion-requests": {
+      "post": {
         "tags": [
           "adehone-sharing"
         ],
-        "summary": "Soft-deletes a skill owned by the authenticated user and revokes its active share links.",
-        "operationId": "v1_skill_delete",
+        "summary": "Asks an administrator to delete a skill. Only the current owner may, and only for a skill",
+        "description": "that has an approved version. The skill stays in use while the request is pending, and\nreserving a new version then fails with `409 skill_deletion_pending`.\n\nThe request, its history entry (`DELETE_REQUESTED`), the audit record\n(`skill.delete_request`) and the pending count are written in one transaction.",
+        "operationId": "v1_skill_deletion_request_create",
         "parameters": [
           {
             "name": "id",
@@ -4302,12 +4588,49 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillDeletionRequestCreate"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
-          "204": {
-            "description": "Skill deleted"
+          "201": {
+            "description": "Request created and waiting for an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillDeletionRequestResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Reason missing or longer than 500 characters (`validation_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           },
           "403": {
-            "description": "Skill access is switched off (`skill_access_denied`), or not skill owner",
+            "description": "Skill access is switched off (`skill_access_denied`), or the caller is not the owner (`not_skill_owner`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4317,7 +4640,92 @@
             }
           },
           "404": {
-            "description": "Skill not found",
+            "description": "Skill not found, or it has no approved version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A request is already pending (`deletion_request_pending`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/adehone/skills/{id}/deletion-requests/{request_id}": {
+      "delete": {
+        "tags": [
+          "adehone-sharing"
+        ],
+        "summary": "Withdraws a pending deletion request. Only the current owner may. The request, its history",
+        "description": "entry (`DELETE_REQUEST_WITHDRAWN`) and the audit record (`skill.delete_withdraw`) are written\nin one transaction.",
+        "operationId": "v1_skill_deletion_request_withdraw",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Skill package ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "request_id",
+            "in": "path",
+            "description": "Deletion request ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Request withdrawn"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Skill access is switched off (`skill_access_denied`), or the caller is not the owner (`not_skill_owner`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Skill or request not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is already decided or withdrawn (`deletion_request_closed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5101,6 +5509,102 @@
           }
         }
       },
+      "AdminSkillDeletionRequestDto": {
+        "type": "object",
+        "description": "One deletion request waiting for a decision (ADR-0018). Deletion requests are not versions,\nso they have their own queue; the skill screen shows both under one list.",
+        "required": [
+          "id",
+          "skillId",
+          "skillName",
+          "version",
+          "ownerId",
+          "ownerLoginId",
+          "ownerName",
+          "ownerStatus",
+          "reason",
+          "stats",
+          "hasPendingVersion",
+          "requestedAt"
+        ],
+        "properties": {
+          "hasPendingVersion": {
+            "type": "boolean",
+            "description": "A version is waiting for review; approving the deletion withdraws it."
+          },
+          "id": {
+            "type": "string"
+          },
+          "latestVersionNumber": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true,
+            "minimum": 0
+          },
+          "ownerId": {
+            "type": "string",
+            "description": "The current owner. The requester can differ if ownership changed after the request."
+          },
+          "ownerLoginId": {
+            "type": "string"
+          },
+          "ownerName": {
+            "type": "string"
+          },
+          "ownerStatus": {
+            "$ref": "#/components/schemas/ApiUserStatus"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requestedAt": {
+            "type": "string"
+          },
+          "requestedByLoginId": {
+            "type": "string",
+            "description": "Absent when the requester's account no longer exists.",
+            "nullable": true
+          },
+          "skillId": {
+            "type": "string"
+          },
+          "skillName": {
+            "type": "string"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/SkillStatsDto"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Optimistic lock value of the request, required to decide it."
+          }
+        }
+      },
+      "AdminSkillDeletionRequestListResponse": {
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminSkillDeletionRequestDto"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Rows matching the filters across all pages.",
+            "minimum": 0
+          }
+        }
+      },
       "AdminSkillDetailResponse": {
         "type": "object",
         "required": [
@@ -5544,6 +6048,11 @@
           },
           "ownerStatus": {
             "$ref": "#/components/schemas/ApiUserStatus"
+          },
+          "pendingDeletionRequestId": {
+            "type": "string",
+            "description": "The pending deletion request, if any. It is decided in the approval queue.",
+            "nullable": true
           },
           "pendingVersionCount": {
             "type": "integer",
@@ -5995,7 +6504,7 @@
       },
       "ApiApprovalAction": {
         "type": "string",
-        "description": "`REQUESTED`, `RESUBMITTED`, `WITHDRAWN` and `OWNER_DELETED` are the applicant's or publisher's\nown steps and appear only in a target's timeline; the history list holds administrator\ndecisions. Users: `APPROVED`, `REJECTED`, `REVOKED`, `REINSTATED`, `DELETED`,\n`SKILL_ACCESS_REVOKED`, `SKILL_ACCESS_GRANTED`. Skills: `APPROVED`, `REJECTED`, `BLOCKED`,\n`UNBLOCKED`, `DELETED`, and `AUTO_REJECTED`, the system's own decision at finalization (the\nitem has no actor; the console shows `시스템`).",
+        "description": "`REQUESTED`, `RESUBMITTED`, `WITHDRAWN`, `OWNER_DELETED`, `DELETE_REQUESTED` and\n`DELETE_REQUEST_WITHDRAWN` are the applicant's, publisher's or owner's own steps and appear only in a target's timeline; the history list holds administrator\ndecisions. Users: `APPROVED`, `REJECTED`, `REVOKED`, `REINSTATED`, `DELETED`,\n`SKILL_ACCESS_REVOKED`, `SKILL_ACCESS_GRANTED`. Skills: `APPROVED`, `REJECTED`, `BLOCKED`,\n`UNBLOCKED`, `DELETED` (a direct deletion, or an approved deletion request), `DELETE_REQUEST_REJECTED`, and `AUTO_REJECTED`, the system's own decision at finalization (the\nitem has no actor; the console shows `시스템`).",
         "enum": [
           "REQUESTED",
           "RESUBMITTED",
@@ -6009,6 +6518,9 @@
           "WITHDRAWN",
           "OWNER_DELETED",
           "AUTO_REJECTED",
+          "DELETE_REQUESTED",
+          "DELETE_REQUEST_REJECTED",
+          "DELETE_REQUEST_WITHDRAWN",
           "SKILL_ACCESS_REVOKED",
           "SKILL_ACCESS_GRANTED"
         ]
@@ -6026,6 +6538,16 @@
         "enum": [
           "owner_only",
           "open"
+        ]
+      },
+      "ApiDeletionRequestStatus": {
+        "type": "string",
+        "description": "State of a deletion request (ADR-0018). Only `PENDING` can still change.",
+        "enum": [
+          "PENDING",
+          "APPROVED",
+          "REJECTED",
+          "WITHDRAWN"
         ]
       },
       "ApiRejectSource": {
@@ -6354,6 +6876,13 @@
         "type": "object",
         "description": "Requests waiting for a decision. A field is absent when the caller's roles do not allow\nthat queue.",
         "properties": {
+          "pendingSkillDeletions": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Pending skill deletion requests. Absent for deputy approvers, who cannot decide them\n(ADR-0009, ADR-0018). The approval badge is `pendingSkills + pendingSkillDeletions`.",
+            "nullable": true,
+            "minimum": 0
+          },
           "pendingSkills": {
             "type": "integer",
             "format": "int64",
@@ -7175,6 +7704,59 @@
           }
         }
       },
+      "SkillDeletionRequestCreate": {
+        "type": "object",
+        "description": "Asks an administrator to delete a skill. Owner only.",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "1 to 500 characters after trimming."
+          }
+        }
+      },
+      "SkillDeletionRequestDto": {
+        "type": "object",
+        "description": "A deletion request as its owner sees it.",
+        "required": [
+          "id",
+          "status",
+          "reason",
+          "requestedAt"
+        ],
+        "properties": {
+          "decisionReason": {
+            "type": "string",
+            "description": "The administrator's reason, present on a `REJECTED` request.",
+            "nullable": true
+          },
+          "id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requestedAt": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ApiDeletionRequestStatus"
+          }
+        }
+      },
+      "SkillDeletionRequestResponse": {
+        "type": "object",
+        "required": [
+          "request"
+        ],
+        "properties": {
+          "request": {
+            "$ref": "#/components/schemas/SkillDeletionRequestDto"
+          }
+        }
+      },
       "SkillDetailResponse": {
         "type": "object",
         "required": [
@@ -7199,6 +7781,14 @@
           },
           "createdAt": {
             "type": "string"
+          },
+          "deletionRequest": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SkillDeletionRequestDto"
+              }
+            ],
+            "nullable": true
           },
           "id": {
             "type": "string"
