@@ -2,6 +2,7 @@
 
 > 작성: 2026-12-09, `develop` `100bb87` 기준. 이 문서는 **다른 창(세션)에서 이 대화 없이 개발을 시작하기 위한 자료**다. 설계 문서가 기준이고 이 문서는 길잡이다. 둘이 다르면 설계 문서와 ADR이 맞다.
 > 4장의 빈틈은 2026-12-09에 정해졌고 설계 문서에 반영되었다(4장 참고).
+> **진행 상황(2026-12-10):** S0~S5를 마쳤다(5장 표). `content-sharing.md`와 `user-approval.md`도 설계에 맞게 정리했다. 8장은 개발을 시작하기 전(12/9)의 코드 기록이라 지금 코드와 다르다. 남은 것은 S6(Q9 결정 후)과 S7이다.
 
 ## 1. 한 줄 요약
 
@@ -15,7 +16,7 @@ adehone 클라이언트의 설정 메뉴 `adehone 스킬`(가제)에서 사용�
 4. `docs/adr/0007`, `0008`, `0009`, `0011` — 보완 표기가 달린 기존 결정
 5. 현재 동작을 알아야 할 때만: `docs/content-sharing.md`(기존 스킬 API), `docs/user-approval.md` 9장(관리 기능), `docs/client-integration-auth.md`
 
-**주의:** `content-sharing.md`와 `user-approval.md`는 설계와 다른 부분이 있지만 **사용자가 정리를 보류했다**(설계가 확정 전이라 변경 여지가 있음). 지금 고치지 않는다. 충돌하면 설계 문서와 ADR 0017~0021이 우선한다(`CLAUDE.md`에 적혀 있다). `docs/skill-sharing-api.md`는 로컬 버전 분석 자료이며 구현 대상이 아니다.
+**주의:** `content-sharing.md`와 `user-approval.md`는 2026-12-10에 설계에 맞게 정리했다. 스킬은 `skill-registry-design.md`가 기준 문서이고, `content-sharing.md`의 스킬 절은 요약이다. `docs/skill-sharing-api.md`는 로컬 버전 분석 자료이며 구현 대상이 아니다.
 
 ## 3. 결정 현황
 
@@ -44,13 +45,13 @@ adehone 클라이언트의 설정 메뉴 `adehone 스킬`(가제)에서 사용�
 
 | 순서 | 내용 | 비고 |
 |---|---|---|
-| S0 | 알림 기반(테이블, 생성 함수, `GET /notifications`, `POST /notifications/read`, `session/status`의 `unreadNotifications`) | 이벤트 연결은 각 단계 |
-| S1 | 목록·상세 메타데이터(`owner`, `latestVersionNumber`, `contributionPolicy` 자리), 통계 수집·`popularityRank`·`sort`, 파일 열람, `POST /skills/status` | `version_number`·`skill_downloads` 이행 포함 |
-| S2 | 기여 정책, `baseVersionId`, 게시자 기준 가시성, 승인 화면 변경, 기여 승인 알림 | |
-| S2b | 비밀 정보 검사(5.12): `finalize` 검사, 자동 반려의 이력·감사·알림, 암호문 즉시 삭제, 규칙 시드 | 값이 남지 않는 시험 필수 |
-| S3 | 폐기 요청(서버·콘솔), 소유자 직접 삭제 제거, 폐기 승인·반려 알림 | |
-| S4 | 알림 나머지 이벤트 연결, 보존 삭제 작업 | |
-| S5 | 시뮬레이터에 스킬 흐름 시나리오 | `tools/linked-client-sim` |
+| S0 | 알림 기반(테이블, 생성 함수, `GET /notifications`, `POST /notifications/read`, `session/status`의 `unreadNotifications`) | 완료(PR #34). 이벤트 연결은 각 단계 |
+| S1 | 목록·상세 메타데이터(`owner`, `latestVersionNumber`, `contributionPolicy` 자리), 통계 수집·`popularityRank`·`sort`, 파일 열람, `POST /skills/status` | 완료(PR #35). `version_number`·`skill_downloads` 이행 포함 |
+| S2 | 기여 정책, `baseVersionId`, 게시자 기준 가시성, 승인 화면 변경, 기여 승인 알림 | 완료(PR #36) |
+| S2b | 비밀 정보 검사(5.12): `finalize` 검사, 자동 반려의 이력·감사·알림, 암호문 즉시 삭제, 규칙 시드 | 완료(PR #37) |
+| S3 | 폐기 요청(서버·콘솔), 소유자 직접 삭제 제거, 폐기 승인·반려 알림 | 완료(PR #38) |
+| S4 | 알림 나머지 이벤트 연결, 보존 삭제 작업 | 완료(PR #39) |
+| S5 | 시뮬레이터에 스킬 흐름 시나리오 | 완료(PR #40, 메뉴 안내 PR #44). 최신 버전 선택 결함 수정 포함 |
 | S6 | 공유 링크 제거 | Q9 결정 후, 별도 |
 | S7 | 비밀 정보 검사 규칙 관리 | 후속 |
 
@@ -104,7 +105,7 @@ adehone 클라이언트의 설정 메뉴 `adehone 스킬`(가제)에서 사용�
 - **공유 링크 발급**(`POST /skills/{id}/shares`)은 소유자만, 폐기는 발급자 또는 소유자다. **`DELETE /skills/{id}`는 소유자가 바로 삭제**한다(설계 S3에서 제거).
 - **목록**: 50건씩, `ORDER BY created_at DESC, id DESC` 커서. 승인된(`ACTIVE`·`BLOCKED`) 버전이 있는 스킬만 보이고, 요약(`description`)은 최신 `ACTIVE` 버전의 매니페스트에서 가져온다.
 - **DB**: `skill_versions.published_by`는 이미 있다. 스킬당 `PENDING` 하나는 부분 유니크 인덱스(`idx_skill_versions_one_pending`). `skill_review_history.action`과 버전 `status`에는 `CHECK`가 걸려 있다. `skills.name`은 삭제되지 않은 것끼리 유니크.
-- **`session/status`**는 `{status, nextCheckSeconds}`만 준다. `skillAccess`는 `GET /me`에만 있다(`content-sharing.md`와 ADR-0011의 옛 문장과 다르다. ADR-0011은 정정했다).
+- **`session/status`**는 `{status, nextCheckSeconds}`만 준다(S0에서 `unreadNotifications` 추가). `skillAccess`는 `GET /me`에만 있다(ADR-0011과 `content-sharing.md`의 옛 문장은 정정했다).
 - 기존 감사 행위: `skill.publish`, `skill.version_withdraw`, `skill.download`, `skill.delete`, 관리자의 `skill.version_approve`·`skill.version_reject` 등. 설계 8장이 추가할 이름을 정한다.
 
 ## 9. 지켜야 할 불변 규칙 (단계마다 다시 확인)
