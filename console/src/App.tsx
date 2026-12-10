@@ -1270,7 +1270,7 @@ function Console({
                     <Pager
                       pager={pendingPager}
                       onPage={(index) => void pagePending(index)}
-                      onRefresh={() => void refreshCurrentPage()}
+                      onRefresh={refreshCurrentPage}
                       lang={language}
                     />
                   </div>
@@ -1565,7 +1565,7 @@ function Console({
                     <Pager
                       pager={usersPager}
                       onPage={(index) => void pageUsers(index)}
-                      onRefresh={() => void refreshCurrentPage()}
+                      onRefresh={refreshCurrentPage}
                       lang={language}
                     />
                   </div>
@@ -2007,7 +2007,7 @@ function Console({
                     <Pager
                       pager={auditPager}
                       onPage={(index) => void pageAudits(index)}
-                      onRefresh={() => void refreshCurrentPage()}
+                      onRefresh={refreshCurrentPage}
                       lang={language}
                     />
                   </div>

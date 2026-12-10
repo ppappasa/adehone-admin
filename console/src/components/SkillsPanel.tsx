@@ -441,10 +441,9 @@ export function SkillsPanel({
             <Pager
               pager={pager}
               onPage={(index) => void loadList(index)}
-              onRefresh={() => {
-            void loadList(pager.page);
-            if (detail) void loadDetail(detail.skill.id);
-          }}
+              onRefresh={() =>
+                Promise.all([loadList(pager.page), detail ? loadDetail(detail.skill.id) : undefined])
+              }
               lang={lang}
             />
           </div>

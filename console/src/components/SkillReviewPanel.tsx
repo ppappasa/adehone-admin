@@ -653,18 +653,15 @@ export function SkillReviewPanel({
                     )}
                   </tbody>
                 </table>
-                <p className="px-4 py-2 text-[11.5px] text-[var(--text-muted)]">
-                  {t.reviews.autoRejectedNotice}
-                </p>
               </div>
               <Pager
                 pager={pager}
                 onPage={(index) => void loadList(index)}
                 onRefresh={() => {
-              clearSelection();
-              onDecided?.();
-              void loadList(pager.page);
-            }}
+                  clearSelection();
+                  onDecided?.();
+                  return loadList(pager.page);
+                }}
                 lang={lang}
               />
             </div>

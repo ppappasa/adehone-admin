@@ -376,7 +376,6 @@ export interface ConsoleMessages {
     baseLabel: string;
     baseValue: (number: number | null | undefined, id: string) => string;
     baseOutdatedWarning: (base: string, latest: string) => string;
-    autoRejectedNotice: string;
     kindDeletion: string;
     deletionEmpty: string;
     deletionColOwner: string;
@@ -988,8 +987,6 @@ const KO_MESSAGES: ConsoleMessages = {
     baseValue: (number, id) => (number ? `v${number}` : id),
     baseOutdatedWarning: (base, latest) =>
       `기준 버전(${base})이 최신 승인 버전(${latest})과 다릅니다. 최신 변경이 반영되지 않았을 수 있으니 내용을 비교해 확인하세요.`,
-    autoRejectedNotice:
-      "비밀 정보가 발견되어 시스템이 자동 반려한 요청은 이 목록에 오르지 않습니다. 처리 이력에서 확인하세요.",
     kindDeletion: "폐기",
     deletionEmpty: "대기 중인 폐기 요청이 없습니다.",
     deletionColOwner: "소유자",
@@ -1649,8 +1646,6 @@ const EN_MESSAGES: ConsoleMessages = {
     baseValue: (number, id) => (number ? `v${number}` : id),
     baseOutdatedWarning: (base, latest) =>
       `The base version (${base}) is not the newest approved version (${latest}). Recent changes may be missing, so compare the contents before approving.`,
-    autoRejectedNotice:
-      "Requests the system rejected automatically after finding secrets do not appear in this list. Check the decision history.",
     kindDeletion: "Deletion",
     deletionEmpty: "No deletion requests are waiting.",
     deletionColOwner: "Owner",

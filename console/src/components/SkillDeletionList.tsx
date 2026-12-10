@@ -365,7 +365,7 @@ export function SkillDeletionList({
               onRefresh={() => {
                 setSelected(null);
                 onDecided?.();
-                void loadList(pager.page);
+                return loadList(pager.page);
               }}
               lang={lang}
             />

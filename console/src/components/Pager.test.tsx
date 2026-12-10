@@ -1,8 +1,11 @@
-import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
-import { useCursorPager } from "./Pager";
+import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { Pager, REFRESH_SPIN_MS, useCursorPager, type CursorPager } from "./Pager";
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 const rows = (n: number) => Array.from({ length: n }, (_, i) => i);
 
@@ -89,5 +92,69 @@ describe("useCursorPager", () => {
     });
     expect(result.current.cursorFor(1)).toBe("x1");
     expect(result.current.cursorFor(2)).toBeUndefined();
+  });
+});
+
+describe("Pager refresh", () => {
+  const pager = {
+    page: 0,
+    total: 0,
+    pageCount: 0,
+    hasPrev: false,
+    hasNext: false,
+  } as CursorPager;
+
+  it("spins until the reload ends, at least a while, and ignores presses meanwhile", async () => {
+    vi.useFakeTimers();
+    let finish!: () => void;
+    const onRefresh = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    render(<Pager pager={pager} onPage={() => {}} onRefresh={onRefresh} />);
+    const button = screen.getByRole("button", { name: "새로고침" });
+    const icon = () => button.querySelector("svg")!.getAttribute("class") ?? "";
+
+    expect(button.getAttribute("aria-busy")).toBe("false");
+    fireEvent.click(button);
+    expect(button.getAttribute("aria-busy")).toBe("true");
+    expect(icon()).toContain("animate-spin");
+
+    // A slow reload keeps it spinning past the least time, and a second press loads nothing.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(REFRESH_SPIN_MS * 2);
+    });
+    fireEvent.click(button);
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+    expect(icon()).toContain("animate-spin");
+
+    await act(async () => {
+      finish();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(button.getAttribute("aria-busy")).toBe("false");
+    expect(icon()).not.toContain("animate-spin");
+
+    // A quick reload still spins for the least time.
+    onRefresh.mockImplementation(() => Promise.resolve());
+    fireEvent.click(button);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(REFRESH_SPIN_MS - 100);
+    });
+    expect(icon()).toContain("animate-spin");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(icon()).not.toContain("animate-spin");
+    expect(onRefresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops spinning when the reload fails", async () => {
+    vi.useFakeTimers();
+    const onRefresh = vi.fn(() => Promise.reject(new Error("offline")));
+    render(<Pager pager={pager} onPage={() => {}} onRefresh={onRefresh} />);
+    const button = screen.getByRole("button", { name: "새로고침" });
+    fireEvent.click(button);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(REFRESH_SPIN_MS);
+    });
+    expect(button.getAttribute("aria-busy")).toBe("false");
   });
 });
