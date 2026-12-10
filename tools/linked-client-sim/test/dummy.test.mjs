@@ -18,6 +18,15 @@ test("메뉴는 콘솔 메뉴 다섯 개와 스킬 승인 화면용 세 개이�
   assert.equal(user.draft.rejectReason, undefined);
 });
 
+test("앞선 데이터가 필요한 메뉴는 설명에 먼저 만들 메뉴를 적는다", () => {
+  const needs = { "skill-request": ["사용자"], skill: ["사용자"], share: ["스킬"], contribution: ["사용자", "스킬"], "auto-reject": ["사용자"], "deletion-request": ["스킬"] };
+  for (const m of MENUS) {
+    for (const menu of needs[m.id] ?? []) assert.match(m.description, new RegExp(`먼저 .*'${menu}'`), `${m.label}: '${menu}'를 먼저 만들라는 안내가 없음`);
+    if (!needs[m.id]) assert.doesNotMatch(m.description, /먼저/, `${m.label}: 필요 없는 선행 안내`);
+  }
+  assert.match(MENUS.find((m) => m.id === "contribution").description, /2명 이상/);
+});
+
 test("승인된 더미 사용자나 스킬이 없으면 스킬·공유 링크 생성을 거절한다", async () => {
   const empty = { request: async () => ({ status: 200, json: { items: [] } }) };
   const seeder = new DummySeeder({ origin: "http://127.0.0.1:1", adminApi: empty });

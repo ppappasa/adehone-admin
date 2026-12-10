@@ -35,13 +35,13 @@ const FAKE_SECRETS = [
 /** 콘솔 메뉴와 같은 이름의 더미 데이터 메뉴. */
 export const MENUS = [
   { id: "signup", label: "사용자 승인", description: "가입 신청을 넣습니다. 승인 대기로 두거나, 넣은 뒤 바로 반려할 수 있습니다." },
-  { id: "skill-request", label: "스킬 승인", description: "승인된 더미 사용자가 스킬을 올려 공유를 요청합니다(승인 대기)." },
+  { id: "skill-request", label: "스킬 승인", description: "승인된 더미 사용자가 스킬을 올려 공유를 요청합니다(승인 대기). 먼저 '사용자'에서 승인된 사용자를 1명 이상 만들어야 합니다." },
   { id: "user", label: "사용자", description: "가입 신청을 넣고 관리자가 승인한 사용자를 만듭니다." },
-  { id: "skill", label: "스킬", description: "승인된 더미 사용자가 스킬을 올리고 관리자가 공유를 승인합니다." },
-  { id: "share", label: "공유 링크", description: "공유 승인된 더미 스킬에 소유자가 공유 링크를 만듭니다." },
-  { id: "contribution", label: "기여 버전", description: "공유 승인된 더미 스킬의 소유자가 기여를 허용하고, 다른 더미 사용자가 새 버전을 올립니다(승인 대기, 소유자가 아닌 사용자의 버전)." },
-  { id: "auto-reject", label: "자동 반려", description: "승인된 더미 사용자가 가짜 토큰이 든 스킬을 올립니다. 서버가 자동 반려하므로 승인 대기에는 없고 처리 이력에 남습니다." },
-  { id: "deletion-request", label: "폐기 요청", description: "공유 승인된 더미 스킬의 소유자가 폐기를 요청합니다(스킬 승인의 '폐기' 구분)." },
+  { id: "skill", label: "스킬", description: "승인된 더미 사용자가 스킬을 올리고 관리자가 공유를 승인합니다. 먼저 '사용자'에서 승인된 사용자를 1명 이상 만들어야 합니다." },
+  { id: "share", label: "공유 링크", description: "공유 승인된 더미 스킬에 소유자가 공유 링크를 만듭니다. 먼저 '스킬'에서 공유 승인된 스킬을 만들어야 합니다." },
+  { id: "contribution", label: "기여 버전", description: "공유 승인된 더미 스킬의 소유자가 기여를 허용하고, 다른 더미 사용자가 새 버전을 올립니다(승인 대기, 소유자가 아닌 사용자의 버전). 먼저 '사용자'에서 2명 이상, '스킬'에서 공유 승인된 스킬을 만들어야 합니다. 승인 대기 버전이나 폐기 요청이 걸린 스킬은 고르지 않습니다." },
+  { id: "auto-reject", label: "자동 반려", description: "승인된 더미 사용자가 가짜 토큰이 든 스킬을 올립니다. 서버가 자동 반려하므로 승인 대기에는 없고 처리 이력에 남습니다. 먼저 '사용자'에서 승인된 사용자를 1명 이상 만들어야 합니다." },
+  { id: "deletion-request", label: "폐기 요청", description: "공유 승인된 더미 스킬의 소유자가 폐기를 요청합니다(스킬 승인의 '폐기' 구분). 먼저 '스킬'에서 공유 승인된 스킬을 만들어야 합니다. 폐기 요청이 이미 대기 중인 스킬은 고르지 않습니다." },
 ];
 
 const pick = (list, random) => list[Math.floor(random() * list.length)];
