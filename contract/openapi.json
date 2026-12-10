@@ -5362,7 +5362,7 @@
         "properties": {
           "autoDeleteEnabled": {
             "type": "boolean",
-            "description": "Whether rejected and unprocessed signups are deleted once the retention period passes."
+            "description": "Whether rejected and unprocessed signups, rejected or withdrawn skill versions, and\nrejected or withdrawn skill deletion requests are deleted once the retention period\npasses. Pending requests, approved users and versions, and audit logs are never deleted."
           },
           "maxPendingSignups": {
             "type": "integer",
@@ -7324,7 +7324,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "Event kind such as `skill.version_approved`. The set grows over time; clients show unknown\nkinds with `title` and `body` and never fail on them."
+            "description": "Event kind. Currently `skill.version_approved`, `skill.version_rejected` (also the\nsystem's automatic rejection), `skill.version_blocked`, `skill.contribution_approved`,\n`skill.deletion_approved`, `skill.deletion_rejected`, `skill.deleted_by_admin` and\n`skill.owner_changed`; `admin.message` is reserved. The set grows over time; clients show\nunknown kinds with `title` and `body` and never fail on them. Read notifications are\ndeleted after 30 days and unread ones after 90 days, regardless of the retention settings."
           },
           "readAt": {
             "type": "string",

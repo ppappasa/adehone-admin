@@ -501,8 +501,11 @@ async fn test_ctb_004_approval_data_and_owner_notice() {
     w.server.clock.advance(1);
     approve_version(&w.admin, &own.skill_id, &own.version_id).await;
     assert!(
-        notifications(&w.alice).await.is_empty(),
-        "no notice for the owner's own version"
+        notifications(&w.alice)
+            .await
+            .iter()
+            .all(|n| n.kind != "skill.contribution_approved"),
+        "no contribution notice for the owner's own version"
     );
 
     // Bob's contribution is based on v1, but v3 (Alice's) is the newest approved version.
@@ -534,7 +537,10 @@ async fn test_ctb_004_approval_data_and_owner_notice() {
     let _ = v2;
 
     // The owner is told nothing while it waits.
-    assert!(notifications(&w.alice).await.is_empty());
+    assert!(notifications(&w.alice)
+        .await
+        .iter()
+        .all(|n| n.kind != "skill.contribution_approved"));
 
     // Approval needs an ACTIVE publisher, not an active owner.
     sqlx::query("UPDATE users SET status = 'REVOKED' WHERE id = ?")
@@ -568,14 +574,20 @@ async fn test_ctb_004_approval_data_and_owner_notice() {
 
     w.server.clock.advance(1);
     approve_version(&w.admin, &c.skill_id, &c.version_id).await;
-    let notices = notifications(&w.alice).await;
+    let notices: Vec<_> = notifications(&w.alice)
+        .await
+        .into_iter()
+        .filter(|n| n.kind == "skill.contribution_approved")
+        .collect();
     assert_eq!(notices.len(), 1);
-    assert_eq!(notices[0].kind, "skill.contribution_approved");
     assert!(notices[0].body.contains("Bob Dev") && notices[0].body.contains("corp.guard v4"));
     let reference = notices[0].reference.as_ref().unwrap();
     assert_eq!(reference.skill_id.as_deref(), Some(c.skill_id.as_str()));
     assert_eq!(reference.version_id.as_deref(), Some(c.version_id.as_str()));
-    assert!(notifications(&w.bob).await.is_empty());
+    // The publisher is told of the approval itself (TEST-NTF-004).
+    let bob_notices = notifications(&w.bob).await;
+    assert_eq!(bob_notices.len(), 1);
+    assert_eq!(bob_notices[0].kind, "skill.version_approved");
 
     // The console sees the contribution and the skill's policy.
     let admin_view: AdminSkillDetailResponse = expect(

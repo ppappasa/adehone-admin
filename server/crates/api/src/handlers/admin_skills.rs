@@ -24,6 +24,7 @@ use sqlx::{Sqlite, Transaction};
 use crate::auth_extractors::{record_audit_tx, AdminAuth};
 use crate::dto::*;
 use crate::error::ApiError;
+use crate::handlers::notifications::{notify_tx, skill_ref, version_label_tx};
 use crate::pagination::{decode_cursor, encode_cursor, parse_choice, parse_timestamp, PAGE_SIZE};
 use crate::skill_review::{delete_skill_tx, record_review_tx, ReviewAction, ReviewEntry};
 use crate::state::AppState;
@@ -376,8 +377,8 @@ async fn set_version_blocked(
     .await
     .map_err(|_| ApiError::internal("claim skill version"))?;
 
-    let current = sqlx::query_as::<_, (String,)>(
-        r#"SELECT v.status FROM skill_versions v
+    let current = sqlx::query_as::<_, (String, Option<String>, String, String)>(
+        r#"SELECT v.status, v.published_by, s.owner_id, s.name FROM skill_versions v
            JOIN skills s ON s.id = v.skill_id
            WHERE v.id = ? AND v.skill_id = ? AND s.deleted_at IS NULL"#,
     )
@@ -387,7 +388,7 @@ async fn set_version_blocked(
     .await
     .map_err(|_| ApiError::internal("lookup skill version status"))?;
 
-    let Some((status,)) = current else {
+    let Some((status, published_by, owner_id, skill_name)) = current else {
         return Err(ApiError::not_found());
     };
     if claimed.rows_affected() == 0 {
@@ -436,6 +437,32 @@ async fn set_version_blocked(
     )
     .await?;
 
+    // Unblocking is not announced (design 7).
+    if block {
+        let label = version_label_tx(&mut tx, version_id).await?;
+        let body = format!(
+            "{skill_name}{label}이 차단되었습니다. 사유: {}",
+            reason.as_deref().unwrap_or_default()
+        );
+        let publisher = published_by.as_deref().unwrap_or(&owner_id);
+        let mut recipients = vec![publisher];
+        if owner_id != publisher {
+            recipients.push(&owner_id);
+        }
+        for user_id in recipients {
+            notify_tx(
+                &mut tx,
+                now_unix,
+                user_id,
+                "skill.version_blocked",
+                "스킬 버전이 차단되었습니다",
+                &body,
+                Some(&skill_ref(skill_id, Some(version_id))),
+            )
+            .await?;
+        }
+    }
+
     tx.commit()
         .await
         .map_err(|_| ApiError::internal("commit version status"))?;
@@ -468,18 +495,14 @@ async fn notify_contribution_approved(
     } else {
         publisher
     };
-    crate::handlers::notifications::notify_tx(
+    notify_tx(
         tx,
         now_unix,
         owner_id,
         "skill.contribution_approved",
         "다른 사용자의 새 버전이 공유되었습니다",
         &format!("{who}님이 올린 {skill_name}{version_label}이 승인되어 공유되었습니다."),
-        Some(&NotificationRefDto {
-            ref_type: "skill".to_owned(),
-            skill_id: Some(skill_id.to_owned()),
-            version_id: Some(version_id.to_owned()),
-        }),
+        Some(&skill_ref(skill_id, Some(version_id))),
     )
     .await?;
     Ok(())
@@ -584,6 +607,19 @@ async fn decide_version(
             .execute(&mut *tx)
             .await
             .map_err(|_| ApiError::internal("approve version"))?;
+            // The publisher, or the owner for a version whose publisher is unknown.
+            let publisher = published_by.as_deref().unwrap_or(&owner_id);
+            let label = version_label_tx(&mut tx, version_id).await?;
+            notify_tx(
+                &mut tx,
+                now_unix,
+                publisher,
+                "skill.version_approved",
+                "스킬이 승인되었습니다",
+                &format!("{skill_name}{label}이 승인되어 공유되었습니다."),
+                Some(&skill_ref(skill_id, Some(version_id))),
+            )
+            .await?;
             // The owner learns of someone else's version only once it is approved (ADR-0017).
             if let Some(publisher_id) = published_by.as_deref().filter(|p| *p != owner_id) {
                 notify_contribution_approved(
@@ -622,6 +658,18 @@ async fn decide_version(
             .execute(&mut *tx)
             .await
             .map_err(|_| ApiError::internal("reject version"))?;
+            // Only the publisher hears of a rejection; the owner of someone else's version never
+            // learns of it (ADR-0017).
+            notify_tx(
+                &mut tx,
+                now_unix,
+                published_by.as_deref().unwrap_or(&owner_id),
+                "skill.version_rejected",
+                "스킬이 반려되었습니다",
+                &format!("{skill_name} 스킬의 공유 요청이 반려되었습니다. 사유: {reason}"),
+                Some(&skill_ref(skill_id, Some(version_id))),
+            )
+            .await?;
             (
                 ReviewAction::Rejected,
                 "skill.version_reject",
@@ -1189,11 +1237,12 @@ pub async fn admin_skill_owner_update(
         .map_err(|_| ApiError::internal("begin owner change tx"))?;
     claim_skill_tx(&mut tx, &skill_id, req.version).await?;
 
-    let (previous_owner,): (String,) = sqlx::query_as("SELECT owner_id FROM skills WHERE id = ?")
-        .bind(&skill_id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(|_| ApiError::internal("lookup current owner"))?;
+    let (previous_owner, skill_name): (String, String) =
+        sqlx::query_as("SELECT owner_id, name FROM skills WHERE id = ?")
+            .bind(&skill_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal("lookup current owner"))?;
     let target = sqlx::query_as::<_, (String,)>(
         "SELECT id FROM users WHERE login_id = ? AND status = 'ACTIVE'",
     )
@@ -1233,6 +1282,27 @@ pub async fn admin_skill_owner_update(
         Some(&json!({ "fromUserId": previous_owner, "toUserId": new_owner })),
     )
     .await?;
+    for (user_id, body) in [
+        (
+            &previous_owner,
+            format!("{skill_name} 스킬의 소유자가 다른 사용자로 변경되었습니다."),
+        ),
+        (
+            &new_owner,
+            format!("{skill_name} 스킬의 소유자로 지정되었습니다."),
+        ),
+    ] {
+        notify_tx(
+            &mut tx,
+            now_unix,
+            user_id,
+            "skill.owner_changed",
+            "스킬 소유자가 변경되었습니다",
+            &body,
+            Some(&skill_ref(&skill_id, None)),
+        )
+        .await?;
+    }
     tx.commit()
         .await
         .map_err(|_| ApiError::internal("commit owner change"))?;
@@ -1273,6 +1343,13 @@ pub async fn admin_skill_delete(
         .await
         .map_err(|_| ApiError::internal("begin admin skill delete tx"))?;
     claim_skill_tx(&mut tx, &skill_id, req.version).await?;
+    // Read before the deletion frees the name.
+    let (owner_id, skill_name): (String, String) =
+        sqlx::query_as("SELECT owner_id, name FROM skills WHERE id = ?")
+            .bind(&skill_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal("lookup deleted skill"))?;
 
     let withdrawn =
         delete_skill_tx(&mut tx, now_unix, &skill_id, &admin.user_id, Some(&reason)).await?;
@@ -1287,6 +1364,16 @@ pub async fn admin_skill_delete(
         None,
         "SUCCESS",
         Some(&json!({ "reason": reason, "withdrawnVersionId": withdrawn })),
+    )
+    .await?;
+    notify_tx(
+        &mut tx,
+        now_unix,
+        &owner_id,
+        "skill.deleted_by_admin",
+        "스킬이 관리자에 의해 폐기되었습니다",
+        &format!("{skill_name} 스킬이 폐기되었습니다. 사유: {reason}"),
+        Some(&skill_ref(&skill_id, None)),
     )
     .await?;
     tx.commit()

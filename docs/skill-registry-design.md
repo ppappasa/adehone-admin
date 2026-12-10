@@ -349,7 +349,7 @@ session/status (약 60초마다) 응답의 unreadNotifications ≥ 1 ─▶ 배�
 
 - 폐기가 승인되면 스킬이 삭제되므로, **이미 승인된 요청을 다시 처리하면 `404`**다(`409 deletion_request_closed`는 스킬이 남아 있는 반려·취소 요청에 쓴다).
 - 관리자가 폐기를 직접 하거나 계정 정리로 스킬이 삭제될 때 대기 중인 요청은 같은 트랜잭션에서 `APPROVED`로 닫는다. 폐기 요청이 대기 중인 스킬은 처리 이력을 수동으로 삭제할 수 없다(대기 버전과 같다).
-- 반려·취소된 요청과 그 이력(`request_id`로 연결)은 반려된 버전과 같은 보존 기간으로 삭제한다. 자동 삭제 작업은 S4에서 구현한다.
+- 반려·취소된 요청과 그 이력(`request_id`로 연결)은 반려된 버전과 같은 보존 기간으로 자동 삭제한다(8장).
 - 폐기 요청은 버전이 아니므로 **승인 대기열과 별도 목록**으로 두고, 콘솔이 한 화면에서 `폐기` 구분으로 합쳐 보여 준다(9.2). 버전 목록(`/approvals/skills`)의 `requestKind`는 바뀌지 않는다.
 - `GET /admin/api/approvals/summary`에 `pendingSkillDeletions`를 더한다. 대리 승인자에게는 이 필드가 없다. 승인 배지는 `pendingSkills + pendingSkillDeletions`다.
 - 관리자 스킬 요약에 `pendingDeletionRequestId`를 더한다. 처리 이력의 처리 종류에 `DELETE_REQUESTED`, `DELETE_REQUEST_REJECTED`, `DELETE_REQUEST_WITHDRAWN`을 더하고, 승인은 기존 `DELETED`로 남긴다.
@@ -517,7 +517,12 @@ session/status (약 60초마다) 응답의 unreadNotifications ≥ 1 ─▶ 배�
 
 - **설치한 사용자에게는 알림을 쌓지 않는다.** 차단, 폐기, 새 버전은 설치자 수만큼 알림이 생기게 되므로 4.5의 상태 조회로 알린다.
 - 제목과 본문은 서버가 만들며 **일반 텍스트**다. 클라이언트는 마크업으로 해석하지 않는다(`script-src 'self'`와 같은 원칙).
-- 보존(ADR-0019): 읽은 알림은 30일, 읽지 않은 알림은 90일 뒤 삭제한다.
+- 보존(ADR-0019): 읽은 알림은 읽은 때부터 30일, 읽지 않은 알림은 만든 때부터 90일 뒤 삭제한다. 관리자의 자동 삭제 스위치·보존 기간과 무관하게 항상 실행한다(알림은 처리 이력이 아니다). 한 번 돌 때 지운 건수가 1건 이상이면 감사 로그 `notification.auto_delete`(건수 포함)를 1건 남긴다.
+- 받는 사람 세부(S4 확정):
+  - 관리자가 본인이 게시자·소유자인 버전·스킬을 처리해도 예외 없이 알림을 쌓는다.
+  - `skill.version_blocked`는 게시자와 소유자가 같으면 한 번만 쌓는다. 차단 해제는 알리지 않는다.
+  - `skill.owner_changed`는 관리자의 소유자 변경에서 이전·새 소유자에게, 계정 정리의 자산 이전에서는 새 소유자에게만 스킬마다 쌓는다. 계정 정리로 스킬을 폐기할 때는 소유자가 지워지므로 알림이 없다.
+  - `skill.deleted_by_admin`은 관리자 직접 폐기에만 쓴다. 폐기 요청 승인은 `skill.deletion_approved`다.
 - 폴링 주기는 `session/status`와 같다(`nextCheckSeconds`, 약 60초). 목록은 배지가 늘었을 때와 알림 화면을 열 때만 가져온다.
 
 **관리자 지시 전달(`admin.message`)은 후속 작업이다.** 이 문서는 받는 쪽(`kind`, 목록, 읽음)과 `kind` 자리만 정한다. 콘솔의 작성 화면(대상: 전체 또는 선택 사용자, 읽음 확인 열람 여부, 감사 항목)은 별도 설계로 정한다(14장 Q10).
@@ -536,12 +541,12 @@ session/status (약 60초마다) 응답의 unreadNotifications ≥ 1 ─▶ 배�
 | `secret_scan_rules` (신규) | `id, name, kind('builtin','custom'), pattern, description, action('reject','warn','off'), allow_json, created_by, updated_by, created_at, updated_at, version`. 초기에는 내장 규칙만 시드한다. `rulesVersion`은 규칙 변경마다 올리는 카운터(`policies`)에 둔다 |
 | `skill_review_history` | `action`에 `DELETE_REQUESTED`, `DELETE_REQUEST_REJECTED`, `DELETE_REQUEST_WITHDRAWN`, `AUTO_REJECTED` 추가(기존 `DELETED`는 승인 시 그대로 쓴다). 자동 반려는 처리자가 없으므로 처리자 열이 비어도 되게 하고 콘솔에는 `시스템`으로 표시한다 |
 
-**감사 로그 행위(추가):** `skill.policy_change`, `skill.delete_request`, `skill.delete_approve`, `skill.delete_reject`, `skill.delete_withdraw`, `skill.file_view`, `skill.version_auto_reject`. 기존 `skill.download`는 집계와 같은 트랜잭션이 된다.
+**감사 로그 행위(추가):** `skill.policy_change`, `skill.delete_request`, `skill.delete_approve`, `skill.delete_reject`, `skill.delete_withdraw`, `skill.file_view`, `skill.version_auto_reject`, `notification.auto_delete`. 기존 `skill.download`는 집계와 같은 트랜잭션이 된다.
 
 - **이행(backfill):** `0014`가 기존 데이터를 채운다. 마이그레이션마다 업그레이드 시험을 둔다.
   - `version_number`: 이미 승인된(`ACTIVE`·`BLOCKED`) 버전에 스킬별로 `created_at`, `id` 순서로 1부터 번호를 매긴다. 반려·대기·취소 버전은 `NULL`로 둔다.
   - `skill_downloads`: **0에서 시작한다.** 기존 `audit_logs`의 `skill.download`로 채우지 않는다(소유자 본인 제외 규칙, ADR-0020과 일관되게 하고 이행을 단순하게 하기 위해서다). 출시 직후 순위는 비어 있다.
-- 처리 이력에는 폐기 요청의 요청자·처리자·사유를 남긴다. 반려·취소된 폐기 요청은 반려된 버전과 같은 보존 기간(기본 90일)으로 자동 삭제한다([ADR-0008](adr/0008-retention-and-decision-history-deletion.md)). `audit_logs`는 지우지 않는다.
+- 처리 이력에는 폐기 요청의 요청자·처리자·사유를 남긴다. 반려·취소된 폐기 요청은 반려된 버전과 같은 자동 삭제 스위치·보존 기간(기본 90일)으로, 처리 시각(`closed_at`)부터 계산해 요청과 그 처리 이력(`request_id`)을 함께 자동 삭제하고 감사 로그 `approval_history.auto_delete`(범위 `skill_deletion_request`)를 남긴다([ADR-0008](adr/0008-retention-and-decision-history-deletion.md)). `audit_logs`는 지우지 않는다.
 - 폐기 승인 시 저장 규칙은 관리자의 직접 폐기와 같다(대기 버전 `WITHDRAWN`, 공유 링크 폐기, 스킬 이름 해제).
 
 ## 9. 서버·콘솔 개발 범위

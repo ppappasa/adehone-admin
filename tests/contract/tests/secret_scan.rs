@@ -465,7 +465,12 @@ async fn test_scn_003_contribution_history_and_rule_table() {
     )
     .json::<NotificationListResponse>()
     .items;
-    assert!(owner_notices.is_empty());
+    // Only the approval of Alice's own first version, nothing about Bob's rejected one.
+    assert!(owner_notices
+        .iter()
+        .all(|n| n.kind == "skill.version_approved"
+            && n.reference.as_ref().and_then(|r| r.version_id.as_deref())
+                != Some(version.id.as_str())));
     let bob_notices = expect(w.bob.get("/v1/adehone/notifications").await, StatusCode::OK)
         .json::<NotificationListResponse>()
         .items;

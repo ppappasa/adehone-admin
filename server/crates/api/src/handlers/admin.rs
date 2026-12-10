@@ -25,6 +25,7 @@ use crate::auth_extractors::{
 use crate::delegation::{active_delegations, release_all_tx, require_may_modify_tx};
 use crate::dto::*;
 use crate::error::ApiError;
+use crate::handlers::notifications::{notify_tx, skill_ref};
 use crate::pagination::{decode_cursor, encode_cursor, parse_choice, parse_timestamp};
 use crate::skill_review::{record_skill_deletion_tx, ReviewAction};
 use crate::state::AppState;
@@ -1284,12 +1285,32 @@ pub async fn admin_user_delete(
                     "Asset transfer target must be an ACTIVE user",
                 ));
             }
+            let transferred = sqlx::query_as::<_, (String, String)>(
+                "SELECT id, name FROM skills WHERE owner_id = ? AND deleted_at IS NULL",
+            )
+            .bind(&user_id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal("list skills to transfer"))?;
             sqlx::query("UPDATE skills SET owner_id = ?, version = version + 1 WHERE owner_id = ? AND deleted_at IS NULL")
                 .bind(transfer_to)
                 .bind(&user_id)
                 .execute(&mut *tx)
                 .await
                 .map_err(|_| ApiError::internal("transfer skills"))?;
+            // Only the new owner hears of it; the previous owner's account is being removed.
+            for (skill_id, skill_name) in &transferred {
+                notify_tx(
+                    &mut tx,
+                    now_unix,
+                    transfer_to,
+                    "skill.owner_changed",
+                    "스킬 소유자가 변경되었습니다",
+                    &format!("{skill_name} 스킬의 소유자로 지정되었습니다."),
+                    Some(&skill_ref(skill_id, None)),
+                )
+                .await?;
+            }
             sqlx::query(
                 "UPDATE artifacts SET owner_id = ? WHERE owner_id = ? AND deleted_at IS NULL",
             )

@@ -1374,7 +1374,11 @@ export interface components {
             version: number;
         };
         AdminSettingsDto: {
-            /** @description Whether rejected and unprocessed signups are deleted once the retention period passes. */
+            /**
+             * @description Whether rejected and unprocessed signups, rejected or withdrawn skill versions, and
+             *     rejected or withdrawn skill deletion requests are deleted once the retention period
+             *     passes. Pending requests, approved users and versions, and audit logs are never deleted.
+             */
             autoDeleteEnabled: boolean;
             /** Format: int32 */
             maxPendingSignups: number;
@@ -2053,8 +2057,12 @@ export interface components {
             createdAt: string;
             id: string;
             /**
-             * @description Event kind such as `skill.version_approved`. The set grows over time; clients show unknown
-             *     kinds with `title` and `body` and never fail on them.
+             * @description Event kind. Currently `skill.version_approved`, `skill.version_rejected` (also the
+             *     system's automatic rejection), `skill.version_blocked`, `skill.contribution_approved`,
+             *     `skill.deletion_approved`, `skill.deletion_rejected`, `skill.deleted_by_admin` and
+             *     `skill.owner_changed`; `admin.message` is reserved. The set grows over time; clients show
+             *     unknown kinds with `title` and `body` and never fail on them. Read notifications are
+             *     deleted after 30 days and unread ones after 90 days, regardless of the retention settings.
              */
             kind: string;
             /** @description `null` while unread. */

@@ -1,5 +1,6 @@
 //! Retention of rejected and unprocessed requests (`docs/user-approval.md` §9, ADR-0008):
-//! signups that were never approved, and rejected or withdrawn skill versions.
+//! signups that were never approved, rejected or withdrawn skill versions, and rejected or
+//! withdrawn skill deletion requests. Notifications have their own fixed periods (ADR-0019).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -34,10 +35,23 @@ const EXPIRED_SKILL_VERSION: &str = r#"
     status IN ('REJECTED', 'WITHDRAWN') AND closed_at <= ?1
 "#;
 
+/// A deletion request that was rejected or withdrawn long enough ago (`?1` = cutoff). Pending
+/// and approved requests can never match.
+const EXPIRED_DELETION_REQUEST: &str = r#"
+    status IN ('REJECTED', 'WITHDRAWN') AND closed_at <= ?1
+"#;
+
+/// Read notifications are kept 30 days after reading, unread ones 90 days after creation,
+/// whatever the retention settings say (design 7, ADR-0019).
+const READ_NOTIFICATION_DAYS: i64 = 30;
+const UNREAD_NOTIFICATION_DAYS: i64 = 90;
+
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct RetentionReport {
     pub signups_deleted: usize,
     pub skill_versions_deleted: usize,
+    pub deletion_requests_deleted: usize,
+    pub notifications_deleted: usize,
 }
 
 /// Runs a pass at start-up and then every hour for as long as the server lives.
@@ -50,7 +64,9 @@ pub fn spawn(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
                 Ok(report) if report != RetentionReport::default() => info!(
                     signups_deleted = report.signups_deleted,
                     skill_versions_deleted = report.skill_versions_deleted,
-                    "retention pass deleted expired requests"
+                    deletion_requests_deleted = report.deletion_requests_deleted,
+                    notifications_deleted = report.notifications_deleted,
+                    "retention pass deleted expired records"
                 ),
                 Ok(_) => {}
                 Err(err) => error!(code = %err.body.code, "retention pass failed; retrying later"),
@@ -62,11 +78,15 @@ pub fn spawn(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
 /// Deletes everything whose retention period has passed. Each target is its own transaction
 /// together with its audit entry, so a failure leaves that target untouched.
 pub async fn run_once(state: &AppState) -> Result<RetentionReport, ApiError> {
+    let now_unix = state.clock.now_unix();
+    let mut report = RetentionReport {
+        notifications_deleted: delete_expired_notifications(state, now_unix).await?,
+        ..RetentionReport::default()
+    };
     let settings = load_settings(&state.db).await?;
     if !settings.auto_delete_enabled {
-        return Ok(RetentionReport::default());
+        return Ok(report);
     }
-    let now_unix = state.clock.now_unix();
     let cutoff = format_unix_utc(now_unix - i64::from(settings.retention_days) * SECONDS_PER_DAY);
 
     let candidates: Vec<(String,)> =
@@ -76,7 +96,6 @@ pub async fn run_once(state: &AppState) -> Result<RetentionReport, ApiError> {
             .await
             .map_err(|_| ApiError::internal("find expired signups"))?;
 
-    let mut report = RetentionReport::default();
     for (user_id,) in candidates {
         let mut tx = state
             .db
@@ -127,7 +146,139 @@ pub async fn run_once(state: &AppState) -> Result<RetentionReport, ApiError> {
     }
     report.skill_versions_deleted =
         delete_expired_skill_versions(state, now_unix, &cutoff, settings.retention_days).await?;
+    report.deletion_requests_deleted =
+        delete_expired_deletion_requests(state, now_unix, &cutoff, settings.retention_days).await?;
     Ok(report)
+}
+
+/// Deletes notifications past their period in one transaction, with one audit entry carrying
+/// the count when anything was deleted.
+async fn delete_expired_notifications(state: &AppState, now_unix: i64) -> Result<usize, ApiError> {
+    let read_cutoff = format_unix_utc(now_unix - READ_NOTIFICATION_DAYS * SECONDS_PER_DAY);
+    let unread_cutoff = format_unix_utc(now_unix - UNREAD_NOTIFICATION_DAYS * SECONDS_PER_DAY);
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("begin notification retention tx"))?;
+    let deleted = sqlx::query(
+        r#"DELETE FROM notifications
+           WHERE (read_at IS NOT NULL AND read_at <= ?1)
+              OR (read_at IS NULL AND created_at <= ?2)"#,
+    )
+    .bind(&read_cutoff)
+    .bind(&unread_cutoff)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("delete expired notifications"))?
+    .rows_affected() as usize;
+    if deleted == 0 {
+        return Ok(0);
+    }
+    record_audit_tx(
+        &mut tx,
+        now_unix,
+        None,
+        "notification.auto_delete",
+        "notification",
+        None,
+        None,
+        "SUCCESS",
+        Some(&json!({
+            "count": deleted,
+            "readDays": READ_NOTIFICATION_DAYS,
+            "unreadDays": UNREAD_NOTIFICATION_DAYS,
+        })),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("commit notification retention"))?;
+    Ok(deleted)
+}
+
+/// Deletes rejected or withdrawn deletion requests with the history linked to them, each in its
+/// own transaction with its audit entry.
+async fn delete_expired_deletion_requests(
+    state: &AppState,
+    now_unix: i64,
+    cutoff: &str,
+    retention_days: u32,
+) -> Result<usize, ApiError> {
+    let candidates: Vec<(String,)> = sqlx::query_as(&format!(
+        "SELECT id FROM skill_deletion_requests WHERE {EXPIRED_DELETION_REQUEST}"
+    ))
+    .bind(cutoff)
+    .fetch_all(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("find expired deletion requests"))?;
+
+    let mut deleted = 0;
+    for (request_id,) in candidates {
+        let mut tx = state
+            .db
+            .begin()
+            .await
+            .map_err(|_| ApiError::internal("begin deletion request retention tx"))?;
+        // Writing first takes the write lock, so the request cannot change before the delete.
+        let still_expired = sqlx::query(&format!(
+            r#"UPDATE skill_deletion_requests SET version = version
+               WHERE id = ?2 AND {EXPIRED_DELETION_REQUEST}"#
+        ))
+        .bind(cutoff)
+        .bind(&request_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("recheck expired deletion request"))?;
+        if still_expired.rows_affected() == 0 {
+            continue;
+        }
+        let (skill_id, status): (String, String) =
+            sqlx::query_as("SELECT skill_id, status FROM skill_deletion_requests WHERE id = ?")
+                .bind(&request_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(|_| ApiError::internal("read expired deletion request"))?;
+        for sql in [
+            "DELETE FROM skill_review_history WHERE request_id = ?",
+            "DELETE FROM skill_deletion_requests WHERE id = ?",
+        ] {
+            sqlx::query(sql)
+                .bind(&request_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(|_| ApiError::internal("purge deletion request"))?;
+        }
+        // The skill's history shrank, so a history deletion decided on the older state must not
+        // apply.
+        sqlx::query("UPDATE skills SET version = version + 1 WHERE id = ?")
+            .bind(&skill_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal("bump skill version"))?;
+        record_audit_tx(
+            &mut tx,
+            now_unix,
+            None,
+            "approval_history.auto_delete",
+            "skill_deletion_request",
+            Some(&request_id),
+            None,
+            "SUCCESS",
+            Some(&json!({
+                "scope": "skill_deletion_request",
+                "skillId": skill_id,
+                "status": status,
+                "retentionDays": retention_days,
+            })),
+        )
+        .await?;
+        tx.commit()
+            .await
+            .map_err(|_| ApiError::internal("commit deletion request retention"))?;
+        deleted += 1;
+    }
+    Ok(deleted)
 }
 
 async fn delete_expired_skill_versions(
