@@ -93,7 +93,6 @@ function detail(ownerStatus: "ACTIVE" | "REVOKED" = "ACTIVE", target = PENDING) 
       createdAt: "2026-12-01T00:00:00Z",
     },
     versions: [target, BLOCKED, ACTIVE],
-    shares: [],
   } satisfies AdminSkillDetailResponse;
 }
 
@@ -469,7 +468,7 @@ describe("Skill decision history", () => {
     await openHistory(["SYSTEM_ADMIN"], flow("REJECTED", "ACTIVE"));
     fireEvent.click(screen.getByText("corp.guard"));
     fireEvent.click(await screen.findByRole("button", { name: "처리 이력 삭제" }));
-    expect(screen.getByRole("dialog").textContent).toContain("공유 링크는 유지됩니다");
+    expect(screen.getByRole("dialog").textContent).toContain("승인되었거나 차단된 버전은 유지됩니다");
     cleanup();
 
     await openHistory(["SYSTEM_ADMIN"], flow("REJECTED", "PENDING"));

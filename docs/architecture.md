@@ -205,7 +205,6 @@ upstream Orca가 형식을 바꾸면 병합할 때 `schemaVersion`과 기준 데
 | `skill_review_history` | skill_id, version_id?, action, scope?, reason, actor_id, created_at (추가만 가능. 보존 기간 삭제와 이력 삭제만 예외) |
 | `approval_delegates` | user_id, kind, expires_at?, granted_by, granted_at ([user-approval.md](user-approval.md) 9장 "대리 승인") |
 | `skill_uploads` | id, user_id, skill_id, version_id, name, temp_blob_sha256, temp_wrapped_key, 상태, 만료 |
-| `skill_shares` | id, skill_id, pinned_version_id?, created_by, expires_at?, revoked_at? |
 | `artifacts` | id, owner_id, title, content_type, revision, blob_sha256, wrapped_key, expires_at, deleted_at |
 | `master_keys` | kid, state, 키 확인값 (키 본문은 DB 밖에 보관) |
 | `server_identity` | server_id, 마스터 키로 감싼 아이디 예약용 HMAC 비밀값 (한 행) |
@@ -260,7 +259,7 @@ upstream Orca가 형식을 바꾸면 병합할 때 `schemaVersion`과 기준 데
 
 ## 7. 보안 정책
 
-1. **모든 공유 API는 로그인 필수.** 공유 링크도 같다.
+1. **모든 공유 API는 로그인 필수.** (공유 링크는 [ADR-0022](adr/0022-remove-skill-share-links.md)로 없앴다.)
 2. **저장·전달되는 스킬·아티팩트는 암호화한다.** 보호 범위와 한계는 [content-sharing.md](content-sharing.md) 4장.
 3. 연계 버전은 설정된 관리자 서버 origin에만 계정·공유 요청을 보내며, origin을 설정값과 정확히 비교한다. 리다이렉트는 따라가지 않는다. 사설 CA를 신뢰하는 방법을 제공해야 한다.
 4. **서버 주소는 설치 시 관리형 설정 파일로 제공**되며 사용자가 변경할 수 없다(예: macOS `/Library/Application Support/Adehone/`, Windows `%ProgramData%\Adehone\`). 환경변수는 개발 빌드에서만 허용한다.
@@ -283,14 +282,13 @@ upstream Orca가 형식을 바꾸면 병합할 때 `schemaVersion`과 기준 데
 | 결재함 | 사용자 승인, 스킬 승인(공유 범위 선택), 처리 이력(시스템 관리자 삭제 가능), 대기 건수, 자동 삭제·보존 기간 설정 | 그룹별 공유 범위, 승인 후 범위 변경 |
 | 사용자 | 가입 승인·반려, 정보 변경, 승인 철회·재승인, 삭제, 비밀번호 초기화, 세션 종료, 관리자 역할 | OIDC / LDAP 연동, 그룹(관리자가 지정, 한 사용자가 여러 그룹), 사용자별 권한 |
 | 스킬 | 목록, 파일·스크립트 열람, 버전 차단, 삭제 | 카테고리, 필수 배포 |
-| 공유 링크 | 조회, 폐기, 만료 | 그룹별 공유 범위 |
 | 아티팩트 | - | 조회, 삭제, 보존 기간 |
 | 감사 로그 | 로그인, 게시, 키 발급, 평문 열람, 폐기 | 내보내기 |
 | 시스템 | 용량, 버전, 백업 상태, 마스터 키 상태 | PostgreSQL / S3 설정, 키 교체 |
 
 콘솔의 공통 동작(실패 알림, 처리 중 표시, 임시 비밀번호 팝업)은 [design-console.md](design-console.md) 7장을 따른다.
 
-스킬 게시 전 승인은 필수다(D5). 콘솔 메뉴는 `결재함`(사용자 승인, 스킬 승인), `콘텐츠 통제`(스킬, 공유 링크, 감사 로그), `운영`(사용자, 처리 이력)으로 묶는다. 처리 이력에는 사용자별 스킬 사용 권한 변경도 나온다([ADR-0014](adr/0014-skill-access-in-decision-history.md)).
+스킬 게시 전 승인은 필수다(D5). 콘솔 메뉴는 `결재함`(사용자 승인, 스킬 승인), `콘텐츠 통제`(스킬, 감사 로그), `운영`(사용자, 처리 이력)으로 묶는다. 처리 이력에는 사용자별 스킬 사용 권한 변경도 나온다([ADR-0014](adr/0014-skill-access-in-decision-history.md)).
 
 ## 9. 단계
 
@@ -312,7 +310,7 @@ upstream Orca가 형식을 바꾸면 병합할 때 `schemaVersion`과 기준 데
 
 | # | 질문 | 문서의 가정 |
 |---|---|---|
-| D1 | 공유 링크에 로그인을 강제하는가 | **확정**: 승인된 사용자만 사용하므로 강제 |
+| D1 | 공유 링크에 로그인을 강제하는가 | **확정**: 승인된 사용자만 사용하므로 강제. 이후 공유 링크는 [ADR-0022](adr/0022-remove-skill-share-links.md)로 없앴다 |
 | D2 | 사내 인증 연동(AD / LDAP / OIDC)이 필요한가 | **1차 확정**: 자체 가입·승인. 연동은 이후 |
 | D3 | 한 서버를 여러 고객사가 함께 쓰는가 | 고객사별 독립 설치 |
 | D4 | 고객사 서버 환경(컨테이너 가능 여부, OS, 사설 CA) | Linux, 사설 CA 있음 |

@@ -967,235 +967,6 @@
         }
       }
     },
-    "/admin/api/skill-shares": {
-      "get": {
-        "tags": [
-          "admin-skills"
-        ],
-        "summary": "Lists share links across all skills, newest first.",
-        "operationId": "admin_skill_shares_list",
-        "parameters": [
-          {
-            "name": "state",
-            "in": "query",
-            "description": "`active`, `expired` or `revoked`",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "q",
-            "in": "query",
-            "description": "Skill name or creator login ID contains this text, ignoring case",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "from",
-            "in": "query",
-            "description": "Earliest creation time, `YYYY-MM-DDTHH:MM:SSZ`",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "to",
-            "in": "query",
-            "description": "Latest creation time, `YYYY-MM-DDTHH:MM:SSZ`",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "cursor",
-            "in": "query",
-            "description": "Opaque cursor from `nextCursor`",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "nullable": true
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Paginated share links",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AdminSkillShareListResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid cursor",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Admin login required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Requires SystemAdmin or SkillAdmin",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/admin/api/skill-shares/summary": {
-      "get": {
-        "tags": [
-          "admin-skills"
-        ],
-        "summary": "Counts share links by state for the share link screen's summary, over every link.",
-        "operationId": "admin_skill_shares_summary",
-        "responses": {
-          "200": {
-            "description": "Share link counts",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AdminSkillShareCountsResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Admin login required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Requires SystemAdmin or SkillAdmin",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/admin/api/skill-shares/{share_id}": {
-      "delete": {
-        "tags": [
-          "admin-skills"
-        ],
-        "summary": "Revokes a share link.",
-        "operationId": "admin_skill_share_revoke",
-        "parameters": [
-          {
-            "name": "share_id",
-            "in": "path",
-            "description": "Share link ID",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AdminStateTransitionRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "204": {
-            "description": "Share link revoked"
-          },
-          "400": {
-            "description": "Missing reason",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Admin login required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden or CSRF failure",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Share link not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Version conflict or already revoked",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/admin/api/skills": {
       "get": {
         "tags": [
@@ -1325,7 +1096,7 @@
         "tags": [
           "admin-skills"
         ],
-        "summary": "Returns a skill with its versions, bundled file inventory, and share links (no file contents).",
+        "summary": "Returns a skill with its versions and bundled file inventory (no file contents).",
         "operationId": "admin_skill_detail",
         "parameters": [
           {
@@ -1385,7 +1156,7 @@
         "tags": [
           "admin-skills"
         ],
-        "summary": "Soft-deletes a skill and revokes its share links. Requires recent password re-authentication.",
+        "summary": "Soft-deletes a skill. Requires recent password re-authentication.",
         "operationId": "admin_skill_delete",
         "parameters": [
           {
@@ -1471,7 +1242,7 @@
           "admin-skills"
         ],
         "summary": "Approves a deletion request: the skill is deleted, a version waiting for review is",
-        "description": "`WITHDRAWN`, share links are revoked and the name is freed, exactly as in a direct deletion.\nThe status change, history (`DELETED`), audit (`skill.delete_approve`) and the owner's\n`skill.deletion_approved` notification are written in one transaction.\n\nNeeds a recent password re-authentication, like a direct deletion. An owner who is an\nadministrator may approve their own request. `reason` is optional here.",
+        "description": "`WITHDRAWN` and the name is freed, exactly as in a direct deletion.\nThe status change, history (`DELETED`), audit (`skill.delete_approve`) and the owner's\n`skill.deletion_approved` notification are written in one transaction.\n\nNeeds a recent password re-authentication, like a direct deletion. An owner who is an\nadministrator may approve their own request. `reason` is optional here.",
         "operationId": "admin_skill_deletion_approve",
         "parameters": [
           {
@@ -3994,111 +3765,6 @@
         }
       }
     },
-    "/v1/adehone/skill-shares/{share_id}": {
-      "get": {
-        "tags": [
-          "adehone-sharing"
-        ],
-        "summary": "Resolves a share link target (authentication required per D1).",
-        "operationId": "v1_skill_share_resolve",
-        "parameters": [
-          {
-            "name": "share_id",
-            "in": "path",
-            "description": "Share link ID",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Resolved share link and target skill version",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SkillShareResolveResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Login required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Skill access is switched off (`skill_access_denied`), or target version blocked",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Share link not found, revoked, or expired",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "tags": [
-          "adehone-sharing"
-        ],
-        "summary": "Revokes a skill share link (share creator or skill owner).",
-        "operationId": "v1_skill_share_revoke",
-        "parameters": [
-          {
-            "name": "share_id",
-            "in": "path",
-            "description": "Share link ID",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Share link revoked"
-          },
-          "403": {
-            "description": "Skill access is switched off (`skill_access_denied`), or not authorized to revoke share",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Share link not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/adehone/skills": {
       "get": {
         "tags": [
@@ -4522,7 +4188,7 @@
         "tags": [
           "adehone-sharing"
         ],
-        "summary": "Returns skill details, versions (with manifest), and shares.",
+        "summary": "Returns skill details and versions (with manifest).",
         "operationId": "v1_skill_detail",
         "parameters": [
           {
@@ -4809,88 +4475,6 @@
           },
           "404": {
             "description": "Skill not found, or not visible to the caller",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/adehone/skills/{id}/shares": {
-      "post": {
-        "tags": [
-          "adehone-sharing"
-        ],
-        "summary": "Creates a share link for a skill (`Idempotency-Key` supported; login still required to resolve).",
-        "operationId": "v1_skill_share_create",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Skill package ID",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SkillShareCreateRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Share link created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SkillShareSummaryDto"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Skill access is switched off (`skill_access_denied`), or not skill owner, or the pinned version is blocked or unapproved",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Skill or pinned version not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "No version has been approved yet, or idempotency conflict",
             "content": {
               "application/json": {
                 "schema": {
@@ -5619,16 +5203,9 @@
         "type": "object",
         "required": [
           "skill",
-          "versions",
-          "shares"
+          "versions"
         ],
         "properties": {
-          "shares": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AdminSkillShareDto"
-            }
-          },
           "skill": {
             "$ref": "#/components/schemas/AdminSkillSummaryDto"
           },
@@ -5875,119 +5452,6 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/AdminSkillReviewItemDto"
-            }
-          },
-          "nextCursor": {
-            "type": "string",
-            "nullable": true
-          },
-          "total": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Rows matching the filters across all pages, so the console can show `51–100 of 128`.",
-            "minimum": 0
-          }
-        }
-      },
-      "AdminSkillShareCountsResponse": {
-        "type": "object",
-        "description": "Counts for the share link screen's summary over every link, independent of the list's pages.",
-        "required": [
-          "total",
-          "active",
-          "expired",
-          "revoked"
-        ],
-        "properties": {
-          "active": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Not revoked, skill not deleted, not expired.",
-            "minimum": 0
-          },
-          "expired": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Not revoked, skill not deleted, past its expiry.",
-            "minimum": 0
-          },
-          "revoked": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Revoked by hand or with the skill's owner.",
-            "minimum": 0
-          },
-          "total": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          }
-        }
-      },
-      "AdminSkillShareDto": {
-        "type": "object",
-        "required": [
-          "id",
-          "skillId",
-          "skillName",
-          "createdBy",
-          "createdByLoginId",
-          "state",
-          "version",
-          "createdAt"
-        ],
-        "properties": {
-          "createdAt": {
-            "type": "string"
-          },
-          "createdBy": {
-            "type": "string"
-          },
-          "createdByLoginId": {
-            "type": "string"
-          },
-          "expiresAt": {
-            "type": "string",
-            "nullable": true
-          },
-          "id": {
-            "type": "string"
-          },
-          "pinnedVersionId": {
-            "type": "string",
-            "nullable": true
-          },
-          "revokedAt": {
-            "type": "string",
-            "nullable": true
-          },
-          "skillId": {
-            "type": "string"
-          },
-          "skillName": {
-            "type": "string"
-          },
-          "state": {
-            "$ref": "#/components/schemas/ApiSkillShareState"
-          },
-          "version": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Optimistic lock counter for revocation."
-          }
-        }
-      },
-      "AdminSkillShareListResponse": {
-        "type": "object",
-        "required": [
-          "items",
-          "total"
-        ],
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AdminSkillShareDto"
             }
           },
           "nextCursor": {
@@ -6580,16 +6044,6 @@
         "description": "Sharing scope chosen at approval. `org` means no scope was designated: every approved user.",
         "enum": [
           "org"
-        ]
-      },
-      "ApiSkillShareState": {
-        "type": "string",
-        "description": "Effective share link state evaluated with the server clock.",
-        "enum": [
-          "ACTIVE",
-          "EXPIRED",
-          "REVOKED",
-          "SKILL_DELETED"
         ]
       },
       "ApiSkillState": {
@@ -7779,8 +7233,7 @@
           "visibility",
           "canManage",
           "createdAt",
-          "versions",
-          "shares"
+          "versions"
         ],
         "properties": {
           "canManage": {
@@ -7811,12 +7264,6 @@
           },
           "ownerId": {
             "type": "string"
-          },
-          "shares": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/SkillShareSummaryDto"
-            }
           },
           "stats": {
             "$ref": "#/components/schemas/SkillStatsDto"
@@ -7979,79 +7426,6 @@
           "ruleName": {
             "type": "string",
             "description": "Display name of the rule, for example `AWS 액세스 키 ID`."
-          }
-        }
-      },
-      "SkillShareCreateRequest": {
-        "type": "object",
-        "properties": {
-          "expiresInHours": {
-            "type": "integer",
-            "format": "int32",
-            "nullable": true,
-            "minimum": 0
-          },
-          "pinnedVersionId": {
-            "type": "string",
-            "nullable": true
-          }
-        }
-      },
-      "SkillShareResolveResponse": {
-        "type": "object",
-        "required": [
-          "share",
-          "skillId",
-          "skillName",
-          "version"
-        ],
-        "properties": {
-          "share": {
-            "$ref": "#/components/schemas/SkillShareSummaryDto"
-          },
-          "skillId": {
-            "type": "string"
-          },
-          "skillName": {
-            "type": "string"
-          },
-          "version": {
-            "$ref": "#/components/schemas/SkillVersionDto"
-          }
-        }
-      },
-      "SkillShareSummaryDto": {
-        "type": "object",
-        "required": [
-          "id",
-          "skillId",
-          "createdBy",
-          "createdAt"
-        ],
-        "properties": {
-          "createdAt": {
-            "type": "string"
-          },
-          "createdBy": {
-            "type": "string"
-          },
-          "expiresAt": {
-            "type": "string",
-            "nullable": true
-          },
-          "id": {
-            "type": "string"
-          },
-          "pinnedVersionId": {
-            "type": "string",
-            "nullable": true
-          },
-          "revokedAt": {
-            "type": "string",
-            "nullable": true
-          },
-          "skillId": {
-            "type": "string"
           }
         }
       },
@@ -8488,7 +7862,7 @@
     },
     {
       "name": "admin-skills",
-      "description": "Admin console skill inspection, version blocking & share link API"
+      "description": "Admin console skill inspection, version blocking and deletion API"
     },
     {
       "name": "admin-delegates",

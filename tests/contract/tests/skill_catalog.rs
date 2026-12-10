@@ -641,3 +641,53 @@ async fn test_skl_006_newest_version_follows_version_number() {
     .json();
     assert_eq!(deletions.items[0].latest_version_number, Some(2));
 }
+
+/// TEST-SKL-007: share links are gone (ADR-0022). Their app and admin routes answer the unified
+/// `404 not_found`, for every method, and neither skill detail carries a `shares` field.
+#[tokio::test]
+async fn test_skl_007_share_links_are_removed() {
+    let w = world().await;
+    let v1 = publish_approved(&w, &w.alice, "corp.linkless", None).await;
+
+    let app = [
+        w.alice
+            .post_json(
+                &format!("/v1/adehone/skills/{}/shares", v1.skill_id),
+                &json!({}),
+            )
+            .await,
+        w.bob.get("/v1/adehone/skill-shares/shr_any").await,
+        w.alice.delete("/v1/adehone/skill-shares/shr_any").await,
+    ];
+    let admin = [
+        w.admin.get("/admin/api/skill-shares").await,
+        w.admin.get("/admin/api/skill-shares/summary").await,
+        w.admin
+            .delete_json(
+                "/admin/api/skill-shares/shr_any",
+                &json!({ "version": 1, "reason": "gone" }),
+            )
+            .await,
+    ];
+    for resp in app.into_iter().chain(admin) {
+        refused(resp, StatusCode::NOT_FOUND, "not_found");
+    }
+
+    let detail_json: serde_json::Value = expect(
+        w.alice
+            .get(&format!("/v1/adehone/skills/{}", v1.skill_id))
+            .await,
+        StatusCode::OK,
+    )
+    .json();
+    assert!(detail_json.get("shares").is_none());
+    let admin_json: serde_json::Value = expect(
+        w.admin
+            .get(&format!("/admin/api/skills/{}", v1.skill_id))
+            .await,
+        StatusCode::OK,
+    )
+    .json();
+    assert!(admin_json.get("shares").is_none());
+    assert!(admin_json.get("versions").is_some());
+}

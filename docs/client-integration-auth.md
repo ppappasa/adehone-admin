@@ -230,7 +230,7 @@
 
 - 시작할 때와 `nextCheckSeconds`(현재 60초)마다 호출한다. 철회·삭제된 계정은 오류로 알려 준다.
 - `unreadNotifications`는 읽지 않은 알림 수다. 배지에 쓰고, 늘었을 때와 알림 화면을 열 때만 `GET /v1/adehone/notifications`를 부른다. 알림 API는 스킬 사용 권한과 무관하다([skill-registry-design.md](skill-registry-design.md) 5.10, 7장).
-- 사용자 정보와 스킬 사용 권한은 응답에 없다. 필요하면 7.4의 `GET /me`를 쓴다. 관리자가 스킬 사용을 끄면 스킬 API(`/v1/adehone/skills*`, `/v1/adehone/skill-shares*`)가 `403 skill_access_denied`이며, 로그아웃하지 않는다. 로그인, 갱신, 아티팩트, 알림은 영향이 없다. 이때 스킬 화면을 닫고 캐시한 스킬 내용을 지운다. 스킬 내려받기와 설치는 [skill-registry-design.md](skill-registry-design.md) 4.4, 10.5장을 본다.
+- 사용자 정보와 스킬 사용 권한은 응답에 없다. 필요하면 7.4의 `GET /me`를 쓴다. 관리자가 스킬 사용을 끄면 스킬 API(`/v1/adehone/skills*`)가 `403 skill_access_denied`이며, 로그아웃하지 않는다. 로그인, 갱신, 아티팩트, 알림은 영향이 없다. 이때 스킬 화면을 닫고 캐시한 스킬 내용을 지운다. 스킬 내려받기와 설치는 [skill-registry-design.md](skill-registry-design.md) 4.4, 10.5장을 본다.
 - 철회된 계정은 `403 account_revoked`다(폐기 후 30일 동안). 이 사유를 알려 주는 경로는 로그인과 이 API다.
 
 ### 7.4 `GET /v1/adehone/me`

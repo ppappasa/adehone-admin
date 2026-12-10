@@ -253,7 +253,7 @@ async fn close_request_tx(
 }
 
 /// Approves a deletion request: the skill is deleted, a version waiting for review is
-/// `WITHDRAWN`, share links are revoked and the name is freed, exactly as in a direct deletion.
+/// `WITHDRAWN` and the name is freed, exactly as in a direct deletion.
 /// The status change, history (`DELETED`), audit (`skill.delete_approve`) and the owner's
 /// `skill.deletion_approved` notification are written in one transaction.
 ///

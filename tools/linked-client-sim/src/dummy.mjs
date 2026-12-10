@@ -1,6 +1,6 @@
 // 더미 데이터: 시험용 관리자 서버에 콘솔 메뉴별로 한 건씩 넣는다.
 // 메뉴마다 먼저 무작위 내용을 "생성"해 보여 주고, 사람이 확인한 뒤 "전송"하면 그 내용 그대로 넣는다.
-// 사람이 하는 것과 같은 API(가입, 관리자 승인·반려, 스킬 업로드, 공유 링크)를 쓰므로 암호화·감사 로그·처리 이력이 실제와 같다.
+// 사람이 하는 것과 같은 API(가입, 관리자 승인·반려, 스킬 업로드·기여, 폐기 요청)를 쓰므로 암호화·감사 로그·처리 이력이 실제와 같다.
 // 시뮬레이터가 띄운 임시 서버에서만 쓴다(sim-server가 확인한다). 더미 사용자는 아이디가 dummy. 으로 시작하고 비밀번호가 모두 같다.
 import { buildBundle, sha256Hex } from "./bundle.mjs";
 
@@ -38,7 +38,6 @@ export const MENUS = [
   { id: "skill-request", label: "스킬 승인", description: "승인된 더미 사용자가 스킬을 올려 공유를 요청합니다(승인 대기). 먼저 '사용자'에서 승인된 사용자를 1명 이상 만들어야 합니다." },
   { id: "user", label: "사용자", description: "가입 신청을 넣고 관리자가 승인한 사용자를 만듭니다." },
   { id: "skill", label: "스킬", description: "승인된 더미 사용자가 스킬을 올리고 관리자가 공유를 승인합니다. 먼저 '사용자'에서 승인된 사용자를 1명 이상 만들어야 합니다." },
-  { id: "share", label: "공유 링크", description: "공유 승인된 더미 스킬에 소유자가 공유 링크를 만듭니다. 먼저 '스킬'에서 공유 승인된 스킬을 만들어야 합니다." },
   { id: "contribution", label: "기여 버전", description: "공유 승인된 더미 스킬의 소유자가 기여를 허용하고, 다른 더미 사용자가 새 버전을 올립니다(승인 대기, 소유자가 아닌 사용자의 버전). 먼저 '사용자'에서 2명 이상, '스킬'에서 공유 승인된 스킬을 만들어야 합니다. 승인 대기 버전이나 폐기 요청이 걸린 스킬은 고르지 않습니다." },
   { id: "auto-reject", label: "자동 반려", description: "승인된 더미 사용자가 가짜 토큰이 든 스킬을 올립니다. 서버가 자동 반려하므로 승인 대기에는 없고 처리 이력에 남습니다. 먼저 '사용자'에서 승인된 사용자를 1명 이상 만들어야 합니다." },
   { id: "deletion-request", label: "폐기 요청", description: "공유 승인된 더미 스킬의 소유자가 폐기를 요청합니다(스킬 승인의 '폐기' 구분). 먼저 '스킬'에서 공유 승인된 스킬을 만들어야 합니다. 폐기 요청이 이미 대기 중인 스킬은 고르지 않습니다." },
@@ -73,13 +72,6 @@ export class DummySeeder {
         if (!owners.length) throw new Error("승인된 더미 사용자가 없습니다. 먼저 '사용자' 메뉴에서 만드세요");
         const draft = this.#skill(pick(owners, this.random));
         return { menu, draft, preview: skillPreview(draft) };
-      }
-      case "share": {
-        const { sharable } = await this.#survey();
-        if (!sharable.length) throw new Error("공유 승인된 더미 스킬이 없습니다. 먼저 '스킬' 메뉴에서 만드세요");
-        const skill = pick(sharable, this.random);
-        const draft = { skillId: skill.id, skillName: skill.name, owner: skill.ownerLoginId, expiresInHours: pick([null, 24, 168], this.random) };
-        return { menu, draft, preview: sharePreview(draft) };
       }
       case "contribution": {
         const { owners, sharable } = await this.#survey();
@@ -152,11 +144,6 @@ export class DummySeeder {
         const { skillId } = await this.#upload(draft, approve);
         const state = approve ? "공유 승인됨" : "승인 대기";
         return { menu, label, skillId, skillName: draft.bundleName, summary: `${draft.bundleName} (소유자 ${draft.owner}${draft.script ? ", 실행 스크립트 포함" : ""}), ${state}` };
-      }
-      case "share": {
-        const token = await this.#login(draft.owner);
-        const r = await this.#expect(this.#app("POST", `/v1/adehone/skills/${draft.skillId}/shares`, { token, body: { expiresInHours: draft.expiresInHours } }), 201, "공유 링크 생성");
-        return { menu, label, shareId: r.json.id, skillName: draft.skillName, summary: `${draft.skillName}의 공유 링크 (${expiryText(draft.expiresInHours)})` };
       }
       case "contribution": {
         if (draft.policy !== "open") {
@@ -278,7 +265,6 @@ export class DummySeeder {
 }
 
 const personLine = (d) => `${d.loginId} (${d.name}, ${d.department ?? "부서 없음"})`;
-const expiryText = (hours) => (!hours ? "만료 없음" : hours % 24 === 0 && hours > 24 ? `${hours / 24}일 뒤 만료` : `${hours}시간 뒤 만료`);
 
 function personPreview(d) {
   return [
@@ -320,13 +306,5 @@ function deletionPreview(d) {
     { label: "스킬", value: d.skillName, mono: true },
     { label: "요청하는 사람", value: `${d.owner} (소유자)`, mono: true },
     { label: "사유", value: d.reason },
-  ];
-}
-
-function sharePreview(d) {
-  return [
-    { label: "스킬", value: d.skillName, mono: true },
-    { label: "만드는 사람", value: `${d.owner} (소유자)`, mono: true },
-    { label: "만료", value: expiryText(d.expiresInHours) },
   ];
 }

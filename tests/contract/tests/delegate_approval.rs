@@ -669,28 +669,9 @@ async fn test_del_004_skill_deputy_decides_pending_requests_only() {
         );
     }
 
-    // A pending update opens the skill again, without its share links or the older content.
-    expect(
-        w.alice
-            .post_json(
-                &format!("/v1/adehone/skills/{}/shares", first.skill_id),
-                &json!({}),
-            )
-            .await,
-        StatusCode::CREATED,
-    );
+    // A pending update opens the skill again, without the older content.
     let second = request_share(&w.server, &w.alice, "corp.deputy", Some(&first.skill_id)).await;
     let seen: AdminSkillDetailResponse = deputy.get(&detail_url).await.json();
-    assert!(seen.shares.is_empty());
-    assert_eq!(
-        w.admin
-            .get(&detail_url)
-            .await
-            .json::<AdminSkillDetailResponse>()
-            .shares
-            .len(),
-        1
-    );
     refused(
         deputy.get(&format!("{}{file}", first.console())).await,
         StatusCode::FORBIDDEN,
@@ -702,7 +683,7 @@ async fn test_del_004_skill_deputy_decides_pending_requests_only() {
         .find(|v| v.id == second.version_id)
         .unwrap()
         .version;
-    let rejected: AdminSkillDetailResponse = expect(
+    expect(
         deputy
             .post_json(
                 &format!("{}/reject", second.console()),
@@ -710,9 +691,7 @@ async fn test_del_004_skill_deputy_decides_pending_requests_only() {
             )
             .await,
         StatusCode::OK,
-    )
-    .json();
-    assert!(rejected.shares.is_empty());
+    );
 
     // A deputy may approve their own request, like any approver, and history shows both.
     let own = request_share(&w.server, &w.bob, "corp.own", None).await;

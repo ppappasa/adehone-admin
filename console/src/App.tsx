@@ -4,7 +4,6 @@ import {
   Clock,
   FileClock,
   History,
-  Link2,
   LogOut,
   OctagonAlert,
   Package,
@@ -63,7 +62,6 @@ import { ResizableSplit } from "./components/ResizableSplit";
 import { ResizeHandle } from "./components/ResizeHandle";
 import { useResizableWidth } from "./components/useResizableWidth";
 import { PolicySettings } from "./components/PolicySettings";
-import { ShareLinksPanel } from "./components/ShareLinksPanel";
 import { SkillReviewPanel } from "./components/SkillReviewPanel";
 import { SkillsPanel } from "./components/SkillsPanel";
 import { TempPasswordDialog } from "./components/TempPasswordDialog";
@@ -79,7 +77,6 @@ type NavTab =
   | "history"
   | "users"
   | "skills"
-  | "shares"
   | "settings"
   | "audit";
 type NavGroupKey = "inbox" | "content" | "operations";
@@ -109,7 +106,6 @@ const NAV_ITEMS = [
   { id: "pending", group: "inbox", Icon: UserCheck, roles: USER_ROLES, deputies: ["user"] },
   { id: "reviews", group: "inbox", Icon: PackageCheck, roles: SKILL_ROLES, deputies: ["skill"] },
   { id: "skills", group: "content", Icon: Package, roles: SKILL_ROLES },
-  { id: "shares", group: "content", Icon: Link2, roles: SKILL_ROLES },
   { id: "audit", group: "content", Icon: FileClock, roles: AUDIT_ROLES },
   { id: "users", group: "operations", Icon: Users, roles: USER_ROLES },
   { id: "history", group: "operations", Icon: History, roles: HISTORY_ROLES, deputies: ["user", "skill"] },
@@ -1760,14 +1756,6 @@ function Console({
               api={api}
               lang={language}
               initialSkillId={linkedSkillId}
-              onError={setFailure}
-            />
-          )}
-
-          {tab === "shares" && (
-            <ShareLinksPanel
-              api={api}
-              lang={language}
               onError={setFailure}
             />
           )}

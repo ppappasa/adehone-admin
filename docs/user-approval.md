@@ -187,7 +187,7 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | 메뉴 그룹 | 메뉴 |
 |---|---|
 | 결재함 | 사용자 승인(대기 건수), 스킬 승인(대기 건수) |
-| 콘텐츠 통제 | 스킬, 공유 링크, 감사 로그 |
+| 콘텐츠 통제 | 스킬, 감사 로그 |
 | 운영 | 사용자, 처리 이력 |
 
 | 화면 | 기능 |
@@ -255,7 +255,7 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 |---|---|---|
 | 반려된 가입 신청 | 신청 정보와 이력 | 감사 로그 |
 | 승인·철회·삭제된 사용자 | 처리 이력 | 계정(삭제된 사용자는 지워진 상태 그대로) |
-| 승인된 버전이 있는 스킬 | 처리 이력, 반려·취소된 버전의 데이터, 반려·취소된 폐기 요청 | 스킬, 승인·차단된 버전, 공유 링크 |
+| 승인된 버전이 있는 스킬 | 처리 이력, 반려·취소된 버전의 데이터, 반려·취소된 폐기 요청 | 스킬, 승인·차단된 버전 |
 | 승인된 적 없이 반려·취소된 버전만 있는 스킬 | 스킬, 버전 데이터, 이력 | 감사 로그 |
 | 대기 중인 요청(가입 신청, 공유 요청, 폐기 요청)이 있는 사용자·스킬 | 삭제 불가(`409 pending_review_exists`). 먼저 승인하거나 반려한다 | 전부 |
 
@@ -327,7 +327,7 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | 유지 | 철회·재승인, 비밀번호 초기화, 정보 변경으로 값이 바뀌지 않는다. 철회 중에는 바꿀 수 없다(`ACTIVE`만 가능) |
 | 보임 | 사용자 목록에 차단 표시, 상세에 상태·사유·시각, 처리 이력 목록과 상세 흐름에 변경 기록. 사용자에게는 사유를 보여 주지 않고 `skillAccess`만 알린다 |
 
-- 효과: 앱 API의 스킬·스킬 공유 링크 요청이 `403 skill_access_denied`가 된다. 이미 받은 평문은 회수할 수 없고, 막는 것은 이후의 요청이다.
+- 효과: 앱 API의 스킬 요청이 `403 skill_access_denied`가 된다. 이미 받은 평문은 회수할 수 없고, 막는 것은 이후의 요청이다.
 - 문제 사용자를 알아내기 위해 스킬 내려받기는 `skill.download`로 감사 로그에 남는다. 사용자별 내려받기 요약 화면은 후속이다.
 - 아티팩트에는 적용하지 않는다. 범위를 넓힐지는 별도로 정한다.
 
@@ -354,8 +354,8 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | 스킬 폐기 요청의 목록·승인·반려 | | 불가 |
 | 처리 이력 조회 | 사용자 | 스킬 |
 
-- 그 밖의 관리 API는 모두 `403`이다. 정보 변경, 철회, 재승인, 비밀번호 초기화, 세션 종료, 삭제, 스킬 목록·차단·소유자 변경·삭제, **스킬 폐기 요청**, 공유 링크, 감사 로그, 설정, 처리 이력 삭제는 할 수 없다. 대리자의 대기 건수에는 폐기 요청(`pendingSkillDeletions`)이 없다([ADR-0018](adr/0018-skill-deletion-by-request-and-approval.md)).
-- 대기 상태가 아닌 가입 신청의 상세, 대기 버전이 없는 스킬의 상세, 대기 중이 아닌 버전의 평문 열람도 `403`이다. 대리자의 스킬 상세에는 공유 링크를 담지 않는다.
+- 그 밖의 관리 API는 모두 `403`이다. 정보 변경, 철회, 재승인, 비밀번호 초기화, 세션 종료, 삭제, 스킬 목록·차단·소유자 변경·삭제, **스킬 폐기 요청**, 감사 로그, 설정, 처리 이력 삭제는 할 수 없다. 대리자의 대기 건수에는 폐기 요청(`pendingSkillDeletions`)이 없다([ADR-0018](adr/0018-skill-deletion-by-request-and-approval.md)).
+- 대기 상태가 아닌 가입 신청의 상세, 대기 버전이 없는 스킬의 상세, 대기 중이 아닌 버전의 평문 열람도 `403`이다.
 - 스킬 승인 대리자도 자기가 게시한 버전을 승인할 수 있다([ADR-0007](adr/0007-skill-share-approval-and-scope.md)).
 - 유효한 대리 지정이 있는 계정은 관리자 역할이 있는 계정과 같이 보호한다. 사용자 관리자는 그 계정을 변경할 수 없다(`403 privilege_escalation_forbidden`).
 - 대리 지정은 관리자 역할(`admin_roles`)이 아니다. 역할과 지정이 모두 없으면 콘솔에 로그인할 수 없고, 열려 있던 콘솔 세션의 요청은 `403`이 된다.
@@ -398,8 +398,6 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | GET `/skills/{id}/versions/{versionId}/files` | 스킬 파일·스크립트 평문 열람 (감사 로그 기록) |
 | POST `/skills/{id}/versions/{versionId}/block` · `/unblock` | 버전 차단·해제 |
 | PATCH `/skills/{id}/owner` · DELETE `/skills/{id}` | 소유자 변경·관리자 직접 폐기(사유, 재확인 필요). 직접 폐기하면 열려 있던 폐기 요청은 `APPROVED`로 닫힌다 |
-| GET `/skill-shares?state=&q=&from=&to=&cursor=` · DELETE `/skill-shares/{shareId}` | 공유 링크 조회·폐기. `state`는 `active`·`expired`·`revoked`(목록 행과 같은 기준), `q`는 스킬 이름 또는 만든 사람 아이디, `from`·`to`는 생성 시각. 목록 응답의 `total`은 조건에 맞는 전체 건수 |
-| GET `/skill-shares/summary` | 공유 링크 화면 요약: 전체 `total`, `active`(사용 가능), `expired`(만료), `revoked`(폐기). 목록 행과 같은 기준이며 페이지와 무관 |
 | GET `/approvals/summary` | 대기 건수 `{pendingUsers?, pendingSkills?, pendingSkillDeletions?}`. 권한이 없는 항목은 생략(대리자에게 `pendingSkillDeletions`는 없다) |
 | GET `/approvals/skills?q=&kind=&from=&to=&cursor=` | 대기 중인 스킬 공유 요청(최신 순). `q`는 번들 이름 또는 소유자 아이디, `kind`는 `new_skill`·`new_version`, `from`·`to`는 요청 시각. 항목에 게시자, 기여 여부(`isContribution`), 기준 버전과 최신 승인 버전(`baseOutdated`), 설명이 있다 |
 | GET `/approvals/skill-deletions?q=&from=&to=&cursor=` | 대기 중인 폐기 요청(최신 순). `q`는 번들 이름 또는 소유자 아이디. 시스템 관리자·스킬 관리자 |
@@ -425,14 +423,14 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 - `from`·`to`는 저장 형식과 같은 `YYYY-MM-DDTHH:MM:SSZ`만 받는다.
 - `approvals/summary`는 콘솔이 주기적으로(기본 60초) 조회하므로 **유휴 만료를 연장하지 않는다.**
 
-스킬·공유 링크 API의 세부 규칙:
+스킬 API의 세부 규칙:
 
 - 시스템 관리자와 스킬 관리자만 호출할 수 있다.
-- `version`은 대상 행의 잠금 값이다(차단·해제는 스킬 버전, 소유자 변경·삭제는 스킬, 폐기는 공유 링크). 새 버전 게시와 사용자 삭제의 자산 처리도 스킬의 값을 올린다.
+- `version`은 대상 행의 잠금 값이다(차단·해제는 스킬 버전, 소유자 변경·삭제는 스킬, 폐기 요청 결정은 요청). 새 버전 게시와 사용자 삭제의 자산 처리도 스킬의 값을 올린다.
 - 파일 열람은 `?skill=&path=`로 파일 하나씩 요청한다. 감사 기록을 저장하지 못하면 평문을 반환하지 않으며, 바이너리는 내용 없이 해시만 반환한다.
 - 소유자 변경은 `{version, ownerLoginId}`이며 대상은 `ACTIVE` 사용자다. 스킬 관리자가 사용자 목록 권한 없이 지정할 수 있게 아이디를 받는다.
-- 스킬 삭제는 최근 비밀번호 재확인이 필요하고 해당 스킬의 공유 링크를 함께 폐기한다.
-- 공유 링크 만료 시각은 게시자가 정하며, 콘솔은 조회와 폐기만 한다.
+- 스킬 삭제는 최근 비밀번호 재확인이 필요하다.
+- 공유 링크 조회·폐기 API(`/skill-shares*`)와 콘솔 `공유 링크` 메뉴는 없앴다([ADR-0022](adr/0022-remove-skill-share-links.md)). 지난 링크의 기록은 감사 로그에서 본다.
 
 ## 10. 데이터 모델
 

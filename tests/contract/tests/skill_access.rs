@@ -138,7 +138,7 @@ async fn console_login(server: &TestServer, login_id: &str, password: &str) -> T
         .with_admin_session(cookie, Some(me.csrf_token))
 }
 
-/// TEST-SKILL-006: switching skill access off refuses every skill and skill share request of
+/// TEST-SKILL-006: switching skill access off refuses every skill request of
 /// that user with `skill_access_denied` and nothing else; switching it on restores them.
 #[tokio::test]
 async fn test_skill_006_permission_gates_every_skill_route_and_is_audited() {
@@ -148,16 +148,6 @@ async fn test_skill_006_permission_gates_every_skill_route_and_is_audited() {
     let bob_client = server.client().with_bearer(&bob.session.access_token);
     let (skill_id, version_id, archive) = publish(&admin, &alice_client, "corp.access-gate").await;
     let content_url = format!("/v1/adehone/skills/{skill_id}/versions/{version_id}/content");
-    let share: SkillShareSummaryDto = alice_client
-        .post_json(
-            &format!("/v1/adehone/skills/{skill_id}/shares"),
-            &SkillShareCreateRequest {
-                pinned_version_id: Some(version_id.clone()),
-                expires_in_hours: Some(24),
-            },
-        )
-        .await
-        .json();
 
     // Allowed by default, and the app can see it.
     let me: UserMeResponse = bob_client.get("/v1/adehone/me").await.json();
@@ -185,7 +175,7 @@ async fn test_skill_006_permission_gates_every_skill_route_and_is_audited() {
     .await;
     assert_eq!(off.status, StatusCode::OK);
 
-    // Every skill and skill share request is refused, known or not, whatever the method.
+    // Every skill request is refused, known or not, whatever the method.
     let refused = [
         bob_client.get("/v1/adehone/skills").await,
         bob_client.get("/v1/adehone/skills?mine=true").await,
@@ -198,27 +188,12 @@ async fn test_skill_006_permission_gates_every_skill_route_and_is_audited() {
             .get("/v1/adehone/skills/does-not-exist/versions/x/content")
             .await,
         bob_client
-            .get(&format!("/v1/adehone/skill-shares/{}", share.id))
-            .await,
-        bob_client
-            .get("/v1/adehone/skill-shares/does-not-exist")
-            .await,
-        bob_client
             .post_json(
                 "/v1/adehone/skills/uploads",
                 &SkillUploadReserveRequest {
                     skill_id: None,
                     name: "corp.blocked-upload".into(),
                     ..Default::default()
-                },
-            )
-            .await,
-        bob_client
-            .post_json(
-                &format!("/v1/adehone/skills/{skill_id}/shares"),
-                &SkillShareCreateRequest {
-                    pinned_version_id: None,
-                    expires_in_hours: None,
                 },
             )
             .await,
@@ -240,9 +215,6 @@ async fn test_skill_006_permission_gates_every_skill_route_and_is_audited() {
             .delete(&format!(
                 "/v1/adehone/skills/{skill_id}/deletion-requests/x"
             ))
-            .await,
-        bob_client
-            .delete(&format!("/v1/adehone/skill-shares/{}", share.id))
             .await,
         bob_client
             .put_bytes("/v1/adehone/skills/uploads/x/content", b"x".to_vec())

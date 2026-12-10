@@ -3,7 +3,6 @@ import type {
   ApiApprovalAction,
   ApiApprovalTargetType,
   ApiSkillRequestKind,
-  ApiSkillShareState,
   ApiSkillVersionStatus,
 } from "./api-client";
 
@@ -85,22 +84,6 @@ export function userStatusLabel(
     REJECTED: "Rejected",
   };
   return (lang === "en" ? en : ko)[status] ?? status;
-}
-
-export function shareStateLabel(state: ApiSkillShareState, lang: ConsoleLanguage): string {
-  const ko: Record<ApiSkillShareState, string> = {
-    ACTIVE: "사용 가능",
-    EXPIRED: "만료",
-    REVOKED: "폐기됨",
-    SKILL_DELETED: "스킬 삭제됨",
-  };
-  const en: Record<ApiSkillShareState, string> = {
-    ACTIVE: "Active",
-    EXPIRED: "Expired",
-    REVOKED: "Revoked",
-    SKILL_DELETED: "Skill Deleted",
-  };
-  return (lang === "en" ? en : ko)[state];
 }
 
 export function approvalActionLabel(
@@ -275,7 +258,6 @@ export interface ConsoleMessages {
       history: string;
       users: string;
       skills: string;
-      shares: string;
       audit: string;
       settings: string;
     };
@@ -640,7 +622,6 @@ export interface ConsoleMessages {
     closeFileAria: string;
     fileViewAuditNotice: string;
     binaryHidden: string;
-    skillSharesHeading: string;
     listLoadFailed: string;
     detailLoadFailed: string;
     fileLoadFailed: string;
@@ -648,7 +629,6 @@ export interface ConsoleMessages {
     unblockFailed: (name: string, versionId: string) => string;
     ownerFailed: (name: string) => string;
     deleteFailed: (name: string) => string;
-    revokeShareFailed: (name: string) => string;
     modalBlockTitle: string;
     modalBlockDesc: (name: string, versionId: string) => string;
     modalBlockConfirm: string;
@@ -661,48 +641,6 @@ export interface ConsoleMessages {
     modalDeleteTitle: string;
     modalDeleteDesc: (name: string) => string;
     modalDeleteConfirm: string;
-    modalRevokeShareTitle: string;
-    modalRevokeShareDesc: (name: string, shareId: string) => string;
-    modalRevokeShareConfirm: string;
-  };
-  shares: {
-    stateFilterLabel: string;
-    stateFilterAria: string;
-    stateAll: string;
-    periodLabel: string;
-    periodAria: string;
-    searchAria: string;
-    searchPlaceholder: string;
-    title: string;
-    subtitle: string;
-    inspectorResizeLabel: string;
-    telemetryTotal: string;
-    telemetryActive: string;
-    telemetryExpired: string;
-    telemetryRevoked: string;
-    colSkill: string;
-    colLinkId: string;
-    colPinnedVersion: string;
-    colCreator: string;
-    colExpiresAt: string;
-    colStatus: string;
-    colAction: string;
-    empty: string;
-    revoke: string;
-    revokeAria: (id: string) => string;
-    skillIdLabel: string;
-    pinnedVersionLabel: string;
-    creatorLabel: string;
-    createdAtLabel: string;
-    expiresAtLabel: string;
-    revokedAtLabel: string;
-    versionLabel: string;
-    revokeButton: string;
-    loadFailed: string;
-    revokeFailed: (skillName: string) => string;
-    modalTitle: string;
-    modalDesc: (skillName: string, shareId: string) => string;
-    modalConfirm: string;
   };
   audit: {
     outcomeLabel: string;
@@ -829,7 +767,6 @@ const KO_MESSAGES: ConsoleMessages = {
       history: "처리 이력",
       users: "사용자",
       skills: "스킬",
-      shares: "공유 링크",
       audit: "감사 로그",
       settings: "설정",
     },
@@ -903,7 +840,7 @@ const KO_MESSAGES: ConsoleMessages = {
     deleteSkillDesc: (name) =>
       `${name}은(는) 승인된 버전이 없어 스킬, 버전 데이터, 처리 이력을 모두 삭제합니다. 같은 이름으로 다시 게시할 수 있게 됩니다. 삭제하면 되돌릴 수 없습니다.`,
     deleteSkillHistoryDesc: (name) =>
-      `${name}의 처리 이력과 반려되었거나 취소된 버전의 데이터를 삭제합니다. 스킬, 승인되었거나 차단된 버전, 공유 링크는 유지됩니다. 삭제하면 되돌릴 수 없습니다.`,
+      `${name}의 처리 이력과 반려되었거나 취소된 버전의 데이터를 삭제합니다. 스킬과 승인되었거나 차단된 버전은 유지됩니다. 삭제하면 되돌릴 수 없습니다.`,
   },
   reviews: {
     kindAria: "구분 필터",
@@ -965,7 +902,7 @@ const KO_MESSAGES: ConsoleMessages = {
     deletionPendingVersion:
       "검토 대기 중인 버전이 있습니다. 폐기를 승인하면 그 버전은 취소됩니다.",
     deletionNotice:
-      "폐기를 승인하면 스킬이 삭제되고 공유 링크가 폐기됩니다. 이미 설치한 사용자는 상태 조회에서 폐기를 알게 됩니다. 되돌릴 수 없습니다.",
+      "폐기를 승인하면 스킬이 삭제됩니다. 이미 설치한 사용자는 상태 조회에서 폐기를 알게 됩니다. 되돌릴 수 없습니다.",
     deletionApprove: "폐기 승인",
     deletionApproveTitle: "스킬 폐기 승인",
     deletionApproveDesc: (name) =>
@@ -1216,7 +1153,6 @@ const KO_MESSAGES: ConsoleMessages = {
     closeFileAria: "파일 닫기",
     fileViewAuditNotice: "이 열람은 감사 로그에 기록되었습니다.",
     binaryHidden: "바이너리 파일은 내용을 표시하지 않습니다.",
-    skillSharesHeading: "이 스킬의 공유 링크",
     listLoadFailed: "스킬 목록 조회에 실패했습니다.",
     detailLoadFailed: "스킬 상세 조회에 실패했습니다.",
     fileLoadFailed: "파일을 열람하지 못했습니다.",
@@ -1224,7 +1160,6 @@ const KO_MESSAGES: ConsoleMessages = {
     unblockFailed: (name, versionId) => `${name} ${versionId} 버전의 차단을 해제하지 못했습니다.`,
     ownerFailed: (name) => `${name}의 소유자를 변경하지 못했습니다.`,
     deleteFailed: (name) => `${name} 스킬을 삭제하지 못했습니다.`,
-    revokeShareFailed: (name) => `${name}의 공유 링크를 폐기하지 못했습니다.`,
     modalBlockTitle: "버전 차단",
     modalBlockDesc: (name, versionId) =>
       `${name} ${versionId}의 신규 다운로드와 키 발급을 즉시 차단합니다. 이미 복사된 평문은 회수되지 않습니다.`,
@@ -1238,52 +1173,8 @@ const KO_MESSAGES: ConsoleMessages = {
     modalOwnerConfirm: "변경 확정",
     modalDeleteTitle: "스킬 삭제",
     modalDeleteDesc: (name) =>
-      `${name}을(를) 삭제하고 모든 공유 링크를 폐기합니다. 복구할 수 없습니다.`,
+      `${name}을(를) 삭제합니다. 복구할 수 없습니다.`,
     modalDeleteConfirm: "삭제 확정",
-    modalRevokeShareTitle: "공유 링크 폐기",
-    modalRevokeShareDesc: (name, shareId) =>
-      `${name}의 링크 ${shareId}를 폐기합니다. 폐기한 링크는 되살릴 수 없습니다.`,
-    modalRevokeShareConfirm: "폐기 확정",
-  },
-  shares: {
-    stateFilterLabel: "상태",
-    stateFilterAria: "공유 링크 상태 필터",
-    stateAll: "전체",
-    periodLabel: "기간",
-    periodAria: "기간 필터",
-    searchAria: "스킬 이름 또는 만든 사람 검색",
-    searchPlaceholder: "스킬 이름, 만든 사람 아이디 검색",
-    title: "공유 링크",
-    subtitle: "승인된 사내 사용자에게 발급된 스킬 공유 링크를 조회하고 필요 시 즉시 폐기합니다.",
-    inspectorResizeLabel: "공유 링크 상세 패널 너비 조절",
-    telemetryTotal: "전체 링크",
-    telemetryActive: "사용 가능",
-    telemetryExpired: "만료",
-    telemetryRevoked: "폐기됨",
-    colSkill: "스킬",
-    colLinkId: "링크 ID",
-    colPinnedVersion: "고정 버전",
-    colCreator: "생성자",
-    colExpiresAt: "만료 시각",
-    colStatus: "상태",
-    colAction: "처리",
-    empty: "공유 링크가 없습니다.",
-    revoke: "폐기",
-    revokeAria: (id) => `${id} 링크 폐기`,
-    skillIdLabel: "스킬 ID",
-    pinnedVersionLabel: "고정 버전",
-    creatorLabel: "생성자",
-    createdAtLabel: "생성 시각",
-    expiresAtLabel: "만료 시각",
-    revokedAtLabel: "폐기 시각",
-    versionLabel: "버전",
-    revokeButton: "공유 링크 폐기",
-    loadFailed: "공유 링크 조회에 실패했습니다.",
-    revokeFailed: (skillName) => `${skillName}의 공유 링크를 폐기하지 못했습니다.`,
-    modalTitle: "공유 링크 폐기",
-    modalDesc: (skillName, shareId) =>
-      `${skillName}의 링크 ${shareId}를 폐기합니다. 폐기한 링크는 되살릴 수 없습니다.`,
-    modalConfirm: "폐기 확정",
   },
   audit: {
     outcomeLabel: "결과",
@@ -1427,7 +1318,6 @@ const EN_MESSAGES: ConsoleMessages = {
       history: "Decision History",
       users: "Users",
       skills: "Skills",
-      shares: "Share Links",
       audit: "Audit Logs",
       settings: "Settings",
     },
@@ -1501,7 +1391,7 @@ const EN_MESSAGES: ConsoleMessages = {
     deleteSkillDesc: (name) =>
       `${name} has no approved version, so the skill, its version data, and its decision history are all deleted. The name can be published again. This cannot be undone.`,
     deleteSkillHistoryDesc: (name) =>
-      `Deletes the decision history of ${name} and the data of its rejected or withdrawn versions. The skill, approved or blocked versions, and share links are kept. This cannot be undone.`,
+      `Deletes the decision history of ${name} and the data of its rejected or withdrawn versions. The skill and its approved or blocked versions are kept. This cannot be undone.`,
   },
   reviews: {
     kindAria: "Kind filter",
@@ -1564,7 +1454,7 @@ const EN_MESSAGES: ConsoleMessages = {
     deletionPendingVersion:
       "A version is waiting for review. Approving the deletion withdraws it.",
     deletionNotice:
-      "Approving deletes the skill and revokes its share links. Users who installed it learn of the deletion from the status check. This cannot be undone.",
+      "Approving deletes the skill. Users who installed it learn of the deletion from the status check. This cannot be undone.",
     deletionApprove: "Approve deletion",
     deletionApproveTitle: "Approve Skill Deletion",
     deletionApproveDesc: (name) =>
@@ -1815,7 +1705,6 @@ const EN_MESSAGES: ConsoleMessages = {
     closeFileAria: "Close file",
     fileViewAuditNotice: "This plaintext view has been recorded in audit logs.",
     binaryHidden: "Binary file contents are not displayed.",
-    skillSharesHeading: "Share Links for This Skill",
     listLoadFailed: "Failed to load skills.",
     detailLoadFailed: "Failed to load skill details.",
     fileLoadFailed: "Failed to inspect file.",
@@ -1823,7 +1712,6 @@ const EN_MESSAGES: ConsoleMessages = {
     unblockFailed: (name, versionId) => `Could not unblock version ${versionId} of ${name}.`,
     ownerFailed: (name) => `Could not transfer ownership of ${name}.`,
     deleteFailed: (name) => `Could not delete skill ${name}.`,
-    revokeShareFailed: (name) => `Could not revoke the share link of ${name}.`,
     modalBlockTitle: "Block Version",
     modalBlockDesc: (name, versionId) =>
       `Immediately blocks new downloads and key issuance for ${name} ${versionId}. Already copied plaintext cannot be recalled.`,
@@ -1837,52 +1725,8 @@ const EN_MESSAGES: ConsoleMessages = {
     modalOwnerConfirm: "Confirm Transfer",
     modalDeleteTitle: "Delete Skill",
     modalDeleteDesc: (name) =>
-      `Deletes ${name} and revokes all share links. This cannot be undone.`,
+      `Deletes ${name}. This cannot be undone.`,
     modalDeleteConfirm: "Confirm Deletion",
-    modalRevokeShareTitle: "Revoke Share Link",
-    modalRevokeShareDesc: (name, shareId) =>
-      `Revokes link ${shareId} for ${name}. Revoked links cannot be restored.`,
-    modalRevokeShareConfirm: "Confirm Revocation",
-  },
-  shares: {
-    stateFilterLabel: "Status",
-    stateFilterAria: "Share link status filter",
-    stateAll: "All",
-    periodLabel: "Period",
-    periodAria: "Period filter",
-    searchAria: "Search skill name or creator",
-    searchPlaceholder: "Search skill name or creator login ID",
-    title: "Share Links",
-    subtitle: "Inspect active skill share links and revoke them immediately when necessary.",
-    inspectorResizeLabel: "Resize share link detail panel",
-    telemetryTotal: "Total Links",
-    telemetryActive: "Active",
-    telemetryExpired: "Expired",
-    telemetryRevoked: "Revoked",
-    colSkill: "Skill",
-    colLinkId: "Link ID",
-    colPinnedVersion: "Pinned Version",
-    colCreator: "Created By",
-    colExpiresAt: "Expires At",
-    colStatus: "Status",
-    colAction: "Action",
-    empty: "No share links found.",
-    revoke: "Revoke",
-    revokeAria: (id) => `Revoke link ${id}`,
-    skillIdLabel: "Skill ID",
-    pinnedVersionLabel: "Pinned Version",
-    creatorLabel: "Created By",
-    createdAtLabel: "Created At",
-    expiresAtLabel: "Expires At",
-    revokedAtLabel: "Revoked At",
-    versionLabel: "Version",
-    revokeButton: "Revoke Share Link",
-    loadFailed: "Failed to load share links.",
-    revokeFailed: (skillName) => `Could not revoke the share link of ${skillName}.`,
-    modalTitle: "Revoke Share Link",
-    modalDesc: (skillName, shareId) =>
-      `Revokes link ${shareId} for ${skillName}. Revoked links cannot be restored.`,
-    modalConfirm: "Confirm Revocation",
   },
   audit: {
     outcomeLabel: "Result",

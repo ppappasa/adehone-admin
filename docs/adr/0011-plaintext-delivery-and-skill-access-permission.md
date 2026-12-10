@@ -1,7 +1,7 @@
 # ADR-0011: Deliver content to approved users as plaintext over TLS, keep encryption at rest, and let administrators switch off a user's skill access
 
 **Date**: 2026-12-07
-**Status**: accepted. Decision 4 was corrected on 2026-12-09 about where the app reads `skillAccess`.
+**Status**: accepted. Decision 4 was corrected on 2026-12-09 about where the app reads `skillAccess`, and amended by [ADR-0022](0022-remove-skill-share-links.md), which removed the `/v1/adehone/skill-shares*` routes it lists.
 **Deciders**: adehone-admin project owner and design (`docs/content-sharing.md` §3–§5)
 
 Supersedes the key delivery part of [ADR-0004](0004-envelope-encryption-and-hpke-delivery.md). The envelope encryption at rest stays.

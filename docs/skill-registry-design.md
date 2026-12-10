@@ -51,7 +51,7 @@
 | D-4 | **"재배포"는 다른 사용자가 스킬 A를 내려받아 개선한 뒤 같은 이름의 스킬(새 버전)로 서버에 등록하는 것**이다. 소유자가 등록할 때 허용 여부를 정한다 | 2026-12-09 |
 | D-5 | 스킬 폐기는 소유자가 **요청**만 하고 관리자가 승인한다. 소유자가 관리자면 본인 요청을 승인할 수 있고, 대리 승인자는 폐기 요청을 처리하지 못한다 | 2026-12-09 |
 | D-6 | 목록·상세·설치·등록은 adehone **설정 메뉴의 `adehone 스킬`(가제)** 한 곳에 둔다 | 2026-12-09 |
-| D-7 | 설치 범위와 방식(링크 사용 여부 포함)은 클라이언트가 정한다. 서버는 내려받기만 제공한다 | 2026-12-09 |
+| D-7 | 설치 범위와 방식은 클라이언트가 정한다. 서버는 내려받기를 제공한다. 사용자가 만드는 공유 링크는 없앴고(ADR-0022), 설치 때 관리자 서버가 설치 링크를 전달하는 방식은 후속으로 설계한다(14장 Q19) | 2026-12-09, 2026-12-10 갱신 |
 | D-8 | 스킬당 대기 버전은 1개, 정책을 허용에서 허용 안 함으로 바꿔도 대기 중인 타인 버전은 유지, 소유권은 기여로 바뀌지 않는다 | 2026-12-09 |
 | D-9 | 설치 전 파일 열람 API와 설치한 스킬의 일괄 상태 조회 API를 추가한다 | 2026-12-09 |
 | D-10 | 관리자의 지시를 전달하는 알림 기능을 도입한다. 처음에는 폴링이다 | 2026-12-09 |
@@ -196,7 +196,7 @@ POST /skills/status {items:[설치 영수증의 {skillId, versionId}]}
 소유자: POST /skills/{id}/deletion-requests {reason}  → PENDING
         (대기 중에도 스킬은 계속 사용할 수 있고, 새 버전은 올릴 수 없다)
         취소: DELETE /skills/{id}/deletion-requests/{requestId}
-관리자: 승인 ─▶ 스킬 DELETED (대기 버전 WITHDRAWN, 공유 링크 폐기, 이력·감사를 한 트랜잭션으로) ─▶ 소유자 알림
+관리자: 승인 ─▶ 스킬 DELETED (대기 버전 WITHDRAWN, 이력·감사를 한 트랜잭션으로) ─▶ 소유자 알림
         반려(사유 필수) ─▶ 스킬 유지 ─▶ 소유자 알림(사유)
 설치자: 4.5의 상태 조회에서 DELETED를 확인한다
 ```
@@ -234,7 +234,7 @@ session/status (약 60초마다) 응답의 unreadNotifications ≥ 1 ─▶ 배�
 | GET `/notifications` | **신규** | 내 알림 목록 |
 | POST `/notifications/read` | **신규** | 읽음 처리 |
 | POST `/session/status` | 변경 | 응답에 `unreadNotifications` 추가 |
-| POST `/skills/{id}/shares`, GET·DELETE `/skill-shares/{id}` | **폐기 예정** | 새 메뉴에서 쓰지 않는다. 당분간 동작은 그대로 둔다(13장) |
+| POST `/skills/{id}/shares`, GET·DELETE `/skill-shares/{id}` | **제거** (ADR-0022) | 공유 링크를 없앴다(S6). 요청하면 `404`다 |
 
 관리자용 `/admin/api/*` 변경은 9장에 둔다.
 
@@ -269,7 +269,7 @@ session/status (약 60초마다) 응답의 unreadNotifications ≥ 1 ─▶ 배�
 
 ### 5.3 `GET /skills/{id}` (변경)
 
-기존 필드(`id`, `name`, `ownerId`, `visibility`, `canManage`, `createdAt`, `versions`, `shares`)에 다음을 더한다.
+기존 필드(`id`, `name`, `ownerId`, `visibility`, `canManage`, `createdAt`, `versions`)에 다음을 더한다.
 
 | 필드 | 설명 |
 |---|---|
@@ -283,7 +283,7 @@ session/status (약 60초마다) 응답의 unreadNotifications ≥ 1 ─▶ 배�
 | `deletionRequest` | 소유자에게만: `{id, status, reason, decisionReason?, requestedAt}`. 가장 최근 요청 |
 
 - 버전 노출 규칙은 기존과 같고, 기준을 소유자에서 게시자로 바꾼다(3장). 반려 사유는 게시자에게만 보인다. 소유자에게도 기여자의 승인 전 버전은 보이지 않는다.
-- `shares`는 폐기 예정이다. 클라이언트는 읽지 않는다.
+- 공유 링크 목록(`shares`)은 S6에서 응답에서 뺐다(ADR-0022).
 
 ### 5.4 `POST /skills/uploads` (변경)
 
@@ -536,6 +536,7 @@ session/status (약 60초마다) 응답의 unreadNotifications ≥ 1 ─▶ 배�
 | `skills` | `contribution_policy TEXT NOT NULL DEFAULT 'owner_only' CHECK (... IN ('owner_only','open'))` |
 | `skill_versions` | `base_version_id TEXT REFERENCES skill_versions(id)`, `version_number INTEGER`(승인할 때 그 스킬의 승인 버전 최댓값 + 1을 채운다. 반려·보존 삭제로 번호가 바뀌지 않는다), `reject_source TEXT`(`admin`·`system`), `scan_findings_json TEXT`(자동 반려의 경로·줄·규칙 ID·`rulesVersion`. 값은 넣지 않는다). `published_by`는 이미 있다 |
 | `skill_deletion_requests` (신규) | `id, skill_id, requested_by, reason, status, decided_by, decision_reason, created_at, decided_at, closed_at, version`. 스킬당 `PENDING` 하나만 허용하는 부분 유니크 인덱스 |
+| `skill_shares` | **삭제**(마이그레이션 `0019`, ADR-0022). 링크의 생성·폐기 기록은 `audit_logs`에 남는다 |
 | `skill_downloads` (신규) | `skill_id, version_id, user_id, day, count`, 기본 키 `(skill_id, version_id, user_id, day)` |
 | `notifications` (신규) | `id, user_id, kind, title, body, ref_json, created_at, read_at`, `(user_id, created_at)` 인덱스 |
 | `secret_scan_rules` (신규) | `id, name, kind('builtin','custom'), pattern, description, action('reject','warn','off'), allow_json, created_by, updated_by, created_at, updated_at, version`. 초기에는 내장 규칙만 시드한다. `rulesVersion`은 규칙 변경마다 올리는 카운터(`policies`)에 둔다 |
@@ -547,7 +548,7 @@ session/status (약 60초마다) 응답의 unreadNotifications ≥ 1 ─▶ 배�
   - `version_number`: 이미 승인된(`ACTIVE`·`BLOCKED`) 버전에 스킬별로 `created_at`, `id` 순서로 1부터 번호를 매긴다. 반려·대기·취소 버전은 `NULL`로 둔다.
   - `skill_downloads`: **0에서 시작한다.** 기존 `audit_logs`의 `skill.download`로 채우지 않는다(소유자 본인 제외 규칙, ADR-0020과 일관되게 하고 이행을 단순하게 하기 위해서다). 출시 직후 순위는 비어 있다.
 - 처리 이력에는 폐기 요청의 요청자·처리자·사유를 남긴다. 반려·취소된 폐기 요청은 반려된 버전과 같은 자동 삭제 스위치·보존 기간(기본 90일)으로, 처리 시각(`closed_at`)부터 계산해 요청과 그 처리 이력(`request_id`)을 함께 자동 삭제하고 감사 로그 `approval_history.auto_delete`(범위 `skill_deletion_request`)를 남긴다([ADR-0008](adr/0008-retention-and-decision-history-deletion.md)). `audit_logs`는 지우지 않는다.
-- 폐기 승인 시 저장 규칙은 관리자의 직접 폐기와 같다(대기 버전 `WITHDRAWN`, 공유 링크 폐기, 스킬 이름 해제).
+- 폐기 승인 시 저장 규칙은 관리자의 직접 폐기와 같다(대기 버전 `WITHDRAWN`, 스킬 이름 해제).
 
 ## 9. 서버·콘솔 개발 범위
 
@@ -562,7 +563,7 @@ session/status (약 60초마다) 응답의 unreadNotifications ≥ 1 ─▶ 배�
 | 비밀 정보 검사 | 5.12. `finalize`에서 규칙 검사, 자동 반려의 이력·감사·알림, 암호문 즉시 삭제, 값을 남기지 않는 시험 |
 | 파일 열람 | 5.5. 평문은 메모리에서만 다루고 `skill.file_view`를 남긴다 |
 | 다운로드 | 5.6의 집계와 감사를 한 트랜잭션으로 묶는다 |
-| 폐기 요청 | 5.8, 관리자 승인·반려, 대리 승인자 거부, 본인 승인 허용, 대기 버전·공유 링크 정리, 이력·감사·알림 |
+| 폐기 요청 | 5.8, 관리자 승인·반려, 대리 승인자 거부, 본인 승인 허용, 대기 버전 정리, 이력·감사·알림 |
 | 상태 조회 | 5.9 |
 | 알림 | 5.10, 이벤트별 생성(7장), 보존 삭제 작업 |
 | 직접 삭제 | 소유자의 `DELETE /skills/{id}`를 제거한다. 관리자 직접 폐기(`DELETE /admin/api/skills/{id}`)는 유지한다 |
@@ -578,7 +579,7 @@ session/status (약 60초마다) 응답의 unreadNotifications ≥ 1 ─▶ 배�
 | 스킬 승인 | 자동 반려된 건은 대기열에 없다. 처리 이력에서 확인한다는 안내를 둔다 |
 | 설정 > 대리 승인 | 대리 승인자는 폐기 요청을 처리할 수 없다는 안내를 넣는다 |
 | 설정 > 비밀 정보 검사 | 후속(S7). 규칙 목록·동작·허용 목록 편집·시험(5.13) |
-| 공유 링크 | 폐기 예정이며 이번에는 그대로 둔다 |
+| 공유 링크 | S6에서 메뉴와 스킬 상세의 링크 영역을 없앴다(ADR-0022). 지난 링크 기록은 감사 로그에서 본다 |
 | 알림 보내기 | 후속(7장) |
 
 - 화면 규칙은 [design-console.md](design-console.md)를 따른다(토큰만 사용, 평문 렌더링, 실패만 상단에 알림).
@@ -651,7 +652,7 @@ session/status (약 60초마다) 응답의 unreadNotifications ≥ 1 ─▶ 배�
 ### 10.5 설치
 
 - `GET .../content`로 내려받아 **헤더 `X-Skill-Archive-Sha256`과 아카이브를 대조하고, 매니페스트의 파일별 해시와 `bundleDigest`를 검증**한 뒤에만 설치한다. 실패하면 파일을 남기지 않는다.
-- 설치 범위(사용자·프로젝트, 에이전트)와 방식은 클라이언트가 정한다(D-7). Orca의 설치 코드를 재사용하되 "링크 조회"와 "다운로드 주소 요청" 단계는 `GET /skills/{id}`와 `GET .../content` 호출로 바꾼다(어댑터).
+- 설치 범위(사용자·프로젝트, 에이전트)와 방식은 클라이언트가 정한다(D-7). Orca의 설치 코드를 재사용하되 "링크 조회"와 "다운로드 주소 요청" 단계는 지금은 `GET /skills/{id}`와 `GET .../content` 호출로 바꾼다(어댑터). 관리자 서버가 설치 링크를 전달하는 방식은 후속 설계다(14장 Q19).
 - **설치 영수증**(사용자별 로컬 저장): `skillId`, `versionId`, `archiveSha256`, `versionNumber`, 설치 시각, 설치 대상(에이전트·범위·경로), 수정 여부 판단에 쓸 파일 해시. 서버에는 경로를 보내지 않는다.
 - **안전한 위치**[제안]: 기본은 저장소 밖의 사용자 단위 스킬 폴더다. 프로젝트 범위를 고르면 평문이 저장소에 들어가므로 경고하고 `.gitignore`에 자동으로 추가한다(14장 Q6).
 - 평문을 로그, 크래시 보고, 분석 정보에 넣지 않는다.
@@ -677,7 +678,7 @@ session/status (약 60초마다) 응답의 unreadNotifications ≥ 1 ─▶ 배�
 | # | 점검 |
 |---|---|
 | C1 | API 호스트를 설치 때 제공한 서버 origin 하나로 제한한다 |
-| C2, C3, C4 | 링크·다운로드 호스트의 하드코딩을 없앤다(링크 기반 설치를 쓰지 않는다) |
+| C2, C3, C4 | 링크·다운로드 호스트의 하드코딩을 없앤다. 링크와 내려받기는 설치 때 제공한 서버 origin 하나만 쓴다(설치 링크는 14장 Q19) |
 | C5, C6 | 스킬 API 요청에 Bearer를 붙이고, 스킬 API의 `401`도 토큰 갱신 절차를 탄다 |
 | C7, C8 | 서버 주소는 관리형 설정으로 받고, 세션을 서버 origin에 묶는다 |
 | C9 | 사설 CA를 신뢰한다 |
@@ -687,7 +688,7 @@ session/status (약 60초마다) 응답의 unreadNotifications ≥ 1 ─▶ 배�
 ### 10.9 클라이언트가 하지 않는 것
 
 - 암호화·복호화, 키 보관(서버가 TLS로 평문을 준다)
-- 공유 링크 발급·조회·폐기
+- 공유 링크 발급·조회·폐기(서버에서 없앴다, ADR-0022)
 - 서버의 승인 상태를 추측해 동작하는 것(서버 응답만 믿는다)
 - 설치 범위나 경로를 서버에 보내는 것
 
@@ -704,7 +705,7 @@ session/status (약 60초마다) 응답의 unreadNotifications ≥ 1 ─▶ 배�
 | S3 | 폐기 요청(서버·콘솔), 소유자 직접 삭제 제거, 폐기 승인·반려 알림 연결 | 계약 테스트, 콘솔 테스트 |
 | S4 | 알림 나머지: 남은 이벤트 연결(7장), 보존 삭제 작업 | 계약 테스트 |
 | S5 | 시뮬레이터에 스킬 흐름 시나리오 추가(등록·승인·설치·상태·폐기·알림) | `tools/linked-client-sim` |
-| S6 | 공유 링크 기능 제거(별도 PR) | 14장 Q9 결정 후 |
+| S6 | 공유 링크 기능 제거: 앱·관리자 API, 상세 응답의 `shares`, 콘솔 메뉴, `skill_shares` 테이블(마이그레이션 `0019`) | 계약 테스트, 업그레이드 시험, 콘솔 테스트(ADR-0022) |
 | S7 | 비밀 정보 검사 규칙 관리(관리자 화면·API, 5.13) | 계약 테스트, 콘솔 테스트 |
 | C1 | 기반: 서버 origin·인증 재사용, Orca 공유 진입점 제거, 설치 어댑터 | 클라이언트 인수 시험 |
 | C2 | 탐색·상세·파일 열람·설치·설치 영수증 | 〃 |
@@ -776,7 +777,7 @@ session/status (약 60초마다) 응답의 unreadNotifications ≥ 1 ─▶ 배�
 | 대상 | 달라지는 점 | 처리 |
 |---|---|---|
 | [content-sharing.md](content-sharing.md) 2장 | 메뉴가 `adehone 스킬` 한 곳으로 정해졌다 | 2장을 10.1로 대체함(2026-12-10) |
-| 〃 3장 스킬 API | 신규·변경·제거(5장). 공유 링크는 폐기 예정 | 3장의 표를 5.1에 맞춰 바꾸고 링크 항목을 폐기 예정으로 표시함(2026-12-10) |
+| 〃 3장 스킬 API | 신규·변경·제거(5장). 공유 링크는 폐기 예정 | 3장의 표를 5.1에 맞춰 바꿈(2026-12-10). 링크 항목은 S6에서 지움 |
 | 〃 3장 "스킬 사용 권한" | `session/status`로 `skillAccess`를 알 수 있다고 적혀 있으나 서버 계약에는 없다. `GET /me`의 `skillAccess`나 `403`으로 안다 | 문장을 고침(2026-12-10) |
 | [user-approval.md](user-approval.md) 9장 | 폐기 요청, 요청 구분, 처리 이력 종류 추가 | 9장 갱신함(2026-12-10) |
 | ADR-0007 | 소유자의 직접 삭제가 요청·승인이 되고, 새 버전을 소유자만 올리던 규칙이 정책에 따라 완화된다 | ADR-0017, 0018로 보완(상태에 표기함) |
@@ -784,7 +785,7 @@ session/status (약 60초마다) 응답의 unreadNotifications ≥ 1 ─▶ 배�
 | ADR-0009 | 대리 승인자는 폐기 요청을 처리하지 못한다 | ADR-0018로 표기함 |
 | ADR-0011 | 결정 4가 `skillAccess`를 로그인·`session/status`로 안다고 적었으나 계약상 `GET /me`에만 있다 | 문장을 정정함 |
 | 소유자의 `DELETE /skills/{id}` | 제거 | 제거하고 계약 테스트를 고침(S3) |
-| 공유 링크 API·콘솔 `공유 링크` 메뉴·`shares` 응답 | 새 기능에서 쓰지 않는다 | **당분간 유지**하고 S6에서 따로 제거한다. 범위는 서버 5개 파일 이상, 콘솔 메뉴, 계약·콘솔 테스트, 문서다 |
+| 공유 링크 API·콘솔 `공유 링크` 메뉴·`shares` 응답 | 새 기능에서 쓰지 않는다 | S6에서 제거하고 `skill_shares` 테이블도 지움(ADR-0022, 2026-12-10) |
 | `CLAUDE.md` | 권위 문서 목록에 이 문서를 넣는다 | 추가함. 두 문서를 정리한 뒤 "설계 문서가 우선" 안내를 지움(2026-12-10) |
 
 ## 14. 열린 결정
@@ -799,7 +800,7 @@ session/status (약 60초마다) 응답의 unreadNotifications ≥ 1 ─▶ 배�
 | Q6 | 평문 설치의 기본 위치 | 저장소 밖 사용자 단위 폴더. 프로젝트 범위는 경고와 `.gitignore` 자동 추가 | 제안 |
 | Q7 | `baseVersionId` 기록 | 예약할 때 받아 저장하고 승인 화면에서 경고만 한다 | **확정**(ADR-0017) |
 | Q8 | 차단·폐기된 스킬을 사용자가 수정했다면 | 수정본은 삭제하지 않고 사용 중지하고 확인을 받는다 | 제안 |
-| Q9 | 공유 링크 기능 제거 시점 | 이번 개발과 분리해 S6에서 한다. DB 테이블은 기존 데이터를 확인한 뒤 정한다 | 제안 |
+| Q9 | 공유 링크 기능 제거 시점 | S6에서 완전히 제거한다. `skill_shares` 테이블은 마이그레이션으로 지우고, 링크 기록은 감사 로그로 확인한다 | **확정**(ADR-0022) |
 | Q10 | 관리자 지시 전달의 대상(전체·선택), 읽음 확인 열람 범위 | 후속 설계 | 후속 |
 | Q11 | ADR 작성 | 5건(기여 정책, 폐기 요청, 알림 폴링, 통계 정의, 비밀 정보 검사)을 작성하고 `accepted`로 승인했다 | **확정** |
 | Q12 | 소유자 본인의 내려받기를 통계에서 제외하는가 | 제외한다 | **확정**(ADR-0020) |
@@ -809,6 +810,7 @@ session/status (약 60초마다) 응답의 unreadNotifications ≥ 1 ─▶ 배�
 | Q16 | 내장 규칙의 패턴을 관리자가 수정할 수 있는가 | 수정하지 않는다. 켜기·끄기, 동작, 허용 목록만 바꾸고 패턴을 바꾸려면 복제해 사용자 정의 규칙으로 만든다 | **확정**(ADR-0021) |
 | Q17 | 규칙을 바꿀 수 있는 사람과 조건 | `SYSTEM_ADMIN`만, 사유와 최근 재인증 필요. `SKILL_ADMIN`은 조회만 | **확정**(ADR-0021) |
 | Q18 | 규칙을 바꾸면 이미 올라간 버전을 다시 검사하는가 | 하지 않는다. 이후 게시 확정부터 적용한다 | **확정**(ADR-0021) |
+| Q19 | 설치 링크 | adehone에서 고른 스킬을 설치할 때 관리자 서버가 설치 링크를 전달해 설치한다(2026-12-10 사용자 결정). 사용자가 만드는 공유 링크(ADR-0022로 제거)와는 별개이며, 발급 주체·수명·감사·승인 규칙은 후속 설계에서 정한다 | 방향 확정, 세부 후속 |
 
 ## 15. 참고
 

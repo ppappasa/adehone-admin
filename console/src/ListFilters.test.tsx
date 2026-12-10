@@ -30,9 +30,6 @@ async function open(menu?: string) {
     if (url.endsWith("/skills/summary")) {
       return json({ total: 0, approved: 0, versions: 0, blockedVersions: 0 });
     }
-    if (url.endsWith("/skill-shares/summary")) {
-      return json({ total: 0, active: 0, expired: 0, revoked: 0 });
-    }
     if (url.includes("/approvals/summary")) return json({ pendingUsers: 0, pendingSkills: 0 });
     return json({ items: [] });
   });
@@ -150,22 +147,6 @@ describe("List toolbars", () => {
     await waitFor(() =>
       expect(lastQuery(calls, "/admin/api/skills").get("status")).toBe("DELETED")
     );
-  });
-
-  it("filter share links by state, period and skill or creator", async () => {
-    const { calls } = await open("공유 링크");
-    await waitFor(() => lastQuery(calls, "/admin/api/skill-shares"));
-    expectToolbarOrder(["상태", "기간"]);
-    expect(filterButton("기간").textContent).toBe("기간:전체");
-    pick("상태", "만료");
-    await waitFor(() =>
-      expect(lastQuery(calls, "/admin/api/skill-shares").get("state")).toBe("expired")
-    );
-    search("alpha");
-    await waitFor(() =>
-      expect(lastQuery(calls, "/admin/api/skill-shares").get("q")).toBe("alpha")
-    );
-    expect(lastQuery(calls, "/admin/api/skill-shares").has("from")).toBe(false);
   });
 
   it("filter audit logs by result and period, the last 30 days by default", async () => {

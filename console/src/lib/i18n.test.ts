@@ -12,7 +12,6 @@ describe("console copy", () => {
         history: t.history.title,
         users: t.users.title,
         skills: t.skills.title,
-        shares: t.shares.title,
         audit: t.audit.title,
         settings: t.settings.title,
       };

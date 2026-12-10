@@ -63,9 +63,9 @@ API의 "스킬"은 번들 하나(스킬 1개 이상)다. `{id}`는 매니페스�
 | PATCH `/skills/{id}/policy` | 소유자가 기여 정책(`owner_only`·`open`)을 바꾼다 |
 | POST `/skills/{id}/deletion-requests` · DELETE `/skills/{id}/deletion-requests/{requestId}` | 소유자의 폐기 요청과 취소. 관리자가 승인·반려한다 |
 | POST `/skills/status` | 설치한 스킬(최대 200건)의 차단·폐기·새 버전 여부 |
-| POST `/skills/{id}/shares` (멱등키), GET·DELETE `/skill-shares/{shareId}` | 공유 링크 발급·조회·폐기. **폐기 예정**(S6). 새 메뉴에서 쓰지 않으며 당분간 동작은 그대로다 |
 
 - 소유자의 `DELETE /skills/{id}`는 없앴다(`405`). 폐기는 요청으로만 한다.
+- 공유 링크(`POST /skills/{id}/shares`, `GET`·`DELETE /skill-shares/{shareId}`)는 없앴다([ADR-0022](adr/0022-remove-skill-share-links.md)). 요청하면 `404`이며, 지난 링크의 생성·폐기 기록은 감사 로그에 남아 있다. 설치 때 관리자 서버가 설치 링크를 전달하는 방식은 후속 설계다([skill-registry-design.md](skill-registry-design.md) 14장 Q19).
 - 알림(`/notifications`)은 [skill-registry-design.md](skill-registry-design.md) 5.10, 7장을 본다.
 
 ### 스킬 공유 승인
@@ -115,8 +115,7 @@ API의 "스킬"은 번들 하나(스킬 1개 이상)다. `{id}`는 매니페스�
 - 위 표의 "게시자"는 그 버전을 올린 사람이다. 기여 버전은 승인 전에는 **소유자에게도** 보이지 않으며, 승인되면 소유자에게 알림이 간다. 대기 버전이 있다는 사실은 `409 skill_review_pending`으로만 알 수 있다.
 - 승인된 적이 있는(`ACTIVE`·`BLOCKED`) 버전이 없는 스킬은 다른 사용자의 목록·상세에 나타나지 않는다(`404`).
 - 승인되지 않은 버전의 `content` 요청은 게시자에게 `403 version_not_approved`, 다른 사용자에게 `404`다.
-- 승인된 적이 있는 버전이 없는 스킬에 소유자가 아닌 사용자가 새 버전 예약, 링크 생성, 폐기 요청, 요청 취소를 시도해도 `404`다. 번들 이름이 사용 중이라는 사실(`409 skill_name_taken`)은 알 수 있다.
-- 공유 링크는 승인 절차를 우회하지 않는다. 승인된 적이 있는 버전이 없는 스킬에는 링크를 만들 수 없고(`409 skill_not_approved`), 승인되지 않은 버전은 고정할 수 없다(`403 version_not_approved`). 버전을 고정하지 않은 링크는 최신 `ACTIVE` 버전을 가리킨다.
+- 승인된 적이 있는 버전이 없는 스킬에 소유자가 아닌 사용자가 새 버전 예약, 폐기 요청, 요청 취소를 시도해도 `404`다. 번들 이름이 사용 중이라는 사실(`409 skill_name_taken`)은 알 수 있다.
 - 반려 사유는 게시자에게만 보인다.
 - 관리자도 사용자 API에서는 위 규칙을 따른다. 승인 전 내용 검토는 콘솔의 감사되는 평문 열람으로 한다.
 
@@ -125,14 +124,14 @@ API의 "스킬"은 번들 하나(스킬 1개 이상)다. `{id}`는 매니페스�
 - 이력의 `action`은 `REQUESTED`, `WITHDRAWN`, `APPROVED`, `REJECTED`, `AUTO_REJECTED`(시스템 자동 반려, 처리자 없음), `BLOCKED`, `UNBLOCKED`, `DELETED`(관리자 폐기, 폐기 요청 승인, 사용자 삭제의 자산 폐기), `DELETE_REQUESTED`, `DELETE_REQUEST_REJECTED`, `DELETE_REQUEST_WITHDRAWN`, `OWNER_DELETED`(소유자 직접 삭제를 없애기 전의 기록)다. 폐기와 폐기 요청은 버전이 아니라 스킬에 대한 기록이다. 처리 이력에는 게시자와 처리자를 모두 남긴다.
 - 감사 행위는 게시 요청 `skill.publish`(기존 이름 유지), `skill.version_approve`, `skill.version_reject`, `skill.version_withdraw`, `skill.version_auto_reject`, 폐기 요청의 `skill.delete_request`·`skill.delete_approve`·`skill.delete_reject`·`skill.delete_withdraw`, 관리자 폐기 `skill.admin_delete` 등이다. 전체 목록은 [skill-registry-design.md](skill-registry-design.md) 8장.
 - 결정마다 게시자·소유자에게 가는 알림도 같은 트랜잭션으로 쌓는다([skill-registry-design.md](skill-registry-design.md) 7장).
-- 스킬이 폐기되면(관리자 폐기, 폐기 요청 승인) 대기 버전은 `WITHDRAWN`이 되어 대기 목록에서 빠지고, 공유 링크는 폐기되며 폐기 기록이 남는다.
+- 스킬이 폐기되면(관리자 폐기, 폐기 요청 승인) 대기 버전은 `WITHDRAWN`이 되어 대기 목록에서 빠지고 폐기 기록이 남는다.
 - 반려·취소된 버전과 반려·취소된 폐기 요청의 데이터와 이력은 보존 기간(기본 90일) 뒤 자동 삭제한다. 자동 반려된 버전의 암호문은 반려할 때 바로 지운다. 자동 삭제 설정과 수동 이력 삭제 규칙은 [user-approval.md](user-approval.md) 9장 "보존 기간과 이력 삭제".
 
 **이관**
 - 기존 `ACTIVE`·`BLOCKED` 버전은 상태를 유지하고 공유 범위는 `org` 그대로다. 이관 전의 처리는 이력을 만들지 않으며 감사 로그에서 확인한다. 게시자는 업로드 기록에 남아 있으면 채운다.
 
 **승인 인수 기준** (시험 클라이언트로 확인)
-1. finalize한 버전은 승인 전까지 다른 사용자의 목록, 상세, 내용, 공유 링크 어느 경로로도 얻을 수 없다.
+1. finalize한 버전은 승인 전까지 다른 사용자의 목록, 상세, 내용, 상태 조회 어느 경로로도 얻을 수 없다.
 2. 기본 범위로 승인하면 다른 승인 사용자가 내용을 받는다.
 3. 반려는 사유 없이 할 수 없고, 게시자는 사유를 확인한다.
 4. 같은 요청을 두 관리자가 동시에 처리하면 한 명만 성공한다.
@@ -141,13 +140,13 @@ API의 "스킬"은 번들 하나(스킬 1개 이상)다. `{id}`는 매니페스�
 7. 상태 변경, 이력, 감사 로그 중 하나라도 저장하지 못하면 모두 반영하지 않는다.
 8. 처리 이력은 역할에 허용된 대상만 반환하고, 감사자의 승인·반려 요청은 거부된다.
 9. 대기 건수 조회는 관리자 세션의 유휴 만료를 연장하지 않는다.
-10. 이관한 기존 스킬과 공유 링크는 전과 같이 동작한다.
+10. 이관한 기존 스킬은 전과 같이 동작한다(공유 링크는 [ADR-0022](adr/0022-remove-skill-share-links.md)로 없앴다).
 
 ### 스킬 사용 권한
 
 결정 배경은 [ADR-0011](adr/0011-plaintext-delivery-and-skill-access-permission.md), 관리 API와 콘솔은 [user-approval.md](user-approval.md) 9장 "스킬 사용 권한"을 본다.
 
-- 사용자마다 스킬 사용 권한이 있고 기본은 **허용**이다. 끄면 그 사용자의 `/v1/adehone/skills*`와 `/v1/adehone/skill-shares*` 요청은 모두 `403 skill_access_denied`다(검색, 상세, 파일 열람, 내려받기, 게시, 정책 변경, 폐기 요청, 상태 조회, 링크 발급·조회·폐기, 요청 취소). 로그인, 세션 갱신, 아티팩트, 알림은 영향이 없다.
+- 사용자마다 스킬 사용 권한이 있고 기본은 **허용**이다. 끄면 그 사용자의 `/v1/adehone/skills*` 요청은 모두 `403 skill_access_denied`다(검색, 상세, 파일 열람, 내려받기, 게시, 정책 변경, 폐기 요청, 상태 조회, 요청 취소). 로그인, 세션 갱신, 아티팩트, 알림은 영향이 없다.
 - 권한 검사는 인증 직후에 하므로 존재하지 않는 스킬을 요청해도 같은 `403`이다. 승인·차단 규칙은 그대로이며 권한은 그 위에 더해지는 검사다.
 - 이미 PC에 내려받은 내용은 회수하지 못한다. 막는 것은 이후의 요청이다.
 - 앱은 `GET /me`의 `skillAccess`와 스킬 API의 `403 skill_access_denied`로 현재 값을 안다. 로그인과 `session/status` 응답에는 이 값이 없다. 값이 `false`이거나 `403 skill_access_denied`를 받으면 연계 버전은 스킬 화면을 닫고 캐시한 스킬 내용을 지운다. 로그아웃하지 않는다([skill-registry-design.md](skill-registry-design.md) 10.4).

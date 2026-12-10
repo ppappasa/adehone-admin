@@ -255,7 +255,6 @@ describe("Approval inbox navigation", () => {
       "사용자 승인",
       "스킬 승인",
       "스킬",
-      "공유 링크",
       "감사 로그",
       "사용자",
       "처리 이력",
@@ -318,7 +317,7 @@ describe("Approval inbox navigation", () => {
   it("offers skill administrators the skill queue and history, never the user queue", () => {
     const { client } = fakeApi();
     render(<App client={client} initialAdmin={adminWith("SKILL_ADMIN")} />);
-    expect(menuLabels()).toEqual(["스킬 승인", "스킬", "공유 링크", "처리 이력"]);
+    expect(menuLabels()).toEqual(["스킬 승인", "스킬", "처리 이력"]);
     expect(screen.getByRole("heading", { name: "스킬 승인" })).toBeTruthy();
   });
 });

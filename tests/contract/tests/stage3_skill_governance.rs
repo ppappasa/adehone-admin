@@ -138,8 +138,7 @@ async fn admin_login(server: &TestServer, login_id: &str, password: &str) -> Tes
         .with_admin_session(cookie, Some(me.csrf_token))
 }
 
-/// TEST-SKILL-002 (admin half): blocking through the console API denies download, key issue and
-/// pinned link resolution at once; unblocking restores them; stale versions and states conflict.
+/// TEST-SKILL-002 (admin half): blocking through the console API denies download at once; unblocking restores them; stale versions and states conflict.
 #[tokio::test]
 async fn test_skill_002_admin_version_block_is_enforced_on_app_api() {
     let server = TestServer::spawn().await;
@@ -150,17 +149,6 @@ async fn test_skill_002_admin_version_block_is_enforced_on_app_api() {
     let v1 = publish(&admin, &alice_client, "corp.guard", None).await;
     server.clock.advance(1);
     let v2 = publish(&admin, &alice_client, "corp.guard", Some(&v1.skill_id)).await;
-    let share: SkillShareSummaryDto = alice_client
-        .post_json(
-            &format!("/v1/adehone/skills/{}/shares", v1.skill_id),
-            &SkillShareCreateRequest {
-                pinned_version_id: Some(v2.version_id.clone()),
-                expires_in_hours: None,
-            },
-        )
-        .await
-        .json();
-
     let base = format!(
         "/admin/api/skills/{}/versions/{}",
         v1.skill_id, v2.version_id
@@ -213,13 +201,6 @@ async fn test_skill_002_admin_version_block_is_enforced_on_app_api() {
 
     assert_error(
         bob_client.get(&format!("{app_base}/content")).await,
-        StatusCode::FORBIDDEN,
-        "version_blocked",
-    );
-    assert_error(
-        bob_client
-            .get(&format!("/v1/adehone/skill-shares/{}", share.id))
-            .await,
         StatusCode::FORBIDDEN,
         "version_blocked",
     );
@@ -363,34 +344,20 @@ async fn test_skill_003_audited_plaintext_inspection() {
 }
 
 /// TEST-SKILL-004: only SystemAdmin/SkillAdmin cookie sessions with CSRF may govern skills;
-/// owner change, link revocation and deletion are versioned, audited and reflected on the app API.
+/// owner change and deletion are versioned, audited and reflected on the app API.
 #[tokio::test]
-async fn test_skill_004_rbac_owner_share_and_delete_governance() {
+async fn test_skill_004_rbac_owner_and_delete_governance() {
     let server = TestServer::spawn().await;
     let (admin, alice, bob) = setup_admin_and_users(&server).await;
     let alice_client = server.client().with_bearer(&alice.session.access_token);
     let bob_client = server.client().with_bearer(&bob.session.access_token);
     let published = publish(&admin, &alice_client, "corp.owned", None).await;
     let skill_url = format!("/admin/api/skills/{}", published.skill_id);
-    let share: SkillShareSummaryDto = alice_client
-        .post_json(
-            &format!("/v1/adehone/skills/{}/shares", published.skill_id),
-            &SkillShareCreateRequest {
-                pinned_version_id: None,
-                expires_in_hours: Some(1),
-            },
-        )
-        .await
-        .json();
 
     // App Bearer tokens and anonymous callers never reach the admin routes.
     for client in [&alice_client, &server.client()] {
         client
             .get("/admin/api/skills")
-            .await
-            .assert_status(StatusCode::UNAUTHORIZED);
-        client
-            .get("/admin/api/skill-shares")
             .await
             .assert_status(StatusCode::UNAUTHORIZED);
     }
@@ -420,11 +387,7 @@ async fn test_skill_004_rbac_owner_share_and_delete_governance() {
         } else {
             StatusCode::FORBIDDEN
         };
-        for path in [
-            "/admin/api/skills".to_owned(),
-            skill_url.clone(),
-            "/admin/api/skill-shares".to_owned(),
-        ] {
+        for path in ["/admin/api/skills".to_owned(), skill_url.clone()] {
             bob_admin.get(&path).await.assert_status(expected);
         }
         bob_admin
@@ -437,13 +400,6 @@ async fn test_skill_004_rbac_owner_share_and_delete_governance() {
         if role != "SKILL_ADMIN" {
             bob_admin
                 .delete_json(&skill_url, &transition(1, Some("no")))
-                .await
-                .assert_status(StatusCode::FORBIDDEN);
-            bob_admin
-                .delete_json(
-                    &format!("/admin/api/skill-shares/{}", share.id),
-                    &transition(1, Some("no")),
-                )
                 .await
                 .assert_status(StatusCode::FORBIDDEN);
         }
@@ -532,74 +488,6 @@ async fn test_skill_004_rbac_owner_share_and_delete_governance() {
         "version_conflict",
     );
 
-    // Share links: listed with effective state, revocation needs a reason and the current version.
-    let shares: AdminSkillShareListResponse = admin.get("/admin/api/skill-shares").await.json();
-    assert_eq!(shares.items.len(), 1);
-    assert_eq!(shares.total, 1);
-    assert_eq!(shares.items[0].state, ApiSkillShareState::Active);
-    assert_eq!(shares.items[0].skill_name, "corp.owned");
-    assert_eq!(shares.items[0].created_by_login_id, "alice.dev");
-    let share_url = format!("/admin/api/skill-shares/{}", share.id);
-    assert_error(
-        admin.delete_json(&share_url, &transition(1, None)).await,
-        StatusCode::BAD_REQUEST,
-        "validation_error",
-    );
-    assert_error(
-        admin
-            .delete_json(&share_url, &transition(9, Some("stale")))
-            .await,
-        StatusCode::CONFLICT,
-        "version_conflict",
-    );
-    admin
-        .delete_json(&share_url, &transition(1, Some("외부 유출 우려")))
-        .await
-        .assert_status(StatusCode::NO_CONTENT);
-    bob_client
-        .get(&format!("/v1/adehone/skill-shares/{}", share.id))
-        .await
-        .assert_status(StatusCode::NOT_FOUND);
-    assert_error(
-        admin
-            .delete_json(&share_url, &transition(2, Some("twice")))
-            .await,
-        StatusCode::CONFLICT,
-        "invalid_status_transition",
-    );
-
-    // A link past its expiry is reported as expired using the server clock.
-    let short: SkillShareSummaryDto = bob_client
-        .post_json(
-            &format!("/v1/adehone/skills/{}/shares", published.skill_id),
-            &SkillShareCreateRequest {
-                pinned_version_id: None,
-                expires_in_hours: Some(1),
-            },
-        )
-        .await
-        .json();
-    server.clock.advance(3601);
-    let admin = admin_login(&server, "sysadmin", ADMIN_PASSWORD).await;
-    let shares: AdminSkillShareListResponse = admin.get("/admin/api/skill-shares").await.json();
-    let state_of = |id: &str| shares.items.iter().find(|s| s.id == id).unwrap().state;
-    assert_eq!(state_of(&short.id), ApiSkillShareState::Expired);
-    assert_eq!(state_of(&share.id), ApiSkillShareState::Revoked);
-    // The summary counts every link in the same states as the list rows.
-    let counts: AdminSkillShareCountsResponse =
-        admin.get("/admin/api/skill-shares/summary").await.json();
-    let rows_in = |state| shares.items.iter().filter(|s| s.state == state).count() as u64;
-    assert_eq!(
-        (counts.total, counts.active, counts.expired, counts.revoked),
-        (
-            shares.total,
-            rows_in(ApiSkillShareState::Active),
-            rows_in(ApiSkillShareState::Expired),
-            rows_in(ApiSkillShareState::Revoked)
-        )
-    );
-    assert_eq!((counts.expired, counts.revoked), (1, 1));
-
     // Delete requires a recent password re-authentication.
     server.clock.advance(6 * 60);
     let current = detail(&admin, &published.skill_id).await.skill.version;
@@ -664,10 +552,6 @@ async fn test_skill_004_rbac_owner_share_and_delete_governance() {
 
     let gone = detail(&admin, &published.skill_id).await;
     assert_eq!(gone.skill.status, ApiSkillStatus::Deleted);
-    assert!(gone
-        .shares
-        .iter()
-        .all(|s| s.state == ApiSkillShareState::Revoked));
     admin
         .get(&format!(
             "{skill_url}/versions/{}/files?skill=corp-review&path=SKILL.md",
@@ -684,34 +568,19 @@ async fn test_skill_004_rbac_owner_share_and_delete_governance() {
     );
 
     let actions: Vec<String> = audits(&admin).await.into_iter().map(|a| a.action).collect();
-    for expected in [
-        "skill.owner_change",
-        "skill_share.admin_revoke",
-        "skill.admin_delete",
-    ] {
+    for expected in ["skill.owner_change", "skill.admin_delete"] {
         assert!(actions.iter().any(|a| a == expected), "missing {expected}");
     }
 }
 
 /// TEST-SKILL-005: search, status filter and keyset pagination visit every row exactly once;
-/// deleting a user with `dispose` also revokes the links of the disposed skills.
+/// deleting a user with `dispose` deletes their skills.
 #[tokio::test]
 async fn test_skill_005_listing_pagination_and_user_disposal() {
     let server = TestServer::spawn().await;
     let (admin, alice, _) = setup_admin_and_users(&server).await;
     let alice_client = server.client().with_bearer(&alice.session.access_token);
     let published = publish(&admin, &alice_client, "corp.real-one", None).await;
-    alice_client
-        .post_json(
-            &format!("/v1/adehone/skills/{}/shares", published.skill_id),
-            &SkillShareCreateRequest {
-                pinned_version_id: None,
-                expires_in_hours: None,
-            },
-        )
-        .await
-        .assert_status(StatusCode::CREATED);
-
     // 55 more skills, several sharing one timestamp so the `id` tie-breaker is exercised.
     let (owner_id,): (String,) = sqlx::query_as("SELECT owner_id FROM skills WHERE id = ?")
         .bind(&published.skill_id)
@@ -805,5 +674,4 @@ async fn test_skill_005_listing_pagination_and_user_disposal() {
     let d = detail(&admin, &published.skill_id).await;
     assert_eq!(d.skill.status, ApiSkillStatus::Deleted);
     assert_eq!(d.skill.owner_status, ApiUserStatus::Deleted);
-    assert_eq!(d.shares[0].state, ApiSkillShareState::Revoked);
 }

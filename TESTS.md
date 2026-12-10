@@ -32,15 +32,16 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Stage 1: Auth, session rotation, admin cookie/CSRF HTTP API | integration, contract | rule protection, critical path | Provider contract tests | SQLite tempdir | `tests/contract/tests/stage1_user_approval.rs`, `tests/contract/tests/auth_hardening.rs` | required |
 | Stage 0–1: Admin console (login, approvals, users, settings, audit, XSS/CSRF/CSP) | unit, smoke | critical path, specialized protection | Consumer contract tests, Console production build & CSP check | None | `console/src/App.test.tsx`, `console/scripts/check-csp.mjs` | required |
 | Stage 2: `crypto` AES-GCM, KEK wrap, Ed25519, Argon2id | unit | rule protection, specialized protection | Default server tests | None | `server/crates/crypto/src/lib.rs` | required |
-| Stage 2: Skill upload, encrypted storage, plaintext delivery, share links | integration, contract | critical path, rule protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage2_skill_sharing.rs` | required |
+| Stage 2: Skill upload, encrypted storage, plaintext delivery | integration, contract | critical path, rule protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage2_skill_sharing.rs` | required |
 | Skill access permission, download audit, upgrade of existing users, switches in decision history (ADR-0011, ADR-0014) | integration, contract | rule protection, critical path, regression protection | Provider contract tests, Default server tests | SQLite + blob tempdir | `tests/contract/tests/skill_access.rs`, `server/crates/storage/tests/upgrade_skill_access.rs`, `server/crates/storage/tests/upgrade_skill_access_history.rs` | required |
 | Signup settings, free-text department, removal of managed departments and `extra`, `users` rebuild with foreign keys checked (ADR-0015) | integration, contract | rule protection, regression protection | Provider contract tests, Default server tests | SQLite tempdir | `tests/contract/tests/signup_department.rs`, `server/crates/storage/tests/upgrade_signup_department_text.rs` | required |
 | Console skill access switch and list badge | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillAccess.test.tsx` | required |
-| Stage 3: Admin console skill inspection, version blocking, share link management API | integration, contract | rule protection, critical path, specialized protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage3_skill_governance.rs` | required |
+| Stage 3: Admin console skill inspection, version blocking | integration, contract | rule protection, critical path, specialized protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage3_skill_governance.rs` | required |
 | Skill deletion by request and approval (ADR-0018): owner request and withdrawal, administrator decision, owner direct deletion removed | integration, contract | rule protection, critical path, specialized protection | Provider contract tests, Default server tests | SQLite + blob tempdir | `tests/contract/tests/skill_deletion.rs`, `server/crates/storage/tests/upgrade_skill_deletion_requests.rs` | required |
 | Skill decision notifications and retention of notifications and closed deletion requests (design 7, 8; ADR-0008, ADR-0019) | contract | rule protection, specialized protection | Provider contract tests | SQLite + blob tempdir, manual clock | `tests/contract/tests/skill_notifications.rs` | required |
+| Share link removal (ADR-0022): routes and `shares` field gone, `skill_shares` dropped on upgrade | integration, contract | regression protection | Provider contract tests, Default server tests | SQLite tempdir | `tests/contract/tests/skill_catalog.rs`, `server/crates/storage/tests/upgrade_remove_skill_shares.rs` | required |
 | Console deletion requests in the skill approval screen | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillDeletion.test.tsx` | required |
-| Stage 3: Console skill & share link screens | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillGovernance.test.tsx` | required |
+| Stage 3: Console skill screens | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillGovernance.test.tsx` | required |
 | Server keys: persistence across restart, fail-closed loading, CLI `init` | unit, integration, E2E | critical path, specialized protection, regression protection | Default server tests, Provider contract tests | SQLite + key file tempdir | `server/crates/api/src/keystore_tests.rs`, `tests/contract/tests/key_persistence.rs`, `server/crates/api/tests/cli.rs` | required |
 | Stage 4: Artifact CRUD, revision binding, encrypted delivery | integration, contract | critical path, rule protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage4_artifacts.rs`, `server/crates/domain/src/lib.rs` | required |
 | Stage 5: Shipped binary — install sequence, embedded console, live backup, restore onto fresh location | E2E, smoke | critical path, specialized protection | Shipped-binary E2E | `console/dist` | `server/crates/api/tests/e2e.rs` | required |
@@ -372,13 +373,13 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - State: covered
 - Purpose: rule protection, critical path
 - Source: `docs/architecture.md` §9 Stage 2–3, `docs/content-sharing.md` §3–§4
-- Representative input: Approve the published version; download as `ACTIVE` User B and assert byte-for-byte parity with the published archive, the `X-Skill-Archive-Sha256` and `no-store` headers, and that `POST .../key` is gone (`404`); verify `audit_logs` records `skill.publish` and `skill.download` (downloader, no content) and no `skill.key_issue`; block version through the admin API (`403`), unblock, stale `version`, repeated block, revoke User B (`401`), test authenticated share link creation/resolve/revoke and unauthenticated `401` denial, delete skill
-- Observable expectation: Delivery succeeds only for `ACTIVE` user + non-blocked version and writes `audit_logs`; blocked version and revoked user/link are denied immediately; block/unblock require the current `version` (block also a reason) and are audited
+- Representative input: Approve the published version; download as `ACTIVE` User B and assert byte-for-byte parity with the published archive, the `X-Skill-Archive-Sha256` and `no-store` headers, and that `POST .../key` is gone (`404`); verify `audit_logs` records `skill.publish` and `skill.download` (downloader, no content) and no `skill.key_issue`; block version through the admin API (`403`), unblock, stale `version`, repeated block, revoke User B (`401`), delete skill
+- Observable expectation: Delivery succeeds only for `ACTIVE` user + non-blocked version and writes `audit_logs`; blocked version and revoked user are denied immediately; block/unblock require the current `version` (block also a reason) and are audited
 - Level: integration, contract
 - Execution group: Provider contract tests
 - Boundary: Real skill/share handlers on SQLite + blob tempdir
 - Test file: `tests/contract/tests/stage2_skill_sharing.rs`, `tests/contract/tests/stage3_skill_governance.rs`
-- Test node: `test_skill_002_plaintext_delivery_revocation_blocking_and_shares`, `test_skill_002_admin_version_block_is_enforced_on_app_api`
+- Test node: `test_skill_002_plaintext_delivery_revocation_and_blocking`, `test_skill_002_admin_version_block_is_enforced_on_app_api`
 - Command: `cargo test -p adehone-contract-tests`
 - Evidence: Exit 0 — passed (2026-12-01)
 - Unverified boundaries: Deletion of cached content on already-installed PCs is linked-edition behaviour; `session/status` carries no blocked-version list yet
@@ -409,7 +410,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Execution group: Provider contract tests
 - Boundary: Real admin handlers, cookie/CSRF extractor, SQLite, and blob tempdir
 - Test file: `tests/contract/tests/stage3_skill_governance.rs`
-- Test node: `test_skill_004_rbac_owner_share_and_delete_governance`
+- Test node: `test_skill_004_rbac_owner_and_delete_governance`
 - Command: `cargo test -p adehone-contract-tests --test stage3_skill_governance`
 - Evidence: Exit 0 — passed (2026-12-01)
 
@@ -419,7 +420,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: rule protection, regression protection
 - Source: `docs/user-approval.md` §4, §9
 - Representative input: 56 skills with shared timestamps and unordered IDs; invalid cursor/status; delete the owner with `assetDisposition: dispose`
-- Observable expectation: Keyset pages visit every row exactly once; invalid input is `400`; disposed skills list as deleted with their share links revoked
+- Observable expectation: Keyset pages visit every row exactly once; invalid input is `400`; disposed skills list as deleted
 - Level: integration
 - Execution group: Provider contract tests
 - Boundary: Real admin handlers, cookie/CSRF extractor, SQLite, and blob tempdir
@@ -883,13 +884,13 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - State: covered
 - Purpose: critical path, regression protection
 - Source: `docs/content-sharing.md` §3
-- Representative input: Database migrated to 0004 holding active and blocked versions and a pinned share link, then opened by the current server
-- Observable expectation: Versions, locks, block reason and pin survive; publisher recovered from the upload record; no history; foreign keys and the one-pending constraint hold
+- Representative input: Database migrated to 0004 holding active and blocked versions and a pinned share link, then opened by the current server (which runs 0005 and, later, 0019)
+- Observable expectation: Versions, locks and block reason survive; publisher recovered from the upload record; no history; the share link table is gone after 0019 (ADR-0022); foreign keys and the one-pending constraint hold
 - Level: integration
 - Execution group: Default server tests
 - Boundary: Real sqlx migrator on a SQLite file
 - Test file: `server/crates/storage/tests/upgrade_skill_approval.rs`
-- Test node: `test_mig_001_upgrade_keeps_existing_skills_and_pinned_shares`
+- Test node: `test_mig_001_upgrade_keeps_existing_skills`
 - Command: `cargo test -p adehone-storage`
 - Evidence: Exit 0 — passed (2026-12-03)
 
@@ -1003,8 +1004,8 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - State: covered
 - Purpose: rule protection, critical path
 - Source: `docs/user-approval.md` §9 "대리 승인", ADR-0009 (criterion 3), ADR-0007
-- Representative input: Pending and decided skills; plaintext of pending and approved versions; block; shares; the deputy's own request
-- Observable expectation: Only pending requests and their content are visible, without share links; views and decisions are recorded; self-approval records both identities
+- Representative input: Pending and decided skills; plaintext of pending and approved versions; block; the deputy's own request
+- Observable expectation: Only pending requests and their content are visible; views and decisions are recorded; self-approval records both identities
 - Level: integration, contract
 - Execution group: Provider contract tests
 - Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
@@ -1168,7 +1169,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - State: covered
 - Purpose: specialized protection
 - Source: `tools/linked-client-sim/README.md` (손으로 시험하기 6)
-- Representative input: For each menu (사용자 승인 pending and rejected, 스킬 승인, 사용자, 스킬, 공유 링크, 기여 버전, 자동 반려, 폐기 요청) generate then send on a temp server; generating skill, share-link, contribution, auto-reject or deletion-request data without the data each needs (an approved dummy user or skill, a second dummy user, a skill with no pending version or deletion request); generating user data with a stub admin API that must not be called; a generated bundle
+- Representative input: For each menu (사용자 승인 pending and rejected, 스킬 승인, 사용자, 스킬, 기여 버전, 자동 반려, 폐기 요청) generate then send on a temp server; generating skill, contribution, auto-reject or deletion-request data without the data each needs (an approved dummy user or skill, a second dummy user, a skill with no pending version or deletion request); generating user data with a stub admin API that must not be called; a generated bundle
 - Observable expectation: Generation calls nothing that changes the server and returns the full preview (including file contents and the reject reason); sending creates exactly one item whose name, department, owner and script presence match the preview; a contribution is queued as one with its publisher and base version, an auto-reject is `REJECTED` with its finding and absent from the queue, a deletion request is queued with its reason; each menu's description names the menus to fill first, and missing prerequisites are refused with the menu to use first; the fake secret matches a built-in rule; the bundle carries the reserved ids and name with entries in order; the dummy password meets the password rules
 - Level: E2E, unit
 - Execution group: Linked-client simulator
@@ -1198,7 +1199,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - State: covered
 - Purpose: rule protection, critical path
 - Source: `docs/adr/0011-plaintext-delivery-and-skill-access-permission.md`, `docs/content-sharing.md` §3, `docs/user-approval.md` §9
-- Representative input: A published and approved skill with a pinned share link; the administrator switches User B's skill access off with no reason, a blank reason, a 501-character reason, then a valid reason; User B calls 15 skill and skill share routes (list, `mine`, detail, unknown id, content, share resolve, upload reserve/content/finalize, share create, withdraw, delete skill, revoke share) and `me`, `session/status`, artifacts, and logs in again; same state, stale `version`, then switching on without a reason
+- Representative input: A published and approved skill; the administrator switches User B's skill access off with no reason, a blank reason, a 501-character reason, then a valid reason; User B calls the skill routes (list, `mine`, detail, unknown id, content, upload reserve/content/finalize, withdraw, deletion request and its withdrawal) and `me`, `session/status`, artifacts, and logs in again; same state, stale `version`, then switching on without a reason
 - Observable expectation: The three bad reasons return `400 validation_error` and change nothing; every skill route returns `403 skill_access_denied`, known or unknown; `me`, `session/status` and login report `skillAccess: false`, artifacts and the other user's download keep working; the console list and detail show the state, reason and time and `version` moves by one; `user.skill_access_revoke` is audited with the reason; repeating the state is `409 invalid_status_transition`, an old `version` `409 version_conflict`; switching on restores the download byte for byte, clears the reason and audits `user.skill_access_grant`
 - Level: integration, contract
 - Execution group: Provider contract tests
@@ -1487,11 +1488,26 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Observable expectation: The catalog, the status check, the approval queue and the deletion queue all name the version with the highest number as the newest
 - Level: contract
 - Execution group: Provider contract tests
-- Boundary: Real HTTP server, in-process; the creation time is set in the database to force the tie. The share-link path that follows the newest version uses the same ordering and is not exercised here. Without the fix the test fails on the catalog
+- Boundary: Real HTTP server, in-process; the creation time is set in the database to force the tie. Without the fix the test fails on the catalog
 - Test file: `tests/contract/tests/skill_catalog.rs`
 - Test node: `test_skl_006_newest_version_follows_version_number`
 - Command: `cargo test -p adehone-contract-tests --test skill_catalog`
 - Evidence: Exit 0 — passed; fails without the fix (2026-12-10)
+
+### TEST-SKL-007 — Share Links Are Removed
+
+- State: covered
+- Purpose: regression protection
+- Source: ADR-0022, `docs/skill-registry-design.md` §5.1
+- Representative input: Link creation, resolution and revocation on the app API; the link list, summary and revocation on the admin API; the app and admin skill detail
+- Observable expectation: Every removed route answers the unified `404 not_found`; neither skill detail carries a `shares` field
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, in-process
+- Test file: `tests/contract/tests/skill_catalog.rs`
+- Test node: `test_skl_007_share_links_are_removed`
+- Command: `cargo test -p adehone-contract-tests --test skill_catalog`
+- Evidence: Exit 0 — passed (2026-12-10)
 
 ### TEST-MIG-010 — Upgrade Adds a Base Version Without a Foreign Key
 
@@ -1648,8 +1664,8 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - State: covered
 - Purpose: rule protection, regression protection
 - Source: `docs/user-approval.md` §9 (admin API), `docs/design-console.md` §3; the user screen counted only the loaded page and the user list showed deleted accounts
-- Representative input: Active (locked, expired lock, unlocked), revoked (one locked), pending, rejected and deleted accounts; status and search filters; 120 seeded users and audit logs; 62 pending skill versions; 56 skills; 121 decisions; one share link
-- Observable expectation: Every admin list (users, audit logs, decision history, skill queue, skills, share links) states the same `total` on each page, counting the filters but not the cursor; the default user list leaves deleted accounts out; `GET /admin/api/users/summary` returns total 8, active 4 (locked included), revoked 2, locked 1 (active and locked now only), ignores filters and needs a session; `GET /admin/api/skills/summary` counts all 56 seeded skills with the same per-skill numbers as the list rows and drops deleted skills; `GET /admin/api/skill-shares/summary` counts links in the same states as the list rows
+- Representative input: Active (locked, expired lock, unlocked), revoked (one locked), pending, rejected and deleted accounts; status and search filters; 120 seeded users and audit logs; 62 pending skill versions; 56 skills; 121 decisions
+- Observable expectation: Every admin list (users, audit logs, decision history, skill queue, skills) states the same `total` on each page, counting the filters but not the cursor; the default user list leaves deleted accounts out; `GET /admin/api/users/summary` returns total 8, active 4 (locked included), revoked 2, locked 1 (active and locked now only), ignores filters and needs a session; `GET /admin/api/skills/summary` counts all 56 seeded skills with the same per-skill numbers as the list rows and drops deleted skills
 - Level: integration, contract
 - Execution group: Provider contract tests
 - Boundary: Real handlers on SQLite tempdir
@@ -1664,12 +1680,12 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: rule protection
 - Source: `docs/design-console.md` §3
 - Representative input: 51 pending requests over two pages with a checked row; a two-page decision history; an empty pending list; the paging hook walking forward, back, and onto a page emptied by changes
-- Observable expectation: The rows scroll in a box of their own and the footer sits outside it, so scroll bars appear above the footer on every list; the footer holds the only refresh control (an icon, also on empty lists) and page numbers marking the current page, with `‹`/`›` only where there is a page to go to; a page not reached yet is found by walking forward once, after which going back and forth walks no more, and new filters drop the old cursors; the footer shows no total count, only the current page (`1`, then `2`); `다음` loads with the kept cursor and replaces the rows; `이전` returns to the first page without a cursor and clears checks; the buttons disable at the ends; an empty list has no footer; a later page that has emptied steps back; the user summary reads `총 사용자`, `사용 승인`, `승인 철회`, `일시 잠금` from the server and does not follow the list's filter; the skill and share link ribbons show the server's counts, not the rows on the page
+- Observable expectation: The rows scroll in a box of their own and the footer sits outside it, so scroll bars appear above the footer on every list; the footer holds the only refresh control (an icon, also on empty lists) and page numbers marking the current page, with `‹`/`›` only where there is a page to go to; a page not reached yet is found by walking forward once, after which going back and forth walks no more, and new filters drop the old cursors; the footer shows no total count, only the current page (`1`, then `2`); `다음` loads with the kept cursor and replaces the rows; `이전` returns to the first page without a cursor and clears checks; the buttons disable at the ends; an empty list has no footer; a later page that has emptied steps back; the user summary reads `총 사용자`, `사용 승인`, `승인 철회`, `일시 잠금` from the server and does not follow the list's filter; the skill ribbon shows the server's counts, not the rows on the page
 - Level: unit
 - Execution group: Consumer contract tests
-- Boundary: Vitest jsdom with fake `fetch` responses that carry `total` (`src/testing/json.ts`); skill queue, skills, share links and audit logs use the same pager but have no paging test of their own
+- Boundary: Vitest jsdom with fake `fetch` responses that carry `total` (`src/testing/json.ts`); skill queue, skills and audit logs use the same pager but have no paging test of their own
 - Test file: `console/src/components/Pager.test.tsx`, `console/src/ApprovalInbox.test.tsx`, `console/src/SkillGovernance.test.tsx`, `console/src/ListFilters.test.tsx`
-- Test node: `useCursorPager`, `List pages`, `User summary`, `Skill and share link summaries`, `filters by decision, ignores Enter during Korean composition, and pages`
+- Test node: `useCursorPager`, `List pages`, `User summary`, `Skill summary`, `filters by decision, ignores Enter during Korean composition, and pages`
 - Command: `npm --prefix console test`
 - Evidence: Exit 0 — 114 passed across the console suite (2026-12-08)
 
@@ -1678,13 +1694,13 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - State: covered
 - Purpose: rule protection
 - Source: `docs/user-approval.md` §9 (admin API), `docs/design-console.md` §3
-- Representative input: Users with sign-up times and skill blocks; audit entries with a non-success result and searchable actors and targets; share links in every state on two skills by two people; 62 pending skill requests across days
-- Observable expectation: `skillAccess`, sign-up `from`/`to` and search narrow the user list; `outcome`, `q` and time bounds narrow audit logs; `state`, `q` and creation time narrow share links in the same states as the rows; `kind` splits the skill queue and a day's bounds hold its ten requests; rows and `total` agree under every filter; unknown values and malformed times answer `400 validation_error`; the share summary ignores the filters
+- Representative input: Users with sign-up times and skill blocks; audit entries with a non-success result and searchable actors and targets; 62 pending skill requests across days
+- Observable expectation: `skillAccess`, sign-up `from`/`to` and search narrow the user list; `outcome`, `q` and time bounds narrow audit logs; `kind` splits the skill queue and a day's bounds hold its ten requests; rows and `total` agree under every filter; unknown values and malformed times answer `400 validation_error`
 - Level: integration, contract
 - Execution group: Provider contract tests
 - Boundary: Real handlers on SQLite tempdir with seeded rows
 - Test file: `tests/contract/tests/list_pagination.rs`, `tests/contract/tests/stage6_skill_approval.rs`
-- Test node: `test_list_003_user_audit_and_share_filters`, the skill queue pagination test
+- Test node: `test_list_003_user_and_audit_filters`, the skill queue pagination test
 - Command: `cargo test -p adehone-contract-tests`
 - Evidence: Exit 0 — 113 passed across the server workspace (2026-12-08)
 
@@ -1694,7 +1710,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: rule protection
 - Source: `docs/design-console.md` §3 (toolbar)
 - Representative input: Each of the six list screens other than the decision history, opened as SystemAdmin against empty lists
-- Observable expectation: Filter buttons come before the search box and `조회`, period filters read `기간` and the request kind `구분` on every screen; defaults are all time for the two queues and share links, `사용 중` for skills and the last 30 days for audit logs; the language and mode settings use the same menu button without the changed-filter emphasis; each choice sends its query parameter (`from`, `kind`, `skillAccess`, `status`, `state`, `outcome`); typing alone sends nothing and Enter or `조회` sends `q`
+- Observable expectation: Filter buttons come before the search box and `조회`, period filters read `기간` and the request kind `구분` on every screen; defaults are all time for the two queues, `사용 중` for skills and the last 30 days for audit logs; the language and mode settings use the same menu button without the changed-filter emphasis; each choice sends its query parameter (`from`, `kind`, `skillAccess`, `status`, `outcome`); typing alone sends nothing and Enter or `조회` sends `q`
 - Level: unit
 - Execution group: Consumer contract tests
 - Boundary: Vitest jsdom with a fake `fetch`; the decision history toolbar keeps its own tests (TEST-UI-003, TEST-UI-004)
@@ -1753,13 +1769,13 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - State: covered
 - Purpose: rule protection, regression protection
 - Source: `docs/design-console.md` §3 item 5 (split workspace), `docs/architecture.md` §4.6
-- Representative input: The shared split with nothing chosen, then a chosen row, then its close button; the share link list before and after choosing `shr_01` and after closing its detail
+- Representative input: The shared split with nothing chosen, then a chosen row, then its close button
 - Observable expectation: With nothing chosen the list takes the whole width (`minmax(0, 1fr)`) with no detail, resize handle, close button or empty-state text; choosing a row opens the detail beside the list at its width, sliding in (`inspector-enter`, 100 ms, 24 px; the motion itself is not measured in jsdom); the `상세 닫기` X over the detail's top-right corner clears the choice and removes the detail at once; a detail that fails to load closes with the failure notice instead of waiting on `처리 중...`
 - Level: component
 - Execution group: Console tests
 - Boundary: Vitest jsdom with a fake `fetch`; the X position and the motion were reviewed by eye in the simulator console (2026-12-09)
 - Test file: `console/src/components/ResizableSplit.test.tsx`, `console/src/SkillGovernance.test.tsx`
-- Test node: `shows the list alone until a row is chosen, and closes the detail from its X`; `renders share links with row selection inspector and revokes on confirm`
+- Test node: `shows the list alone until a row is chosen, and closes the detail from its X`
 - Command: `npm --prefix console run test`
 - Evidence: Exit 0 — 119 passed (2026-12-09)
 
@@ -1868,6 +1884,21 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `cargo test -p adehone-storage --test upgrade_skill_deletion_requests`
 - Evidence: Exit 0 — passed (2026-12-10)
 
+### TEST-MIG-013 — Upgrade Removes Share Links and Keeps the Rest
+
+- State: covered
+- Purpose: regression protection
+- Source: `server/crates/storage/migrations/0019_remove_skill_shares.sql`, ADR-0022
+- Representative input: A database at migration 0018 with a skill, an approved version, a share link pinning it, its audit entry, and idempotency keys for link creation and for an upload
+- Observable expectation: The `skill_shares` table and the replayable link-creation responses are gone; the skill, the version, the audit entry and the other idempotency key stay; the version can then be deleted without a link holding it
+- Level: integration
+- Execution group: Default server tests
+- Boundary: Real migrations on a file SQLite database
+- Test file: `server/crates/storage/tests/upgrade_remove_skill_shares.rs`
+- Test node: `test_mig_013_upgrade_removes_share_links_and_keeps_the_rest`
+- Command: `cargo test -p adehone-storage --test upgrade_remove_skill_shares`
+- Evidence: Exit 0 — passed (2026-12-10)
+
 ### TEST-DLR-001 — The Owner Requests and Withdraws a Deletion
 
 - State: covered
@@ -1888,8 +1919,8 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - State: covered
 - Purpose: critical path
 - Source: `docs/skill-registry-design.md` §4.6, §5.8, §9.3, ADR-0018
-- Representative input: A pending request on a skill with a waiting version and a share link; approval without recent re-authentication, with a stale lock value, with an unknown request id, then approval, then a second decision
-- Observable expectation: The queue and `pendingSkillDeletions` show the request; approval needs `reauth_required` cleared and the lock value; afterwards the skill is gone for everyone, the waiting version is `WITHDRAWN`, the link is revoked, the name is free, the timeline ends with `DELETED` by the administrator after `DELETE_REQUESTED`, `skill.delete_approve` is audited once and the owner has one `skill.deletion_approved` notification; a second decision finds no skill (`404`)
+- Representative input: A pending request on a skill with a waiting version; approval without recent re-authentication, with a stale lock value, with an unknown request id, then approval, then a second decision
+- Observable expectation: The queue and `pendingSkillDeletions` show the request; approval needs `reauth_required` cleared and the lock value; afterwards the skill is gone for everyone, the waiting version is `WITHDRAWN`, the name is free, the timeline ends with `DELETED` by the administrator after `DELETE_REQUESTED`, `skill.delete_approve` is audited once and the owner has one `skill.deletion_approved` notification; a second decision finds no skill (`404`)
 - Level: integration, contract
 - Execution group: Provider contract tests
 - Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock

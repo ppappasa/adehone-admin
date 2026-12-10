@@ -129,14 +129,6 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             "/v1/adehone/skills/:id/versions/:version_id/withdraw",
             post(skills::v1_skill_version_withdraw),
         )
-        .route(
-            "/v1/adehone/skills/:id/shares",
-            post(skills::v1_skill_share_create),
-        )
-        .route(
-            "/v1/adehone/skill-shares/:share_id",
-            get(skills::v1_skill_share_resolve).delete(skills::v1_skill_share_revoke),
-        )
         // Linked-edition Artifact Sharing API (Stage 4)
         .route(
             "/v1/adehone/artifacts",
@@ -248,18 +240,6 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route(
             "/admin/api/skills/:id/versions/:version_id/reject",
             post(admin_skills::admin_skill_version_reject),
-        )
-        .route(
-            "/admin/api/skill-shares",
-            get(admin_skills::admin_skill_shares_list),
-        )
-        .route(
-            "/admin/api/skill-shares/summary",
-            get(admin_skills::admin_skill_shares_summary),
-        )
-        .route(
-            "/admin/api/skill-shares/:share_id",
-            delete(admin_skills::admin_skill_share_revoke),
         )
         // Deputy approvers (ADR-0009)
         .route(

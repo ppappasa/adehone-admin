@@ -277,7 +277,7 @@ export const scenarios = [
       ok(bad.status === 400 && bad.json?.code === "validation_error", `사유 없이 끄기: 400 validation_error 기대, 실제 ${bad.status} ${bad.json?.code ?? ""}`);
       expect(await ctx.adminApi.setSkillAccess(loginId, false, "스킬 반출 의심"), 200, null, "끄기");
 
-      for (const [method, path] of [["GET", "/v1/adehone/skills"], ["GET", "/v1/adehone/skills/none"], ["GET", "/v1/adehone/skill-shares/none"]]) {
+      for (const [method, path] of [["GET", "/v1/adehone/skills"], ["GET", "/v1/adehone/skills/none"], ["POST", "/v1/adehone/skills/status"]]) {
         expect(await client.authed(method, path), 403, "skill_access_denied", `${method} ${path}`);
       }
       ok(client.state.phase === "active", "skill_access_denied로 로그아웃됨");
@@ -295,13 +295,13 @@ export const scenarios = [
   },
 
   {
-    id: "T01", spec: "도구", title: "더미 데이터는 메뉴(8개)마다 생성한 내용 그대로 실제 API로 한 건씩 들어가고, 앞선 데이터가 없으면 생성을 거절한다",
+    id: "T01", spec: "도구", title: "더미 데이터는 메뉴(7개)마다 생성한 내용 그대로 실제 API로 한 건씩 들어가고, 앞선 데이터가 없으면 생성을 거절한다",
     async run(ctx) {
       const seeder = new DummySeeder({ origin: ctx.admin.origin, adminApi: ctx.adminApi });
       const make = async (menu, options) => { const g = await seeder.generate(menu); return { g, sent: await seeder.send(menu, g.draft, options) }; };
       let refused = null;
-      try { await seeder.generate("share"); } catch (err) { refused = err.message; }
-      ok(refused === null || /공유 승인된 더미 스킬/.test(refused), `공유 링크 생성 거절 문구가 다름: ${refused}`);
+      try { await seeder.generate("deletion-request"); } catch (err) { refused = err.message; }
+      ok(refused === null || /폐기를 요청할 수 있는/.test(refused), `폐기 요청 생성 거절 문구가 다름: ${refused}`);
 
       const pending = await make("signup");
       const pendingUser = await ctx.adminApi.findUser(pending.g.draft.loginId);
@@ -318,9 +318,6 @@ export const scenarios = [
       const skill = await make("skill");
       const found = (await ctx.adminApi.request("GET", `/skills?q=${encodeURIComponent(skill.g.draft.bundleName)}`)).json?.items ?? [];
       ok(found[0]?.approvedVersionCount === 1, "공유 승인된 스킬이 아님");
-      const share = await make("share");
-      const detail = (await ctx.adminApi.request("GET", `/skills/${share.g.draft.skillId}`)).json;
-      ok(detail.shares.some((x) => x.id === share.sent.shareId), "공유 링크가 스킬에 없음");
 
       // 기여 버전은 소유자가 아닌 더미 사용자가 있어야 만든다.
       refused = null;
@@ -339,7 +336,7 @@ export const scenarios = [
       const deletion = await make("deletion-request");
       const asked = (await ctx.adminApi.deletionQueue()).find((i) => i.id === deletion.sent.requestId);
       ok(asked?.reason === deletion.g.draft.reason && asked.skillId === deletion.g.draft.skillId, "폐기 요청이 대기열에 생성한 내용대로 없음");
-      return "사용자 승인(대기·반려), 사용자, 스킬 승인, 스킬, 공유 링크, 기여 버전, 자동 반려, 폐기 요청 각 1건이 생성 내용대로 들어감";
+      return "사용자 승인(대기·반려), 사용자, 스킬 승인, 스킬, 기여 버전, 자동 반려, 폐기 요청 각 1건이 생성 내용대로 들어감";
     },
   },
 

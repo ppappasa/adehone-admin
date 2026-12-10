@@ -2,8 +2,8 @@
 //! even though server issued IDs are random and unrelated to creation order.
 //! TEST-LIST-002: each admin list states its total across pages, and the user screen's summary
 //! counts every account but deleted ones, independent of the list's filters.
-//! TEST-LIST-003: the filters of the user, audit log and share link lists narrow both the rows
-//! and the total, and refuse values they do not know.
+//! TEST-LIST-003: the filters of the user and audit log lists narrow both the rows and the
+//! total, and refuse values they do not know.
 
 use std::collections::HashSet;
 
@@ -323,9 +323,9 @@ async fn assert_refused(client: &TestClient, url: &str) {
     assert_eq!(resp.json::<ErrorBody>().code, "validation_error", "{url}");
 }
 
-/// TEST-LIST-003: the filters of the user, audit log and share link lists.
+/// TEST-LIST-003: the filters of the user and audit log lists.
 #[tokio::test]
-async fn test_list_003_user_audit_and_share_filters() {
+async fn test_list_003_user_and_audit_filters() {
     let server = TestServer::spawn().await;
     let admin = admin_login(&server).await;
     // (id, login, created_at, skill access blocked)
@@ -428,91 +428,4 @@ async fn test_list_003_user_audit_and_share_filters() {
         2
     );
     assert_refused(&admin, &format!("{audit}?outcome=denied")).await;
-
-    // Share links in each state, on two skills made by two people.
-    for (id, owner, name) in [
-        ("pkg_f1", "usr_f1", "alpha.tool"),
-        ("pkg_f2", "usr_f3", "beta.tool"),
-    ] {
-        sqlx::query("INSERT INTO skills (id, owner_id, name, created_at) VALUES (?, ?, ?, ?)")
-            .bind(id)
-            .bind(owner)
-            .bind(name)
-            .bind("2026-11-01T00:00:00Z")
-            .execute(&server.db)
-            .await
-            .unwrap();
-    }
-    for (id, skill, by, expires, revoked, at) in [
-        (
-            "shr_f1",
-            "pkg_f1",
-            "usr_f1",
-            None,
-            None,
-            "2026-11-20T00:00:00Z",
-        ),
-        (
-            "shr_f2",
-            "pkg_f1",
-            "usr_f1",
-            Some("1"),
-            None,
-            "2026-11-21T00:00:00Z",
-        ),
-        (
-            "shr_f3",
-            "pkg_f2",
-            "usr_f3",
-            None,
-            Some("2026-11-23T00:00:00Z"),
-            "2026-11-22T00:00:00Z",
-        ),
-        (
-            "shr_f4",
-            "pkg_f2",
-            "usr_f3",
-            Some("9999999999"),
-            None,
-            "2026-11-23T00:00:00Z",
-        ),
-    ] {
-        sqlx::query(
-            "INSERT INTO skill_shares (id, skill_id, created_by, expires_at, revoked_at, created_at) \
-             VALUES (?, ?, ?, ?, ?, ?)",
-        )
-        .bind(id)
-        .bind(skill)
-        .bind(by)
-        .bind(expires)
-        .bind(revoked)
-        .bind(at)
-        .execute(&server.db)
-        .await
-        .unwrap();
-    }
-    let shares = "/admin/api/skill-shares";
-    assert_eq!(count(&admin, shares).await, 4);
-    assert_eq!(count(&admin, &format!("{shares}?state=active")).await, 2);
-    assert_eq!(count(&admin, &format!("{shares}?state=expired")).await, 1);
-    assert_eq!(count(&admin, &format!("{shares}?state=revoked")).await, 1);
-    assert_eq!(count(&admin, &format!("{shares}?q=BETA")).await, 2);
-    assert_eq!(count(&admin, &format!("{shares}?q=filter.one")).await, 2);
-    assert_eq!(
-        count(
-            &admin,
-            &format!("{shares}?state=active&from=2026-11-21T00:00:00Z")
-        )
-        .await,
-        1
-    );
-    assert_refused(&admin, &format!("{shares}?state=gone")).await;
-
-    // The summaries ignore every filter.
-    let counts: AdminSkillShareCountsResponse =
-        admin.get("/admin/api/skill-shares/summary").await.json();
-    assert_eq!(
-        (counts.total, counts.active, counts.expired, counts.revoked),
-        (4, 2, 1, 1)
-    );
 }

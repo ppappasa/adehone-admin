@@ -225,9 +225,9 @@ async fn test_skill_001_encrypted_publish_no_plaintext_and_idempotency() {
 }
 
 /// TEST-SKILL-002: Plaintext delivery over the app API (stored encrypted, decrypted in memory),
-/// download audit, revoked user denial, blocked version denial, and share link lifecycle.
+/// download audit, revoked user denial and blocked version denial.
 #[tokio::test]
-async fn test_skill_002_plaintext_delivery_revocation_blocking_and_shares() {
+async fn test_skill_002_plaintext_delivery_revocation_and_blocking() {
     let server = TestServer::spawn().await;
     let (admin, alice, bob) = setup_admin_and_users(&server).await;
 
@@ -336,41 +336,7 @@ async fn test_skill_002_plaintext_delivery_revocation_blocking_and_shares() {
     assert_eq!(download.actor_id.as_deref(), Some(bob.id.as_str()));
     assert!(!audits.items.iter().any(|a| a.action == "skill.key_issue"));
 
-    // Share link requires login (D1), resolves for Bob, and disappears once revoked
-    let share_resp = alice_client
-        .post_json_with_headers(
-            &format!("/v1/adehone/skills/{}/shares", res.skill_id),
-            &SkillShareCreateRequest {
-                pinned_version_id: Some(res.version_id.clone()),
-                expires_in_hours: Some(24),
-            },
-            &[("idempotency-key", "idem-share-1")],
-        )
-        .await;
-    assert_eq!(share_resp.status, StatusCode::CREATED);
-    let share: SkillShareSummaryDto = share_resp.json();
-
-    // Unauthenticated share access MUST fail (401)
-    assert_eq!(
-        server
-            .client()
-            .get(&format!("/v1/adehone/skill-shares/{}", share.id))
-            .await
-            .status,
-        StatusCode::UNAUTHORIZED
-    );
-
-    // Authenticated Bob resolves share link
-    let resolved = bob_client
-        .get(&format!("/v1/adehone/skill-shares/{}", share.id))
-        .await;
-    assert_eq!(resolved.status, StatusCode::OK);
-    assert_eq!(
-        resolved.json::<SkillShareResolveResponse>().version.id,
-        res.version_id
-    );
-
-    // Blocking version denies content download and pinned share resolution (403)
+    // Blocking version denies content download (403)
     sqlx::query("UPDATE skill_versions SET status = 'BLOCKED' WHERE id = ?")
         .bind(&res.version_id)
         .execute(&server.db)
@@ -379,13 +345,6 @@ async fn test_skill_002_plaintext_delivery_revocation_blocking_and_shares() {
 
     assert_eq!(
         bob_client.get(&content_url).await.status,
-        StatusCode::FORBIDDEN
-    );
-    assert_eq!(
-        bob_client
-            .get(&format!("/v1/adehone/skill-shares/{}", share.id))
-            .await
-            .status,
         StatusCode::FORBIDDEN
     );
 
@@ -421,21 +380,6 @@ async fn test_skill_002_plaintext_delivery_revocation_blocking_and_shares() {
         StatusCode::UNAUTHORIZED
     );
 
-    // Alice revokes share link and deletes skill
-    assert_eq!(
-        alice_client
-            .delete(&format!("/v1/adehone/skill-shares/{}", share.id))
-            .await
-            .status,
-        StatusCode::NO_CONTENT
-    );
-    assert_eq!(
-        alice_client
-            .get(&format!("/v1/adehone/skill-shares/{}", share.id))
-            .await
-            .status,
-        StatusCode::NOT_FOUND
-    );
     // The owner can no longer delete a skill directly (ADR-0018); the skill stays.
     assert_eq!(
         alice_client
