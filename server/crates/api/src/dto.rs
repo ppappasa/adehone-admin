@@ -190,8 +190,12 @@ pub struct NotificationRefDto {
 #[serde(rename_all = "camelCase")]
 pub struct NotificationDto {
     pub id: String,
-    /// Event kind such as `skill.version_approved`. The set grows over time; clients show unknown
-    /// kinds with `title` and `body` and never fail on them.
+    /// Event kind. Currently `skill.version_approved`, `skill.version_rejected` (also the
+    /// system's automatic rejection), `skill.version_blocked`, `skill.contribution_approved`,
+    /// `skill.deletion_approved`, `skill.deletion_rejected`, `skill.deleted_by_admin` and
+    /// `skill.owner_changed`; `admin.message` is reserved. The set grows over time; clients show
+    /// unknown kinds with `title` and `body` and never fail on them. Read notifications are
+    /// deleted after 30 days and unread ones after 90 days, regardless of the retention settings.
     pub kind: String,
     /// Plain text made by the server. Never interpret as markup.
     pub title: String,
@@ -884,7 +888,9 @@ pub struct AdminSettingsDto {
     pub max_pending_signups: u32,
     pub terms_version: String,
     pub terms_text: String,
-    /// Whether rejected and unprocessed signups are deleted once the retention period passes.
+    /// Whether rejected and unprocessed signups, rejected or withdrawn skill versions, and
+    /// rejected or withdrawn skill deletion requests are deleted once the retention period
+    /// passes. Pending requests, approved users and versions, and audit logs are never deleted.
     pub auto_delete_enabled: bool,
     /// Retention period in days (1 to 3650).
     pub retention_days: u32,

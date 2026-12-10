@@ -221,3 +221,29 @@ pub async fn notify_tx(
     .map_err(|_| ApiError::internal("notification insert"))?;
     Ok(id)
 }
+
+/// The reference of a notification about a skill or one of its versions.
+pub fn skill_ref(skill_id: &str, version_id: Option<&str>) -> NotificationRefDto {
+    NotificationRefDto {
+        ref_type: "skill".to_owned(),
+        skill_id: Some(skill_id.to_owned()),
+        version_id: version_id.map(str::to_owned),
+    }
+}
+
+/// ` v3` for an approved version, empty when the version has no number.
+pub async fn version_label_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    version_id: &str,
+) -> Result<String, ApiError> {
+    let number: Option<(Option<i64>,)> =
+        sqlx::query_as("SELECT version_number FROM skill_versions WHERE id = ?")
+            .bind(version_id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(|_| ApiError::internal("lookup version number"))?;
+    Ok(number
+        .and_then(|(n,)| n)
+        .map(|n| format!(" v{n}"))
+        .unwrap_or_default())
+}

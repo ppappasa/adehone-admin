@@ -1030,7 +1030,7 @@ const KO_MESSAGES: ConsoleMessages = {
   retention: {
     autoDeleteLabel: "자동 삭제",
     autoDeleteHelp:
-      "반려되었거나 처리되지 않은 가입 신청과 반려되었거나 취소된 스킬 요청을 보존 기간이 지난 뒤 삭제합니다. 대기 중인 스킬 요청, 승인된 사용자와 스킬 버전, 감사 로그는 삭제하지 않습니다.",
+      "반려되었거나 처리되지 않은 가입 신청과 반려되었거나 취소된 스킬 요청(공유·폐기)을 보존 기간이 지난 뒤 삭제합니다. 대기 중인 스킬 요청, 승인된 사용자와 스킬 버전, 감사 로그는 삭제하지 않습니다. 사용자 알림은 이 설정과 관계없이 읽은 지 30일, 읽지 않은 채 90일이 지나면 삭제합니다.",
     daysLabel: "보존 기간 (일)",
     daysHelp: "1일부터 3650일까지 입력합니다.",
     confirmTitle: "자동 삭제 범위 확대",
@@ -1629,7 +1629,7 @@ const EN_MESSAGES: ConsoleMessages = {
   retention: {
     autoDeleteLabel: "Automatic Deletion",
     autoDeleteHelp:
-      "Deletes rejected and unprocessed signups, and rejected or withdrawn skill requests, once the retention period passes. Pending skill requests, approved users and skill versions, and audit logs are never deleted.",
+      "Deletes rejected and unprocessed signups, and rejected or withdrawn skill requests (sharing and deletion), once the retention period passes. Pending skill requests, approved users and skill versions, and audit logs are never deleted. Regardless of this setting, user notifications are deleted 30 days after being read, or 90 days after creation if unread.",
     daysLabel: "Retention Period (days)",
     daysHelp: "Enter a value from 1 to 3650.",
     confirmTitle: "Widen Automatic Deletion",

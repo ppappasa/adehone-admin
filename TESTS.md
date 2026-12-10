@@ -38,6 +38,7 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Console skill access switch and list badge | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillAccess.test.tsx` | required |
 | Stage 3: Admin console skill inspection, version blocking, share link management API | integration, contract | rule protection, critical path, specialized protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage3_skill_governance.rs` | required |
 | Skill deletion by request and approval (ADR-0018): owner request and withdrawal, administrator decision, owner direct deletion removed | integration, contract | rule protection, critical path, specialized protection | Provider contract tests, Default server tests | SQLite + blob tempdir | `tests/contract/tests/skill_deletion.rs`, `server/crates/storage/tests/upgrade_skill_deletion_requests.rs` | required |
+| Skill decision notifications and retention of notifications and closed deletion requests (design 7, 8; ADR-0008, ADR-0019) | contract | rule protection, specialized protection | Provider contract tests | SQLite + blob tempdir, manual clock | `tests/contract/tests/skill_notifications.rs` | required |
 | Console deletion requests in the skill approval screen | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillDeletion.test.tsx` | required |
 | Stage 3: Console skill & share link screens | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillGovernance.test.tsx` | required |
 | Server keys: persistence across restart, fail-closed loading, CLI `init` | unit, integration, E2E | critical path, specialized protection, regression protection | Default server tests, Provider contract tests | SQLite + key file tempdir | `server/crates/api/src/keystore_tests.rs`, `tests/contract/tests/key_persistence.rs`, `server/crates/api/tests/cli.rs` | required |
@@ -1498,7 +1499,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: rule protection
 - Source: `docs/skill-registry-design.md` §3, §7, §9.2, ADR-0017
 - Representative input: The owner's own version and a contribution with an outdated base in the queue; approval with a revoked publisher; approval of the contribution
-- Observable expectation: The queue shows publisher, `isContribution`, base and newest versions and `baseOutdated`; approval needs an ACTIVE publisher (`owner_not_active`); the owner gets `skill.contribution_approved` only once the contribution is approved and none for their own versions; the console detail shows policy, publisher, number and base
+- Observable expectation: The queue shows publisher, `isContribution`, base and newest versions and `baseOutdated`; approval needs an ACTIVE publisher (`owner_not_active`); the owner gets `skill.contribution_approved` only once the contribution is approved and none for their own versions, while the publisher gets `skill.version_approved`; the console detail shows policy, publisher, number and base
 - Level: contract
 - Execution group: Provider contract tests
 - Boundary: Real HTTP server, in-process
@@ -1768,7 +1769,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: rule protection
 - Source: `docs/skill-registry-design.md` §3, §5.12, §9.2, ADR-0017, ADR-0021
 - Representative input: A contributor's version with a made-up Slack-style value on an open skill; history filter `AUTO_REJECTED`; a rule set to `off`; the rule set version raised
-- Observable expectation: The owner sees no trace and gets no notification while the contributor is told; the console shows source `SYSTEM` and the findings; the history entry has no actor and names the publisher and skill; a rule set to `off` is skipped; the rule set version in force is the one reported
+- Observable expectation: The owner sees no trace and gets no notification about the rejected version while the contributor is told; the console shows source `SYSTEM` and the findings; the history entry has no actor and names the publisher and skill; a rule set to `off` is skipped; the rule set version in force is the one reported
 - Level: contract
 - Execution group: Provider contract tests
 - Boundary: Real HTTP server, in-process; the made-up secrets are built from pieces at run time
@@ -1867,6 +1868,66 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `cargo test -p adehone-contract-tests --test skill_deletion`
 - Evidence: Exit 0 — passed (2026-12-10)
 
+### TEST-NTF-004 — Version Decisions Notify the Publisher and the Owner
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/skill-registry-design.md` §7, ADR-0017, ADR-0019
+- Representative input: An owner's own version approved; a contribution rejected and another approved; a contributed version and the owner's own version blocked, then both unblocked
+- Observable expectation: The publisher gets `skill.version_approved` and `skill.version_rejected` (with the reason); the owner never hears of the rejected contribution; a block gives `skill.version_blocked` with the reason to the publisher and the owner, once when they are the same person; unblocking writes nothing; every notice refers to the skill and version
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, in-process
+- Test file: `tests/contract/tests/skill_notifications.rs`
+- Test node: `test_ntf_004_version_decisions_notify_publisher_and_owner`
+- Command: `cargo test -p adehone-contract-tests --test skill_notifications`
+- Evidence: Exit 0 — passed (2026-12-10)
+
+### TEST-NTF-005 — Owner Change, Direct Deletion and Account Cleanup Notify Owners
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/skill-registry-design.md` §7
+- Representative input: The console moves a skill to another owner, then deletes it with a reason; an account deletion that transfers skills; an account deletion that disposes of them
+- Observable expectation: Both owners get `skill.owner_changed`; the current owner gets `skill.deleted_by_admin` with the reason; a transfer tells only the new owner, once per skill; a disposal writes no notification
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, in-process
+- Test file: `tests/contract/tests/skill_notifications.rs`
+- Test node: `test_ntf_005_owner_change_deletion_and_account_cleanup`
+- Command: `cargo test -p adehone-contract-tests --test skill_notifications`
+- Evidence: Exit 0 — passed (2026-12-10)
+
+### TEST-NTF-006 — Notification Retention Runs on Fixed Periods
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: `docs/skill-registry-design.md` §7, ADR-0019
+- Representative input: Notifications read 31 and 29 days ago, unread ones made 91 and 89 days ago, automatic deletion switched off; a second pass; the clock moved two days
+- Observable expectation: Only notifications read more than 30 days ago or unread for more than 90 days go, whatever the retention settings; a pass that deletes leaves one system `notification.auto_delete` entry with the count, an empty pass leaves none
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Retention pass on the real database, manual clock
+- Test file: `tests/contract/tests/skill_notifications.rs`
+- Test node: `test_ntf_006_notification_retention`
+- Command: `cargo test -p adehone-contract-tests --test skill_notifications`
+- Evidence: Exit 0 — passed (2026-12-10)
+
+### TEST-RET-007 — Automatic Cleanup of Closed Deletion Requests
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: `docs/skill-registry-design.md` §5.8, §8, ADR-0008
+- Representative input: A rejected, a withdrawn and a pending deletion request; passes before the period, with deletion off, and after switching it back on
+- Observable expectation: Only rejected and withdrawn requests past the period go, with the history linked by `request_id`; the pending request and the skill stay and the skill's lock moves; each deletion leaves a system `approval_history.auto_delete` entry with scope `skill_deletion_request`
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Retention pass on the real database, real HTTP server, manual clock
+- Test file: `tests/contract/tests/skill_notifications.rs`
+- Test node: `test_ret_007_closed_deletion_requests_are_deleted`
+- Command: `cargo test -p adehone-contract-tests --test skill_notifications`
+- Evidence: Exit 0 — passed (2026-12-10)
+
 ### TEST-UI-022 — Console Lists and Decides Deletion Requests
 
 - State: covered
@@ -1904,7 +1965,7 @@ Use only when automation is genuinely unavailable.
 | P2 | `TEST-UI-001` | Server-side embedding, CSP header and cache headers are tested; only the sign-in, user approval and decision history screens have been loaded in headless Chrome against a debug build (2026-12-03, no console errors), not the packaged binary or the other screens | Open `/console/` from the packaged binary in a browser and confirm no CSP violations in the console log | in progress |
 | P2 | Client IP behind the proxy | `X-Forwarded-For` is not read, so audit logs have no client IP; the packaged nginx example sets the header already | Implement trusted-proxy handling from `docs/architecture.md` §5 | missing |
 | P2 | Per-user download view | Downloads are audited (`skill.download`, `artifact.download`) but the console shows no per-user summary, so spotting a user to block means reading the audit log | Add a per-user download count and recent list to the user detail | missing |
-| P2 | Background cleanup (GC) | Only rejected and unprocessed signups and rejected or withdrawn skill versions are cleaned up (`TEST-RET-002`, `TEST-RET-005`). Expired uploads, idempotency keys, tokens, and unreferenced ciphertext are never removed; backups skip ciphertext already gone only for deleted records | Implement the jobs listed in `docs/architecture.md` §5 | missing |
+| P2 | Background cleanup (GC) | Only rejected and unprocessed signups, rejected or withdrawn skill versions and deletion requests, and expired notifications are cleaned up (`TEST-RET-002`, `TEST-RET-005`, `TEST-RET-007`, `TEST-NTF-006`). Expired uploads, idempotency keys, tokens, and unreferenced ciphertext are never removed; backups skip ciphertext already gone only for deleted records | Implement the jobs listed in `docs/architecture.md` §5 | missing |
 | P2 | Admin console system menu | `docs/architecture.md` §8 lists backup status; `/admin/api/system/status` has none | Record the last backup in the database and expose it through the contract | missing |
 
 ## 7. Maintenance Triggers
