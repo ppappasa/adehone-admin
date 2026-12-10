@@ -68,6 +68,49 @@ export class AdminApi {
     return this.request("POST", `/users/${user.id}/unlock`, {});
   }
 
+  /** 최근 재인증(5분)이 필요한 동작 앞에 부른다. */
+  reauth() { return this.request("POST", "/auth/reauth", { password: this.password }); }
+
+  // ---- 스킬(docs/skill-registry-design.md 9.2) -------------------------------
+
+  async skillDetail(skillId) { return (await this.request("GET", `/skills/${skillId}`)).json; }
+
+  async #versionLock(skillId, versionId) {
+    const detail = await this.skillDetail(skillId);
+    const version = detail?.versions?.find((v) => v.id === versionId);
+    if (!version) throw new Error(`스킬 버전 없음: ${skillId}/${versionId}`);
+    return version.version;
+  }
+
+  /** approve, reject(사유), block(사유), unblock */
+  async versionAction(skillId, versionId, what, reason) {
+    const version = await this.#versionLock(skillId, versionId);
+    return this.request("POST", `/skills/${skillId}/versions/${versionId}/${what}`, { version, ...(reason ? { reason } : {}) });
+  }
+
+  /** 관리자 직접 폐기(재인증, 사유 필수). */
+  async deleteSkill(skillId, reason) {
+    const re = await this.reauth();
+    if (re.status !== 204) return re;
+    const detail = await this.skillDetail(skillId);
+    return this.request("DELETE", `/skills/${skillId}`, { version: detail.skill.version, reason });
+  }
+
+  async skillQueue() { return (await this.request("GET", "/approvals/skills")).json?.items ?? []; }
+
+  async deletionQueue() { return (await this.request("GET", "/approvals/skill-deletions")).json?.items ?? []; }
+
+  /** 폐기 요청 승인(재인증 필요, 사유 선택) 또는 반려(사유 필수). */
+  async decideDeletion(skillId, requestId, what, reason) {
+    const item = (await this.deletionQueue()).find((i) => i.id === requestId);
+    if (!item) throw new Error(`대기 중인 폐기 요청 없음: ${requestId}`);
+    if (what === "approve") {
+      const re = await this.reauth();
+      if (re.status !== 204) return re;
+    }
+    return this.request("POST", `/skills/${skillId}/deletion-requests/${requestId}/${what}`, { version: item.version, ...(reason ? { reason } : {}) });
+  }
+
   async settings() { return (await this.request("GET", "/settings")).json; }
   async updateSettings(patch) { return this.request("PUT", "/settings", { ...(await this.settings()), ...patch }); }
 }

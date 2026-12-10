@@ -393,10 +393,10 @@ pub async fn admin_approvals_skills(
                    WHERE b.id = v.base_version_id AND b.skill_id = s.id) AS base_version_number,
                   (SELECT l.id FROM skill_versions l
                    WHERE l.skill_id = s.id AND l.status = 'ACTIVE'
-                   ORDER BY l.created_at DESC, l.id DESC LIMIT 1) AS latest_version_id,
+                   ORDER BY l.version_number DESC, l.created_at DESC, l.id DESC LIMIT 1) AS latest_version_id,
                   (SELECT l.version_number FROM skill_versions l
                    WHERE l.skill_id = s.id AND l.status = 'ACTIVE'
-                   ORDER BY l.created_at DESC, l.id DESC LIMIT 1) AS latest_version_number,
+                   ORDER BY l.version_number DESC, l.created_at DESC, l.id DESC LIMIT 1) AS latest_version_number,
                   EXISTS(SELECT 1 FROM skill_versions a
                          WHERE a.skill_id = s.id AND a.status IN ('ACTIVE', 'BLOCKED'))
                     AS approved_before,

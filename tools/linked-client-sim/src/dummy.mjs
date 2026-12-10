@@ -24,6 +24,13 @@ const SKILLS = [
   { slug: "log-triage", title: "로그 분석", body: "오류 로그를 묶어 원인 후보를 제시합니다." },
 ];
 const RELEASE_NOTES = ["첫 공유 요청입니다", "팀 내 시험을 마쳤습니다", null];
+const CONTRIBUTION_NOTES = ["오류 처리를 보강했습니다", "설명을 고치고 예시를 추가했습니다", "스크립트를 POSIX sh로 바꿨습니다"];
+const DELETION_REASONS = ["더 이상 유지하지 않습니다", "새 스킬로 대체되었습니다", "팀에서 쓰지 않게 되었습니다"];
+// 서버의 비밀 정보 검사(5.12)가 알아보는 형식의 가짜 값. 소스에 한 덩어리로 두지 않는다.
+const FAKE_SECRETS = [
+  { label: "Slack 토큰", line: () => `SLACK_TOKEN=${["xoxb", "123456789012", "abcdefghij"].join("-")}` },
+  { label: "GitHub 토큰", line: () => `GITHUB_TOKEN=${"ghp_"}${"A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"}` },
+];
 
 /** 콘솔 메뉴와 같은 이름의 더미 데이터 메뉴. */
 export const MENUS = [
@@ -32,6 +39,9 @@ export const MENUS = [
   { id: "user", label: "사용자", description: "가입 신청을 넣고 관리자가 승인한 사용자를 만듭니다." },
   { id: "skill", label: "스킬", description: "승인된 더미 사용자가 스킬을 올리고 관리자가 공유를 승인합니다." },
   { id: "share", label: "공유 링크", description: "공유 승인된 더미 스킬에 소유자가 공유 링크를 만듭니다." },
+  { id: "contribution", label: "기여 버전", description: "공유 승인된 더미 스킬의 소유자가 기여를 허용하고, 다른 더미 사용자가 새 버전을 올립니다(승인 대기, 소유자가 아닌 사용자의 버전)." },
+  { id: "auto-reject", label: "자동 반려", description: "승인된 더미 사용자가 가짜 토큰이 든 스킬을 올립니다. 서버가 자동 반려하므로 승인 대기에는 없고 처리 이력에 남습니다." },
+  { id: "deletion-request", label: "폐기 요청", description: "공유 승인된 더미 스킬의 소유자가 폐기를 요청합니다(스킬 승인의 '폐기' 구분)." },
 ];
 
 const pick = (list, random) => list[Math.floor(random() * list.length)];
@@ -71,6 +81,48 @@ export class DummySeeder {
         const draft = { skillId: skill.id, skillName: skill.name, owner: skill.ownerLoginId, expiresInHours: pick([null, 24, 168], this.random) };
         return { menu, draft, preview: sharePreview(draft) };
       }
+      case "contribution": {
+        const { owners, sharable } = await this.#survey();
+        const open = sharable.filter((s) => s.pendingVersionCount === 0 && !s.pendingDeletionRequestId);
+        if (!open.length) throw new Error("기여할 수 있는 더미 스킬이 없습니다(승인 대기 버전·폐기 요청이 없는 공유 승인 스킬). 먼저 '스킬' 메뉴에서 만드세요");
+        const skill = pick(open, this.random);
+        const others = owners.filter((u) => u.id !== skill.ownerId);
+        if (!others.length) throw new Error("소유자가 아닌 승인된 더미 사용자가 없습니다. '사용자' 메뉴에서 한 명 더 만드세요");
+        const contributor = pick(others, this.random);
+        const detail = await this.#adminOk("GET", `/skills/${skill.id}`, "스킬 상세");
+        const base = detail.versions.filter((v) => v.status === "ACTIVE").sort((a, b) => (b.versionNumber ?? 0) - (a.versionNumber ?? 0))[0];
+        if (!base) throw new Error("기준으로 삼을 승인된 버전이 없습니다");
+        const t = pick(SKILLS, this.random);
+        const draft = {
+          ...this.#skill(contributor),
+          bundleName: skill.name,
+          skillId: skill.id,
+          skillOwner: skill.ownerLoginId,
+          policy: skill.contributionPolicy,
+          baseVersionId: base.id,
+          baseVersionNumber: base.versionNumber,
+          releaseNotes: pick(CONTRIBUTION_NOTES, this.random),
+        };
+        draft.skillMd = `---\nname: ${draft.skillName}\ndescription: ${t.title}\n---\n# ${t.title} (개선판)\n\n${t.body}\n\n${draft.releaseNotes}.\n`;
+        return { menu, draft, preview: contributionPreview(draft) };
+      }
+      case "auto-reject": {
+        const { owners } = await this.#survey();
+        if (!owners.length) throw new Error("승인된 더미 사용자가 없습니다. 먼저 '사용자' 메뉴에서 만드세요");
+        const draft = this.#skill(pick(owners, this.random));
+        const secret = pick(FAKE_SECRETS, this.random);
+        draft.secretLabel = secret.label;
+        draft.script = `#!/bin/sh\n${secret.line()}\necho "${draft.skillName}"\n`;
+        return { menu, draft, preview: [...skillPreview(draft), { label: "들어 있는 가짜 비밀", value: `${secret.label} (scripts/run.sh 2번째 줄)` }] };
+      }
+      case "deletion-request": {
+        const { sharable } = await this.#survey();
+        const candidates = sharable.filter((s) => !s.pendingDeletionRequestId);
+        if (!candidates.length) throw new Error("폐기를 요청할 수 있는 더미 스킬이 없습니다(공유 승인되었고 폐기 요청이 대기 중이 아닌 스킬). 먼저 '스킬' 메뉴에서 만드세요");
+        const skill = pick(candidates, this.random);
+        const draft = { skillId: skill.id, skillName: skill.name, owner: skill.ownerLoginId, reason: pick(DELETION_REASONS, this.random) };
+        return { menu, draft, preview: deletionPreview(draft) };
+      }
       default: throw new Error(`알 수 없는 메뉴: ${menu}`);
     }
   }
@@ -97,7 +149,7 @@ export class DummySeeder {
       }
       case "skill-request": case "skill": {
         const approve = menu === "skill";
-        const skillId = await this.#upload(draft, approve);
+        const { skillId } = await this.#upload(draft, approve);
         const state = approve ? "공유 승인됨" : "승인 대기";
         return { menu, label, skillId, skillName: draft.bundleName, summary: `${draft.bundleName} (소유자 ${draft.owner}${draft.script ? ", 실행 스크립트 포함" : ""}), ${state}` };
       }
@@ -105,6 +157,25 @@ export class DummySeeder {
         const token = await this.#login(draft.owner);
         const r = await this.#expect(this.#app("POST", `/v1/adehone/skills/${draft.skillId}/shares`, { token, body: { expiresInHours: draft.expiresInHours } }), 201, "공유 링크 생성");
         return { menu, label, shareId: r.json.id, skillName: draft.skillName, summary: `${draft.skillName}의 공유 링크 (${expiryText(draft.expiresInHours)})` };
+      }
+      case "contribution": {
+        if (draft.policy !== "open") {
+          const ownerToken = await this.#login(draft.skillOwner);
+          await this.#expect(this.#app("PATCH", `/v1/adehone/skills/${draft.skillId}/policy`, { token: ownerToken, body: { contributionPolicy: "open" } }), 200, "기여 허용");
+        }
+        const version = await this.#upload(draft, false, { skillId: draft.skillId, baseVersionId: draft.baseVersionId });
+        return { menu, label, skillId: draft.skillId, versionId: version.id, skillName: draft.bundleName, summary: `${draft.bundleName}에 ${draft.owner}의 기여 버전(기준 v${draft.baseVersionNumber ?? "?"}), 승인 대기` };
+      }
+      case "auto-reject": {
+        const version = await this.#upload(draft, false);
+        if (version.status !== "REJECTED") throw new Error(`자동 반려되지 않았습니다(상태 ${version.status}). 서버의 비밀 정보 검사 규칙을 확인하세요`);
+        const finding = version.autoRejection?.findings?.[0];
+        return { menu, label, skillId: version.skillId, versionId: version.id, skillName: draft.bundleName, summary: `${draft.bundleName} (소유자 ${draft.owner}), 자동 반려: ${finding ? `${finding.ruleName} ${finding.path}:${finding.line}` : draft.secretLabel}` };
+      }
+      case "deletion-request": {
+        const token = await this.#login(draft.owner);
+        const r = await this.#expect(this.#app("POST", `/v1/adehone/skills/${draft.skillId}/deletion-requests`, { token, body: { reason: draft.reason } }), 201, "폐기 요청");
+        return { menu, label, requestId: r.json.request.id, skillId: draft.skillId, skillName: draft.skillName, summary: `${draft.skillName} (소유자 ${draft.owner}), 폐기 요청 "${draft.reason}"` };
       }
       default: throw new Error(`알 수 없는 메뉴: ${menu}`);
     }
@@ -158,9 +229,10 @@ export class DummySeeder {
     return r.json.session.accessToken;
   }
 
-  async #upload(draft, approve) {
+  /** 예약·전송·확정. 기존 스킬의 새 버전이면 target에 skillId(와 baseVersionId)를 준다. 확정 응답(SkillVersionDto)을 돌려준다. */
+  async #upload(draft, approve, target = {}) {
     const token = await this.#login(draft.owner);
-    const reserved = await this.#expect(this.#app("POST", "/v1/adehone/skills/uploads", { token, body: { name: draft.bundleName } }), 201, "업로드 예약");
+    const reserved = await this.#expect(this.#app("POST", "/v1/adehone/skills/uploads", { token, body: { name: draft.bundleName, ...target } }), 201, "업로드 예약");
     const { uploadId, skillId, versionId } = reserved.json;
     const files = [{ path: "SKILL.md", data: draft.skillMd }];
     if (draft.script) files.push({ path: "scripts/run.sh", data: draft.script, executable: true });
@@ -169,7 +241,7 @@ export class DummySeeder {
       skills: [{ id: `sk_${draft.skillName.replace(/-/g, "_")}`, name: draft.skillName, description: draft.description, files }],
     });
     await this.#expect(this.#app("PUT", `/v1/adehone/skills/uploads/${uploadId}/content`, { token, raw: archive }), 204, "번들 업로드");
-    await this.#expect(this.#app("POST", `/v1/adehone/skills/uploads/${uploadId}/finalize`, {
+    const finalized = await this.#expect(this.#app("POST", `/v1/adehone/skills/uploads/${uploadId}/finalize`, {
       token, body: { archiveSha256: sha256Hex(archive), compressedBytes: archive.length, ...(draft.releaseNotes ? { releaseNotes: draft.releaseNotes } : {}) },
     }), 200, "업로드 완료");
     if (approve) {
@@ -177,7 +249,7 @@ export class DummySeeder {
       const version = detail.versions.find((v) => v.id === versionId);
       await this.#expect(this.admin.request("POST", `/skills/${skillId}/versions/${versionId}/approve`, { version: version.version }), 200, "공유 승인");
     }
-    return skillId;
+    return { ...finalized.json, skillId };
   }
 
   async #app(method, path, { token, body, raw } = {}) {
@@ -228,6 +300,26 @@ function skillPreview(d) {
     { label: "공유 요청 메모", value: d.releaseNotes ?? "(없음)" },
     { label: "SKILL.md", value: d.skillMd, mono: true },
     { label: "scripts/run.sh", value: d.script ?? "(없음)", mono: Boolean(d.script) },
+  ];
+}
+
+function contributionPreview(d) {
+  return [
+    { label: "스킬", value: d.bundleName, mono: true },
+    { label: "소유자", value: `${d.skillOwner}${d.policy === "open" ? "" : " (보낼 때 기여 허용으로 바꿈)"}`, mono: true },
+    { label: "기여자", value: d.owner, mono: true },
+    { label: "기준 버전", value: `v${d.baseVersionNumber ?? "?"} (${d.baseVersionId})`, mono: true },
+    { label: "설명", value: d.releaseNotes },
+    { label: "SKILL.md", value: d.skillMd, mono: true },
+    { label: "scripts/run.sh", value: d.script ?? "(없음)", mono: Boolean(d.script) },
+  ];
+}
+
+function deletionPreview(d) {
+  return [
+    { label: "스킬", value: d.skillName, mono: true },
+    { label: "요청하는 사람", value: `${d.owner} (소유자)`, mono: true },
+    { label: "사유", value: d.reason },
   ];
 }
 

@@ -59,15 +59,18 @@ export class Transport {
     this.timeoutMs = timeoutMs;
   }
 
-  /** @returns {{status:number, headers:object, text:string, json:any}} 연결 실패는 NetworkError */
-  async send({ method, path, headers = {}, body, raw }) {
+  /**
+   * binary가 참이면 본문을 bytes(Buffer)로 돌려주고 text에는 크기만 적는다(스킬 내려받기).
+   * @returns {{status:number, headers:object, text:string, json:any, bytes?:Buffer}} 연결 실패는 NetworkError
+   */
+  async send({ method, path, headers = {}, body, raw, binary = false }) {
     const started = performance.now();
     const note = [];
     // 실제로 보낼 헤더와 본문. 장애 주입으로 보내지 못한 요청도 같은 모양으로 기록한다.
     const h = { ...headers };
     let payload = raw;
     if (body !== undefined) { payload = JSON.stringify(body); h["Content-Type"] ??= "application/json"; }
-    else if (raw !== undefined) h["Content-Type"] ??= "application/json";
+    else if (raw !== undefined) h["Content-Type"] ??= Buffer.isBuffer(raw) ? "application/octet-stream" : "application/json";
     const reqHeaders = Object.fromEntries(Object.entries(h).map(([k, v]) => [k, k.toLowerCase() === "authorization" ? maskBearer(v) : v]));
     const record = (status, res) => this.trace.add({
       who: this.who, method, path,
@@ -77,7 +80,7 @@ export class Transport {
       status, code: res?.json?.code ?? null,
       ms: Math.round(performance.now() - started),
       note: note.join(", ") || null,
-      req: body !== undefined ? maskDeep(body) : raw !== undefined ? String(raw).slice(0, 200) : null,
+      req: body !== undefined ? maskDeep(body) : Buffer.isBuffer(raw) ? `(바이너리 ${raw.length}바이트)` : raw !== undefined ? String(raw).slice(0, 200) : null,
       res: res ? (res.json ? maskDeep(res.json) : res.text.slice(0, 300)) : null,
     });
 
@@ -94,13 +97,18 @@ export class Transport {
       return res;
     }
 
-    let response, text;
+    let response, text, bytes;
     try {
       response = await fetch(this.origin + path, {
         method, headers: h, body: payload, redirect: "manual", // 리다이렉트를 따라가지 않는다(규격 1장)
         signal: AbortSignal.timeout(this.timeoutMs),
       });
-      text = await response.text();
+      if (binary && response.ok) {
+        bytes = Buffer.from(await response.arrayBuffer());
+        text = `(바이너리 ${bytes.length}바이트)`;
+      } else {
+        text = await response.text();
+      }
     } catch (err) {
       record("연결 실패", null);
       throw new NetworkError(`연결 실패: ${err.cause?.code ?? err.message}`);
@@ -108,7 +116,7 @@ export class Transport {
 
     let json;
     try { json = JSON.parse(text); } catch { /* 일반 텍스트 오류(규격 2장)는 json 없이 돌려준다 */ }
-    const res = { status: response.status, headers: Object.fromEntries(response.headers), text, json };
+    const res = { status: response.status, headers: Object.fromEntries(response.headers), text, json, ...(bytes ? { bytes } : {}) };
 
     if (takeRule(this.faults, "drop", path)) {
       note.push("장애 주입: 응답 유실(서버는 처리함)");

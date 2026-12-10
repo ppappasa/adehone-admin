@@ -81,4 +81,31 @@ export function buildBundle({ skillId, versionId, bundleName, description, skill
   ]));
 }
 
+/**
+ * gzip으로 묶은 tar에서 파일 하나를 꺼낸다(설치 검증용). 없으면 null.
+ * @param {Buffer} archive
+ * @param {string} wanted
+ */
+export function readArchiveFile(archive, wanted) {
+  const tarball = zlib.gunzipSync(archive);
+  for (let at = 0; at + 512 <= tarball.length;) {
+    const header = tarball.subarray(at, at + 512);
+    if (header.every((b) => b === 0)) break;
+    const field = (from, len) => header.subarray(from, from + len).toString("utf8").replace(/\0.*$/s, "");
+    const prefix = field(345, 155);
+    const name = prefix ? `${prefix}/${field(0, 100)}` : field(0, 100);
+    const size = parseInt(field(124, 12).trim() || "0", 8);
+    const start = at + 512;
+    if (name === wanted) return tarball.subarray(start, start + size);
+    at = start + Math.ceil(size / 512) * 512;
+  }
+  return null;
+}
+
+/** 번들의 매니페스트(dev.orca.skill-sharing/manifest.json). */
+export function readManifest(archive) {
+  const raw = readArchiveFile(archive, "dev.orca.skill-sharing/manifest.json");
+  return raw ? JSON.parse(raw.toString("utf8")) : null;
+}
+
 export { sha256Hex };
