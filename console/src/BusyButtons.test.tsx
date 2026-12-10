@@ -4,6 +4,7 @@ import { App } from "./App";
 import { ActionConfirmModal } from "./components/ActionConfirmModal";
 import { AdminApiClient, type AdminMeResponse } from "./lib/api-client";
 import { json } from "./testing/json";
+import { withSession } from "./testing/session";
 
 afterEach(() => {
   cleanup();
@@ -63,7 +64,7 @@ function open() {
     }
     return json({ items: [] });
   });
-  render(<App client={new AdminApiClient({ fetchImpl })} initialAdmin={ADMIN} />);
+  render(<App client={new AdminApiClient({ fetchImpl: withSession(fetchImpl) })} initialAdmin={ADMIN} />);
   fireEvent.click(screen.getByRole("button", { name: "사용자" }));
   const choose = async (loginId: string) => {
     fireEvent.click(await screen.findByText(loginId, { selector: "td span" }));

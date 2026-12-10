@@ -18,7 +18,9 @@ use crate::state::AppState;
 
 pub const ADMIN_COOKIE_NAME: &str = "adehone_admin_session";
 pub const CSRF_HEADER_NAME: &str = "x-csrf-token";
-pub const ADMIN_SESSION_IDLE_SECONDS: i64 = 30 * 60; // 30 minutes
+/// Idle timeouts an account may choose for its console sessions, in minutes
+/// (`users.console_idle_minutes`, default 30). There is no "no limit" choice (ADR-0023).
+pub const CONSOLE_IDLE_PRESETS_MINUTES: [u32; 5] = [15, 30, 60, 180, 360];
 pub const ADMIN_REAUTH_WINDOW_SECONDS: i64 = 5 * 60; // 5 minutes
 pub const DEFAULT_RETENTION_DAYS: u32 = 90;
 pub const MAX_RETENTION_DAYS: u32 = 3650;
@@ -63,6 +65,8 @@ pub struct AdminAuth {
     pub delegations: HashSet<DelegateKind>,
     pub reauth_at_unix: Option<i64>,
     pub csrf_token_hash: String,
+    /// The account's own console idle timeout in minutes (ADR-0023).
+    pub idle_minutes: u32,
 }
 
 impl AdminAuth {
@@ -293,10 +297,11 @@ async fn authenticate_admin(
             String,
             String,
             String,
+            i64,
         ),
     >(
         r#"SELECT s.id, s.user_id, s.csrf_hash, s.reauth_at, s.expires_at,
-                      u.login_id, COALESCE(u.name, ''), u.status
+                      u.login_id, COALESCE(u.name, ''), u.status, u.console_idle_minutes
                FROM admin_sessions s
                JOIN users u ON u.id = s.user_id
                WHERE s.token_hash = ?"#,
@@ -306,7 +311,17 @@ async fn authenticate_admin(
     .await
     .map_err(|_| ApiError::internal("admin auth lookup"))?;
 
-    let Some((session_id, user_id, csrf_hash, reauth_at, expires_at, login_id, name, status)) = row
+    let Some((
+        session_id,
+        user_id,
+        csrf_hash,
+        reauth_at,
+        expires_at,
+        login_id,
+        name,
+        status,
+        idle_minutes,
+    )) = row
     else {
         return Err(ApiError::unauthorized(
             "unauthorized",
@@ -356,8 +371,8 @@ async fn authenticate_admin(
     }
 
     if idle_timeout == IdleTimeout::Slide {
-        // Slide 30-minute idle timeout forward.
-        let new_expires = (now_unix + ADMIN_SESSION_IDLE_SECONDS).to_string();
+        // Slide the account's idle timeout forward.
+        let new_expires = (now_unix + idle_minutes * 60).to_string();
         let _ = sqlx::query("UPDATE admin_sessions SET expires_at = ? WHERE id = ?")
             .bind(&new_expires)
             .bind(&session_id)
@@ -376,6 +391,7 @@ async fn authenticate_admin(
         delegations,
         reauth_at_unix,
         csrf_token_hash: csrf_hash,
+        idle_minutes: u32::try_from(idle_minutes).unwrap_or(30),
     })
 }
 

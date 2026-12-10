@@ -1,9 +1,12 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Check, ChevronDown } from "lucide-react";
 
-/** The toolbar button of a filter; a filter narrowing the list, or open, reads stronger. */
+/**
+ * The toolbar button of a filter; a filter narrowing the list, or open, reads stronger. The value
+ * never wraps: beside a long description in a settings row, `6시간` must not break into two lines.
+ */
 export function filterButtonClass(emphasized: boolean): string {
-  return `inline-flex items-center gap-1.5 rounded-[var(--radius-md)] border px-2.5 py-1.5 text-[12px] hover:bg-[var(--surface-hover)] ${
+  return `inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-md)] border px-2.5 py-1.5 text-[12px] hover:bg-[var(--surface-hover)] ${
     emphasized
       ? "border-[var(--border-strong)] bg-[var(--surface-hover)] text-[var(--text-primary)]"
       : "border-[var(--border-default)] bg-[var(--surface-sheet)] text-[var(--text-secondary)]"

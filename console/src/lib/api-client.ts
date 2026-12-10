@@ -17,6 +17,7 @@ export type BulkApproveRequest = components["schemas"]["BulkApproveRequest"];
 export type BulkApproveResponse = components["schemas"]["BulkApproveResponse"];
 export type AdminSettingsDto = components["schemas"]["AdminSettingsDto"];
 export type AdminSettingsUpdateRequest = components["schemas"]["AdminSettingsUpdateRequest"];
+export type AdminSessionResponse = components["schemas"]["AdminSessionResponse"];
 export type AuditLogListResponse = components["schemas"]["AuditLogListResponse"];
 export type AdminSystemStatusResponse = components["schemas"]["AdminSystemStatusResponse"];
 export type AdminSkillSummaryDto = components["schemas"]["AdminSkillSummaryDto"];
@@ -147,6 +148,23 @@ export class AdminApiClient {
 
   async reauth(password: string): Promise<void> {
     await this.request<void>("POST", "/admin/api/auth/reauth", { password });
+  }
+
+  /** The session's idle timeout and time left. Checking does not extend the session. */
+  async getSession(): Promise<AdminSessionResponse> {
+    return this.request<AdminSessionResponse>("GET", "/admin/api/auth/session");
+  }
+
+  /** Restarts the idle timeout while the administrator works without other requests. */
+  async extendSession(): Promise<AdminSessionResponse> {
+    return this.request<AdminSessionResponse>("POST", "/admin/api/auth/session/extend", {});
+  }
+
+  /** Sets this account's own idle timeout; returns this session as it now stands. */
+  async updateIdleTimeout(idleMinutes: number): Promise<AdminSessionResponse> {
+    return this.request<AdminSessionResponse>("PUT", "/admin/api/auth/idle-timeout", {
+      idleMinutes,
+    });
   }
 
   async listSecretScanRules(): Promise<SecretScanRuleListResponse> {

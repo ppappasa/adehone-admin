@@ -4,16 +4,24 @@ import {
   Monitor,
   ScrollText,
   ShieldCheck,
+  Timer,
   UserCog,
   type LucideIcon,
 } from "lucide-react";
 import { getMessages, type ConsoleLanguage } from "../lib/i18n";
 
-export type SettingsSection = "display" | "policy" | "retention" | "delegates" | "filterRules";
+export type SettingsSection =
+  | "display"
+  | "policy"
+  | "session"
+  | "retention"
+  | "delegates"
+  | "filterRules";
 
 export const SETTINGS_SECTION_ICONS: Record<SettingsSection, LucideIcon> = {
   display: Monitor,
   policy: ScrollText,
+  session: Timer,
   retention: Archive,
   delegates: UserCog,
   filterRules: ShieldCheck,

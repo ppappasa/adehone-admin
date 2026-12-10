@@ -8,6 +8,7 @@ import {
   type ApiAdminRole,
 } from "./lib/api-client";
 import { json } from "./testing/json";
+import { withSession } from "./testing/session";
 
 afterEach(() => {
   cleanup();
@@ -67,7 +68,7 @@ function fakeApi(
     }
     return json({ items: [] });
   });
-  return { calls, client: new AdminApiClient({ fetchImpl }) };
+  return { calls, client: new AdminApiClient({ fetchImpl: withSession(fetchImpl) }) };
 }
 
 function pick(label: string, value: string) {

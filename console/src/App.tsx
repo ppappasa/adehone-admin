@@ -45,6 +45,7 @@ import {
   type ConsoleTheme,
 } from "./lib/i18n";
 import { localDayBoundary, periodRange, type Period } from "./lib/datetime";
+import { useIdleSignOut } from "./lib/idle-sign-out";
 import { isImeComposing } from "./lib/ime";
 import { ActionConfirmModal } from "./components/ActionConfirmModal";
 import { BusyButton } from "./components/BusyButton";
@@ -63,6 +64,7 @@ import { ResizableSplit } from "./components/ResizableSplit";
 import { ResizeHandle } from "./components/ResizeHandle";
 import { useResizableWidth } from "./components/useResizableWidth";
 import { PolicySettings } from "./components/PolicySettings";
+import { SessionSettings } from "./components/SessionSettings";
 import { SkillReviewPanel } from "./components/SkillReviewPanel";
 import { SkillsPanel } from "./components/SkillsPanel";
 import { TempPasswordDialog } from "./components/TempPasswordDialog";
@@ -137,16 +139,27 @@ function isDetailLocked(detail: AdminUserDetailResponse): boolean {
   return Number.isNaN(until) ? true : until > Date.now();
 }
 
+/** Why the last sign-in ended, when the login screen has to say so. */
+interface SessionEnd {
+  /** The session went unused for the account's idle timeout. */
+  idle: true;
+}
+
 /** Everything on screen belongs to one sign-in, so ending it starts the console afresh. */
 export function App(props: AppProps) {
   const [ended, setEnded] = useState(0);
+  const [lastEnd, setLastEnd] = useState<SessionEnd | null>(null);
   return (
     <Console
       key={ended}
       {...props}
       initialAdmin={ended === 0 ? props.initialAdmin : null}
+      idleSignOut={lastEnd}
       // A late answer for a sign-in that already ended must not restart the next one.
-      onSessionEnd={() => setEnded((n) => (n === ended ? n + 1 : n))}
+      onSessionEnd={(end) => {
+        setEnded((n) => (n === ended ? n + 1 : n));
+        setLastEnd(end ?? null);
+      }}
     />
   );
 }
@@ -155,8 +168,12 @@ function Console({
   client: providedClient,
   initialAdmin,
   untrustedPreviewText,
+  idleSignOut,
   onSessionEnd,
-}: AppProps & { onSessionEnd: () => void }) {
+}: AppProps & {
+  idleSignOut: SessionEnd | null;
+  onSessionEnd: (end?: SessionEnd) => void;
+}) {
   const api = useMemo(() => providedClient ?? new AdminApiClient(), [providedClient]);
 
   const [language, setLanguage] = useState<ConsoleLanguage>(() => readStoredLanguage());
@@ -243,13 +260,14 @@ function Console({
   const [submitting, setSubmitting] = useState(false);
 
   const isSystemAdmin = admin?.roles.includes("SYSTEM_ADMIN") ?? false;
-  // Display settings are everyone's; the server settings and deputies are the system administrator's.
-  // Filter rules are changed by the system administrator and read by the skill administrator.
+  // Display and the account's own sign-in session are everyone's; the server settings and deputies
+  // are the system administrator's. Filter rules are changed by the system administrator and read
+  // by the skill administrator.
   const settingsSections: readonly SettingsSection[] = isSystemAdmin
-    ? ["display", "policy", "retention", "delegates", "filterRules"]
+    ? ["display", "session", "policy", "retention", "delegates", "filterRules"]
     : admin?.roles.includes("SKILL_ADMIN")
-      ? ["display", "filterRules"]
-      : ["display"];
+      ? ["display", "session", "filterRules"]
+      : ["display", "session"];
   const activeSettings = settingsSections.includes(settingsSection) ? settingsSection : "display";
   const holds = (roles: readonly ApiAdminRole[]) =>
     admin?.roles.some((r) => roles.includes(r)) ?? false;
@@ -382,7 +400,8 @@ function Console({
         }
       }
     } catch (e) {
-      // Polling does not keep the session alive, so it is also how an idle expiry shows up.
+      // Polling does not keep the session alive, so a session ended by an administrator or by
+      // the idle timeout shows up here too; the idle sign-out usually notices first.
       // The count needs no particular role, so `403` means no permission is left at all.
       if (
         seq === summarySeq.current &&
@@ -409,6 +428,9 @@ function Console({
       window.removeEventListener("focus", refresh);
     };
   }, [canDecide, refreshSummary]);
+
+  // Signs out once the console has gone unused for the account's idle timeout.
+  const sessionChanged = useIdleSignOut(api, admin !== null, () => onSessionEnd({ idle: true }));
 
   /** Bumped by every first-page load, so a late page from an older list is dropped. */
   const pendingSeq = useRef(0);
@@ -759,6 +781,14 @@ function Console({
           </div>
 
           <div className="mt-5 space-y-3.5">
+            {idleSignOut && (
+              <p
+                role="status"
+                className="rounded-[var(--radius-sm)] border border-[var(--status-info)] bg-[var(--status-info-soft)] px-3 py-2 text-[12px] text-[var(--text-primary)]"
+              >
+                {t.login.idleSignedOut}
+              </p>
+            )}
             <div>
               <label
                 htmlFor="admin-login-id"
@@ -1059,7 +1089,7 @@ function Console({
             )}
             <button
               type="button"
-              onClick={() => void api.logout().then(onSessionEnd)}
+              onClick={() => void api.logout().then(() => onSessionEnd())}
               title={t.common.logout}
               className={`inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] py-1.5 text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] ${
                 railCollapsed ? "w-full px-1.5" : "flex-1 px-2.5"
@@ -1822,6 +1852,15 @@ function Console({
                         />
                       </div>
                     </div>
+                  )}
+
+                  {activeSettings === "session" && (
+                    <SessionSettings
+                      api={api}
+                      lang={language}
+                      onError={setFailure}
+                      onChanged={sessionChanged}
+                    />
                   )}
 
                   {(activeSettings === "policy" || activeSettings === "retention") && (

@@ -664,6 +664,26 @@ pub struct AdminReauthRequest {
     pub password: String,
 }
 
+/// The caller's console session, which the console uses to sign out on its own once the session
+/// has gone unused for the configured idle timeout.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSessionResponse {
+    /// The account's own idle timeout in minutes, chosen by the account holder (default 30).
+    pub idle_minutes: u32,
+    /// Seconds until the session ends unless it is used. Relative to the server's clock, so a
+    /// browser whose clock is off still counts down correctly.
+    pub remaining_seconds: i64,
+}
+
+/// The idle timeout the signed-in account chooses for its own console sessions.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminIdleTimeoutUpdateRequest {
+    /// One of 15, 30, 60, 180 or 360. There is no unlimited choice.
+    pub idle_minutes: u32,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminUserListItemDto {

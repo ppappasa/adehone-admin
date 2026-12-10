@@ -4,6 +4,7 @@ import { App } from "./App";
 import { AdminApiClient, type AdminMeResponse } from "./lib/api-client";
 import { localDayBoundary, periodRange } from "./lib/datetime";
 import { json } from "./testing/json";
+import { withSession } from "./testing/session";
 
 afterEach(() => {
   cleanup();
@@ -33,7 +34,7 @@ async function open(menu?: string) {
     if (url.includes("/approvals/summary")) return json({ pendingUsers: 0, pendingSkills: 0 });
     return json({ items: [] });
   });
-  render(<App client={new AdminApiClient({ fetchImpl })} initialAdmin={ADMIN} />);
+  render(<App client={new AdminApiClient({ fetchImpl: withSession(fetchImpl) })} initialAdmin={ADMIN} />);
   if (menu) fireEvent.click(screen.getByRole("button", { name: menu }));
   await waitFor(() => expect(calls.length).toBeGreaterThan(0));
   return { calls };

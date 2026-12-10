@@ -4,6 +4,7 @@ import { App } from "./App";
 import { AdminApiClient, type AdminMeResponse, type ApiAdminRole } from "./lib/api-client";
 import { localDayBoundary, periodRange } from "./lib/datetime";
 import { json } from "./testing/json";
+import { withSession } from "./testing/session";
 
 beforeEach(() => {
   vi.stubEnv("TZ", "Asia/Seoul");
@@ -229,7 +230,7 @@ function fakeApi(
     }
     return json({ items: [] });
   });
-  return { calls, client: new AdminApiClient({ fetchImpl }) };
+  return { calls, client: new AdminApiClient({ fetchImpl: withSession(fetchImpl) }) };
 }
 
 /** Opens a history filter (`처리`, `대상`) and picks one value from its menu. */
@@ -788,7 +789,7 @@ describe("Open queues follow the polled count (issue #13)", () => {
       }
       return json({ items: [] });
     });
-    return { state, calls, client: new AdminApiClient({ fetchImpl }) };
+    return { state, calls, client: new AdminApiClient({ fetchImpl: withSession(fetchImpl) }) };
   }
 
   const listLoads = (calls: string[]) =>
@@ -852,7 +853,7 @@ describe("Open queues follow the polled count (issue #13)", () => {
       return json({ items: [] });
     });
     render(
-      <App client={new AdminApiClient({ fetchImpl })} initialAdmin={adminWith("SKILL_ADMIN")} />
+      <App client={new AdminApiClient({ fetchImpl: withSession(fetchImpl) })} initialAdmin={adminWith("SKILL_ADMIN")} />
     );
     await screen.findByRole("button", { name: "corp.guard" });
 

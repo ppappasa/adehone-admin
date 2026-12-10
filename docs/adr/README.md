@@ -4,7 +4,7 @@
 |-----|-------|--------|------|
 | [0001](0001-rust-backend-and-react-console.md) | Use Rust (axum + SQLite WAL) backend and embedded React + Vite admin console | accepted | 2026-12-03 |
 | [0002](0002-server-contract-and-orca-bundle-format.md) | Define a server-authoritative OpenAPI contract while reusing Orca bundle format v1 | accepted | 2026-12-01 |
-| [0003](0003-opaque-sessions-and-ed25519-lease.md) | Use opaque DB-verified sessions, separate admin cookies, and Ed25519 offline leases | accepted (offline lease superseded by [0013](0013-remove-offline-lease-and-device.md)) | 2026-12-01 |
+| [0003](0003-opaque-sessions-and-ed25519-lease.md) | Use opaque DB-verified sessions, separate admin cookies, and Ed25519 offline leases | accepted (offline lease superseded by [0013](0013-remove-offline-lease-and-device.md), idle timeout amended by [0023](0023-configurable-admin-idle-timeout.md)) | 2026-12-01 |
 | [0004](0004-envelope-encryption-and-hpke-delivery.md) | Use AES-256-GCM envelope encryption and X25519 HPKE device key delivery | accepted (key delivery superseded by [0011](0011-plaintext-delivery-and-skill-access-permission.md)) | 2026-12-01 |
 | [0005](0005-persistent-server-keys.md) | Keep the master key in a separate key file and store other server secrets wrapped in the database | accepted | 2026-12-01 |
 | [0006](0006-single-binary-packaging-and-key-separated-backup.md) | Ship one binary with the console embedded, and back up data without the master key | accepted | 2026-12-02 |
@@ -24,3 +24,4 @@
 | [0020](0020-download-statistics-by-unique-user.md) | Count downloads per unique user and rank skills by recent installers | accepted | 2026-12-09 |
 | [0021](0021-secret-scan-and-automatic-rejection.md) | Scan published bundles for secrets and reject them automatically | accepted | 2026-12-09 |
 | [0022](0022-remove-skill-share-links.md) | Remove skill share links | accepted | 2026-12-10 |
+| [0023](0023-configurable-admin-idle-timeout.md) | Let each account choose its console idle timeout, and sign out unused consoles on their own | accepted | 2026-12-10 |

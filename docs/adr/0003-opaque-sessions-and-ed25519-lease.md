@@ -1,7 +1,7 @@
 # ADR-0003: Use opaque DB-verified sessions, separate admin cookies, and Ed25519 offline leases
 
 **Date**: 2026-12-01
-**Status**: accepted. The offline lease (Decision 2) is superseded by [ADR-0013](0013-remove-offline-lease-and-device.md). Sessions and the separate admin cookies remain in effect.
+**Status**: accepted. The offline lease (Decision 2) is superseded by [ADR-0013](0013-remove-offline-lease-and-device.md). Sessions and the separate admin cookies remain in effect. The fixed 30-minute admin idle timeout in Decision 3 became each account's own setting (default 30 minutes) by [ADR-0023](0023-configurable-admin-idle-timeout.md).
 **Deciders**: adehone-admin design (`docs/user-approval.md` §4, §6, §7, §9, D7)
 
 ## Context

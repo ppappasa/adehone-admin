@@ -10,6 +10,7 @@ import {
   type DelegateDto,
 } from "./lib/api-client";
 import { json } from "./testing/json";
+import { withSession } from "./testing/session";
 
 beforeEach(() => {
   vi.stubEnv("TZ", "Asia/Seoul");
@@ -114,7 +115,7 @@ function fakeApi(
     return json({ items: [] });
   });
   const writes = () => calls.filter((c) => c.url.startsWith("/admin/api/delegates") && c.method !== "GET");
-  return { calls, writes, client: new AdminApiClient({ fetchImpl }) };
+  return { calls, writes, client: new AdminApiClient({ fetchImpl: withSession(fetchImpl) }) };
 }
 
 /** Opens the settings, and then `page` from the settings menu when given. */
@@ -351,7 +352,7 @@ describe("Deputy console", () => {
       }
       return json({ items: [] });
     });
-    render(<App client={new AdminApiClient({ fetchImpl })} initialAdmin={signedIn(["SYSTEM_ADMIN"])} />);
+    render(<App client={new AdminApiClient({ fetchImpl: withSession(fetchImpl) })} initialAdmin={signedIn(["SYSTEM_ADMIN"])} />);
     openSettings("접근 정책");
     fireEvent.click(await screen.findByRole("switch", { name: "신규 가입 접수" }));
     await screen.findByRole("alert");

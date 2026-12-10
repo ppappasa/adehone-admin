@@ -594,6 +594,68 @@
         }
       }
     },
+    "/admin/api/auth/idle-timeout": {
+      "put": {
+        "tags": [
+          "admin-auth"
+        ],
+        "summary": "Sets the idle timeout of the caller's own console sessions. It applies to this account only, in",
+        "description": "every browser it is signed in to: this session restarts with the new timeout, and the account's\nother sessions are cut to it if they would outlive it, or take a longer one on their next use.",
+        "operationId": "admin_auth_idle_timeout_update",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminIdleTimeoutUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Idle timeout changed; this session as it now stands",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSessionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not one of the presets",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin session missing or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing or invalid CSRF token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/api/auth/login": {
       "post": {
         "tags": [
@@ -723,6 +785,80 @@
           },
           "401": {
             "description": "Invalid password",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/auth/session": {
+      "get": {
+        "tags": [
+          "admin-auth"
+        ],
+        "summary": "Reports how long the session lasts if it stays unused. Checking does not count as use, so it",
+        "description": "never extends the session.",
+        "operationId": "admin_auth_session",
+        "responses": {
+          "200": {
+            "description": "Idle timeout and the time left",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSessionResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin session missing or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/auth/session/extend": {
+      "post": {
+        "tags": [
+          "admin-auth"
+        ],
+        "summary": "Restarts the idle timeout. The console sends it while the administrator works on screen without",
+        "description": "any other request, such as typing or scrolling, at most about once a minute.",
+        "operationId": "admin_auth_session_extend",
+        "responses": {
+          "200": {
+            "description": "Idle timeout restarted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSessionResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin session missing or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing or invalid CSRF token",
             "content": {
               "application/json": {
                 "schema": {
@@ -5240,6 +5376,21 @@
           }
         }
       },
+      "AdminIdleTimeoutUpdateRequest": {
+        "type": "object",
+        "description": "The idle timeout the signed-in account chooses for its own console sessions.",
+        "required": [
+          "idleMinutes"
+        ],
+        "properties": {
+          "idleMinutes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "One of 15, 30, 60, 180 or 360. There is no unlimited choice.",
+            "minimum": 0
+          }
+        }
+      },
       "AdminLoginRequest": {
         "type": "object",
         "required": [
@@ -5335,6 +5486,27 @@
           "version": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "AdminSessionResponse": {
+        "type": "object",
+        "description": "The caller's console session, which the console uses to sign out on its own once the session\nhas gone unused for the configured idle timeout.",
+        "required": [
+          "idleMinutes",
+          "remainingSeconds"
+        ],
+        "properties": {
+          "idleMinutes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The account's own idle timeout in minutes, chosen by the account holder (default 30).",
+            "minimum": 0
+          },
+          "remainingSeconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds until the session ends unless it is used. Relative to the server's clock, so a\nbrowser whose clock is off still counts down correctly."
           }
         }
       },

@@ -8,6 +8,7 @@ import {
   type AdminSkillSummaryDto,
 } from "./lib/api-client";
 import { json } from "./testing/json";
+import { withSession } from "./testing/session";
 
 afterEach(() => {
   cleanup();
@@ -125,7 +126,7 @@ function setup(
     if (url.startsWith("/admin/api/approvals/skills")) return json({ items: [] });
     return json({ code: "forbidden", message: "Insufficient admin role" }, 403);
   });
-  const client = new AdminApiClient({ fetchImpl: fetchMock });
+  const client = new AdminApiClient({ fetchImpl: withSession(fetchMock) });
   client.setCsrfToken(skillAdmin.csrfToken);
   render(<App client={client} initialAdmin={skillAdmin} />);
   fireEvent.click(screen.getByRole("button", { name: "스킬" }));
