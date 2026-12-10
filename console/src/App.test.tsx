@@ -351,6 +351,7 @@ describe("Console security and Stage 1 UX invariants", () => {
       "접근 정책",
       "데이터 보존",
       "대리 승인",
+      "필터 규칙",
     ]);
     expect(
       within(settingsMenu).getByRole("button", { name: "콘솔 표시" }).getAttribute("aria-current")

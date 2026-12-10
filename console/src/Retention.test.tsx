@@ -114,7 +114,9 @@ describe("Server policy settings apply without a save button", () => {
     fireEvent.click(screen.getByRole("button", { name: "설정" }));
     const menu = screen.getByRole("navigation", { name: "설정 메뉴" });
     fireEvent.click(within(menu).getByRole("button", { name: page }));
-    await screen.findByText("변경하면 바로 적용됩니다.");
+    await screen.findByRole("switch");
+    // Changes apply at once without saying so on the page.
+    expect(screen.queryByText("변경하면 바로 적용됩니다.")).toBeNull();
     // Fields of the other page are not on the screen.
     const days = screen.queryByLabelText("보존 기간 (일)") as HTMLInputElement;
     const toggle = screen.queryByRole("switch", { name: "자동 삭제" }) as HTMLElement;
@@ -140,7 +142,7 @@ describe("Server policy settings apply without a save button", () => {
     return { ...api, days, toggle, signup, focus, leave, finish };
   }
 
-  it("applies a switch at once, shows that it is saving, and announces no success", async () => {
+  it("applies a switch at once and shows nothing about it, neither saving nor success", async () => {
     let resolve: (r: Response) => void = () => {};
     const { days, toggle, saves } = await openSettings({
       saveResponse: () => new Promise<Response>((r) => (resolve = r)),
@@ -152,12 +154,13 @@ describe("Server policy settings apply without a save button", () => {
     fireEvent.click(toggle);
     await waitFor(() => expect(saves()).toHaveLength(1));
     expect(saves()[0]?.body).toMatchObject({ autoDeleteEnabled: false, retentionDays: 90, version: 3 });
+    // The period is off with deletion, not locked by the save.
     expect(days.disabled).toBe(true);
     expect(days.value).toBe("90");
-    expect(screen.getByText("저장 중...")).toBeTruthy();
+    expect(screen.queryByText("저장 중...")).toBeNull();
 
-    resolve(json({ ...SETTINGS, autoDeleteEnabled: false, version: 4 }));
-    expect(await screen.findByText("변경하면 바로 적용됩니다.")).toBeTruthy();
+    await act(async () => resolve(json({ ...SETTINGS, autoDeleteEnabled: false, version: 4 })));
+    expect(screen.queryByText("저장 중...")).toBeNull();
     expect(screen.queryByRole("status")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -208,7 +211,6 @@ describe("Server policy settings apply without a save button", () => {
     expect(saves()[0]?.body).toMatchObject({ retentionDays: 30, version: 3 });
 
     // Lengthening relative to the newly confirmed value needs no confirmation.
-    await screen.findByText("변경하면 바로 적용됩니다.");
     finish(days, "60");
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => expect(saves()).toHaveLength(2));
@@ -250,8 +252,7 @@ describe("Server policy settings apply without a save button", () => {
       signupEnabled: false,
       termsVersion: "v2",
     });
-    waiting[1]!();
-    await screen.findByText("변경하면 바로 적용됩니다.");
+    await act(async () => waiting[1]!());
   });
 
   it("shows the server values again when a change is refused, and drops the queued ones", async () => {

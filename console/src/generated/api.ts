@@ -216,6 +216,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/api/secret-scan/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lists every rule, built-in rules first. */
+        get: operations["admin_secret_scan_rules_list"];
+        put?: never;
+        /** Adds a custom rule. Applies from the next finalization; existing versions are not re-scanned. */
+        post: operations["admin_secret_scan_rule_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/secret-scan/rules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Deletes a custom rule. */
+        delete: operations["admin_secret_scan_rule_delete"];
+        options?: never;
+        head?: never;
+        /** Changes a rule. Only the fields sent change; a built-in rule takes `action` and `allow` only. */
+        patch: operations["admin_secret_scan_rule_update"];
+        trace?: never;
+    };
+    "/admin/api/secret-scan/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Tries a pattern on sample text, in memory. Returns positions only, never the matched text. */
+        post: operations["admin_secret_scan_test"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/api/settings": {
         parameters: {
             query?: never;
@@ -1475,6 +1528,11 @@ export interface components {
             releaseNotes?: string | null;
             requestKind: components["schemas"]["ApiSkillRequestKind"];
             requestedAt: string;
+            /**
+             * Format: int32
+             * @description Findings of `WARN` rules at finalization; `0` when none. The detail lists them.
+             */
+            scanWarningCount: number;
             skillId: string;
             skillName: string;
             /**
@@ -1542,6 +1600,7 @@ export interface components {
             rejectSource?: components["schemas"]["ApiRejectSource"] | null;
             rejectionReason?: string | null;
             releaseNotes?: string | null;
+            scanWarnings?: components["schemas"]["SkillScanWarningsDto"] | null;
             skills: components["schemas"]["AdminBundledSkillDto"][];
             status: components["schemas"]["ApiSkillVersionStatus"];
             /**
@@ -1699,6 +1758,27 @@ export interface components {
          * @enum {string}
          */
         ApiRejectSource: "ADMIN" | "SYSTEM";
+        /**
+         * @description What a match of the rule does at finalization (`docs/skill-registry-design.md` 5.13). The
+         *     console shows the three as `차단`, `경고` and `해제`.
+         * @enum {string}
+         */
+        ApiSecretScanAction: "REJECT" | "WARN" | "OFF";
+        /**
+         * @description How an allow-list entry is compared.
+         * @enum {string}
+         */
+        ApiSecretScanAllowKind: "VALUE" | "PATH";
+        /**
+         * @description How a rule's `pattern` is read.
+         * @enum {string}
+         */
+        ApiSecretScanMatchType: "TEXT" | "REGEX";
+        /**
+         * @description Whether a secret scan rule ships with the server or was added by an administrator.
+         * @enum {string}
+         */
+        ApiSecretScanRuleKind: "BUILTIN" | "CUSTOM";
         /** @enum {string} */
         ApiSkillRequestKind: "NEW_SKILL" | "NEW_VERSION";
         /**
@@ -1973,6 +2053,140 @@ export interface components {
         RefreshResponse: {
             session: components["schemas"]["SessionDto"];
         };
+        /** @description One false-positive filter of a rule. A finding it covers is ignored. */
+        SecretScanAllowEntryDto: {
+            kind: components["schemas"]["ApiSecretScanAllowKind"];
+            /** @description 1 to 500 characters. */
+            value: string;
+        };
+        /** @description Adds a custom rule (`SYSTEM_ADMIN`, recent re-authentication). */
+        SecretScanRuleCreateRequest: {
+            action?: components["schemas"]["ApiSecretScanAction"] | null;
+            allow?: components["schemas"]["SecretScanAllowEntryDto"][];
+            /** @description `true` when absent. */
+            caseInsensitive?: boolean | null;
+            /** @description Up to 500 characters. */
+            description?: string | null;
+            matchType?: components["schemas"]["ApiSecretScanMatchType"] | null;
+            /** @description 1 to 100 characters. */
+            name: string;
+            /** @description 1 to 500 characters; a `REGEX` pattern must compile (`422 invalid_pattern`). */
+            pattern: string;
+            /** @description 1 to 500 characters; recorded in the audit log. */
+            reason: string;
+        };
+        /** @description Deletes a custom rule (`SYSTEM_ADMIN`, recent re-authentication). */
+        SecretScanRuleDeleteRequest: {
+            /** @description 1 to 500 characters; recorded in the audit log. */
+            reason: string;
+            /** Format: int64 */
+            version: number;
+        };
+        /** @description A rule of the secret scan. Rules are not secret: the pattern and the allow-list are shown as is. */
+        SecretScanRuleDto: {
+            action: components["schemas"]["ApiSecretScanAction"];
+            /** @description At most 50 entries. */
+            allow: components["schemas"]["SecretScanAllowEntryDto"][];
+            /** @description Letters match regardless of case. */
+            caseInsensitive: boolean;
+            createdAt: string;
+            description: string;
+            /** @description Fixed for built-in rules (for example `aws_access_key_id`); `custom_…` for custom rules. */
+            id: string;
+            kind: components["schemas"]["ApiSecretScanRuleKind"];
+            matchType: components["schemas"]["ApiSecretScanMatchType"];
+            name: string;
+            /** @description Text or regular expression, as `matchType` says. */
+            pattern: string;
+            updatedAt: string;
+            /**
+             * @description Login ID of the administrator who changed the rule last. Absent for an unchanged built-in
+             *     rule or a deleted account.
+             */
+            updatedByLoginId?: string | null;
+            /**
+             * Format: int64
+             * @description Optimistic lock value, required to change or delete the rule.
+             */
+            version: number;
+        };
+        SecretScanRuleListResponse: {
+            /** @description Built-in rules first, then custom rules in the order they were added. */
+            items: components["schemas"]["SecretScanRuleDto"][];
+            /**
+             * Format: int32
+             * @description Most rules allowed, built-in rules included (100).
+             */
+            maxRules: number;
+            /**
+             * Format: int32
+             * @description Grows by one with every rule change; finalization records the value it applied.
+             */
+            rulesVersion: number;
+        };
+        /**
+         * @description Changes a rule (`SYSTEM_ADMIN`, recent re-authentication). Only the fields sent change. A
+         *     built-in rule takes only `action` and `allow` (`422 builtin_rule_readonly` otherwise).
+         */
+        SecretScanRuleUpdateRequest: {
+            action?: components["schemas"]["ApiSecretScanAction"] | null;
+            /** @description Replaces the whole allow-list. */
+            allow?: components["schemas"]["SecretScanAllowEntryDto"][] | null;
+            caseInsensitive?: boolean | null;
+            description?: string | null;
+            matchType?: components["schemas"]["ApiSecretScanMatchType"] | null;
+            name?: string | null;
+            pattern?: string | null;
+            /** @description 1 to 500 characters; recorded in the audit log. */
+            reason: string;
+            /** Format: int64 */
+            version: number;
+        };
+        /**
+         * @description Where the pattern matched. The matched text is not returned; the console reads it from its own
+         *     sample.
+         */
+        SecretScanTestMatchDto: {
+            /** @description An allow-list entry covers the match, so the scan would ignore it. */
+            allowed: boolean;
+            /**
+             * Format: int32
+             * @description End of the match within the line (exclusive), in UTF-16 code units.
+             */
+            end: number;
+            /**
+             * Format: int32
+             * @description 1-based line of the sample.
+             */
+            line: number;
+            /**
+             * Format: int32
+             * @description Start of the match within the line, in UTF-16 code units (JavaScript string index).
+             */
+            start: number;
+        };
+        /**
+         * @description Tries a pattern on sample text. The sample is used in memory only: it is not stored, audited or
+         *     logged.
+         */
+        SecretScanTestRequest: {
+            allow?: components["schemas"]["SecretScanAllowEntryDto"][];
+            /** @description `false` when absent. */
+            caseInsensitive?: boolean | null;
+            matchType?: components["schemas"]["ApiSecretScanMatchType"] | null;
+            /** @description Bundle path the sample stands for, so `PATH` allow entries can be tried. */
+            path?: string | null;
+            /** @description The pattern to try, saved or not (1 to 500 characters). */
+            pattern: string;
+            /** @description Up to 64 KiB of text. */
+            sample: string;
+        };
+        SecretScanTestResponse: {
+            /** @description At most 200 matches, in sample order. */
+            matches: components["schemas"]["SecretScanTestMatchDto"][];
+            /** @description More matches exist than the 200 listed. */
+            truncated: boolean;
+        };
         SessionDto: {
             accessToken: string;
             /** Format: int64 */
@@ -2154,6 +2368,25 @@ export interface components {
             ruleName: string;
         };
         /**
+         * @description Findings of rules whose action is `WARN` (`docs/skill-registry-design.md` 5.13). The version is
+         *     still `PENDING` and can be approved; the approval screen shows these as a warning. Only paths,
+         *     lines and rules, never the matched values.
+         */
+        SkillScanWarningsDto: {
+            /** @description At most 50 findings, in bundle order. */
+            findings: components["schemas"]["SkillScanFindingDto"][];
+            /**
+             * Format: int32
+             * @description Version of the rule set that was applied.
+             */
+            rulesVersion: number;
+            /**
+             * Format: int32
+             * @description Number of findings, which can exceed the 50 listed.
+             */
+            totalFindings: number;
+        };
+        /**
          * @description Download statistics (`docs/skill-registry-design.md` 6). The owner's own downloads are not
          *     counted.
          */
@@ -2263,6 +2496,7 @@ export interface components {
             /** @description Why the share request was rejected. Shown to the version's publisher only. */
             rejectionReason?: string | null;
             releaseNotes?: string | null;
+            scanWarnings?: components["schemas"]["SkillScanWarningsDto"] | null;
             skillId: string;
             status: components["schemas"]["ApiSkillVersionStatus"];
             /**
@@ -2908,6 +3142,342 @@ export interface operations {
             };
             /** @description No such appointment in effect */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_secret_scan_rules_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rules and the current rule set version */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecretScanRuleListResponse"];
+                };
+            };
+            /** @description Admin session missing or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin or SkillAdmin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_secret_scan_rule_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecretScanRuleCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Rule added; the rule set version grew by one */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecretScanRuleDto"];
+                };
+            };
+            /** @description Invalid fields (`validation_error`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admin session missing or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin (`forbidden`) and recent re-authentication (`reauth_required`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description 100 rules already exist, built-in rules included (`rule_limit_reached`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The pattern does not compile for the linear-time engine (`invalid_pattern`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_secret_scan_rule_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Rule ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecretScanRuleDeleteRequest"];
+            };
+        };
+        responses: {
+            /** @description Rule deleted; the rule set version grew by one */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid fields (`validation_error`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admin session missing or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin (`forbidden`) and recent re-authentication (`reauth_required`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unknown rule */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The rule changed meanwhile (`version_conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Built-in rules cannot be deleted (`builtin_rule_readonly`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_secret_scan_rule_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Rule ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecretScanRuleUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Rule changed; the rule set version grew by one */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecretScanRuleDto"];
+                };
+            };
+            /** @description Invalid fields or nothing to change (`validation_error`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admin session missing or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin (`forbidden`) and recent re-authentication (`reauth_required`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unknown rule */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The rule changed meanwhile (`version_conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invalid_pattern`, or a built-in rule's name, pattern or description (`builtin_rule_readonly`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_secret_scan_test: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecretScanTestRequest"];
+            };
+        };
+        responses: {
+            /** @description Match positions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecretScanTestResponse"];
+                };
+            };
+            /** @description Invalid fields (`validation_error`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admin session missing or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin or SkillAdmin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Sample larger than 64 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The pattern does not compile (`invalid_pattern`) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

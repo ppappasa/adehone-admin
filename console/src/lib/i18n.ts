@@ -403,6 +403,10 @@ export interface ConsoleMessages {
     loadFailed: string;
     detailLoadFailed: string;
     approveFailed: (name: string) => string;
+    scanWarningBadge: (count: number) => string;
+    scanWarningTitle: (count: number) => string;
+    scanWarningHelp: string;
+    scanWarningMore: (count: number) => string;
   };
   userSearch: {
     placeholder: string;
@@ -414,7 +418,6 @@ export interface ConsoleMessages {
     failed: string;
   };
   delegates: {
-    help: string;
     userTitle: string;
     skillTitle: string;
     empty: string;
@@ -438,6 +441,74 @@ export interface ConsoleMessages {
     releaseConfirm: string;
     releaseFailed: (loginId: string) => string;
     loadFailed: string;
+  };
+  filterRules: {
+    builtinTitle: string;
+    customTitle: string;
+    actions: Record<"REJECT" | "WARN" | "OFF", { label: string; hint: string }>;
+    actionGroupAria: (name: string) => string;
+    switchAria: (name: string) => string;
+    actionColumn: string;
+    legend: Record<"REJECT" | "WARN" | "OFF", { label: string; hint: string }>;
+    matchTypes: Record<"TEXT" | "REGEX", string>;
+    caseInsensitive: string;
+    caseSensitive: string;
+    editExceptions: string;
+    viewExceptions: string;
+    hideDetails: string;
+    edit: string;
+    remove: string;
+    add: string;
+    addAria: string;
+    editorAddTitle: string;
+    editorEditTitle: string;
+    nameLabel: string;
+    matchTypeLabel: string;
+    patternLabel: string;
+    descriptionLabel: string;
+    actionLabel: string;
+    regexExample: string;
+    commonWordHint: string;
+    regexHint: string;
+    save: string;
+    cancel: string;
+    allowTitle: string;
+    allowHelpIntro: string;
+    allowHelpKinds: Record<"VALUE" | "PATH", string>;
+    allowKindAria: string;
+    allowKinds: Record<"VALUE" | "PATH", string>;
+    allowValuePlaceholder: string;
+    allowPathPlaceholder: string;
+    allowAdd: string;
+    allowRemove: string;
+    allowSave: string;
+    testTitle: string;
+    testHelp: string;
+    testSampleLabel: string;
+    testPathLabel: string;
+    testRun: string;
+    testNoMatch: string;
+    testResult: (count: number, truncated: boolean) => string;
+    testAllowed: string;
+    lineLabel: (line: number) => string;
+    actionTitle: string;
+    actionDesc: (name: string, from: string, to: string) => string;
+    lowerWarning: string;
+    createTitle: string;
+    createDesc: (name: string) => string;
+    updateTitle: string;
+    updateDesc: (name: string) => string;
+    allowConfirmTitle: string;
+    allowConfirmDesc: (name: string, count: number) => string;
+    deleteTitle: string;
+    deleteDesc: (name: string) => string;
+    confirm: string;
+    deleteConfirm: string;
+    loadFailed: string;
+    changeFailed: (name: string) => string;
+    createFailed: string;
+    deleteFailed: (name: string) => string;
+    testFailed: string;
   };
   retention: {
     autoDeleteLabel: string;
@@ -672,7 +743,10 @@ export interface ConsoleMessages {
     backToConsole: string;
     navAriaLabel: string;
     /** Each settings menu item: its name in the rail and the title and description of its page. */
-    sections: Record<"display" | "policy" | "retention" | "delegates", { title: string; subtitle: string }>;
+    sections: Record<
+      "display" | "policy" | "retention" | "delegates" | "filterRules",
+      { title: string; subtitle: string }
+    >;
     languageLabel: string;
     languageHelp: string;
     languageAria: string;
@@ -687,11 +761,9 @@ export interface ConsoleMessages {
     signupEnabledHelp: string;
     termsVersionLabel: string;
     termsTextLabel: string;
-    autoApplyHint: string;
     termsApplyHint: string;
     invalidRetention: string;
     invalidTerms: string;
-    saving: string;
     loadFailed: string;
     unsentNote: (count: number) => string;
     signupFailed: string;
@@ -924,6 +996,11 @@ const KO_MESSAGES: ConsoleMessages = {
     loadFailed: "대기 중인 공유 요청을 불러오지 못했습니다.",
     detailLoadFailed: "공유 요청 상세를 불러오지 못했습니다.",
     approveFailed: (name) => `${name} 공유 요청을 승인하지 못했습니다.`,
+    scanWarningBadge: (count) => `경고 ${count}건`,
+    scanWarningTitle: (count) => `비밀 정보로 보일 수 있는 내용 ${count}건`,
+    scanWarningHelp:
+      "경고 동작인 필터 규칙에 걸렸습니다. 파일을 열어 실제 비밀인지 확인한 뒤 승인 여부를 정하세요. 값은 저장되지 않아 파일·줄·규칙만 보입니다.",
+    scanWarningMore: (count) => `외 ${count}건`,
   },
   userSearch: {
     placeholder: "이름 또는 아이디로 검색",
@@ -935,7 +1012,6 @@ const KO_MESSAGES: ConsoleMessages = {
     failed: "사용자를 검색하지 못했습니다. 다시 입력해 주세요.",
   },
   delegates: {
-    help: "자리를 비울 때 대신할 사용자를 지정합니다. 대리자는 대기 중인 요청의 승인과 반려만 할 수 있으며, 스킬 폐기 요청은 처리할 수 없습니다.",
     userTitle: "사용자 승인 대리자",
     skillTitle: "스킬 승인 대리자",
     empty: "지정한 대리자가 없습니다.",
@@ -963,6 +1039,96 @@ const KO_MESSAGES: ConsoleMessages = {
     releaseConfirm: "해제 확정",
     releaseFailed: (loginId) => `${loginId} 계정의 대리자 지정을 해제하지 못했습니다.`,
     loadFailed: "대리자 목록을 불러오지 못했습니다.",
+  },
+  filterRules: {
+    builtinTitle: "기본 규칙",
+    customTitle: "사용자 규칙",
+    actions: {
+      REJECT: { label: "차단", hint: "걸리면 자동 반려합니다. 승인 대기에 오르지 않습니다." },
+      WARN: {
+        label: "경고",
+        hint: "요청은 받아 승인 대기로 두고, 관리자에게 규칙·파일·줄을 경고로 보여 줍니다. 승인 여부는 관리자가 정합니다.",
+      },
+      OFF: { label: "해제", hint: "이 규칙으로 검사하지 않습니다." },
+    },
+    actionGroupAria: (name) => `${name} 동작`,
+    switchAria: (name) => `${name} 검사`,
+    actionColumn: "필터 동작",
+    legend: {
+      REJECT: { label: "차단", hint: "걸리면 자동 반려합니다. 승인 대기에 오르지 않습니다." },
+      WARN: {
+        label: "경고",
+        hint: "요청은 받아 승인 대기로 두고, 관리자에게 규칙·파일·줄을 경고로 보여 줍니다. 승인 여부는 관리자가 정합니다.",
+      },
+      OFF: { label: "토글 끔", hint: "이 규칙으로 검사하지 않습니다(해제). 켜면 차단·경고를 고를 수 있습니다." },
+    },
+    matchTypes: { TEXT: "글자 그대로", REGEX: "정규식" },
+    caseInsensitive: "대소문자 무시",
+    caseSensitive: "대소문자 구분",
+    editExceptions: "예외 편집",
+    viewExceptions: "예외 보기",
+    hideDetails: "접기",
+    edit: "수정",
+    remove: "삭제",
+    add: "추가",
+    addAria: "규칙 추가",
+    editorAddTitle: "규칙 추가",
+    editorEditTitle: "규칙 수정",
+    nameLabel: "이름",
+    matchTypeLabel: "입력 방식",
+    patternLabel: "패턴",
+    descriptionLabel: "설명(선택)",
+    actionLabel: "동작",
+    regexExample: "정규식 예시",
+    commonWordHint:
+      "흔한 단어(password= 등)는 경고를 권합니다. 차단하면 설명서의 예시도 반려됩니다. 시험으로 오탐이 적은 것을 확인한 뒤 차단으로 올리세요.",
+    regexHint:
+      "앞뒤 조건(look-around)과 역참조는 쓸 수 없습니다. 정규식 예시는 비밀번호 대입문에서 값이 있을 때만 잡습니다.",
+    save: "저장",
+    cancel: "취소",
+    allowTitle: "예외 목록",
+    allowHelpIntro:
+      "규칙에 걸렸지만 실제 비밀 정보가 아닌 것을 여기에 등록하면, 다음 검사부터 이 규칙이 그것을 건너뜁니다.",
+    allowHelpKinds: {
+      VALUE:
+        "걸린 글자를 그대로 적습니다. 글자가 완전히 같을 때만 건너뜁니다. 예를 들어 설명서에 예시로 넣은 키가 여기에 해당합니다.",
+      PATH: "이 위치의 파일은 이 규칙으로 검사하지 않습니다. 예를 들어 skills/*/docs/** 는 모든 스킬의 docs 폴더입니다. * 는 폴더 한 단계, ** 는 그 아래 전부를 뜻합니다.",
+    },
+    allowKindAria: "예외 종류",
+    allowKinds: { VALUE: "값", PATH: "경로" },
+    allowValuePlaceholder: "문서의 예시 키",
+    allowPathPlaceholder: "skills/*/docs/**",
+    allowAdd: "추가",
+    allowRemove: "예외 삭제",
+    allowSave: "저장",
+    testTitle: "시험",
+    testHelp: "샘플은 서버에 저장되거나 기록되지 않습니다.",
+    testSampleLabel: "샘플 텍스트",
+    testPathLabel: "경로(선택)",
+    testRun: "시험",
+    testNoMatch: "맞는 곳이 없습니다.",
+    testResult: (count, truncated) =>
+      `${count}곳이 맞습니다${truncated ? "(처음 200곳만 표시)" : ""}.`,
+    testAllowed: "예외",
+    lineLabel: (line) => `${line}줄`,
+    actionTitle: "동작 변경",
+    actionDesc: (name, from, to) => `${name} 규칙의 동작을 ${from}에서 ${to}(으)로 바꿉니다.`,
+    lowerWarning: "보안 수준이 낮아집니다. 이 종류의 내용이 배포될 수 있습니다.",
+    createTitle: "규칙 추가",
+    createDesc: (name) => `${name} 규칙을 추가합니다.`,
+    updateTitle: "규칙 수정",
+    updateDesc: (name) => `${name} 규칙을 고칩니다.`,
+    allowConfirmTitle: "예외 변경",
+    allowConfirmDesc: (name, count) => `${name} 규칙의 예외를 ${count}개로 바꿉니다.`,
+    deleteTitle: "규칙 삭제",
+    deleteDesc: (name) => `${name} 규칙을 삭제합니다. 다음 확정부터 검사하지 않습니다.`,
+    confirm: "적용",
+    deleteConfirm: "삭제",
+    loadFailed: "필터 규칙을 불러오지 못했습니다.",
+    changeFailed: (name) => `${name} 규칙을 바꾸지 못했습니다.`,
+    createFailed: "규칙을 추가하지 못했습니다.",
+    deleteFailed: (name) => `${name} 규칙을 삭제하지 못했습니다.`,
+    testFailed: "시험하지 못했습니다.",
   },
   retention: {
     autoDeleteLabel: "자동 삭제",
@@ -1223,6 +1389,10 @@ const KO_MESSAGES: ConsoleMessages = {
         title: "대리 승인",
         subtitle: "관리자가 자리를 비울 때 대기 중인 요청을 대신 처리할 사람을 지정합니다.",
       },
+      filterRules: {
+        title: "필터 규칙",
+        subtitle: "스킬을 확정할 때 키·토큰 같은 비밀 정보를 찾는 규칙과 규칙마다의 동작을 정합니다.",
+      },
     },
     languageLabel: "언어 설정",
     languageHelp: "관리 콘솔 화면과 오류 메시지 표시 언어를 선택합니다. (기본값: 한국어)",
@@ -1238,11 +1408,9 @@ const KO_MESSAGES: ConsoleMessages = {
     signupEnabledHelp: "비활성화하면 신규 가입이 차단됩니다.",
     termsVersionLabel: "약관 버전",
     termsTextLabel: "약관 문구",
-    autoApplyHint: "변경하면 바로 적용됩니다.",
     termsApplyHint: "약관 버전과 문구는 두 입력란을 모두 벗어나면 함께 적용됩니다.",
     invalidRetention: "보존 기간은 1부터 3650까지의 정수로 입력하세요. 저장하지 않았습니다.",
     invalidTerms: "약관 버전과 문구는 비워 둘 수 없습니다. 저장하지 않았습니다.",
-    saving: "저장 중...",
     loadFailed: "운영 정책 설정을 불러오지 못했습니다.",
     unsentNote: (count) => `이어서 바꾼 설정 ${count}건도 보내지 않았습니다.`,
     signupFailed: "신규 가입 접수 설정을 바꾸지 못했습니다.",
@@ -1476,6 +1644,11 @@ const EN_MESSAGES: ConsoleMessages = {
     loadFailed: "Failed to load pending share requests.",
     detailLoadFailed: "Failed to load the share request.",
     approveFailed: (name) => `Could not approve the share request for ${name}.`,
+    scanWarningBadge: (count) => `${count} warning${count === 1 ? "" : "s"}`,
+    scanWarningTitle: (count) => `${count} possible secret${count === 1 ? "" : "s"}`,
+    scanWarningHelp:
+      "Filter rules set to warn matched. Open the file, check whether it is a real secret, then decide. Values are not stored, so only the file, line and rule are shown.",
+    scanWarningMore: (count) => `and ${count} more`,
   },
   userSearch: {
     placeholder: "Search by name or login ID",
@@ -1487,7 +1660,6 @@ const EN_MESSAGES: ConsoleMessages = {
     failed: "Could not search users. Type again.",
   },
   delegates: {
-    help: "Appoint users to stand in while you are away. A deputy can only approve or reject pending requests, and cannot decide skill deletion requests.",
     userTitle: "User Approval Deputies",
     skillTitle: "Skill Approval Deputies",
     empty: "No deputy appointed.",
@@ -1515,6 +1687,97 @@ const EN_MESSAGES: ConsoleMessages = {
     releaseConfirm: "Confirm Release",
     releaseFailed: (loginId) => `Could not release ${loginId} as a deputy.`,
     loadFailed: "Failed to load deputies.",
+  },
+  filterRules: {
+    builtinTitle: "Built-in rules",
+    customTitle: "Your rules",
+    actions: {
+      REJECT: { label: "Block", hint: "A match is rejected automatically and never reaches the approval queue." },
+      WARN: {
+        label: "Warn",
+        hint: "The request is accepted as pending and the approver sees the rule, file and line as a warning, then decides.",
+      },
+      OFF: { label: "Off", hint: "The rule is not checked." },
+    },
+    actionGroupAria: (name) => `${name} action`,
+    switchAria: (name) => `Check ${name}`,
+    actionColumn: "Filter actions",
+    legend: {
+      REJECT: { label: "Block", hint: "A match is rejected automatically and never reaches the approval queue." },
+      WARN: {
+        label: "Warn",
+        hint: "The request is accepted as pending and the approver sees the rule, file and line as a warning, then decides.",
+      },
+      OFF: { label: "Switch off", hint: "The rule is not checked (off). Switch it on to choose block or warn." },
+    },
+    matchTypes: { TEXT: "Text as typed", REGEX: "Regular expression" },
+    caseInsensitive: "Ignore case",
+    caseSensitive: "Match case",
+    editExceptions: "Edit exceptions",
+    viewExceptions: "View exceptions",
+    hideDetails: "Collapse",
+    edit: "Edit",
+    remove: "Delete",
+    add: "Add",
+    addAria: "Add rule",
+    editorAddTitle: "Add Rule",
+    editorEditTitle: "Edit Rule",
+    nameLabel: "Name",
+    matchTypeLabel: "Input type",
+    patternLabel: "Pattern",
+    descriptionLabel: "Description (optional)",
+    actionLabel: "Action",
+    regexExample: "Regex example",
+    commonWordHint:
+      "Use Warn for common words such as password=. Blocking them also rejects examples in documentation. Test the rule and switch it to Block once it rarely misfires.",
+    regexHint:
+      "Look-around and back-references are not supported. The regex example only catches password assignments that carry a value.",
+    save: "Save",
+    cancel: "Cancel",
+    allowTitle: "Exceptions",
+    allowHelpIntro:
+      "Add things this rule catches that are not real secrets, and later checks will skip them.",
+    allowHelpKinds: {
+      VALUE:
+        "Write the caught text exactly. It is skipped only when it matches character for character, such as an example key in the documentation.",
+      PATH: "Files in this place are not checked by this rule. For example, skills/*/docs/** is the docs folder of every skill. * is one folder level, ** everything below.",
+    },
+    allowKindAria: "Exception type",
+    allowKinds: { VALUE: "Value", PATH: "Path" },
+    allowValuePlaceholder: "Example key from the docs",
+    allowPathPlaceholder: "skills/*/docs/**",
+    allowAdd: "Add",
+    allowRemove: "Delete exception",
+    allowSave: "Save",
+    testTitle: "Test",
+    testHelp: "The sample is not stored or recorded on the server.",
+    testSampleLabel: "Sample text",
+    testPathLabel: "Path (optional)",
+    testRun: "Test",
+    testNoMatch: "No matches.",
+    testResult: (count, truncated) =>
+      `${count} match${count === 1 ? "" : "es"}${truncated ? " (first 200 shown)" : ""}.`,
+    testAllowed: "Exception",
+    lineLabel: (line) => `Line ${line}`,
+    actionTitle: "Change Action",
+    actionDesc: (name, from, to) => `Changes the action of ${name} from ${from} to ${to}.`,
+    lowerWarning: "This lowers protection. Content of this kind may be distributed.",
+    createTitle: "Add Rule",
+    createDesc: (name) => `Adds the rule ${name}.`,
+    updateTitle: "Edit Rule",
+    updateDesc: (name) => `Changes the rule ${name}.`,
+    allowConfirmTitle: "Change Exceptions",
+    allowConfirmDesc: (name, count) =>
+      `Sets the exceptions of ${name} to ${count} entr${count === 1 ? "y" : "ies"}.`,
+    deleteTitle: "Delete Rule",
+    deleteDesc: (name) => `Deletes the rule ${name}. Later finalizations no longer check it.`,
+    confirm: "Apply",
+    deleteConfirm: "Delete",
+    loadFailed: "Could not load the filter rules.",
+    changeFailed: (name) => `Could not change the rule ${name}.`,
+    createFailed: "Could not add the rule.",
+    deleteFailed: (name) => `Could not delete the rule ${name}.`,
+    testFailed: "Could not run the test.",
   },
   retention: {
     autoDeleteLabel: "Automatic Deletion",
@@ -1775,6 +2038,10 @@ const EN_MESSAGES: ConsoleMessages = {
         title: "Deputy Approval",
         subtitle: "Appoint people who decide pending requests while administrators are away.",
       },
+      filterRules: {
+        title: "Filter Rules",
+        subtitle: "Choose the rules that look for secrets such as keys and tokens at finalization, and what each one does.",
+      },
     },
     languageLabel: "Language",
     languageHelp: "Select the display language for console UI and error messages. (Default: Korean)",
@@ -1790,11 +2057,9 @@ const EN_MESSAGES: ConsoleMessages = {
     signupEnabledHelp: "When disabled, new signup requests are blocked.",
     termsVersionLabel: "Terms Version",
     termsTextLabel: "Terms Text",
-    autoApplyHint: "Changes apply as you make them.",
     termsApplyHint: "The terms version and text are applied together once you leave both fields.",
     invalidRetention: "Enter a whole number of days from 1 to 3650. Not saved.",
     invalidTerms: "The terms version and text cannot be empty. Not saved.",
-    saving: "Saving...",
     loadFailed: "Could not load the policy settings.",
     unsentNote: (count) => `${count} later change(s) were not sent either.`,
     signupFailed: "Could not change new signups.",

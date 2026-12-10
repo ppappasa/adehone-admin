@@ -40,6 +40,7 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Skill deletion by request and approval (ADR-0018): owner request and withdrawal, administrator decision, owner direct deletion removed | integration, contract | rule protection, critical path, specialized protection | Provider contract tests, Default server tests | SQLite + blob tempdir | `tests/contract/tests/skill_deletion.rs`, `server/crates/storage/tests/upgrade_skill_deletion_requests.rs` | required |
 | Skill decision notifications and retention of notifications and closed deletion requests (design 7, 8; ADR-0008, ADR-0019) | contract | rule protection, specialized protection | Provider contract tests | SQLite + blob tempdir, manual clock | `tests/contract/tests/skill_notifications.rs` | required |
 | Share link removal (ADR-0022): routes and `shares` field gone, `skill_shares` dropped on upgrade | integration, contract | regression protection | Provider contract tests, Default server tests | SQLite tempdir | `tests/contract/tests/skill_catalog.rs`, `server/crates/storage/tests/upgrade_remove_skill_shares.rs` | required |
+| Filter rules (secret scan rule management), `WARN` warnings, allow-lists, rule test and scan time budget (design 5.13, ADR-0021) | contract, integration, unit | rule protection, specialized protection | Provider contract tests, Default server tests, Consumer contract tests | SQLite tempdir, jsdom | `tests/contract/tests/secret_scan_rules.rs`, `server/crates/storage/tests/upgrade_secret_scan_rule_match_type.rs`, `console/src/FilterRules.test.tsx` | required |
 | Console deletion requests in the skill approval screen | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillDeletion.test.tsx` | required |
 | Stage 3: Console skill screens | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillGovernance.test.tsx` | required |
 | Server keys: persistence across restart, fail-closed loading, CLI `init` | unit, integration, E2E | critical path, specialized protection, regression protection | Default server tests, Provider contract tests | SQLite + key file tempdir | `server/crates/api/src/keystore_tests.rs`, `tests/contract/tests/key_persistence.rs`, `server/crates/api/tests/cli.rs` | required |
@@ -1854,6 +1855,51 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `cargo test -p adehone-contract-tests --test secret_scan`
 - Evidence: Exit 0 — passed (2026-12-09)
 
+### TEST-SCR-001 — Filter Rules Are Changed Only by the System Administrator, Audited and Bounded
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: `docs/skill-registry-design.md` §5.13, §12.1-19·21, ADR-0021
+- Representative input: The rule list; a custom rule with defaults; patterns with look-around, a back-reference and one matching empty text; a blank reason; renaming and deleting a built-in rule; an unchanged update; a built-in rule switched off, then the same request again; one request changing a custom rule's pattern and allow-list; a skill administrator; a reauthentication older than five minutes; a 101st rule
+- Observable expectation: Seven built-in rules (`REGEX`, case-sensitive, `REJECT`) and rule set version 1; a custom rule defaults to `TEXT`, ignoring case, `WARN`, and raises the version; `422 invalid_pattern`, `400 validation_error`, `422 builtin_rule_readonly`, `409 version_conflict`, `403 forbidden` for the skill administrator (who still lists and tests), `403 reauth_required`, `409 rule_limit_reached`; every change writes one audit entry per kind (`scan_rule.create`, `update`, `action_change`, `allowlist_change`, `delete`) with reason, rule set version and the values before and after, and never `scan_rule.enable`
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, in-process, manual clock; the rule limit is reached by inserting rows directly
+- Test file: `tests/contract/tests/secret_scan_rules.rs`
+- Test node: `test_scr_001_rule_management_and_permissions`
+- Command: `cargo test -p adehone-contract-tests --test secret_scan_rules`
+- Evidence: Exit 0 — passed (2026-12-10)
+
+### TEST-SCR-002 — Block, Warn, Off, Allow-lists and Literal Text at Finalization
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: `docs/skill-registry-design.md` §5.12, §5.13, §12.1-19·20, ADR-0021
+- Representative input: A `WARN` text rule `password=` and a bundle with `PASSWORD=…`; approval of that version; a bundle matching a `WARN` and a `REJECT` rule; the rule switched to `REJECT`; a built-in rule switched off; `VALUE` and `PATH` allow-list entries; a text rule `a.b(` against `axb(` and `A.B(`
+- Observable expectation: The `WARN` match leaves the version `PENDING` with `scanWarnings` (rule, file, line, rule set version) for its publisher and the approver (`scanWarningCount`, admin detail); once approved the publisher no longer sees them while the administrator does; `REJECT` wins and keeps only its own findings; a changed rule applies to later finalizations only and the approved version stays `ACTIVE`; `OFF` and allowed findings pass; text rules are literal and follow the case setting
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, in-process; the made-up secrets are built from pieces at run time
+- Test file: `tests/contract/tests/secret_scan_rules.rs`
+- Test node: `test_scr_002_actions_allow_lists_and_warnings`
+- Command: `cargo test -p adehone-contract-tests --test secret_scan_rules`
+- Evidence: Exit 0 — passed (2026-12-10)
+
+### TEST-SCR-003 — The Rule Test Keeps Nothing and the Scan Has a Time Budget
+
+- State: covered
+- Purpose: specialized protection, regression protection
+- Source: `docs/skill-registry-design.md` §5.13, §12.1-22, ADR-0021
+- Representative input: A sample with a marker string, Korean text and three matches, one allowed by value; a `PATH` allow-list with a path; 300 matches; a 64 KiB + 1 sample; a look-behind pattern; a finalization with the scan budget set to 0, then the same request with the budget restored
+- Observable expectation: The response holds UTF-16 positions and the allowed flag but no matched text or sample; at most 200 matches with `truncated`; `413 payload_too_large`; `422 invalid_pattern`; no audit entry mentions the sample; the timed-out finalization is `503 secret_scan_timeout`, creates no version, is audited as `skill.secret_scan_timeout` with result `FAILURE`, and the same upload finalizes to `PENDING` afterwards
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, in-process; the budget is lowered through the test server's state
+- Test file: `tests/contract/tests/secret_scan_rules.rs`, `server/crates/api/src/secret_scan.rs` (unit tests of literal text, refused patterns, path globs and UTF-16 positions)
+- Test node: `test_scr_003_rule_test_and_scan_time_budget`, `secret_scan::tests`
+- Command: `cargo test -p adehone-contract-tests --test secret_scan_rules && cargo test -p adehone-api --lib secret_scan`
+- Evidence: Exit 0 — passed (2026-12-10)
+
 ### TEST-UI-021 — Console Shows Automatic Rejections and the System as Actor
 
 - State: covered
@@ -1897,6 +1943,21 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test file: `server/crates/storage/tests/upgrade_remove_skill_shares.rs`
 - Test node: `test_mig_013_upgrade_removes_share_links_and_keeps_the_rest`
 - Command: `cargo test -p adehone-storage --test upgrade_remove_skill_shares`
+- Evidence: Exit 0 — passed (2026-12-10)
+
+### TEST-MIG-014 — Upgrade Adds the Match Type and Keeps the Rules
+
+- State: covered
+- Purpose: regression protection
+- Source: `server/crates/storage/migrations/0020_secret_scan_rule_match_type.sql`, `docs/skill-registry-design.md` §5.13, §8
+- Representative input: A database at migration 0019 with the seeded rules, one of them changed (`warn`, an allow-list, version 3)
+- Observable expectation: No rule is lost; every rule becomes a case-sensitive regular expression and keeps its action, allow-list and version; the new columns refuse other values
+- Level: integration
+- Execution group: Default server tests
+- Boundary: Real migrations on a file SQLite database
+- Test file: `server/crates/storage/tests/upgrade_secret_scan_rule_match_type.rs`
+- Test node: `test_mig_014_upgrade_adds_match_type_and_keeps_rules`
+- Command: `cargo test -p adehone-storage --test upgrade_secret_scan_rule_match_type`
 - Evidence: Exit 0 — passed (2026-12-10)
 
 ### TEST-DLR-001 — The Owner Requests and Withdraws a Deletion
@@ -2033,6 +2094,21 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test node: `counts versions and deletion requests in one badge, and shows the request as inert text`; `asks for the password before approving, then reloads only after the server confirms`; `requires a reason to reject`; `reloads and explains when the request was already decided`; `offers no deletion filter to a deputy, who cannot decide deletions`
 - Command: `npm --prefix console run test`
 - Evidence: Exit 0 — 129 passed (2026-12-10)
+
+### TEST-UI-023 — Console Filter Rules and Scan Warnings in Approval
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/skill-registry-design.md` §5.13, §9.2
+- Representative input: Settings > Filter rules as system administrator and as skill administrator; switching a built-in rule off and an off rule on; choosing block for a custom rule; pressing `? 필터 동작` with room below and without; editing a rule's exceptions; adding a rule; the regex example; a pattern test in the rule editor; a pending request with three warnings
+- Observable expectation: The settings menu gains `필터 규칙` (system administrators; skill administrators see it read-only next to display); each rule shows its description under the name, `차단`·`경고` and an on/off switch, the choice disabled while off and showing what switching on uses; built-in rules offer `예외 편집` only (no clone, no test); pressing `? 필터 동작` (not hovering) opens a card below that explains block, warn and the switch, closes on a second press, Escape or a click elsewhere, is drawn on the page's top layer and opens above only when there is no room below; lowering protection shows a warning in the confirmation, raising it does not; every change asks for a reason and the password and reauthenticates before the change; a new rule is sent as text, ignoring case, warning; the editor's test marks the match in the locally kept sample; skill administrators get `예외 보기` without saving; the approval queue shows `경고 3건` and the detail lists rule, file and line with the rest counted, while approval stays available
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: Vitest jsdom with a stubbed fetch and stubbed element positions; the real look was checked by the user on the test board
+- Test file: `console/src/FilterRules.test.tsx`, `console/src/SkillReview.test.tsx`, `console/src/App.test.tsx`
+- Test node: `Settings > Filter rules`, `shows warnings of warn rules in the queue and the detail, and still offers the decision`, `defaults to Korean and switches UI language via Settings menu`
+- Command: `npm --prefix console test`
+- Evidence: Exit 0 — 138 passed across the console suite (2026-12-10)
 
 ## 5. Manual Verification Exits
 

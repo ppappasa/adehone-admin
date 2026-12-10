@@ -1,13 +1,22 @@
-import { Archive, ArrowLeft, Monitor, ScrollText, UserCog, type LucideIcon } from "lucide-react";
+import {
+  Archive,
+  ArrowLeft,
+  Monitor,
+  ScrollText,
+  ShieldCheck,
+  UserCog,
+  type LucideIcon,
+} from "lucide-react";
 import { getMessages, type ConsoleLanguage } from "../lib/i18n";
 
-export type SettingsSection = "display" | "policy" | "retention" | "delegates";
+export type SettingsSection = "display" | "policy" | "retention" | "delegates" | "filterRules";
 
 export const SETTINGS_SECTION_ICONS: Record<SettingsSection, LucideIcon> = {
   display: Monitor,
   policy: ScrollText,
   retention: Archive,
   delegates: UserCog,
+  filterRules: ShieldCheck,
 };
 
 export interface SettingsNavProps {

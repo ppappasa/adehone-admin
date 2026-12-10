@@ -899,6 +899,402 @@
         }
       }
     },
+    "/admin/api/secret-scan/rules": {
+      "get": {
+        "tags": [
+          "admin-secret-scan"
+        ],
+        "summary": "Lists every rule, built-in rules first.",
+        "operationId": "admin_secret_scan_rules_list",
+        "responses": {
+          "200": {
+            "description": "Rules and the current rule set version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretScanRuleListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin session missing or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin or SkillAdmin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "admin-secret-scan"
+        ],
+        "summary": "Adds a custom rule. Applies from the next finalization; existing versions are not re-scanned.",
+        "operationId": "admin_secret_scan_rule_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecretScanRuleCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Rule added; the rule set version grew by one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretScanRuleDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid fields (`validation_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin session missing or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin (`forbidden`) and recent re-authentication (`reauth_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "100 rules already exist, built-in rules included (`rule_limit_reached`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The pattern does not compile for the linear-time engine (`invalid_pattern`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/secret-scan/rules/{id}": {
+      "delete": {
+        "tags": [
+          "admin-secret-scan"
+        ],
+        "summary": "Deletes a custom rule.",
+        "operationId": "admin_secret_scan_rule_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Rule ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecretScanRuleDeleteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Rule deleted; the rule set version grew by one"
+          },
+          "400": {
+            "description": "Invalid fields (`validation_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin session missing or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin (`forbidden`) and recent re-authentication (`reauth_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown rule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The rule changed meanwhile (`version_conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Built-in rules cannot be deleted (`builtin_rule_readonly`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "admin-secret-scan"
+        ],
+        "summary": "Changes a rule. Only the fields sent change; a built-in rule takes `action` and `allow` only.",
+        "operationId": "admin_secret_scan_rule_update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Rule ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecretScanRuleUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Rule changed; the rule set version grew by one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretScanRuleDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid fields or nothing to change (`validation_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin session missing or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin (`forbidden`) and recent re-authentication (`reauth_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown rule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The rule changed meanwhile (`version_conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_pattern`, or a built-in rule's name, pattern or description (`builtin_rule_readonly`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/secret-scan/test": {
+      "post": {
+        "tags": [
+          "admin-secret-scan"
+        ],
+        "summary": "Tries a pattern on sample text, in memory. Returns positions only, never the matched text.",
+        "operationId": "admin_secret_scan_test",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecretScanTestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Match positions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretScanTestResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid fields (`validation_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin session missing or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin or SkillAdmin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Sample larger than 64 KiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The pattern does not compile (`invalid_pattern`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/api/settings": {
       "get": {
         "tags": [
@@ -5346,6 +5742,7 @@
           "baseOutdated",
           "requestKind",
           "hasScripts",
+          "scanWarningCount",
           "requestedAt"
         ],
         "properties": {
@@ -5424,6 +5821,12 @@
           },
           "requestedAt": {
             "type": "string"
+          },
+          "scanWarningCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Findings of `WARN` rules at finalization; `0` when none. The detail lists them.",
+            "minimum": 0
           },
           "skillId": {
             "type": "string"
@@ -5623,6 +6026,14 @@
           },
           "releaseNotes": {
             "type": "string",
+            "nullable": true
+          },
+          "scanWarnings": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SkillScanWarningsDto"
+              }
+            ],
             "nullable": true
           },
           "skills": {
@@ -6030,6 +6441,39 @@
         "enum": [
           "ADMIN",
           "SYSTEM"
+        ]
+      },
+      "ApiSecretScanAction": {
+        "type": "string",
+        "description": "What a match of the rule does at finalization (`docs/skill-registry-design.md` 5.13). The\nconsole shows the three as `차단`, `경고` and `해제`.",
+        "enum": [
+          "REJECT",
+          "WARN",
+          "OFF"
+        ]
+      },
+      "ApiSecretScanAllowKind": {
+        "type": "string",
+        "description": "How an allow-list entry is compared.",
+        "enum": [
+          "VALUE",
+          "PATH"
+        ]
+      },
+      "ApiSecretScanMatchType": {
+        "type": "string",
+        "description": "How a rule's `pattern` is read.",
+        "enum": [
+          "TEXT",
+          "REGEX"
+        ]
+      },
+      "ApiSecretScanRuleKind": {
+        "type": "string",
+        "description": "Whether a secret scan rule ships with the server or was added by an administrator.",
+        "enum": [
+          "BUILTIN",
+          "CUSTOM"
         ]
       },
       "ApiSkillRequestKind": {
@@ -6925,6 +7369,349 @@
           }
         }
       },
+      "SecretScanAllowEntryDto": {
+        "type": "object",
+        "description": "One false-positive filter of a rule. A finding it covers is ignored.",
+        "required": [
+          "kind",
+          "value"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ApiSecretScanAllowKind"
+          },
+          "value": {
+            "type": "string",
+            "description": "1 to 500 characters."
+          }
+        }
+      },
+      "SecretScanRuleCreateRequest": {
+        "type": "object",
+        "description": "Adds a custom rule (`SYSTEM_ADMIN`, recent re-authentication).",
+        "required": [
+          "name",
+          "pattern",
+          "reason"
+        ],
+        "properties": {
+          "action": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ApiSecretScanAction"
+              }
+            ],
+            "nullable": true
+          },
+          "allow": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SecretScanAllowEntryDto"
+            }
+          },
+          "caseInsensitive": {
+            "type": "boolean",
+            "description": "`true` when absent.",
+            "nullable": true
+          },
+          "description": {
+            "type": "string",
+            "description": "Up to 500 characters.",
+            "nullable": true
+          },
+          "matchType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ApiSecretScanMatchType"
+              }
+            ],
+            "nullable": true
+          },
+          "name": {
+            "type": "string",
+            "description": "1 to 100 characters."
+          },
+          "pattern": {
+            "type": "string",
+            "description": "1 to 500 characters; a `REGEX` pattern must compile (`422 invalid_pattern`)."
+          },
+          "reason": {
+            "type": "string",
+            "description": "1 to 500 characters; recorded in the audit log."
+          }
+        }
+      },
+      "SecretScanRuleDeleteRequest": {
+        "type": "object",
+        "description": "Deletes a custom rule (`SYSTEM_ADMIN`, recent re-authentication).",
+        "required": [
+          "version",
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "1 to 500 characters; recorded in the audit log."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "SecretScanRuleDto": {
+        "type": "object",
+        "description": "A rule of the secret scan. Rules are not secret: the pattern and the allow-list are shown as is.",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "pattern",
+          "matchType",
+          "caseInsensitive",
+          "description",
+          "action",
+          "allow",
+          "createdAt",
+          "updatedAt",
+          "version"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/ApiSecretScanAction"
+          },
+          "allow": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SecretScanAllowEntryDto"
+            },
+            "description": "At most 50 entries."
+          },
+          "caseInsensitive": {
+            "type": "boolean",
+            "description": "Letters match regardless of case."
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "description": "Fixed for built-in rules (for example `aws_access_key_id`); `custom_…` for custom rules."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ApiSecretScanRuleKind"
+          },
+          "matchType": {
+            "$ref": "#/components/schemas/ApiSecretScanMatchType"
+          },
+          "name": {
+            "type": "string"
+          },
+          "pattern": {
+            "type": "string",
+            "description": "Text or regular expression, as `matchType` says."
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "updatedByLoginId": {
+            "type": "string",
+            "description": "Login ID of the administrator who changed the rule last. Absent for an unchanged built-in\nrule or a deleted account.",
+            "nullable": true
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Optimistic lock value, required to change or delete the rule."
+          }
+        }
+      },
+      "SecretScanRuleListResponse": {
+        "type": "object",
+        "required": [
+          "rulesVersion",
+          "maxRules",
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SecretScanRuleDto"
+            },
+            "description": "Built-in rules first, then custom rules in the order they were added."
+          },
+          "maxRules": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Most rules allowed, built-in rules included (100).",
+            "minimum": 0
+          },
+          "rulesVersion": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Grows by one with every rule change; finalization records the value it applied.",
+            "minimum": 0
+          }
+        }
+      },
+      "SecretScanRuleUpdateRequest": {
+        "type": "object",
+        "description": "Changes a rule (`SYSTEM_ADMIN`, recent re-authentication). Only the fields sent change. A\nbuilt-in rule takes only `action` and `allow` (`422 builtin_rule_readonly` otherwise).",
+        "required": [
+          "version",
+          "reason"
+        ],
+        "properties": {
+          "action": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ApiSecretScanAction"
+              }
+            ],
+            "nullable": true
+          },
+          "allow": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SecretScanAllowEntryDto"
+            },
+            "description": "Replaces the whole allow-list.",
+            "nullable": true
+          },
+          "caseInsensitive": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "matchType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ApiSecretScanMatchType"
+              }
+            ],
+            "nullable": true
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "pattern": {
+            "type": "string",
+            "nullable": true
+          },
+          "reason": {
+            "type": "string",
+            "description": "1 to 500 characters; recorded in the audit log."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "SecretScanTestMatchDto": {
+        "type": "object",
+        "description": "Where the pattern matched. The matched text is not returned; the console reads it from its own\nsample.",
+        "required": [
+          "line",
+          "start",
+          "end",
+          "allowed"
+        ],
+        "properties": {
+          "allowed": {
+            "type": "boolean",
+            "description": "An allow-list entry covers the match, so the scan would ignore it."
+          },
+          "end": {
+            "type": "integer",
+            "format": "int32",
+            "description": "End of the match within the line (exclusive), in UTF-16 code units.",
+            "minimum": 0
+          },
+          "line": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1-based line of the sample.",
+            "minimum": 0
+          },
+          "start": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Start of the match within the line, in UTF-16 code units (JavaScript string index).",
+            "minimum": 0
+          }
+        }
+      },
+      "SecretScanTestRequest": {
+        "type": "object",
+        "description": "Tries a pattern on sample text. The sample is used in memory only: it is not stored, audited or\nlogged.",
+        "required": [
+          "pattern",
+          "sample"
+        ],
+        "properties": {
+          "allow": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SecretScanAllowEntryDto"
+            }
+          },
+          "caseInsensitive": {
+            "type": "boolean",
+            "description": "`false` when absent.",
+            "nullable": true
+          },
+          "matchType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ApiSecretScanMatchType"
+              }
+            ],
+            "nullable": true
+          },
+          "path": {
+            "type": "string",
+            "description": "Bundle path the sample stands for, so `PATH` allow entries can be tried.",
+            "nullable": true
+          },
+          "pattern": {
+            "type": "string",
+            "description": "The pattern to try, saved or not (1 to 500 characters)."
+          },
+          "sample": {
+            "type": "string",
+            "description": "Up to 64 KiB of text."
+          }
+        }
+      },
+      "SecretScanTestResponse": {
+        "type": "object",
+        "required": [
+          "matches",
+          "truncated"
+        ],
+        "properties": {
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SecretScanTestMatchDto"
+            },
+            "description": "At most 200 matches, in sample order."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "More matches exist than the 200 listed."
+          }
+        }
+      },
       "SessionDto": {
         "type": "object",
         "required": [
@@ -7429,6 +8216,36 @@
           }
         }
       },
+      "SkillScanWarningsDto": {
+        "type": "object",
+        "description": "Findings of rules whose action is `WARN` (`docs/skill-registry-design.md` 5.13). The version is\nstill `PENDING` and can be approved; the approval screen shows these as a warning. Only paths,\nlines and rules, never the matched values.",
+        "required": [
+          "rulesVersion",
+          "totalFindings",
+          "findings"
+        ],
+        "properties": {
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillScanFindingDto"
+            },
+            "description": "At most 50 findings, in bundle order."
+          },
+          "rulesVersion": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Version of the rule set that was applied.",
+            "minimum": 0
+          },
+          "totalFindings": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of findings, which can exceed the 50 listed.",
+            "minimum": 0
+          }
+        }
+      },
       "SkillStatsDto": {
         "type": "object",
         "description": "Download statistics (`docs/skill-registry-design.md` 6). The owner's own downloads are not\ncounted.",
@@ -7751,6 +8568,14 @@
             "type": "string",
             "nullable": true
           },
+          "scanWarnings": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SkillScanWarningsDto"
+              }
+            ],
+            "nullable": true
+          },
           "skillId": {
             "type": "string"
           },
@@ -7867,6 +8692,10 @@
     {
       "name": "admin-delegates",
       "description": "Admin console deputy approver appointments"
+    },
+    {
+      "name": "admin-secret-scan",
+      "description": "Admin console secret scan rules (filter rules) API"
     },
     {
       "name": "admin-system",

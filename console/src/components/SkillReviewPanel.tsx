@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Eye, Lock, Terminal } from "lucide-react";
+import { Eye, Lock, ShieldAlert, Terminal } from "lucide-react";
 import {
   ApiClientError,
   type AdminApiClient,
@@ -315,6 +315,43 @@ export function SkillReviewPanel({
           </p>
         )}
 
+        {target.scanWarnings && target.scanWarnings.totalFindings > 0 && (
+          <section
+            role="note"
+            aria-label={t.reviews.scanWarningTitle(target.scanWarnings.totalFindings)}
+            className="rounded-[var(--radius-sm)] border border-[var(--status-warn)] bg-[var(--status-warn-soft)] px-2.5 py-2 text-[12px] text-[var(--text-primary)]"
+          >
+            <div className="flex items-center gap-1.5 font-semibold">
+              <ShieldAlert
+                className="h-3.5 w-3.5 shrink-0 text-[var(--status-warn)]"
+                strokeWidth={2.1}
+                aria-hidden="true"
+              />
+              {t.reviews.scanWarningTitle(target.scanWarnings.totalFindings)}
+            </div>
+            <p className="mt-1 text-[11.5px] text-[var(--text-secondary)]">
+              {t.reviews.scanWarningHelp}
+            </p>
+            <ul className="mt-1.5 space-y-0.5">
+              {target.scanWarnings.findings.map((f, i) => (
+                <li key={i} className="break-all">
+                  <span className="font-medium">{f.ruleName}</span>{" "}
+                  <span className="font-mono text-[11.5px] text-[var(--text-secondary)]">
+                    {f.path}:{f.line}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {target.scanWarnings.totalFindings > target.scanWarnings.findings.length && (
+              <p className="mt-1 text-[11.5px] text-[var(--text-muted)]">
+                {t.reviews.scanWarningMore(
+                  target.scanWarnings.totalFindings - target.scanWarnings.findings.length
+                )}
+              </p>
+            )}
+          </section>
+        )}
+
         {[
           { label: t.reviews.descriptionLabel, text: target.description },
           { label: t.reviews.releaseNotesLabel, text: target.releaseNotes },
@@ -589,10 +626,20 @@ export function SkillReviewPanel({
                             )}
                           </td>
                           <td className="px-4 py-2.5">
-                            {item.hasScripts ? (
-                              <span className={WARN_CHIP}>
-                                <Terminal className="h-3 w-3" strokeWidth={2.1} aria-hidden="true" />
-                                <span>{t.reviews.scriptsBadge}</span>
+                            {item.hasScripts || item.scanWarningCount > 0 ? (
+                              <span className="inline-flex flex-wrap gap-1">
+                                {item.hasScripts && (
+                                  <span className={WARN_CHIP}>
+                                    <Terminal className="h-3 w-3" strokeWidth={2.1} aria-hidden="true" />
+                                    <span>{t.reviews.scriptsBadge}</span>
+                                  </span>
+                                )}
+                                {item.scanWarningCount > 0 && (
+                                  <span className={WARN_CHIP}>
+                                    <ShieldAlert className="h-3 w-3" strokeWidth={2.1} aria-hidden="true" />
+                                    <span>{t.reviews.scanWarningBadge(item.scanWarningCount)}</span>
+                                  </span>
+                                )}
                               </span>
                             ) : (
                               <span className="text-[var(--text-muted)]">-</span>

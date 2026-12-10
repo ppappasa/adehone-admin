@@ -52,6 +52,7 @@ import { DecisionFlow } from "./components/DecisionFlow";
 import { FilterMenu } from "./components/FilterMenu";
 import { Pager, useCursorPager } from "./components/Pager";
 import { TermsAgreement } from "./components/TermsAgreement";
+import { FilterRuleSettings } from "./components/FilterRuleSettings";
 import { SettingsNav, type SettingsSection } from "./components/SettingsNav";
 import { PeriodFilter } from "./components/PeriodFilter";
 import { ListToolbar, ToolbarSearch } from "./components/ToolbarSearch";
@@ -243,9 +244,12 @@ function Console({
 
   const isSystemAdmin = admin?.roles.includes("SYSTEM_ADMIN") ?? false;
   // Display settings are everyone's; the server settings and deputies are the system administrator's.
+  // Filter rules are changed by the system administrator and read by the skill administrator.
   const settingsSections: readonly SettingsSection[] = isSystemAdmin
-    ? ["display", "policy", "retention", "delegates"]
-    : ["display"];
+    ? ["display", "policy", "retention", "delegates", "filterRules"]
+    : admin?.roles.includes("SKILL_ADMIN")
+      ? ["display", "filterRules"]
+      : ["display"];
   const activeSettings = settingsSections.includes(settingsSection) ? settingsSection : "display";
   const holds = (roles: readonly ApiAdminRole[]) =>
     admin?.roles.some((r) => roles.includes(r)) ?? false;
@@ -1834,6 +1838,15 @@ function Console({
                     <DelegateSettings
                       api={api}
                       adminId={admin.id}
+                      lang={language}
+                      onError={setFailure}
+                    />
+                  )}
+
+                  {activeSettings === "filterRules" && (
+                    <FilterRuleSettings
+                      api={api}
+                      canEdit={isSystemAdmin}
                       lang={language}
                       onError={setFailure}
                     />

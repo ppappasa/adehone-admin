@@ -45,7 +45,7 @@ A button whose request is running keeps its label and shows a turning circle in 
 
 ### Negative
 - Success has no words. Every action must refresh what it changed, or it looks as if nothing happened (found with session termination, now reloading the user detail).
-- The settings screen has neither a save button nor a success notice; success is the `저장 중...` hint going away with the new value kept.
+- The settings screen has neither a save button nor a success notice; success is the new value kept. (The `저장 중...` hint that used to show while a change was sent was removed on 2026-12-10 by the project owner, together with the "변경하면 바로 적용됩니다." note.)
 - Only the newest failure is shown, and the banner still moves the content when it appears.
 
 ### Risks

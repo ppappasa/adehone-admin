@@ -435,6 +435,20 @@ pub struct SkillAutoRejectionDto {
     pub findings: Vec<SkillScanFindingDto>,
 }
 
+/// Findings of rules whose action is `WARN` (`docs/skill-registry-design.md` 5.13). The version is
+/// still `PENDING` and can be approved; the approval screen shows these as a warning. Only paths,
+/// lines and rules, never the matched values.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillScanWarningsDto {
+    /// Version of the rule set that was applied.
+    pub rules_version: u32,
+    /// Number of findings, which can exceed the 50 listed.
+    pub total_findings: u32,
+    /// At most 50 findings, in bundle order.
+    pub findings: Vec<SkillScanFindingDto>,
+}
+
 /// Who rejected a version.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -473,6 +487,10 @@ pub struct SkillVersionDto {
     /// Shown to the version's publisher only; the finalize response carries it too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_rejection: Option<SkillAutoRejectionDto>,
+    /// Present when rules set to `WARN` matched; the version stays `PENDING`. Shown to the
+    /// version's publisher only, until it is approved; the finalize response carries it too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scan_warnings: Option<SkillScanWarningsDto>,
     pub created_at: String,
 }
 
@@ -874,6 +892,205 @@ pub struct AdminSettingsUpdateRequest {
     pub retention_days: u32,
 }
 
+/// Whether a secret scan rule ships with the server or was added by an administrator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ApiSecretScanRuleKind {
+    /// Seeded by the server. Name, pattern and description cannot change; it cannot be deleted.
+    Builtin,
+    /// Added by an administrator.
+    Custom,
+}
+
+/// What a match of the rule does at finalization (`docs/skill-registry-design.md` 5.13). The
+/// console shows the three as `차단`, `경고` and `해제`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ApiSecretScanAction {
+    /// Block: the version is rejected by the system. Default of built-in rules.
+    Reject,
+    /// Warn: the version stays `PENDING`; the publisher and the approver see the findings and an
+    /// administrator decides. Default of custom rules.
+    Warn,
+    /// Off: the rule is not checked.
+    Off,
+}
+
+/// How a rule's `pattern` is read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ApiSecretScanMatchType {
+    /// The text as typed: a line containing it matches. Special characters have no meaning.
+    /// Default of custom rules.
+    Text,
+    /// A regular expression for the linear-time engine. Every built-in rule is one.
+    Regex,
+}
+
+/// How an allow-list entry is compared.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ApiSecretScanAllowKind {
+    /// The matched text equals `value` exactly (for example a documented example key).
+    Value,
+    /// The bundle path matches the glob `value`: `*` stays within a segment, `**` crosses `/`,
+    /// `?` is one character.
+    Path,
+}
+
+/// One false-positive filter of a rule. A finding it covers is ignored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SecretScanAllowEntryDto {
+    pub kind: ApiSecretScanAllowKind,
+    /// 1 to 500 characters.
+    pub value: String,
+}
+
+/// A rule of the secret scan. Rules are not secret: the pattern and the allow-list are shown as is.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SecretScanRuleDto {
+    /// Fixed for built-in rules (for example `aws_access_key_id`); `custom_…` for custom rules.
+    pub id: String,
+    pub name: String,
+    pub kind: ApiSecretScanRuleKind,
+    /// Text or regular expression, as `matchType` says.
+    pub pattern: String,
+    pub match_type: ApiSecretScanMatchType,
+    /// Letters match regardless of case.
+    pub case_insensitive: bool,
+    pub description: String,
+    pub action: ApiSecretScanAction,
+    /// At most 50 entries.
+    pub allow: Vec<SecretScanAllowEntryDto>,
+    pub created_at: String,
+    pub updated_at: String,
+    /// Login ID of the administrator who changed the rule last. Absent for an unchanged built-in
+    /// rule or a deleted account.
+    #[serde(default)]
+    pub updated_by_login_id: Option<String>,
+    /// Optimistic lock value, required to change or delete the rule.
+    pub version: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SecretScanRuleListResponse {
+    /// Grows by one with every rule change; finalization records the value it applied.
+    pub rules_version: u32,
+    /// Most rules allowed, built-in rules included (100).
+    pub max_rules: u32,
+    /// Built-in rules first, then custom rules in the order they were added.
+    pub items: Vec<SecretScanRuleDto>,
+}
+
+/// Adds a custom rule (`SYSTEM_ADMIN`, recent re-authentication).
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SecretScanRuleCreateRequest {
+    /// 1 to 100 characters.
+    pub name: String,
+    /// 1 to 500 characters; a `REGEX` pattern must compile (`422 invalid_pattern`).
+    pub pattern: String,
+    /// `TEXT` when absent.
+    #[serde(default)]
+    pub match_type: Option<ApiSecretScanMatchType>,
+    /// `true` when absent.
+    #[serde(default)]
+    pub case_insensitive: Option<bool>,
+    /// Up to 500 characters.
+    #[serde(default)]
+    pub description: Option<String>,
+    /// `WARN` when absent: try the rule before making it block.
+    #[serde(default)]
+    pub action: Option<ApiSecretScanAction>,
+    #[serde(default)]
+    pub allow: Vec<SecretScanAllowEntryDto>,
+    /// 1 to 500 characters; recorded in the audit log.
+    pub reason: String,
+}
+
+/// Changes a rule (`SYSTEM_ADMIN`, recent re-authentication). Only the fields sent change. A
+/// built-in rule takes only `action` and `allow` (`422 builtin_rule_readonly` otherwise).
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SecretScanRuleUpdateRequest {
+    pub version: i64,
+    /// 1 to 500 characters; recorded in the audit log.
+    pub reason: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub pattern: Option<String>,
+    #[serde(default)]
+    pub match_type: Option<ApiSecretScanMatchType>,
+    #[serde(default)]
+    pub case_insensitive: Option<bool>,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub action: Option<ApiSecretScanAction>,
+    /// Replaces the whole allow-list.
+    #[serde(default)]
+    pub allow: Option<Vec<SecretScanAllowEntryDto>>,
+}
+
+/// Deletes a custom rule (`SYSTEM_ADMIN`, recent re-authentication).
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SecretScanRuleDeleteRequest {
+    pub version: i64,
+    /// 1 to 500 characters; recorded in the audit log.
+    pub reason: String,
+}
+
+/// Tries a pattern on sample text. The sample is used in memory only: it is not stored, audited or
+/// logged.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SecretScanTestRequest {
+    /// The pattern to try, saved or not (1 to 500 characters).
+    pub pattern: String,
+    /// `REGEX` when absent.
+    #[serde(default)]
+    pub match_type: Option<ApiSecretScanMatchType>,
+    /// `false` when absent.
+    #[serde(default)]
+    pub case_insensitive: Option<bool>,
+    #[serde(default)]
+    pub allow: Vec<SecretScanAllowEntryDto>,
+    /// Up to 64 KiB of text.
+    pub sample: String,
+    /// Bundle path the sample stands for, so `PATH` allow entries can be tried.
+    #[serde(default)]
+    pub path: Option<String>,
+}
+
+/// Where the pattern matched. The matched text is not returned; the console reads it from its own
+/// sample.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SecretScanTestMatchDto {
+    /// 1-based line of the sample.
+    pub line: u32,
+    /// Start of the match within the line, in UTF-16 code units (JavaScript string index).
+    pub start: u32,
+    /// End of the match within the line (exclusive), in UTF-16 code units.
+    pub end: u32,
+    /// An allow-list entry covers the match, so the scan would ignore it.
+    pub allowed: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SecretScanTestResponse {
+    /// At most 200 matches, in sample order.
+    pub matches: Vec<SecretScanTestMatchDto>,
+    /// More matches exist than the 200 listed.
+    pub truncated: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AuditLogItemDto {
@@ -1050,6 +1267,9 @@ pub struct AdminSkillVersionDto {
     /// Present when `rejectSource` is `SYSTEM`: the rules, files and lines (never the values).
     #[serde(default)]
     pub auto_rejection: Option<SkillAutoRejectionDto>,
+    /// Present when rules set to `WARN` matched at finalization (never the values).
+    #[serde(default)]
+    pub scan_warnings: Option<SkillScanWarningsDto>,
     /// Who asked for this version to be shared. Absent for deleted accounts.
     #[serde(default)]
     pub published_by_login_id: Option<String>,
@@ -1152,6 +1372,8 @@ pub struct AdminSkillReviewItemDto {
     pub base_outdated: bool,
     pub request_kind: ApiSkillRequestKind,
     pub has_scripts: bool,
+    /// Findings of `WARN` rules at finalization; `0` when none. The detail lists them.
+    pub scan_warning_count: u32,
     #[serde(default)]
     pub release_notes: Option<String>,
     pub requested_at: String,

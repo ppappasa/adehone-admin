@@ -7,6 +7,8 @@ import { BusyButton } from "./BusyButton";
 export interface ActionConfirmModalProps {
   title: string;
   description: string;
+  /** A consequence to weigh before confirming, shown apart from the description. */
+  warning?: string;
   confirmLabel: string;
   destructive?: boolean;
   requireReason?: boolean;
@@ -21,6 +23,7 @@ export interface ActionConfirmModalProps {
 export function ActionConfirmModal({
   title,
   description,
+  warning,
   confirmLabel,
   destructive = false,
   requireReason = false,
@@ -82,6 +85,15 @@ export function ActionConfirmModal({
         <p className="mt-2 text-[13px] leading-relaxed text-[var(--text-secondary)]">
           {description}
         </p>
+
+        {warning && (
+          <p
+            role="note"
+            className="mt-3 rounded-[var(--radius-sm)] border border-[var(--status-warn)] bg-[var(--status-warn-soft)] px-3 py-2 text-[12px] text-[var(--text-primary)]"
+          >
+            {warning}
+          </p>
+        )}
 
         {requireReason && (
           <div className="mt-4">

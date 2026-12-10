@@ -6,6 +6,8 @@
 
 Adds an exception to the retention of rejected versions in [ADR-0008](0008-retention-and-decision-history-deletion.md): the ciphertext of an automatically rejected version is deleted at once.
 
+> **Amended 2026-12-10 (S7, `docs/skill-registry-design.md` §5.13):** the administrator feature is built as Settings > `필터 규칙`. Each rule is `차단`·`경고`·`해제` (`REJECT`·`WARN`·`OFF`); a `WARN` match keeps the version pending with warnings for its publisher and the approver. Custom rules take text as typed (default, ignoring case) or a regular expression, and default to `WARN`. A scan of one bundle that exceeds 5 seconds refuses the finalization (`503 secret_scan_timeout`) rather than skipping the scan; the same upload can be finalized again. `scan_rule.enable` is not used: switching a rule off is an `action_change`.
+
 ## Context
 
 A skill holds scripts and configuration, and an approved version is delivered in plaintext to every approved user. A key or token that the author left in by mistake spreads and cannot be recalled. Manual review misses such strings. The server already unpacks the bundle in memory at finalization, so it can check the files without writing plaintext anywhere.

@@ -109,6 +109,7 @@ const REQUEST: AdminSkillReviewItemDto = {
   baseOutdated: false,
   requestKind: "NEW_VERSION",
   hasScripts: true,
+  scanWarningCount: 0,
   requestedAt: "2026-12-02T00:00:00Z",
 };
 
@@ -291,6 +292,29 @@ describe("Skill approval screen", () => {
     expect((await approveButton()).disabled).toBe(true);
     expect(screen.getByText(/게시자가 활성 상태가 아니어서 승인할 수 없습니다/)).toBeTruthy();
     expect(screen.queryByRole("note")).toBeNull();
+  });
+
+  it("shows warnings of warn rules in the queue and the detail, and still offers the decision", async () => {
+    const warned = {
+      ...PENDING,
+      scanWarnings: {
+        rulesVersion: 3,
+        totalFindings: 3,
+        findings: [
+          { path: "skills/guard/scripts/run.sh", line: 4, ruleId: "custom_pw", ruleName: "비밀번호 대입" },
+          { path: "skills/guard/SKILL.md", line: 9, ruleId: "custom_pw", ruleName: "비밀번호 대입" },
+        ],
+      },
+    };
+    await openRequest(
+      fakeApi({ request: { ...REQUEST, scanWarningCount: 3 }, detail: detail("ACTIVE", warned) })
+    );
+    expect(screen.getByText("경고 3건")).toBeTruthy();
+    expect((await approveButton()).disabled).toBe(false);
+    const note = screen.getByRole("note", { name: "비밀 정보로 보일 수 있는 내용 3건" });
+    expect(note.textContent).toContain("skills/guard/scripts/run.sh:4");
+    expect(note.textContent).toContain("skills/guard/SKILL.md:9");
+    expect(note.textContent).toContain("외 1건");
   });
 
   it("does not offer a decision on a request that is no longer pending", async () => {

@@ -41,7 +41,6 @@ const keysOf = (patch: Patch) => Object.keys(patch) as (keyof Patch)[];
  */
 export function PolicySettings({ api, section, lang = "ko", onError }: PolicySettingsProps) {
   const [draft, setDraft] = useState<AdminSettingsDto | null>(null);
-  const [saving, setSaving] = useState(0);
   // A change that widens automatic deletion, waiting to be confirmed.
   const [confirming, setConfirming] = useState<Patch | null>(null);
   /** The last values the server confirmed. */
@@ -107,7 +106,6 @@ export function PolicySettings({ api, section, lang = "ko", onError }: PolicySet
     if (!intended.current) return;
     intended.current = { ...intended.current, ...patch };
     const mine = generation.current;
-    setSaving((n) => n + 1);
     waiting.current += 1;
     queue.current = queue.current.then(async () => {
       waiting.current -= 1;
@@ -136,8 +134,6 @@ export function PolicySettings({ api, section, lang = "ko", onError }: PolicySet
           intended.current = saved.current;
           setDraft(saved.current);
         });
-      } finally {
-        setSaving((n) => n - 1);
       }
     });
   }
@@ -150,11 +146,6 @@ export function PolicySettings({ api, section, lang = "ko", onError }: PolicySet
 
   return (
     <div>
-      <div className="mb-2 flex justify-end">
-        <span aria-live="polite" className="text-[11.5px] text-[var(--text-muted)]">
-          {saving > 0 ? t.settings.saving : t.settings.autoApplyHint}
-        </span>
-      </div>
       {section === "policy" && (
       <div className="divide-y divide-[var(--border-soft)] rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)]">
         <div className="flex items-center justify-between gap-4 px-4 py-3.5 text-[13px]">
