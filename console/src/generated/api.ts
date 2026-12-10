@@ -887,6 +887,11 @@ export interface paths {
         /**
          * Changes password via either an active Bearer session or a one-time `changeToken`,
          * @description revoking all other sessions and returning a fresh session.
+         *
+         *     A wrong current password counts toward the same lock as login: the fifth in a row locks the
+         *     account for 15 minutes, and while locked both this route and login answer
+         *     `429 too_many_attempts` with `Retry-After`, even to the right password. The lock does not end
+         *     the session. A successful change clears the count.
          */
         post: operations["v1_auth_password"];
         delete?: never;
@@ -907,6 +912,9 @@ export interface paths {
         /**
          * Rotates refresh token with a 60-second encrypted retry grace window;
          * @description reuse after the grace window revokes the entire session family.
+         *
+         *     Concurrent requests with the same refresh token all receive the one stored successor pair, as a
+         *     retry within the grace window does; a `200` never carries tokens the server did not keep.
          */
         post: operations["v1_auth_refresh"];
         delete?: never;
@@ -5144,6 +5152,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Locked after five wrong passwords (`too_many_attempts`, `Retry-After`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     v1_auth_refresh: {
@@ -5159,7 +5176,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Rotated session tokens */
+            /** @description Rotated session tokens (the stored successor pair, also for concurrent and retried requests) */
             200: {
                 headers: {
                     [name: string]: unknown;

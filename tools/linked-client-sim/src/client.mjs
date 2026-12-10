@@ -188,7 +188,7 @@ export class LinkedClient {
 
   #onRevoked() {
     this.state = { ...this.#emptyState(), phase: "revoked", notice: "승인이 철회되었습니다" };
-    this.#event("승인 철회: 세션을 지우고 콘텐츠 키와 평문을 삭제합니다(이 도구에는 콘텐츠 키가 없음)");
+    this.#event("승인 철회: 세션을 지우고 캐시한 스킬·아티팩트 내용을 삭제합니다(이 도구는 캐시하지 않음)");
   }
 
   #endSession(why) {

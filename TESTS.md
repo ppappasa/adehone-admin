@@ -29,7 +29,7 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Stage 0: OpenAPI spec & test client harness | contract | critical path | Contract validation, Provider contract tests | None | `tests/contract/tests/contract_suite.rs` | required |
 | Stage 0: `storage` SQLite WAL & `LocalFsBlobStore` | integration | rule protection | Default server tests | SQLite + tempdir | `server/crates/storage/src/lib.rs` | required |
 | Stage 0–1: `domain` state machine & RBAC guards | unit | rule protection | Default server tests | None | `server/crates/domain/src/lib.rs` | required |
-| Stage 1: Auth, session rotation, admin cookie/CSRF HTTP API | integration, contract | rule protection, critical path | Provider contract tests | SQLite tempdir | `tests/contract/tests/stage1_user_approval.rs` | required |
+| Stage 1: Auth, session rotation, admin cookie/CSRF HTTP API | integration, contract | rule protection, critical path | Provider contract tests | SQLite tempdir | `tests/contract/tests/stage1_user_approval.rs`, `tests/contract/tests/auth_hardening.rs` | required |
 | Stage 0–1: Admin console (login, approvals, users, settings, audit, XSS/CSRF/CSP) | unit, smoke | critical path, specialized protection | Consumer contract tests, Console production build & CSP check | None | `console/src/App.test.tsx`, `console/scripts/check-csp.mjs` | required |
 | Stage 2: `crypto` AES-GCM, KEK wrap, Ed25519, Argon2id | unit | rule protection, specialized protection | Default server tests | None | `server/crates/crypto/src/lib.rs` | required |
 | Stage 2: Skill upload, encrypted storage, plaintext delivery, share links | integration, contract | critical path, rule protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage2_skill_sharing.rs` | required |
@@ -141,6 +141,36 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test node: `test_auth_002_immediate_revocation_and_refresh_family_protection`
 - Command: `cargo test -p adehone-contract-tests --test stage1_user_approval`
 - Evidence: Exit 0 — passed (2026-12-01)
+
+### TEST-AUTH-014 — Concurrent Refreshes Return Only Stored Tokens
+
+- State: covered
+- Purpose: regression protection, critical path
+- Source: `docs/client-integration-auth.md` §7.2, §10 item 1 (simulator K1)
+- Representative input: Five rounds of eight concurrent refreshes with one refresh token
+- Observable expectation: Every `200` carries the same stored successor pair and its access token works; a request that cannot be answered gets `401 session_revoked`; the race revokes nothing and the latest refresh token still rotates
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, in-process, with concurrent requests on the shared SQLite pool. Before the fix, `200` responses carried different pairs, some never stored
+- Test file: `tests/contract/tests/auth_hardening.rs`
+- Test node: `test_auth_014_concurrent_refresh_returns_only_stored_tokens`
+- Command: `cargo test -p adehone-contract-tests --test auth_hardening`
+- Evidence: Exit 0 — passed; failed before the fix (2026-12-10)
+
+### TEST-AUTH-015 — Password Change Counts Toward the Login Lock
+
+- State: covered
+- Purpose: regression protection, specialized protection
+- Source: `docs/client-integration-auth.md` §6.2, §10 item 2 (simulator K2); `docs/user-approval.md` §6
+- Representative input: Wrong current passwords through a live session and through a one-time change token after a reset; a success after two failures; the right password while locked; login while locked; 15 minutes later; eight parallel wrong logins
+- Observable expectation: Failures count with login's; the fifth locks for 15 minutes and both routes answer `429 too_many_attempts` with `Retry-After`, even to the right password; the session keeps working; a success clears the count; parallel failures are all counted
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, in-process, manual clock. Before the fix the count stayed at zero
+- Test file: `tests/contract/tests/auth_hardening.rs`
+- Test node: `test_auth_015_password_change_counts_toward_the_login_lock`
+- Command: `cargo test -p adehone-contract-tests --test auth_hardening`
+- Evidence: Exit 0 — passed; failed before the fix (2026-12-10)
 
 ### TEST-AUTH-003 — Profile Update Preserves Session and Skill Ownership
 
@@ -1073,20 +1103,20 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `node tools/linked-client-sim/bin/sim.mjs scenarios`
 - Evidence: Exit 0 — 13 scenarios passed, 2 known defects (2026-12-08)
 
-### TEST-SIM-002 — Known Server Defects Stay Pinned Until Fixed
+### TEST-SIM-002 — Fixed Server Defects Stay Fixed Over Real HTTP
 
-- State: in progress
+- State: covered
 - Purpose: regression protection
-- Source: `docs/client-integration-auth.md` §10 items 1, 2 (item 4 no longer applies after ADR-0015; scenario K4 removed)
-- Representative input: Six concurrent refreshes with one refresh token; eight wrong current passwords through `auth/password` with a live session
-- Observable expectation: Every `200` refresh response carries a usable token; the wrong-password series ends in `429 too_many_attempts`
+- Source: `docs/client-integration-auth.md` §10 items 1, 2 (both resolved 2026-12-10; item 4 no longer applies after ADR-0015, scenario K4 removed)
+- Representative input: Three rounds of six concurrent refreshes with one refresh token; eight wrong current passwords through `auth/password` with a live session
+- Observable expectation: Every `200` refresh response carries a usable token; the sixth wrong password answers `429 too_many_attempts` and the client stays logged in
 - Level: E2E
 - Execution group: Linked-client simulator
-- Boundary: Same as `TEST-SIM-001`. These two scenarios currently report "known defect" (K1: 12 of 18 `200` responses unusable; K2: no lockout after 8 attempts) and do not fail the run unless `--strict-known` is passed. After the server fix they report "fixed" and the §12 row is removed
+- Boundary: Same as `TEST-SIM-001`. K1 and K2 were "known defect" scenarios (K1: 11 of 18 `200` responses unusable; K2: no lockout after 8 attempts) and are now ordinary scenarios that fail the run if the defects return. K1 is a race, so one pass does not prove absence; `TEST-AUTH-014` covers it in-process
 - Test file: `tools/linked-client-sim/src/scenarios.mjs`
 - Test node: `K1`, `K2`
 - Command: `node tools/linked-client-sim/bin/sim.mjs scenarios --only K1,K2 --strict-known`
-- Evidence: Exit 1 — both defects reproduced (2026-12-08). Becomes covered when the server fixes land
+- Evidence: Exit 0 — both passed (K1: 18 of 18 usable); full run 24 passed, 0 failed, three runs in a row (2026-12-10)
 
 ### TEST-SIM-003 — Secret Masking and Input Units
 
@@ -1161,7 +1191,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test file: `tools/linked-client-sim/src/skill-scenarios.mjs`, `tools/linked-client-sim/test/skill-client.test.mjs`
 - Test node: `R01`–`R08`; all in `skill-client.test.mjs`
 - Command: `node tools/linked-client-sim/bin/sim.mjs scenarios --only R01,R02,R03,R04,R05,R06,R07,R08`; `npm --prefix tools/linked-client-sim test`
-- Evidence: Exit 0 — full run 22 passed, 2 known defects, 0 failed, three runs in a row; 25 unit tests passed (2026-12-10)
+- Evidence: Exit 0 — full run 22 passed, 2 known defects, 0 failed, three runs in a row; 25 unit tests passed (2026-12-10). After the K1/K2 fixes the full run is 24 passed, 0 known defects
 
 ### TEST-SKILL-006 — Skill Access Permission Gates Every Skill Route
 

@@ -346,9 +346,9 @@ export const scenarios = [
   // ---- 스킬 흐름(docs/skill-registry-design.md 12.3) ------------------------------------------
   ...skillScenarios,
 
-  // ---- 서버의 알려진 결함(10장). 고쳐지면 통과로 바뀐다 ----------------------------------------
+  // ---- 서버 결함(10장 1·2번)의 회귀 확인. 2026-12-10에 고쳐져 일반 시나리오가 되었다 --------------
   {
-    id: "K1", spec: "10-1", known: "결함 #1", title: "같은 refresh 토큰으로 동시에 갱신해도 받은 토큰은 모두 쓸 수 있다",
+    id: "K1", spec: "10-1", title: "같은 refresh 토큰으로 동시에 갱신해도 받은 토큰은 모두 쓸 수 있다",
     async run(ctx) {
       let dead = 0, total = 0;
       for (let round = 0; round < 3; round++) {
@@ -367,12 +367,14 @@ export const scenarios = [
     },
   },
   {
-    id: "K2", spec: "10-2", known: "결함 #2", title: "로그인 상태의 비밀번호 변경도 현재 비밀번호 오입력 횟수를 센다",
+    id: "K2", spec: "10-2", title: "로그인 상태의 비밀번호 변경도 현재 비밀번호 오입력 횟수를 센다",
     async run(ctx) {
       const { client } = await ctx.provision();
       const codes = [];
       for (let i = 0; i < 8; i++) codes.push((await client.changePassword("wrong-current-pw", "Whatever-Pass-99")).code);
       ok(codes.includes("too_many_attempts"), `8회 오입력이 모두 ${[...new Set(codes)].join(",")}이고 잠기지 않음`);
+      ok(codes.indexOf("too_many_attempts") === 5, `잠금이 6번째 시도가 아니라 ${codes.indexOf("too_many_attempts") + 1}번째에 걸림`);
+      ok(client.state.phase === "active", "잠금으로 로그아웃됨(잠금은 세션을 끝내지 않는다)");
       return "오입력 누적 뒤 429";
     },
   },
