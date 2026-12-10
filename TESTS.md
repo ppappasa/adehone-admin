@@ -1139,14 +1139,14 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: specialized protection
 - Source: `tools/linked-client-sim/README.md` (손으로 시험하기 6)
 - Representative input: For each menu (사용자 승인 pending and rejected, 스킬 승인, 사용자, 스킬, 공유 링크, 기여 버전, 자동 반려, 폐기 요청) generate then send on a temp server; generating skill, share-link, contribution, auto-reject or deletion-request data without the data each needs (an approved dummy user or skill, a second dummy user, a skill with no pending version or deletion request); generating user data with a stub admin API that must not be called; a generated bundle
-- Observable expectation: Generation calls nothing that changes the server and returns the full preview (including file contents and the reject reason); sending creates exactly one item whose name, department, owner and script presence match the preview; a contribution is queued as one with its publisher and base version, an auto-reject is `REJECTED` with its finding and absent from the queue, a deletion request is queued with its reason; missing prerequisites are refused with the menu to use first; the fake secret matches a built-in rule; the bundle carries the reserved ids and name with entries in order; the dummy password meets the password rules
+- Observable expectation: Generation calls nothing that changes the server and returns the full preview (including file contents and the reject reason); sending creates exactly one item whose name, department, owner and script presence match the preview; a contribution is queued as one with its publisher and base version, an auto-reject is `REJECTED` with its finding and absent from the queue, a deletion request is queued with its reason; each menu's description names the menus to fill first, and missing prerequisites are refused with the menu to use first; the fake secret matches a built-in rule; the bundle carries the reserved ids and name with entries in order; the dummy password meets the password rules
 - Level: E2E, unit
 - Execution group: Linked-client simulator
 - Boundary: The shipped `adehone-admin` binary on a temp directory over real HTTP (scenario `T01`), and `POST /sim/dummy-generate` and `/sim/dummy-send` on a spare-port `up` for every menu (the three skill-review menus rechecked 2026-12-10). The browser tab itself was not clicked
 - Test file: `tools/linked-client-sim/src/scenarios.mjs`, `tools/linked-client-sim/test/dummy.test.mjs`
 - Test node: `T01`; all in `dummy.test.mjs`
 - Command: `node tools/linked-client-sim/bin/sim.mjs scenarios --only T01`; `npm --prefix tools/linked-client-sim test`
-- Evidence: Exit 0 — T01 passed; 25 passed across the simulator suite (2026-12-10)
+- Evidence: Exit 0 — T01 passed; 26 passed across the simulator suite, including menu descriptions naming the menus to fill first (2026-12-10)
 
 ### TEST-SIM-007 — Skill Flows Over Real HTTP
 
