@@ -14,13 +14,11 @@ import {
 import type {
   ApiApprovalAction,
   ApiApprovalTargetType,
-  ApiSkillShareState,
   ApiSkillVersionStatus,
   ApiUserStatus,
 } from "../lib/api-client";
 import {
   approvalActionLabel,
-  shareStateLabel,
   skillVersionStatusLabel,
   userStatusLabel,
   type ConsoleLanguage,
@@ -153,46 +151,6 @@ export function SkillBundleIcon({
       aria-hidden="true"
     />
   );
-}
-
-export function ShareStateInline({
-  state,
-  lang = "ko",
-}: {
-  state: ApiSkillShareState;
-  lang?: ConsoleLanguage;
-}) {
-  const label = shareStateLabel(state, lang);
-  switch (state) {
-    case "ACTIVE":
-      return (
-        <span className="inline-flex items-center gap-1.5 font-medium text-[var(--status-ok)]">
-          <CheckCircle2 className={ICON_CLASS} strokeWidth={2.1} aria-hidden="true" />
-          <span>{label}</span>
-        </span>
-      );
-    case "EXPIRED":
-      return (
-        <span className="inline-flex items-center gap-1.5 font-medium text-[var(--status-warn)]">
-          <Clock className={ICON_CLASS} strokeWidth={2.1} aria-hidden="true" />
-          <span>{label}</span>
-        </span>
-      );
-    case "REVOKED":
-      return (
-        <span className="inline-flex items-center gap-1.5 font-medium text-[var(--status-danger)]">
-          <Ban className={ICON_CLASS} strokeWidth={2.1} aria-hidden="true" />
-          <span>{label}</span>
-        </span>
-      );
-    case "SKILL_DELETED":
-      return (
-        <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-muted)]">
-          <OctagonAlert className={ICON_CLASS} strokeWidth={2.1} aria-hidden="true" />
-          <span>{label}</span>
-        </span>
-      );
-  }
 }
 
 export function AuditActionIcon({ action }: { action: string }) {

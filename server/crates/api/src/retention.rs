@@ -368,8 +368,8 @@ async fn delete_expired_skill_versions(
 /// Removes a rejected or withdrawn version with its history, wrapped key and upload records.
 /// Returns the ciphertext to remove after commit.
 ///
-/// Only unapproved versions may be passed: a share link pinning the version would make the
-/// foreign key fail and the transaction roll back.
+/// Only unapproved versions may be passed: approved and blocked versions are never deleted
+/// (ADR-0008).
 pub(crate) async fn purge_skill_version_tx(
     tx: &mut Transaction<'_, Sqlite>,
     version_id: &str,
@@ -434,7 +434,6 @@ pub(crate) async fn purge_skill_tx(
            WHERE skill_id = ?"#,
         "DELETE FROM skill_review_history WHERE skill_id = ?",
         "DELETE FROM skill_deletion_requests WHERE skill_id = ?",
-        "DELETE FROM skill_shares WHERE skill_id = ?",
         "DELETE FROM skills WHERE id = ?",
     ] {
         sqlx::query(sql)

@@ -232,57 +232,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/api/skill-shares": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Lists share links across all skills, newest first. */
-        get: operations["admin_skill_shares_list"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/api/skill-shares/summary": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Counts share links by state for the share link screen's summary, over every link. */
-        get: operations["admin_skill_shares_summary"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/api/skill-shares/{share_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Revokes a share link. */
-        delete: operations["admin_skill_share_revoke"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/admin/api/skills": {
         parameters: {
             query?: never;
@@ -324,11 +273,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Returns a skill with its versions, bundled file inventory, and share links (no file contents). */
+        /** Returns a skill with its versions and bundled file inventory (no file contents). */
         get: operations["admin_skill_detail"];
         put?: never;
         post?: never;
-        /** Soft-deletes a skill and revokes its share links. Requires recent password re-authentication. */
+        /** Soft-deletes a skill. Requires recent password re-authentication. */
         delete: operations["admin_skill_delete"];
         options?: never;
         head?: never;
@@ -346,7 +295,7 @@ export interface paths {
         put?: never;
         /**
          * Approves a deletion request: the skill is deleted, a version waiting for review is
-         * @description `WITHDRAWN`, share links are revoked and the name is freed, exactly as in a direct deletion.
+         * @description `WITHDRAWN` and the name is freed, exactly as in a direct deletion.
          *     The status change, history (`DELETED`), audit (`skill.delete_approve`) and the owner's
          *     `skill.deletion_approved` notification are written in one transaction.
          *
@@ -1053,24 +1002,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/adehone/skill-shares/{share_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Resolves a share link target (authentication required per D1). */
-        get: operations["v1_skill_share_resolve"];
-        put?: never;
-        post?: never;
-        /** Revokes a skill share link (share creator or skill owner). */
-        delete: operations["v1_skill_share_revoke"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/adehone/skills": {
         parameters: {
             query?: never;
@@ -1176,7 +1107,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Returns skill details, versions (with manifest), and shares. */
+        /** Returns skill details and versions (with manifest). */
         get: operations["v1_skill_detail"];
         put?: never;
         post?: never;
@@ -1250,23 +1181,6 @@ export interface paths {
          *     The response is the updated skill detail.
          */
         patch: operations["v1_skill_policy_update"];
-        trace?: never;
-    };
-    "/v1/adehone/skills/{id}/shares": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Creates a share link for a skill (`Idempotency-Key` supported; login still required to resolve). */
-        post: operations["v1_skill_share_create"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/v1/adehone/skills/{id}/versions/{version_id}/content": {
@@ -1493,7 +1407,6 @@ export interface components {
             total: number;
         };
         AdminSkillDetailResponse: {
-            shares: components["schemas"]["AdminSkillShareDto"][];
             skill: components["schemas"]["AdminSkillSummaryDto"];
             versions: components["schemas"]["AdminSkillVersionDto"][];
         };
@@ -1573,52 +1486,6 @@ export interface components {
         };
         AdminSkillReviewListResponse: {
             items: components["schemas"]["AdminSkillReviewItemDto"][];
-            nextCursor?: string | null;
-            /**
-             * Format: int64
-             * @description Rows matching the filters across all pages, so the console can show `51–100 of 128`.
-             */
-            total: number;
-        };
-        /** @description Counts for the share link screen's summary over every link, independent of the list's pages. */
-        AdminSkillShareCountsResponse: {
-            /**
-             * Format: int64
-             * @description Not revoked, skill not deleted, not expired.
-             */
-            active: number;
-            /**
-             * Format: int64
-             * @description Not revoked, skill not deleted, past its expiry.
-             */
-            expired: number;
-            /**
-             * Format: int64
-             * @description Revoked by hand or with the skill's owner.
-             */
-            revoked: number;
-            /** Format: int64 */
-            total: number;
-        };
-        AdminSkillShareDto: {
-            createdAt: string;
-            createdBy: string;
-            createdByLoginId: string;
-            expiresAt?: string | null;
-            id: string;
-            pinnedVersionId?: string | null;
-            revokedAt?: string | null;
-            skillId: string;
-            skillName: string;
-            state: components["schemas"]["ApiSkillShareState"];
-            /**
-             * Format: int64
-             * @description Optimistic lock counter for revocation.
-             */
-            version: number;
-        };
-        AdminSkillShareListResponse: {
-            items: components["schemas"]["AdminSkillShareDto"][];
             nextCursor?: string | null;
             /**
              * Format: int64
@@ -1839,11 +1706,6 @@ export interface components {
          * @enum {string}
          */
         ApiSkillScope: "org";
-        /**
-         * @description Effective share link state evaluated with the server clock.
-         * @enum {string}
-         */
-        ApiSkillShareState: "ACTIVE" | "EXPIRED" | "REVOKED" | "SKILL_DELETED";
         /** @enum {string} */
         ApiSkillState: "ACTIVE" | "DELETED" | "NOT_FOUND";
         /** @enum {string} */
@@ -2231,7 +2093,6 @@ export interface components {
             name: string;
             owner: components["schemas"]["SkillPersonDto"];
             ownerId: string;
-            shares: components["schemas"]["SkillShareSummaryDto"][];
             stats: components["schemas"]["SkillStatsDto"];
             versions: components["schemas"]["SkillVersionDto"][];
             visibility: string;
@@ -2291,26 +2152,6 @@ export interface components {
             ruleId: string;
             /** @description Display name of the rule, for example `AWS 액세스 키 ID`. */
             ruleName: string;
-        };
-        SkillShareCreateRequest: {
-            /** Format: int32 */
-            expiresInHours?: number | null;
-            pinnedVersionId?: string | null;
-        };
-        SkillShareResolveResponse: {
-            share: components["schemas"]["SkillShareSummaryDto"];
-            skillId: string;
-            skillName: string;
-            version: components["schemas"]["SkillVersionDto"];
-        };
-        SkillShareSummaryDto: {
-            createdAt: string;
-            createdBy: string;
-            expiresAt?: string | null;
-            id: string;
-            pinnedVersionId?: string | null;
-            revokedAt?: string | null;
-            skillId: string;
         };
         /**
          * @description Download statistics (`docs/skill-registry-design.md` 6). The owner's own downloads are not
@@ -3128,172 +2969,6 @@ export interface operations {
                 };
             };
             /** @description Version conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    admin_skill_shares_list: {
-        parameters: {
-            query?: {
-                /** @description `active`, `expired` or `revoked` */
-                state?: string | null;
-                /** @description Skill name or creator login ID contains this text, ignoring case */
-                q?: string | null;
-                /** @description Earliest creation time, `YYYY-MM-DDTHH:MM:SSZ` */
-                from?: string | null;
-                /** @description Latest creation time, `YYYY-MM-DDTHH:MM:SSZ` */
-                to?: string | null;
-                /** @description Opaque cursor from `nextCursor` */
-                cursor?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Paginated share links */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AdminSkillShareListResponse"];
-                };
-            };
-            /** @description Invalid cursor */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Admin login required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Requires SystemAdmin or SkillAdmin */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    admin_skill_shares_summary: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Share link counts */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AdminSkillShareCountsResponse"];
-                };
-            };
-            /** @description Admin login required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Requires SystemAdmin or SkillAdmin */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    admin_skill_share_revoke: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Share link ID */
-                share_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AdminStateTransitionRequest"];
-            };
-        };
-        responses: {
-            /** @description Share link revoked */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Missing reason */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Admin login required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Forbidden or CSRF failure */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Share link not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Version conflict or already revoked */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5468,95 +5143,6 @@ export interface operations {
             };
         };
     };
-    v1_skill_share_resolve: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Share link ID */
-                share_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Resolved share link and target skill version */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SkillShareResolveResponse"];
-                };
-            };
-            /** @description Login required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Skill access is switched off (`skill_access_denied`), or target version blocked */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Share link not found, revoked, or expired */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    v1_skill_share_revoke: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Share link ID */
-                share_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Share link revoked */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Skill access is switched off (`skill_access_denied`), or not authorized to revoke share */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Share link not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
     v1_skills_list: {
         parameters: {
             query?: {
@@ -6101,69 +5687,6 @@ export interface operations {
             };
             /** @description Skill not found, or not visible to the caller */
             404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    v1_skill_share_create: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Skill package ID */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SkillShareCreateRequest"];
-            };
-        };
-        responses: {
-            /** @description Share link created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SkillShareSummaryDto"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Skill access is switched off (`skill_access_denied`), or not skill owner, or the pinned version is blocked or unapproved */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Skill or pinned version not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description No version has been approved yet, or idempotency conflict */
-            409: {
                 headers: {
                     [name: string]: unknown;
                 };

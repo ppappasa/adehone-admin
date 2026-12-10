@@ -242,8 +242,7 @@ pub(crate) fn deletion_status_from_db(
 }
 
 /// Deletes a skill on an administrator's decision: the skill is marked deleted (which frees its
-/// name), its share links are revoked, a version waiting for review is withdrawn and a deletion
-/// request still open is closed. Returns the withdrawn version. The caller records the audit
+/// name), a version waiting for review is withdrawn and a deletion request still open is closed. Returns the withdrawn version. The caller records the audit
 /// entry in the same transaction.
 pub(crate) async fn delete_skill_tx(
     tx: &mut Transaction<'_, Sqlite>,
@@ -261,14 +260,6 @@ pub(crate) async fn delete_skill_tx(
     .execute(&mut **tx)
     .await
     .map_err(|_| ApiError::internal("soft delete skill"))?;
-    sqlx::query(
-        "UPDATE skill_shares SET revoked_at = ?, version = version + 1 WHERE skill_id = ? AND revoked_at IS NULL",
-    )
-    .bind(&now_iso)
-    .bind(skill_id)
-    .execute(&mut **tx)
-    .await
-    .map_err(|_| ApiError::internal("revoke shares on skill delete"))?;
     record_skill_deletion_tx(
         tx,
         now_unix,

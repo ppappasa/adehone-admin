@@ -48,10 +48,12 @@ fn insert_version(id: &str, status: &str) -> String {
     )
 }
 
-/// TEST-MIG-001: existing versions keep their state and pinned share links, the publisher is
-/// recovered from the upload record, no history is invented, and the new constraints hold.
+/// TEST-MIG-001: existing versions keep their state through the rebuild, the publisher is
+/// recovered from the upload record, no history is invented, and the new constraints hold. A
+/// pinned share link survives the 0005 rebuild and is then removed with its table by 0019
+/// (ADR-0022) without breaking foreign keys.
 #[tokio::test]
-async fn test_mig_001_upgrade_keeps_existing_skills_and_pinned_shares() {
+async fn test_mig_001_upgrade_keeps_existing_skills() {
     let dir = TempDir::new().unwrap();
     let scratch = TempDir::new().unwrap();
     let db = dir.path().join("db.sqlite");
@@ -104,12 +106,13 @@ async fn test_mig_001_upgrade_keeps_existing_skills_and_pinned_shares() {
             ),
         ]
     );
-    let share: (String, i64) =
-        sqlx::query_as("SELECT pinned_version_id, version FROM skill_shares WHERE id = 'shr_1'")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    assert_eq!(share, ("ver_active".into(), 4));
+    let (share_tables,): (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'skill_shares'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(share_tables, 0, "share links are removed by 0019");
     let (history,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM skill_review_history")
         .fetch_one(&pool)
         .await
@@ -121,12 +124,7 @@ async fn test_mig_001_upgrade_keeps_existing_skills_and_pinned_shares() {
         .await
         .unwrap();
     assert!(violations.is_empty());
-    // The rebuilt tables still enforce the pin, and a skill takes one pending request.
-    assert!(
-        run(&pool, "DELETE FROM skill_versions WHERE id = 'ver_active'")
-            .await
-            .is_err()
-    );
+    // A skill takes one pending request, and statuses stay checked.
     run(&pool, &insert_version("ver_pending", "PENDING"))
         .await
         .unwrap();

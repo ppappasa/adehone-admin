@@ -478,21 +478,6 @@ pub struct SkillVersionDto {
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct SkillShareSummaryDto {
-    pub id: String,
-    pub skill_id: String,
-    #[serde(default)]
-    pub pinned_version_id: Option<String>,
-    pub created_by: String,
-    #[serde(default)]
-    pub expires_at: Option<String>,
-    #[serde(default)]
-    pub revoked_at: Option<String>,
-    pub created_at: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
 pub struct SkillDetailResponse {
     pub id: String,
     pub name: String,
@@ -504,29 +489,10 @@ pub struct SkillDetailResponse {
     pub can_manage: bool,
     pub created_at: String,
     pub versions: Vec<SkillVersionDto>,
-    pub shares: Vec<SkillShareSummaryDto>,
     /// Owner only: the most recent deletion request, whatever its state. Absent when there is
     /// none, and for everyone else.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deletion_request: Option<SkillDeletionRequestDto>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct SkillShareCreateRequest {
-    #[serde(default)]
-    pub pinned_version_id: Option<String>,
-    #[serde(default)]
-    pub expires_in_hours: Option<u32>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct SkillShareResolveResponse {
-    pub share: SkillShareSummaryDto,
-    pub skill_id: String,
-    pub skill_name: String,
-    pub version: SkillVersionDto,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
@@ -994,16 +960,6 @@ pub enum ApiSkillScope {
     Org,
 }
 
-/// Effective share link state evaluated with the server clock.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum ApiSkillShareState {
-    Active,
-    Expired,
-    Revoked,
-    SkillDeleted,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminSkillSummaryDto {
@@ -1045,19 +1001,6 @@ pub struct AdminSkillCountsResponse {
     pub versions: u64,
     /// Versions of those skills in `BLOCKED`.
     pub blocked_versions: u64,
-}
-
-/// Counts for the share link screen's summary over every link, independent of the list's pages.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct AdminSkillShareCountsResponse {
-    pub total: u64,
-    /// Not revoked, skill not deleted, not expired.
-    pub active: u64,
-    /// Not revoked, skill not deleted, past its expiry.
-    pub expired: u64,
-    /// Revoked by hand or with the skill's owner.
-    pub revoked: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -1129,40 +1072,9 @@ pub struct AdminSkillVersionDto {
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct AdminSkillShareDto {
-    pub id: String,
-    pub skill_id: String,
-    pub skill_name: String,
-    #[serde(default)]
-    pub pinned_version_id: Option<String>,
-    pub created_by: String,
-    pub created_by_login_id: String,
-    pub state: ApiSkillShareState,
-    /// Optimistic lock counter for revocation.
-    pub version: i64,
-    #[serde(default)]
-    pub expires_at: Option<String>,
-    #[serde(default)]
-    pub revoked_at: Option<String>,
-    pub created_at: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct AdminSkillShareListResponse {
-    pub items: Vec<AdminSkillShareDto>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub next_cursor: Option<String>,
-    /// Rows matching the filters across all pages, so the console can show `51–100 of 128`.
-    pub total: u64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
 pub struct AdminSkillDetailResponse {
     pub skill: AdminSkillSummaryDto,
     pub versions: Vec<AdminSkillVersionDto>,
-    pub shares: Vec<AdminSkillShareDto>,
 }
 
 /// Plaintext of one bundled file. Every successful response is audit logged.

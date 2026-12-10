@@ -4,7 +4,6 @@ import type {
   AdminApiClient,
   AdminSkillDetailResponse,
   AdminSkillFileContentResponse,
-  AdminSkillShareDto,
   AdminSkillSummaryDto,
   AdminSkillVersionDto,
   AdminSkillCountsResponse,
@@ -27,7 +26,6 @@ import { Pager, useCursorPager } from "./Pager";
 import { ListToolbar, ToolbarSearch } from "./ToolbarSearch";
 import { PlaintextViewer } from "./PlaintextViewer";
 import { ResizableSplit } from "./ResizableSplit";
-import { ShareTable } from "./ShareTable";
 import { SkillBundleIcon, SkillVersionStatusInline } from "./StatusIndicator";
 import { Timestamp } from "./Timestamp";
 
@@ -43,8 +41,7 @@ export interface SkillsPanelProps {
 type SkillAction =
   | { kind: "block" | "unblock"; skill: AdminSkillSummaryDto; target: AdminSkillVersionDto }
   | { kind: "owner"; skill: AdminSkillSummaryDto; ownerLoginId: string }
-  | { kind: "delete"; skill: AdminSkillSummaryDto }
-  | { kind: "revokeShare"; skill: AdminSkillSummaryDto; share: AdminSkillShareDto };
+  | { kind: "delete"; skill: AdminSkillSummaryDto };
 
 const OUTLINE_BUTTON =
   "rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-2.5 py-1 text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] disabled:opacity-40";
@@ -82,12 +79,6 @@ function modalCopy(action: SkillAction, t: ConsoleMessages) {
         description: t.skills.modalDeleteDesc(name),
         confirmLabel: t.skills.modalDeleteConfirm,
       };
-    case "revokeShare":
-      return {
-        title: t.skills.modalRevokeShareTitle,
-        description: t.skills.modalRevokeShareDesc(name, action.share.id),
-        confirmLabel: t.skills.modalRevokeShareConfirm,
-      };
   }
 }
 
@@ -102,8 +93,6 @@ function failedTitle(action: SkillAction, t: ConsoleMessages): string {
       return t.skills.ownerFailed(name);
     case "delete":
       return t.skills.deleteFailed(name);
-    case "revokeShare":
-      return t.skills.revokeShareFailed(name);
   }
 }
 
@@ -248,10 +237,6 @@ export function SkillsPanel({
         detailSeq.current += 1;
         setSelectedId(null);
         setDetail(null);
-        return;
-      case "revokeShare":
-        await api.revokeSkillShare(current.share.id, current.share.version, reason);
-        await loadDetail(id);
         return;
     }
   }
@@ -705,19 +690,6 @@ export function SkillsPanel({
                     )}
                   </article>
                 ))}
-
-                <div>
-                  <h3 className="mb-2 text-[12px] font-semibold text-[var(--text-primary)]">
-                    {t.skills.skillSharesHeading}
-                  </h3>
-                  <ShareTable
-                    shares={detail.shares}
-                    variant="card"
-                    lang={lang}
-                    disabled={busy}
-                    onRevoke={(share) => choose({ kind: "revokeShare", skill: detail.skill, share })}
-                  />
-                </div>
 
                 <DecisionFlow
                   api={api}

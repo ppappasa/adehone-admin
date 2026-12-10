@@ -326,19 +326,6 @@ async fn test_dlr_002_approval_deletes_the_skill() {
     let w = world().await;
     let skill = publish_approved(&w, &w.alice, "corp.doomed").await;
     let pending = publish(&w, &w.alice, "corp.doomed", Some(&skill.skill_id)).await;
-    let share: SkillShareSummaryDto = expect(
-        w.alice
-            .post_json(
-                &format!("/v1/adehone/skills/{}/shares", skill.skill_id),
-                &SkillShareCreateRequest {
-                    pinned_version_id: Some(skill.version_id.clone()),
-                    expires_in_hours: None,
-                },
-            )
-            .await,
-        StatusCode::CREATED,
-    )
-    .json();
     w.server.clock.advance(1);
     let request: SkillDeletionRequestResponse = expect(
         ask(&w.alice, &skill.skill_id, "정리").await,
@@ -413,7 +400,7 @@ async fn test_dlr_002_approval_deletes_the_skill() {
         "not_found",
     );
 
-    // The skill is gone for everyone, its waiting version withdrawn, its share link revoked.
+    // The skill is gone for everyone and its waiting version withdrawn.
     refused(
         w.alice
             .get(&format!("/v1/adehone/skills/{}", skill.skill_id))
@@ -438,17 +425,6 @@ async fn test_dlr_002_approval_deletes_the_skill() {
     .unwrap();
     assert_eq!(status, "APPROVED");
     assert_eq!(withdrawn, 1);
-    assert_eq!(
-        count(
-            &w,
-            &format!(
-                "SELECT COUNT(*) FROM skill_shares WHERE id = '{}' AND revoked_at IS NOT NULL",
-                share.id
-            )
-        )
-        .await,
-        1
-    );
     // The name is free again.
     publish(&w, &w.bob, "corp.doomed", None).await;
 

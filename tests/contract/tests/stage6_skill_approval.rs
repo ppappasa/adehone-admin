@@ -349,12 +349,6 @@ async fn test_apr_004_unapproved_version_is_unreachable() {
         w.bob.get(&skill_url).await,
         w.bob.get(&format!("{}/content", request.app())).await,
         fetch(&w.bob, &request).await,
-        w.bob
-            .post_json(
-                &format!("{skill_url}/shares"),
-                &json!({ "pinnedVersionId": request.version_id }),
-            )
-            .await,
         reserve(&w.bob, "corp.hidden", Some(&request.skill_id)).await,
         w.bob
             .post_json(&format!("{}/withdraw", request.app()), &json!({}))
@@ -369,7 +363,7 @@ async fn test_apr_004_unapproved_version_is_unreachable() {
         refused(resp, StatusCode::NOT_FOUND, "not_found");
     }
 
-    // The owner follows the request but gets neither content nor key, and cannot share it.
+    // The owner follows the request but gets neither content nor key.
     let own: SkillListResponse = w.alice.get("/v1/adehone/skills?mine=true").await.json();
     assert_eq!(own.items.len(), 1);
     assert_eq!(own.items[0].latest_version_id, None);
@@ -392,13 +386,6 @@ async fn test_apr_004_unapproved_version_is_unreachable() {
         fetch(&w.alice, &request).await,
         StatusCode::FORBIDDEN,
         "version_not_approved",
-    );
-    refused(
-        w.alice
-            .post_json(&format!("{skill_url}/shares"), &json!({}))
-            .await,
-        StatusCode::CONFLICT,
-        "skill_not_approved",
     );
     // Administrators are bound by the same rules on the app API.
     let admin_app = app_login(&w.server, "sysadmin", ADMIN_PASSWORD).await;
@@ -501,34 +488,12 @@ async fn test_apr_005_decisions_and_request_lifecycle() {
         StatusCode::CONFLICT,
         "invalid_status_transition",
     );
-    let share: SkillShareSummaryDto = expect(
-        w.alice
-            .post_json(&format!("{skill_url}/shares"), &json!({}))
-            .await,
-        StatusCode::CREATED,
-    )
-    .json();
 
     // A pending second version changes nothing for other users.
     let v2 = request_share(&w.server, &w.alice, "corp.flow", Some(&v1.skill_id)).await;
-    refused(
-        w.alice
-            .post_json(
-                &format!("{skill_url}/shares"),
-                &json!({ "pinnedVersionId": v2.version_id }),
-            )
-            .await,
-        StatusCode::FORBIDDEN,
-        "version_not_approved",
-    );
     let seen: SkillDetailResponse = w.bob.get(&skill_url).await.json();
     assert_eq!(seen.versions.len(), 1);
-    let resolved: SkillShareResolveResponse = w
-        .bob
-        .get(&format!("/v1/adehone/skill-shares/{}", share.id))
-        .await
-        .json();
-    assert_eq!(resolved.version.id, v1.version_id);
+    expect(fetch(&w.bob, &v1).await, StatusCode::OK);
     refused(fetch(&w.bob, &v2).await, StatusCode::NOT_FOUND, "not_found");
 
     // Rejection: the owner reads the reason, nobody else sees the version.
@@ -1156,23 +1121,13 @@ async fn test_apr_008_deletion_and_transfer_of_pending_requests() {
     assert_eq!(flow.skill.unwrap().owner_login_id, None);
 }
 
-/// TEST-APR-009: versions and share links from before approval existed keep working; they have no
-/// backfilled history.
+/// TEST-APR-009: versions from before approval existed keep working; they have no backfilled
+/// history.
 #[tokio::test]
 async fn test_apr_009_versions_without_history_keep_working() {
     let w = world().await;
     let legacy = request_share(&w.server, &w.alice, "corp.legacy", None).await;
     approve_version(&w.admin, &legacy.skill_id, &legacy.version_id).await;
-    let share: SkillShareSummaryDto = expect(
-        w.alice
-            .post_json(
-                &format!("/v1/adehone/skills/{}/shares", legacy.skill_id),
-                &json!({ "pinnedVersionId": legacy.version_id }),
-            )
-            .await,
-        StatusCode::CREATED,
-    )
-    .json();
     // Reduce it to what an upgraded installation holds.
     for sql in [
         "DELETE FROM skill_review_history",
@@ -1182,12 +1137,6 @@ async fn test_apr_009_versions_without_history_keep_working() {
     }
 
     expect(fetch(&w.bob, &legacy).await, StatusCode::OK);
-    expect(
-        w.bob
-            .get(&format!("/v1/adehone/skill-shares/{}", share.id))
-            .await,
-        StatusCode::OK,
-    );
     assert!(timeline(&w.admin, &legacy.skill_id)
         .await
         .entries
@@ -1356,16 +1305,6 @@ async fn test_ret_006_manual_skill_history_deletion() {
     )
     .await;
     reject(&w.server, &w.admin, &rejected, "no").await;
-    let share: SkillShareSummaryDto = expect(
-        w.alice
-            .post_json(
-                &format!("/v1/adehone/skills/{}/shares", approved.skill_id),
-                &json!({}),
-            )
-            .await,
-        StatusCode::CREATED,
-    )
-    .json();
     let never = request_share(&w.server, &w.alice, "corp.never", None).await;
 
     let url = |skill: &str| format!("{HISTORY}/skill/{skill}");
@@ -1443,11 +1382,6 @@ async fn test_ret_006_manual_skill_history_deletion() {
     assert_eq!(collect_blob_files(&w.server.blob_dir).len(), 2);
     let bob = app_login(&w.server, "bob.dev", BOB_PASSWORD).await;
     expect(fetch(&bob, &approved).await, StatusCode::OK);
-    expect(
-        bob.get(&format!("/v1/adehone/skill-shares/{}", share.id))
-            .await,
-        StatusCode::OK,
-    );
     refused(
         delete_with(
             &admin,

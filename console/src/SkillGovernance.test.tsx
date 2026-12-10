@@ -70,7 +70,6 @@ const detail: AdminSkillDetailResponse = {
       ],
     },
   ],
-  shares: [],
 };
 
 const SCRIPT = `<img src=x onerror=alert(1)><script>alert("xss")</script>`;
@@ -120,10 +119,6 @@ function setup(
     if (url === "/admin/api/skills/summary") {
       return json({ total: 57, approved: 41, versions: 133, blockedVersions: 2 });
     }
-    if (url === "/admin/api/skill-shares/summary") {
-      return json({ total: 75, active: 60, expired: 9, revoked: 6 });
-    }
-    if (url.startsWith("/admin/api/skill-shares")) return json({ items: [] });
     if (url.startsWith("/admin/api/skills/pkg_1")) return json(shown);
     if (url.startsWith("/admin/api/skills")) return json({ items: [summary] });
     if (url.startsWith("/admin/api/approvals/summary")) return json({ pendingSkills: 0 });
@@ -161,7 +156,7 @@ function cards(testId: string) {
   ]);
 }
 
-describe("Skill and share link summaries", () => {
+describe("Skill summary", () => {
   it("count everything on the server, not the page the list shows", async () => {
     const { calls } = setup();
     await screen.findByRole("button", { name: "corp.guard" });
@@ -174,17 +169,6 @@ describe("Skill and share link summaries", () => {
       ])
     );
     expect(calls.some((c) => c.url === "/admin/api/skills/summary")).toBe(true);
-
-    fireEvent.click(screen.getByRole("button", { name: "공유 링크" }));
-    // The list is empty; the summary still counts every link.
-    await waitFor(() =>
-      expect(cards("share-summary")).toEqual([
-        ["전체 링크", "75건"],
-        ["사용 가능", "60건"],
-        ["만료", "9건"],
-        ["폐기됨", "6건"],
-      ])
-    );
   });
 });
 
@@ -232,7 +216,6 @@ describe("Stage 3 console skill governance", () => {
     expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual([
       "스킬 승인",
       "스킬",
-      "공유 링크",
       "처리 이력",
     ]);
     expect(calls.every((c) => /^\/admin\/api\/(skills|approvals\/(skills|summary))/.test(c.url))).toBe(
@@ -318,45 +301,5 @@ describe("Stage 3 console skill governance", () => {
     const ownerCell = await screen.findByText("alice.dev");
     fireEvent.click(ownerCell);
     await screen.findByRole("button", { name: "버전 차단" });
-  });
-
-  it("renders share links with row selection inspector and revokes on confirm", async () => {
-    const share = {
-      id: "shr_01",
-      skillId: "pkg_1",
-      skillName: "corp.guard",
-      pinnedVersionId: "ver_1",
-      createdBy: "usr_alice",
-      createdByLoginId: "alice.dev",
-      createdAt: "2026-12-01T00:00:00Z",
-      expiresAt: null,
-      revokedAt: null,
-      state: "ACTIVE",
-      version: 2,
-    };
-    const fetchMock = vi.fn<typeof fetch>(async (input) => {
-      const url = String(input);
-      if (url.startsWith("/admin/api/skill-shares")) return json({ items: [share] });
-      if (url.startsWith("/admin/api/skills")) return json({ items: [summary] });
-      if (url.startsWith("/admin/api/approvals/")) return json({ items: [] });
-      return json({ code: "forbidden", message: "Forbidden" }, 403);
-    });
-    const client = new AdminApiClient({ fetchImpl: fetchMock });
-    client.setCsrfToken(skillAdmin.csrfToken);
-    render(<App client={client} initialAdmin={skillAdmin} />);
-
-    fireEvent.click(screen.getByRole("button", { name: "공유 링크" }));
-    const linkCell = await screen.findByText("shr_01");
-    // Until a row is chosen the list takes the whole width, with no detail beside it.
-    expect(screen.queryByTestId("inspector")).toBeNull();
-
-    fireEvent.click(linkCell);
-    expect(await screen.findByRole("button", { name: "공유 링크 폐기" })).toBeTruthy();
-    expect(screen.getByTestId("inspector").className).toContain("inspector-enter");
-
-    // The X closes the detail and the list grows back.
-    fireEvent.click(screen.getByRole("button", { name: "상세 닫기" }));
-    expect(screen.queryByTestId("inspector")).toBeNull();
-    expect(screen.queryByRole("button", { name: "공유 링크 폐기" })).toBeNull();
   });
 });

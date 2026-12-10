@@ -1321,16 +1321,6 @@ pub async fn admin_user_delete(
             .map_err(|_| ApiError::internal("transfer artifacts"))?;
         }
         AssetDisposition::Dispose => {
-            sqlx::query(
-                r#"UPDATE skill_shares SET revoked_at = ?, version = version + 1
-                   WHERE revoked_at IS NULL
-                     AND skill_id IN (SELECT id FROM skills WHERE owner_id = ? AND deleted_at IS NULL)"#,
-            )
-            .bind(&now_iso)
-            .bind(&user_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(|_| ApiError::internal("revoke shares of disposed skills"))?;
             let disposed_skills = sqlx::query_as::<_, (String,)>(
                 "SELECT id FROM skills WHERE owner_id = ? AND deleted_at IS NULL",
             )

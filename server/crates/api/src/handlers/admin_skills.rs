@@ -1,4 +1,4 @@
-//! Admin console skill governance (`/admin/api/skills*`, `/admin/api/skill-shares*`).
+//! Admin console skill governance (`/admin/api/skills*`).
 //!
 //! Every handler requires `SystemAdmin` or `SkillAdmin`. Mutations claim the row's optimistic lock
 //! with their first statement, then validate and audit inside the same transaction.
@@ -25,7 +25,7 @@ use crate::auth_extractors::{record_audit_tx, AdminAuth};
 use crate::dto::*;
 use crate::error::ApiError;
 use crate::handlers::notifications::{notify_tx, skill_ref, version_label_tx};
-use crate::pagination::{decode_cursor, encode_cursor, parse_choice, parse_timestamp, PAGE_SIZE};
+use crate::pagination::{decode_cursor, encode_cursor, PAGE_SIZE};
 use crate::skill_review::{delete_skill_tx, record_review_tx, ReviewAction, ReviewEntry};
 use crate::state::AppState;
 
@@ -109,59 +109,6 @@ SELECT s.id, s.name, s.owner_id, u.login_id AS owner_login_id,
          WHERE r.skill_id = s.id AND r.status = 'PENDING') AS pending_deletion_request_id
 FROM skills s
 JOIN users u ON u.id = s.owner_id
-"#;
-
-#[derive(sqlx::FromRow)]
-struct ShareRow {
-    id: String,
-    skill_id: String,
-    skill_name: String,
-    skill_deleted_at: Option<String>,
-    pinned_version_id: Option<String>,
-    created_by: String,
-    created_by_login_id: String,
-    version: i64,
-    expires_at: Option<String>,
-    revoked_at: Option<String>,
-    created_at: String,
-}
-
-impl ShareRow {
-    fn into_dto(self, now_unix: i64) -> AdminSkillShareDto {
-        // `expires_at` is stored as Unix seconds; `revoked_at` is already formatted.
-        let expires_unix = self.expires_at.and_then(|s| s.parse::<i64>().ok());
-        let state = if self.revoked_at.is_some() {
-            ApiSkillShareState::Revoked
-        } else if self.skill_deleted_at.is_some() {
-            ApiSkillShareState::SkillDeleted
-        } else if expires_unix.is_some_and(|ts| ts <= now_unix) {
-            ApiSkillShareState::Expired
-        } else {
-            ApiSkillShareState::Active
-        };
-        AdminSkillShareDto {
-            id: self.id,
-            skill_id: self.skill_id,
-            skill_name: self.skill_name,
-            pinned_version_id: self.pinned_version_id,
-            created_by: self.created_by,
-            created_by_login_id: self.created_by_login_id,
-            state,
-            version: self.version,
-            expires_at: expires_unix.map(format_unix_utc),
-            revoked_at: self.revoked_at,
-            created_at: self.created_at,
-        }
-    }
-}
-
-const SHARE_SELECT: &str = r#"
-SELECT sh.id, sh.skill_id, s.name AS skill_name, s.deleted_at AS skill_deleted_at,
-       sh.pinned_version_id, sh.created_by, u.login_id AS created_by_login_id,
-       sh.version, sh.expires_at, sh.revoked_at, sh.created_at
-FROM skill_shares sh
-JOIN skills s ON s.id = sh.skill_id
-JOIN users u ON u.id = sh.created_by
 "#;
 
 #[derive(sqlx::FromRow)]
@@ -272,16 +219,6 @@ async fn load_skill_detail(
     .collect::<Result<Vec<_>, _>>()?;
 
     let now_unix = state.clock.now_unix();
-    let shares = sqlx::query_as::<_, ShareRow>(&format!(
-        "{SHARE_SELECT} WHERE sh.skill_id = ? ORDER BY sh.created_at DESC, sh.id DESC"
-    ))
-    .bind(skill_id)
-    .fetch_all(&state.db)
-    .await
-    .map_err(|_| ApiError::internal("admin skill shares"))?
-    .into_iter()
-    .map(|row| row.into_dto(now_unix))
-    .collect();
 
     let mut skill: AdminSkillSummaryDto = skill.into();
     skill.stats = crate::skill_catalog::load_stats(&state.db, now_unix)
@@ -289,11 +226,7 @@ async fn load_skill_detail(
         .remove(&skill.id)
         .unwrap_or_else(crate::skill_catalog::empty_stats);
 
-    Ok(AdminSkillDetailResponse {
-        skill,
-        versions,
-        shares,
-    })
+    Ok(AdminSkillDetailResponse { skill, versions })
 }
 
 /// Takes the write lock on a non-deleted skill, failing on a stale `version`.
@@ -709,7 +642,7 @@ async fn decide_version(
         .map_err(|_| ApiError::internal("commit skill decision"))?;
 
     let detail = load_skill_detail(state, skill_id).await?;
-    Ok(Json(for_viewer(admin, detail)))
+    Ok(Json(detail))
 }
 
 #[derive(Debug, Deserialize)]
@@ -724,30 +657,6 @@ pub struct AdminSkillFileQuery {
     pub skill: Option<String>,
     pub path: Option<String>,
 }
-
-#[derive(Debug, Deserialize)]
-pub struct AdminSharesQuery {
-    /// `active`, `expired` or `revoked`, in the same order of states as the rows.
-    pub state: Option<String>,
-    /// Skill name or creator login ID contains this text.
-    pub q: Option<String>,
-    /// Earliest and latest creation time, `YYYY-MM-DDTHH:MM:SSZ`.
-    pub from: Option<String>,
-    pub to: Option<String>,
-    pub cursor: Option<String>,
-}
-
-/// The share list's filters; the list and its total share them. `?5` is now in Unix seconds,
-/// since `expires_at` holds Unix seconds as text.
-const SHARE_FILTERS: &str = r#"(?1 IS NULL
-                  OR (?1 = 'revoked' AND sh.revoked_at IS NOT NULL)
-                  OR (?1 = 'active' AND sh.revoked_at IS NULL AND s.deleted_at IS NULL
-                      AND (sh.expires_at IS NULL OR CAST(sh.expires_at AS INTEGER) > ?5))
-                  OR (?1 = 'expired' AND sh.revoked_at IS NULL AND s.deleted_at IS NULL
-                      AND sh.expires_at IS NOT NULL AND CAST(sh.expires_at AS INTEGER) <= ?5))
-             AND (?2 IS NULL OR LOWER(s.name) LIKE ?2 OR LOWER(u.login_id) LIKE ?2)
-             AND (?3 IS NULL OR sh.created_at >= ?3)
-             AND (?4 IS NULL OR sh.created_at <= ?4)"#;
 
 /// Lists skills, newest first.
 #[utoipa::path(
@@ -884,7 +793,7 @@ pub async fn admin_skills_summary(
     }))
 }
 
-/// Returns a skill with its versions, bundled file inventory, and share links (no file contents).
+/// Returns a skill with its versions and bundled file inventory (no file contents).
 #[utoipa::path(
     get,
     path = "/admin/api/skills/{id}",
@@ -910,7 +819,7 @@ pub async fn admin_skill_detail(
     {
         return Err(deputy_pending_only());
     }
-    Ok(Json(for_viewer(&admin, detail)))
+    Ok(Json(detail))
 }
 
 fn deputy_pending_only() -> ApiError {
@@ -918,14 +827,6 @@ fn deputy_pending_only() -> ApiError {
         "forbidden",
         "A deputy approver sees pending share requests only",
     )
-}
-
-/// Share links are not part of a share request, so deputies do not see them.
-fn for_viewer(admin: &AdminAuth, mut detail: AdminSkillDetailResponse) -> AdminSkillDetailResponse {
-    if !admin.manages(DelegateKind::Skill) {
-        detail.shares.clear();
-    }
-    detail
 }
 
 /// Decrypts one bundled file in memory and returns its plaintext. The view is audit logged
@@ -1310,7 +1211,7 @@ pub async fn admin_skill_owner_update(
     load_skill_detail(&state, &skill_id).await.map(Json)
 }
 
-/// Soft-deletes a skill and revokes its share links. Requires recent password re-authentication.
+/// Soft-deletes a skill. Requires recent password re-authentication.
 #[utoipa::path(
     delete,
     path = "/admin/api/skills/{id}",
@@ -1379,218 +1280,5 @@ pub async fn admin_skill_delete(
     tx.commit()
         .await
         .map_err(|_| ApiError::internal("commit admin skill delete"))?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-/// Lists share links across all skills, newest first.
-#[utoipa::path(
-    get,
-    path = "/admin/api/skill-shares",
-    tag = "admin-skills",
-    params(
-        ("state" = Option<String>, Query, description = "`active`, `expired` or `revoked`"),
-        ("q" = Option<String>, Query, description = "Skill name or creator login ID contains this text, ignoring case"),
-        ("from" = Option<String>, Query, description = "Earliest creation time, `YYYY-MM-DDTHH:MM:SSZ`"),
-        ("to" = Option<String>, Query, description = "Latest creation time, `YYYY-MM-DDTHH:MM:SSZ`"),
-        ("cursor" = Option<String>, Query, description = "Opaque cursor from `nextCursor`")
-    ),
-    responses(
-        (status = 200, description = "Paginated share links", body = AdminSkillShareListResponse),
-        (status = 400, description = "Invalid cursor", body = ErrorBody),
-        (status = 401, description = "Admin login required", body = ErrorBody),
-        (status = 403, description = "Requires SystemAdmin or SkillAdmin", body = ErrorBody)
-    )
-)]
-pub async fn admin_skill_shares_list(
-    State(state): State<Arc<AppState>>,
-    admin: AdminAuth,
-    Query(query): Query<AdminSharesQuery>,
-) -> Result<Json<AdminSkillShareListResponse>, ApiError> {
-    require_skill_admin(&admin)?;
-    let share_state = parse_choice(
-        query.state.as_deref(),
-        &["active", "expired", "revoked"],
-        "state",
-    )?;
-    let q_like = query
-        .q
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| format!("%{}%", s.to_ascii_lowercase()));
-    let from = parse_timestamp(query.from.as_deref())?;
-    let to = parse_timestamp(query.to.as_deref())?;
-    let now_unix = state.clock.now_unix();
-    let (after_created, after_id) = decode_cursor(query.cursor.as_deref())?;
-    let mut rows = sqlx::query_as::<_, ShareRow>(&format!(
-        r#"{SHARE_SELECT}
-           WHERE {SHARE_FILTERS}
-             AND (?6 IS NULL OR sh.created_at < ?6 OR (sh.created_at = ?6 AND sh.id < ?7))
-           ORDER BY sh.created_at DESC, sh.id DESC
-           LIMIT 51"#
-    ))
-    .bind(share_state)
-    .bind(&q_like)
-    .bind(from)
-    .bind(to)
-    .bind(now_unix)
-    .bind(&after_created)
-    .bind(&after_id)
-    .fetch_all(&state.db)
-    .await
-    .map_err(|_| ApiError::internal("admin list shares"))?;
-    let (total,): (i64,) = sqlx::query_as(&format!(
-        r#"SELECT COUNT(*) FROM skill_shares sh
-           JOIN skills s ON s.id = sh.skill_id
-           JOIN users u ON u.id = sh.created_by
-           WHERE {SHARE_FILTERS}"#
-    ))
-    .bind(share_state)
-    .bind(&q_like)
-    .bind(from)
-    .bind(to)
-    .bind(now_unix)
-    .fetch_one(&state.db)
-    .await
-    .map_err(|_| ApiError::internal("admin count shares"))?;
-
-    let has_more = rows.len() > PAGE_SIZE;
-    rows.truncate(PAGE_SIZE);
-    let next_cursor = rows
-        .last()
-        .filter(|_| has_more)
-        .map(|row| encode_cursor(&row.created_at, &row.id));
-
-    Ok(Json(AdminSkillShareListResponse {
-        items: rows.into_iter().map(|row| row.into_dto(now_unix)).collect(),
-        next_cursor,
-        total: total.max(0) as u64,
-    }))
-}
-
-/// Counts share links by state for the share link screen's summary, over every link.
-#[utoipa::path(
-    get,
-    path = "/admin/api/skill-shares/summary",
-    tag = "admin-skills",
-    responses(
-        (status = 200, description = "Share link counts", body = AdminSkillShareCountsResponse),
-        (status = 401, description = "Admin login required", body = ErrorBody),
-        (status = 403, description = "Requires SystemAdmin or SkillAdmin", body = ErrorBody)
-    )
-)]
-pub async fn admin_skill_shares_summary(
-    State(state): State<Arc<AppState>>,
-    admin: AdminAuth,
-) -> Result<Json<AdminSkillShareCountsResponse>, ApiError> {
-    require_skill_admin(&admin)?;
-    let now_unix = state.clock.now_unix();
-    // The same order of states as the list rows (`ShareRow::into_dto`); `expires_at` holds Unix
-    // seconds as text.
-    let (total, active, expired, revoked): (i64, i64, i64, i64) = sqlx::query_as(
-        r#"SELECT COUNT(*),
-                  COALESCE(SUM(sh.revoked_at IS NULL AND s.deleted_at IS NULL
-                               AND (sh.expires_at IS NULL
-                                    OR CAST(sh.expires_at AS INTEGER) > ?1)), 0),
-                  COALESCE(SUM(sh.revoked_at IS NULL AND s.deleted_at IS NULL
-                               AND sh.expires_at IS NOT NULL
-                               AND CAST(sh.expires_at AS INTEGER) <= ?1), 0),
-                  COALESCE(SUM(sh.revoked_at IS NOT NULL), 0)
-           FROM skill_shares sh
-           JOIN skills s ON s.id = sh.skill_id"#,
-    )
-    .bind(now_unix)
-    .fetch_one(&state.db)
-    .await
-    .map_err(|_| ApiError::internal("count share links"))?;
-    let count = |n: i64| n.max(0) as u64;
-    Ok(Json(AdminSkillShareCountsResponse {
-        total: count(total),
-        active: count(active),
-        expired: count(expired),
-        revoked: count(revoked),
-    }))
-}
-
-/// Revokes a share link.
-#[utoipa::path(
-    delete,
-    path = "/admin/api/skill-shares/{share_id}",
-    tag = "admin-skills",
-    params(("share_id" = String, Path, description = "Share link ID")),
-    request_body = AdminStateTransitionRequest,
-    responses(
-        (status = 204, description = "Share link revoked"),
-        (status = 400, description = "Missing reason", body = ErrorBody),
-        (status = 401, description = "Admin login required", body = ErrorBody),
-        (status = 403, description = "Forbidden or CSRF failure", body = ErrorBody),
-        (status = 404, description = "Share link not found", body = ErrorBody),
-        (status = 409, description = "Version conflict or already revoked", body = ErrorBody)
-    )
-)]
-pub async fn admin_skill_share_revoke(
-    State(state): State<Arc<AppState>>,
-    admin: AdminAuth,
-    Path(share_id): Path<String>,
-    Json(req): Json<AdminStateTransitionRequest>,
-) -> Result<StatusCode, ApiError> {
-    require_skill_admin(&admin)?;
-    let reason = validate_mandatory_reason(req.reason.as_deref())?;
-    let now_unix = state.clock.now_unix();
-    let now_iso = format_unix_utc(now_unix);
-
-    let mut tx = state
-        .db
-        .begin()
-        .await
-        .map_err(|_| ApiError::internal("begin admin share revoke tx"))?;
-    let claimed =
-        sqlx::query("UPDATE skill_shares SET version = version + 1 WHERE id = ? AND version = ?")
-            .bind(&share_id)
-            .bind(req.version)
-            .execute(&mut *tx)
-            .await
-            .map_err(|_| ApiError::internal("claim share"))?;
-    let current = sqlx::query_as::<_, (String, Option<String>)>(
-        "SELECT skill_id, revoked_at FROM skill_shares WHERE id = ?",
-    )
-    .bind(&share_id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(|_| ApiError::internal("lookup share"))?;
-    let Some((skill_id, revoked_at)) = current else {
-        return Err(ApiError::not_found());
-    };
-    if claimed.rows_affected() == 0 {
-        return Err(version_conflict());
-    }
-    if revoked_at.is_some() {
-        return Err(ApiError::conflict(
-            "invalid_status_transition",
-            "Share link is already revoked",
-        ));
-    }
-
-    sqlx::query("UPDATE skill_shares SET revoked_at = ? WHERE id = ?")
-        .bind(&now_iso)
-        .bind(&share_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(|_| ApiError::internal("admin revoke share"))?;
-    record_audit_tx(
-        &mut tx,
-        now_unix,
-        Some(&admin.user_id),
-        "skill_share.admin_revoke",
-        "skill_share",
-        Some(&share_id),
-        None,
-        "SUCCESS",
-        Some(&json!({ "skillId": skill_id, "reason": reason })),
-    )
-    .await?;
-    tx.commit()
-        .await
-        .map_err(|_| ApiError::internal("commit admin share revoke"))?;
     Ok(StatusCode::NO_CONTENT)
 }

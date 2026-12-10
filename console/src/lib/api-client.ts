@@ -9,7 +9,6 @@ export type AdminUserListItemDto = components["schemas"]["AdminUserListItemDto"]
 export type AdminUserListResponse = components["schemas"]["AdminUserListResponse"];
 export type AdminUserSummaryResponse = components["schemas"]["AdminUserSummaryResponse"];
 export type AdminSkillCountsResponse = components["schemas"]["AdminSkillCountsResponse"];
-export type AdminSkillShareCountsResponse = components["schemas"]["AdminSkillShareCountsResponse"];
 export type AdminUserDetailResponse = components["schemas"]["AdminUserDetailResponse"];
 export type AdminUserUpdateRequest = components["schemas"]["AdminUserUpdateRequest"];
 export type AdminUserDeleteRequest = components["schemas"]["AdminUserDeleteRequest"];
@@ -24,8 +23,6 @@ export type AdminSkillSummaryDto = components["schemas"]["AdminSkillSummaryDto"]
 export type AdminSkillListResponse = components["schemas"]["AdminSkillListResponse"];
 export type AdminSkillDetailResponse = components["schemas"]["AdminSkillDetailResponse"];
 export type AdminSkillVersionDto = components["schemas"]["AdminSkillVersionDto"];
-export type AdminSkillShareDto = components["schemas"]["AdminSkillShareDto"];
-export type AdminSkillShareListResponse = components["schemas"]["AdminSkillShareListResponse"];
 export type AdminSkillFileContentResponse = components["schemas"]["AdminSkillFileContentResponse"];
 export type AdminSkillReviewItemDto = components["schemas"]["AdminSkillReviewItemDto"];
 export type AdminSkillReviewListResponse = components["schemas"]["AdminSkillReviewListResponse"];
@@ -37,7 +34,6 @@ export type ApiSkillRequestKind = components["schemas"]["ApiSkillRequestKind"];
 export type DelegateDto = components["schemas"]["DelegateDto"];
 export type DelegateListResponse = components["schemas"]["DelegateListResponse"];
 export type DelegateCreateRequest = components["schemas"]["DelegateCreateRequest"];
-export type ApiSkillShareState = components["schemas"]["ApiSkillShareState"];
 export type ApprovalSummaryResponse = components["schemas"]["ApprovalSummaryResponse"];
 export type ApiApprovalAction = components["schemas"]["ApiApprovalAction"];
 export type ApiApprovalTargetType = components["schemas"]["ApiApprovalTargetType"];
@@ -431,11 +427,6 @@ export class AdminApiClient {
     return this.request<AdminSkillCountsResponse>("GET", "/admin/api/skills/summary");
   }
 
-  /** Share link counts by state over every link, whatever the list shows. */
-  async getSkillShareSummary(): Promise<AdminSkillShareCountsResponse> {
-    return this.request<AdminSkillShareCountsResponse>("GET", "/admin/api/skill-shares/summary");
-  }
-
   async listSkills(params: { q?: string; status?: string; cursor?: string } = {}): Promise<AdminSkillListResponse> {
     const qs = new URLSearchParams();
     if (params.q) qs.set("q", params.q);
@@ -490,33 +481,6 @@ export class AdminApiClient {
 
   async deleteSkill(skillId: string, version: number, reason: string): Promise<void> {
     await this.request<void>("DELETE", `/admin/api/skills/${encodeURIComponent(skillId)}`, {
-      version,
-      reason,
-    });
-  }
-
-  async listSkillShares(
-    params: {
-      state?: "active" | "expired" | "revoked";
-      q?: string;
-      /** Creation time bounds, `YYYY-MM-DDTHH:MM:SSZ`. */
-      from?: string;
-      to?: string;
-      cursor?: string;
-    } = {}
-  ): Promise<AdminSkillShareListResponse> {
-    const qs = new URLSearchParams();
-    if (params.state) qs.set("state", params.state);
-    if (params.q) qs.set("q", params.q);
-    if (params.from) qs.set("from", params.from);
-    if (params.to) qs.set("to", params.to);
-    if (params.cursor) qs.set("cursor", params.cursor);
-    const suffix = qs.toString() ? `?${qs.toString()}` : "";
-    return this.request<AdminSkillShareListResponse>("GET", `/admin/api/skill-shares${suffix}`);
-  }
-
-  async revokeSkillShare(shareId: string, version: number, reason: string): Promise<void> {
-    await this.request<void>("DELETE", `/admin/api/skill-shares/${encodeURIComponent(shareId)}`, {
       version,
       reason,
     });
