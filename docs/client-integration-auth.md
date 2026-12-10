@@ -5,9 +5,9 @@
 - 필드와 형식의 기준: [`contract/openapi.json`](../contract/openapi.json)
 - 이 문서: 클라이언트가 지켜야 할 동작과, 계약에 드러나지 않는 서버 동작
 - 설계 근거: [user-approval.md](user-approval.md) 3~8장, [architecture.md](architecture.md) 7장
-- 확인 기준: `develop` `fc9847a`, 2026-12-04. 주요 동작은 임시 서버를 실제로 호출해 확인했다. 설계문서와 다르거나 보완이 필요한 점은 10장에 모았다.
+- 확인 기준: `develop`, 2026-12-10(10장 1·2번 수정 반영). 처음 작성할 때(`fc9847a`, 2026-12-04) 주요 동작을 임시 서버로 확인했고, 이후 바뀐 동작은 계약 시험과 [연계 클라이언트 시뮬레이터](../tools/linked-client-sim/README.md)로 확인한다. 설계문서와 다르거나 보완이 필요한 점은 10장에 모았다.
 
-범위는 가입, 로그인, 세션이다. 스킬·아티팩트 API는 [content-sharing.md](content-sharing.md)를 본다.
+범위는 가입, 로그인, 세션이다. 스킬 API와 클라이언트 동작은 [skill-registry-design.md](skill-registry-design.md)(10장이 클라이언트 개발 기준), 아티팩트 API는 [content-sharing.md](content-sharing.md)를 본다. 스킬과 아티팩트는 서버가 TLS로 평문을 내려주며 클라이언트는 콘텐츠 키를 다루지 않는다([ADR-0011](adr/0011-plaintext-delivery-and-skill-access-permission.md)).
 
 ## 1. 설치 시 제공할 값
 
@@ -20,7 +20,7 @@
 
 - 서버는 루프백에서 HTTP만 받는다. 클라이언트는 앞단 프록시가 종단하는 **HTTPS**로만 접속한다.
 - origin은 설정값과 정확히 비교하고, 리다이렉트를 따라가지 않는다.
-- 서버 origin이 바뀌면 세션과 콘텐츠 키를 폐기한다.
+- 서버 origin이 바뀌면 세션과 캐시한 스킬·아티팩트 내용을 폐기한다.
 - 서버가 사내망이나 VPN에서만 접속된다고 가정하지 않는다.
 
 ## 2. 공통 규약
@@ -225,11 +225,12 @@
 요청 본문은 없다.
 
 ```json
-{ "status": "ACTIVE", "nextCheckSeconds": 60 }
+{ "status": "ACTIVE", "nextCheckSeconds": 60, "unreadNotifications": 2 }
 ```
 
 - 시작할 때와 `nextCheckSeconds`(현재 60초)마다 호출한다. 철회·삭제된 계정은 오류로 알려 준다.
-- 사용자 정보와 스킬 사용 권한은 응답에 없다. 필요하면 7.4의 `GET /me`를 쓴다. 관리자가 스킬 사용을 끄면 스킬 API(`/v1/adehone/skills*`, `/v1/adehone/skill-shares*`)가 `403 skill_access_denied`이며, 로그아웃하지 않는다. 로그인, 갱신, 아티팩트는 영향이 없다. 이때 스킬 화면을 닫고 캐시한 스킬 내용을 지운다. 스킬 전달 방식은 [content-sharing.md](content-sharing.md)를 본다.
+- `unreadNotifications`는 읽지 않은 알림 수다. 배지에 쓰고, 늘었을 때와 알림 화면을 열 때만 `GET /v1/adehone/notifications`를 부른다. 알림 API는 스킬 사용 권한과 무관하다([skill-registry-design.md](skill-registry-design.md) 5.10, 7장).
+- 사용자 정보와 스킬 사용 권한은 응답에 없다. 필요하면 7.4의 `GET /me`를 쓴다. 관리자가 스킬 사용을 끄면 스킬 API(`/v1/adehone/skills*`, `/v1/adehone/skill-shares*`)가 `403 skill_access_denied`이며, 로그아웃하지 않는다. 로그인, 갱신, 아티팩트, 알림은 영향이 없다. 이때 스킬 화면을 닫고 캐시한 스킬 내용을 지운다. 스킬 내려받기와 설치는 [skill-registry-design.md](skill-registry-design.md) 4.4, 10.5장을 본다.
 - 철회된 계정은 `403 account_revoked`다(폐기 후 30일 동안). 이 사유를 알려 주는 경로는 로그인과 이 API다.
 
 ### 7.4 `GET /v1/adehone/me`
@@ -241,7 +242,7 @@
 액세스 토큰 인증과 본문 `{"refreshToken":"…"}`이 필요하며 `204`다. 현재 세션 하나를 끝낸다.
 
 - 액세스 토큰이 만료되었으면 `401`이므로, 갱신한 뒤 로그아웃한다.
-- **서버 호출이 실패해도** 로컬의 토큰, 콘텐츠 키와 평문은 지운다.
+- **서버 호출이 실패해도** 로컬의 토큰과 캐시한 스킬·아티팩트 내용은 지운다.
 
 ## 8. `401`과 `403` 처리 절차
 
@@ -259,7 +260,7 @@
 
 - `401 invalid_credentials`, `401 invalid_change_token`은 세션 종료가 아니다.
 - `403 skill_access_denied`도 세션 종료가 아니다. 스킬 기능만 닫는다(7.3).
-- `403 account_revoked`: 세션을 지우고, 공유 스킬·아티팩트의 콘텐츠 키와 복호화한 평문을 삭제한다. 새 에이전트·터미널·자동화를 막고 실행 중인 작업에는 정상 종료를 요청한다. 사용자의 로컬 소스와 파일은 지우지 않는다.
+- `403 account_revoked`: 세션을 지우고, 서버에서 내려받아 캐시한 스킬·아티팩트 내용을 삭제한다. 새 에이전트·터미널·자동화를 막고 실행 중인 작업에는 정상 종료를 요청한다. 사용자의 로컬 소스와 파일은 지우지 않는다.
 - `5xx`와 연결 실패로는 로그아웃하지 않는다.
 
 ## 9. 클라이언트 동작
@@ -295,7 +296,7 @@
 | 재승인 | 철회 전 토큰은 계속 `account_revoked`. **다시 로그인해야 한다** | `200` |
 | 삭제 | `session_revoked` | `invalid_credentials`, 재가입 불가 |
 | 비밀번호 초기화 | `session_revoked` | 임시 비밀번호 → `password_change_required` |
-| 잠금 해제 | - | 바로 가능 |
+| 잠금 해제 | - | 바로 가능. 로그인과 비밀번호 변경의 오류 횟수도 함께 초기화된다 |
 | 세션 강제 종료 | `session_revoked` | `200` |
 | 가입 접수 중지 | - | 로그인에는 영향 없음. 새 가입은 `signup_disabled` |
 
@@ -326,7 +327,7 @@
 4. 액세스 토큰이 만료되어도 로그아웃하지 않고 갱신한다.
 5. 여러 요청이 동시에 만료를 만나도 갱신 요청은 한 번이다.
 6. 갱신 응답을 잃고 60초 안에 다시 보내면 세션이 유지된다.
-7. 철회하면 클라이언트는 60초 안팎에 잠기고, 콘텐츠 키와 평문이 남지 않는다.
+7. 철회하면 클라이언트는 60초 안팎에 잠기고, 캐시한 스킬·아티팩트 내용이 남지 않는다.
 8. 로그아웃과 사용자 전환 뒤 이전 사용자의 세션과 작업이 남지 않는다.
 9. CLI, 화면 없는 실행, 자동화, 모바일 등 모든 진입점에서 미승인 사용자는 실행할 수 없다.
 10. 관리자가 스킬 사용 권한을 끄면 스킬 API만 `403 skill_access_denied`를 받고 로그아웃 없이 로그인, 갱신, 아티팩트는 계속 쓸 수 있으며, `/me`의 `skillAccess`가 `false`로 바뀐다. 켜면 곧바로 복구된다.
