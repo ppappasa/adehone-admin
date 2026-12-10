@@ -289,6 +289,9 @@ const APPROVAL_ACTION_STYLE: Record<
   WITHDRAWN: { Icon: Undo2, ...MUTED_TONE },
   OWNER_DELETED: { Icon: Trash2, ...MUTED_TONE },
   AUTO_REJECTED: { Icon: Ban, ...DANGER_TONE },
+  DELETE_REQUESTED: { Icon: Clock, ...WARN_TONE },
+  DELETE_REQUEST_REJECTED: { Icon: Ban, ...DANGER_TONE },
+  DELETE_REQUEST_WITHDRAWN: { Icon: Undo2, ...MUTED_TONE },
   SKILL_ACCESS_REVOKED: { Icon: OctagonAlert, ...DANGER_TONE },
   SKILL_ACCESS_GRANTED: { Icon: RotateCcw, ...OK_TONE },
 };

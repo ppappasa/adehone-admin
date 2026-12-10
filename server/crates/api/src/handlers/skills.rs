@@ -28,8 +28,9 @@ use crate::pagination::{decode_sorted_cursor, encode_cursor, encode_sorted_curso
 use crate::secret_scan::{load_rules, scan_archive, summarize};
 use crate::skill_catalog::{empty_stats, load_stats, record_download_tx};
 use crate::skill_review::{
-    has_approved_version, has_pending_version, has_published_version, record_review_tx,
-    record_skill_deletion_tx, review_pending, ReviewAction, ReviewEntry,
+    deletion_pending, deletion_status_from_db, has_approved_version, has_pending_deletion_request,
+    has_pending_version, has_published_version, record_review_tx, review_pending, ReviewAction,
+    ReviewEntry,
 };
 use crate::state::AppState;
 
@@ -565,6 +566,32 @@ pub async fn v1_skill_detail(
         .remove(&id)
         .unwrap_or_else(empty_stats);
 
+    // Only the owner learns of a deletion request, whoever made it.
+    let deletion_request = if can_manage {
+        sqlx::query_as::<_, (String, String, String, Option<String>, String)>(
+            r#"SELECT id, status, reason, decision_reason, created_at
+               FROM skill_deletion_requests
+               WHERE skill_id = ?
+               ORDER BY created_at DESC, id DESC LIMIT 1"#,
+        )
+        .bind(&id)
+        .fetch_optional(&state.db)
+        .await
+        .map_err(|_| ApiError::internal("deletion request lookup"))?
+        .map(|(rid, status, reason, decision_reason, requested_at)| {
+            Ok::<_, ApiError>(SkillDeletionRequestDto {
+                id: rid,
+                status: deletion_status_from_db(&status)?,
+                reason,
+                decision_reason,
+                requested_at,
+            })
+        })
+        .transpose()?
+    } else {
+        None
+    };
+
     Ok(Json(SkillDetailResponse {
         owner: SkillPersonDto {
             id: owner_id.clone(),
@@ -581,6 +608,7 @@ pub async fn v1_skill_detail(
         created_at,
         versions,
         shares,
+        deletion_request,
     }))
 }
 
@@ -666,6 +694,9 @@ pub async fn v1_skill_upload_reserve(
         }
         if has_pending_version(&mut *tx, existing_skill_id).await? {
             return Err(review_pending());
+        }
+        if has_pending_deletion_request(&mut *tx, existing_skill_id).await? {
+            return Err(deletion_pending());
         }
         if let Some(ref base) = req.base_version_id {
             check_base_version(&mut tx, existing_skill_id, base, &auth.user_id).await?;
@@ -1998,97 +2029,5 @@ pub async fn v1_skill_share_revoke(
     tx.commit()
         .await
         .map_err(|_| ApiError::internal("commit share revoke"))?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-/// Soft-deletes a skill owned by the authenticated user and revokes its active share links.
-#[utoipa::path(
-    delete,
-    path = "/v1/adehone/skills/{id}",
-    tag = "adehone-sharing",
-    params(("id" = String, Path, description = "Skill package ID")),
-    responses(
-        (status = 204, description = "Skill deleted"),
-        (status = 403, description = "Skill access is switched off (`skill_access_denied`), or not skill owner", body = ErrorBody),
-        (status = 404, description = "Skill not found", body = ErrorBody)
-    )
-)]
-pub async fn v1_skill_delete(
-    State(state): State<Arc<AppState>>,
-    auth: SkillAuth,
-    Path(skill_id): Path<String>,
-) -> Result<StatusCode, ApiError> {
-    let now_unix = state.clock.now_unix();
-    let now_iso = format_unix_utc(now_unix);
-    let mut tx = state
-        .db
-        .begin()
-        .await
-        .map_err(|_| ApiError::internal("begin skill delete tx"))?;
-
-    let row = sqlx::query_as::<_, (String,)>(
-        "SELECT owner_id FROM skills WHERE id = ? AND deleted_at IS NULL",
-    )
-    .bind(&skill_id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(|_| ApiError::internal("lookup skill for delete"))?;
-
-    let Some((owner_id,)) = row else {
-        return Err(ApiError::not_found());
-    };
-    if owner_id != auth.user_id {
-        return Err(not_owner_error(
-            &mut tx,
-            &skill_id,
-            "Only the skill owner can delete this skill",
-        )
-        .await);
-    }
-
-    sqlx::query(
-        "UPDATE skills SET status = 'DELETED', deleted_at = ?, version = version + 1 WHERE id = ?",
-    )
-    .bind(&now_iso)
-    .bind(&skill_id)
-    .execute(&mut *tx)
-    .await
-    .map_err(|_| ApiError::internal("soft delete skill"))?;
-
-    sqlx::query("UPDATE skill_shares SET revoked_at = ?, version = version + 1 WHERE skill_id = ? AND revoked_at IS NULL")
-        .bind(&now_iso)
-        .bind(&skill_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(|_| ApiError::internal("revoke shares on skill delete"))?;
-
-    let withdrawn = record_skill_deletion_tx(
-        &mut tx,
-        now_unix,
-        &skill_id,
-        &auth.user_id,
-        ReviewAction::OwnerDeleted,
-        None,
-    )
-    .await?;
-
-    record_audit_tx(
-        &mut tx,
-        now_unix,
-        Some(&auth.user_id),
-        "skill.delete",
-        "skill",
-        Some(&skill_id),
-        None,
-        "SUCCESS",
-        withdrawn
-            .map(|version_id| json!({ "withdrawnVersionId": version_id }))
-            .as_ref(),
-    )
-    .await?;
-
-    tx.commit()
-        .await
-        .map_err(|_| ApiError::internal("commit skill delete"))?;
     Ok(StatusCode::NO_CONTENT)
 }

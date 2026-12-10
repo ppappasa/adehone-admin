@@ -17,7 +17,9 @@ use crate::dto::*;
 use crate::error::ApiError;
 use crate::pagination::{decode_cursor, encode_cursor, parse_choice, parse_timestamp, PAGE_SIZE};
 use crate::retention::{purge_signup_tx, purge_skill_tx, purge_skill_version_tx, remove_blobs};
-use crate::skill_review::{has_approved_version, has_pending_version};
+use crate::skill_review::{
+    has_approved_version, has_pending_deletion_request, has_pending_version,
+};
 use crate::state::AppState;
 
 /// Roles that may read user decision history. Auditors read but never decide.
@@ -205,6 +207,9 @@ fn parse_action(raw: &str) -> Option<ApiApprovalAction> {
         "UNBLOCKED" => ApiApprovalAction::Unblocked,
         "WITHDRAWN" => ApiApprovalAction::Withdrawn,
         "OWNER_DELETED" => ApiApprovalAction::OwnerDeleted,
+        "DELETE_REQUESTED" => ApiApprovalAction::DeleteRequested,
+        "DELETE_REQUEST_REJECTED" => ApiApprovalAction::DeleteRequestRejected,
+        "DELETE_REQUEST_WITHDRAWN" => ApiApprovalAction::DeleteRequestWithdrawn,
         "AUTO_REJECTED" => ApiApprovalAction::AutoRejected,
         "SKILL_ACCESS_REVOKED" => ApiApprovalAction::SkillAccessRevoked,
         "SKILL_ACCESS_GRANTED" => ApiApprovalAction::SkillAccessGranted,
@@ -258,6 +263,18 @@ pub async fn admin_approvals_summary(
         .await
         .map_err(|_| ApiError::internal("count pending skills"))?;
         summary.pending_skills = Some(pending.max(0) as u64);
+    }
+    // Deputies decide versions only; deletion requests belong to the skill administrators.
+    if admin.manages(DelegateKind::Skill) {
+        let (pending,): (i64,) = sqlx::query_as(
+            r#"SELECT COUNT(*) FROM skill_deletion_requests r
+               JOIN skills s ON s.id = r.skill_id
+               WHERE r.status = 'PENDING' AND s.deleted_at IS NULL"#,
+        )
+        .fetch_one(&state.db)
+        .await
+        .map_err(|_| ApiError::internal("count pending skill deletions"))?;
+        summary.pending_skill_deletions = Some(pending.max(0) as u64);
     }
     Ok(Json(summary))
 }
@@ -484,7 +501,9 @@ pub async fn admin_approvals_history(
                 ApiApprovalAction::Requested
                 | ApiApprovalAction::Resubmitted
                 | ApiApprovalAction::Withdrawn
-                | ApiApprovalAction::OwnerDeleted,
+                | ApiApprovalAction::OwnerDeleted
+                | ApiApprovalAction::DeleteRequested
+                | ApiApprovalAction::DeleteRequestWithdrawn,
             )
             | None => return Err(invalid("action must name an administrator decision")),
             Some(_) => {}
@@ -502,7 +521,8 @@ pub async fn admin_approvals_history(
         .join(" UNION ALL ");
     let sql = format!(
         r#"SELECT * FROM ({source}) AS d
-           WHERE d.action NOT IN ('REQUESTED', 'RESUBMITTED', 'WITHDRAWN', 'OWNER_DELETED')
+           WHERE d.action NOT IN ('REQUESTED', 'RESUBMITTED', 'WITHDRAWN', 'OWNER_DELETED',
+                                'DELETE_REQUESTED', 'DELETE_REQUEST_WITHDRAWN')
              AND (?1 IS NULL OR d.action = ?1)
              AND (?2 IS NULL OR LOWER(COALESCE(d.target_login_id, '')) LIKE ?2
                   OR LOWER(COALESCE(d.target_name, '')) LIKE ?2)
@@ -525,7 +545,8 @@ pub async fn admin_approvals_history(
         .map_err(|_| ApiError::internal("list decision history"))?;
     let count_sql = format!(
         r#"SELECT COUNT(*) FROM ({source}) AS d
-           WHERE d.action NOT IN ('REQUESTED', 'RESUBMITTED', 'WITHDRAWN', 'OWNER_DELETED')
+           WHERE d.action NOT IN ('REQUESTED', 'RESUBMITTED', 'WITHDRAWN', 'OWNER_DELETED',
+                                'DELETE_REQUESTED', 'DELETE_REQUEST_WITHDRAWN')
              AND (?1 IS NULL OR d.action = ?1)
              AND (?2 IS NULL OR LOWER(COALESCE(d.target_login_id, '')) LIKE ?2
                   OR LOWER(COALESCE(d.target_name, '')) LIKE ?2)
@@ -906,7 +927,9 @@ async fn delete_skill_history_tx(
     if locked.rows_affected() == 0 {
         return Err(ApiError::not_found());
     }
-    if has_pending_version(&mut **tx, skill_id).await? {
+    if has_pending_version(&mut **tx, skill_id).await?
+        || has_pending_deletion_request(&mut **tx, skill_id).await?
+    {
         return Err(pending_review_exists());
     }
     let (version,): (i64,) = sqlx::query_as("SELECT version FROM skills WHERE id = ?")
@@ -948,6 +971,14 @@ async fn delete_skill_history_tx(
         .execute(&mut **tx)
         .await
         .map_err(|_| ApiError::internal("delete skill history"))?;
+    // Rejected and withdrawn deletion requests go with the history that recorded them.
+    sqlx::query(
+        "DELETE FROM skill_deletion_requests WHERE skill_id = ? AND status IN ('REJECTED', 'WITHDRAWN')",
+    )
+    .bind(skill_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|_| ApiError::internal("delete closed deletion requests"))?;
     sqlx::query("UPDATE skills SET version = version + 1 WHERE id = ?")
         .bind(skill_id)
         .execute(&mut **tx)

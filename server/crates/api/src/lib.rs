@@ -30,8 +30,8 @@ use tower_http::set_header::SetResponseHeaderLayer;
 use crate::dto::{HealthResponse, ReadyzResponse};
 use crate::error::ApiError;
 use crate::handlers::{
-    admin, admin_skills, approvals, artifacts, delegates, notifications, skill_contribution,
-    skill_files, skills, user_auth,
+    admin, admin_skill_deletions, admin_skills, approvals, artifacts, delegates, notifications,
+    skill_contribution, skill_deletion, skill_files, skills, user_auth,
 };
 pub use crate::state::{bootstrap_system_admin, AppState};
 
@@ -83,10 +83,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/v1/adehone/auth/logout", post(user_auth::v1_auth_logout))
         // Linked-edition Skill Sharing API (Stage 2)
         .route("/v1/adehone/skills", get(skills::v1_skills_list))
-        .route(
-            "/v1/adehone/skills/:id",
-            get(skills::v1_skill_detail).delete(skills::v1_skill_delete),
-        )
+        .route("/v1/adehone/skills/:id", get(skills::v1_skill_detail))
         .route(
             "/v1/adehone/skills/uploads",
             post(skills::v1_skill_upload_reserve),
@@ -103,6 +100,14 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route(
             "/v1/adehone/skills/:id/versions/:version_id/content",
             get(skills::v1_skill_version_content),
+        )
+        .route(
+            "/v1/adehone/skills/:id/deletion-requests",
+            post(skill_deletion::v1_skill_deletion_request_create),
+        )
+        .route(
+            "/v1/adehone/skills/:id/deletion-requests/:request_id",
+            delete(skill_deletion::v1_skill_deletion_request_withdraw),
         )
         .route(
             "/v1/adehone/skills/:id/policy",
@@ -273,6 +278,18 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route(
             "/admin/api/approvals/skills",
             get(approvals::admin_approvals_skills),
+        )
+        .route(
+            "/admin/api/approvals/skill-deletions",
+            get(admin_skill_deletions::admin_skill_deletions_list),
+        )
+        .route(
+            "/admin/api/skills/:id/deletion-requests/:request_id/approve",
+            post(admin_skill_deletions::admin_skill_deletion_approve),
+        )
+        .route(
+            "/admin/api/skills/:id/deletion-requests/:request_id/reject",
+            post(admin_skill_deletions::admin_skill_deletion_reject),
         )
         .route(
             "/admin/api/approvals/history",

@@ -51,7 +51,7 @@ const DECISIONS: Record<ApiApprovalTargetType, ApiApprovalAction[]> = {
     "SKILL_ACCESS_REVOKED",
     "SKILL_ACCESS_GRANTED",
   ],
-  skill: ["APPROVED", "REJECTED", "BLOCKED", "UNBLOCKED", "DELETED"],
+  skill: ["APPROVED", "REJECTED", "BLOCKED", "UNBLOCKED", "DELETED", "DELETE_REQUEST_REJECTED"],
 };
 const ALL_DECISIONS: ApiApprovalAction[] = [
   "APPROVED",
@@ -61,6 +61,7 @@ const ALL_DECISIONS: ApiApprovalAction[] = [
   "BLOCKED",
   "UNBLOCKED",
   "DELETED",
+  "DELETE_REQUEST_REJECTED",
   "SKILL_ACCESS_REVOKED",
   "SKILL_ACCESS_GRANTED",
 ];

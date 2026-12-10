@@ -282,6 +282,7 @@ pub(crate) async fn purge_skill_tx(
            SET status = 'EXPIRED', temp_blob_sha256 = NULL, temp_wrapped_key_json = NULL
            WHERE skill_id = ?"#,
         "DELETE FROM skill_review_history WHERE skill_id = ?",
+        "DELETE FROM skill_deletion_requests WHERE skill_id = ?",
         "DELETE FROM skill_shares WHERE skill_id = ?",
         "DELETE FROM skills WHERE id = ?",
     ] {

@@ -229,7 +229,17 @@ async fn test_skill_006_permission_gates_every_skill_route_and_is_audited() {
             )
             .await,
         bob_client
-            .delete(&format!("/v1/adehone/skills/{skill_id}"))
+            .post_json(
+                &format!("/v1/adehone/skills/{skill_id}/deletion-requests"),
+                &SkillDeletionRequestCreate {
+                    reason: "cleanup".into(),
+                },
+            )
+            .await,
+        bob_client
+            .delete(&format!(
+                "/v1/adehone/skills/{skill_id}/deletion-requests/x"
+            ))
             .await,
         bob_client
             .delete(&format!("/v1/adehone/skill-shares/{}", share.id))

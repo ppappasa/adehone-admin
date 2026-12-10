@@ -436,13 +436,14 @@ async fn test_skill_002_plaintext_delivery_revocation_blocking_and_shares() {
             .status,
         StatusCode::NOT_FOUND
     );
+    // The owner can no longer delete a skill directly (ADR-0018); the skill stays.
     assert_eq!(
         alice_client
             .delete(&format!("/v1/adehone/skills/{}", res.skill_id))
             .await
             .status,
-        StatusCode::NO_CONTENT
+        StatusCode::METHOD_NOT_ALLOWED
     );
     let cat_after: SkillListResponse = alice_client.get("/v1/adehone/skills").await.json();
-    assert!(cat_after.items.is_empty());
+    assert_eq!(cat_after.items.len(), 1);
 }

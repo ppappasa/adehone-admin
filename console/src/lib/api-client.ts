@@ -29,6 +29,9 @@ export type AdminSkillShareListResponse = components["schemas"]["AdminSkillShare
 export type AdminSkillFileContentResponse = components["schemas"]["AdminSkillFileContentResponse"];
 export type AdminSkillReviewItemDto = components["schemas"]["AdminSkillReviewItemDto"];
 export type AdminSkillReviewListResponse = components["schemas"]["AdminSkillReviewListResponse"];
+export type AdminSkillDeletionRequestDto = components["schemas"]["AdminSkillDeletionRequestDto"];
+export type AdminSkillDeletionRequestListResponse =
+  components["schemas"]["AdminSkillDeletionRequestListResponse"];
 export type ApiSkillVersionStatus = components["schemas"]["ApiSkillVersionStatus"];
 export type ApiSkillRequestKind = components["schemas"]["ApiSkillRequestKind"];
 export type DelegateDto = components["schemas"]["DelegateDto"];
@@ -281,6 +284,43 @@ export class AdminApiClient {
     if (params.cursor) qs.set("cursor", params.cursor);
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return this.request<AdminSkillReviewListResponse>("GET", `/admin/api/approvals/skills${suffix}`);
+  }
+
+  async listSkillDeletionRequests(
+    params: { q?: string; from?: string; to?: string; cursor?: string } = {}
+  ): Promise<AdminSkillDeletionRequestListResponse> {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set("q", params.q);
+    if (params.from) qs.set("from", params.from);
+    if (params.to) qs.set("to", params.to);
+    if (params.cursor) qs.set("cursor", params.cursor);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return this.request<AdminSkillDeletionRequestListResponse>(
+      "GET",
+      `/admin/api/approvals/skill-deletions${suffix}`
+    );
+  }
+
+  /** Approval deletes the skill; the server wants a recent password confirmation first. */
+  async approveSkillDeletion(skillId: string, requestId: string, version: number): Promise<void> {
+    await this.request<void>(
+      "POST",
+      `/admin/api/skills/${encodeURIComponent(skillId)}/deletion-requests/${encodeURIComponent(requestId)}/approve`,
+      { version }
+    );
+  }
+
+  async rejectSkillDeletion(
+    skillId: string,
+    requestId: string,
+    version: number,
+    reason: string
+  ): Promise<void> {
+    await this.request<void>(
+      "POST",
+      `/admin/api/skills/${encodeURIComponent(skillId)}/deletion-requests/${encodeURIComponent(requestId)}/reject`,
+      { version, reason }
+    );
   }
 
   /** Approval shares the version with every approved user (`org`, no scope designated). */

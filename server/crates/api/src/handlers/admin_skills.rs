@@ -25,7 +25,7 @@ use crate::auth_extractors::{record_audit_tx, AdminAuth};
 use crate::dto::*;
 use crate::error::ApiError;
 use crate::pagination::{decode_cursor, encode_cursor, parse_choice, parse_timestamp, PAGE_SIZE};
-use crate::skill_review::{record_review_tx, record_skill_deletion_tx, ReviewAction, ReviewEntry};
+use crate::skill_review::{delete_skill_tx, record_review_tx, ReviewAction, ReviewEntry};
 use crate::state::AppState;
 
 fn require_skill_admin(admin: &AdminAuth) -> Result<(), ApiError> {
@@ -55,6 +55,7 @@ struct SkillRow {
     pending_version_count: i64,
     approved_version_count: i64,
     blocked_version_count: i64,
+    pending_deletion_request_id: Option<String>,
 }
 
 impl From<SkillRow> for AdminSkillSummaryDto {
@@ -85,6 +86,7 @@ impl From<SkillRow> for AdminSkillSummaryDto {
             },
             // Filled in from the statistics of all skills by the caller.
             stats: crate::skill_catalog::empty_stats(),
+            pending_deletion_request_id: row.pending_deletion_request_id,
             created_at: row.created_at,
             deleted_at: row.deleted_at,
         }
@@ -101,7 +103,9 @@ SELECT s.id, s.name, s.owner_id, u.login_id AS owner_login_id,
        (SELECT COUNT(*) FROM skill_versions v
          WHERE v.skill_id = s.id AND v.status IN ('ACTIVE', 'BLOCKED')) AS approved_version_count,
        (SELECT COUNT(*) FROM skill_versions v
-         WHERE v.skill_id = s.id AND v.status = 'BLOCKED') AS blocked_version_count
+         WHERE v.skill_id = s.id AND v.status = 'BLOCKED') AS blocked_version_count,
+       (SELECT r.id FROM skill_deletion_requests r
+         WHERE r.skill_id = s.id AND r.status = 'PENDING') AS pending_deletion_request_id
 FROM skills s
 JOIN users u ON u.id = s.owner_id
 "#;
@@ -1262,7 +1266,6 @@ pub async fn admin_skill_delete(
     let now_unix = state.clock.now_unix();
     admin.require_recent_reauth(now_unix)?;
     let reason = validate_mandatory_reason(req.reason.as_deref())?;
-    let now_iso = format_unix_utc(now_unix);
 
     let mut tx = state
         .db
@@ -1271,29 +1274,8 @@ pub async fn admin_skill_delete(
         .map_err(|_| ApiError::internal("begin admin skill delete tx"))?;
     claim_skill_tx(&mut tx, &skill_id, req.version).await?;
 
-    sqlx::query("UPDATE skills SET status = 'DELETED', deleted_at = ? WHERE id = ?")
-        .bind(&now_iso)
-        .bind(&skill_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(|_| ApiError::internal("admin soft delete skill"))?;
-    sqlx::query(
-        "UPDATE skill_shares SET revoked_at = ?, version = version + 1 WHERE skill_id = ? AND revoked_at IS NULL",
-    )
-    .bind(&now_iso)
-    .bind(&skill_id)
-    .execute(&mut *tx)
-    .await
-    .map_err(|_| ApiError::internal("revoke shares on admin delete"))?;
-    let withdrawn = record_skill_deletion_tx(
-        &mut tx,
-        now_unix,
-        &skill_id,
-        &admin.user_id,
-        ReviewAction::Deleted,
-        Some(&reason),
-    )
-    .await?;
+    let withdrawn =
+        delete_skill_tx(&mut tx, now_unix, &skill_id, &admin.user_id, Some(&reason)).await?;
 
     record_audit_tx(
         &mut tx,

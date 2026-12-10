@@ -26,6 +26,7 @@ import { FilterMenu } from "./FilterMenu";
 import { Pager, useCursorPager } from "./Pager";
 import { PeriodFilter } from "./PeriodFilter";
 import { ListToolbar, ToolbarSearch } from "./ToolbarSearch";
+import { SkillDeletionList } from "./SkillDeletionList";
 import { SkillVersionStatusInline } from "./StatusIndicator";
 import { Timestamp } from "./Timestamp";
 
@@ -37,6 +38,8 @@ export interface SkillReviewPanelProps {
   onError: (failure: Failure) => void;
   /** The polled pending count; when it moves, the queue reloads without announcing anything. */
   pendingCount?: number | null;
+  /** Deletion requests are listed too. Deputy approvers cannot decide them, so they are off. */
+  deletionsEnabled?: boolean;
 }
 
 /** A request and the skill exactly as the administrator saw them when choosing to act. */
@@ -58,10 +61,11 @@ export function SkillReviewPanel({
   onDecided,
   onError,
   pendingCount = null,
+  deletionsEnabled = false,
 }: SkillReviewPanelProps) {
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
-  const [kind, setKind] = useState<"" | "new_skill" | "new_version">("");
+  const [kind, setKind] = useState<"" | "new_skill" | "new_version" | "deletion">("");
   // A waiting request must not drop out of the default view, so the queue opens on all time.
   const [period, setPeriod] = useState<Period>(ALL_TIME);
   const [items, setItems] = useState<AdminSkillReviewItemDto[]>([]);
@@ -84,6 +88,8 @@ export function SkillReviewPanel({
   const loadList = useCallback(
     async function loadPage(index = 0, background = false): Promise<void> {
       const seq = ++listSeq.current;
+      // Deletion requests have their own list, which loads itself.
+      if (kind === "deletion") return;
       try {
         const { from, to } = periodRange(period);
         const fetchPage = (cursor: string | undefined) =>
@@ -462,13 +468,22 @@ export function SkillReviewPanel({
           label={t.reviews.kindFilterLabel}
           menuLabel={t.reviews.kindAria}
           value={kind}
-          options={(["", "new_skill", "new_version"] as const).map((value) => ({
+          options={(deletionsEnabled
+            ? (["", "new_skill", "new_version", "deletion"] as const)
+            : (["", "new_skill", "new_version"] as const)
+          ).map((value) => ({
             value,
-            label: value
-              ? skillRequestKindLabel(value === "new_skill" ? "NEW_SKILL" : "NEW_VERSION", lang)
-              : t.reviews.kindAll,
+            label:
+              value === ""
+                ? t.reviews.kindAll
+                : value === "deletion"
+                  ? t.reviews.kindDeletion
+                  : skillRequestKindLabel(value === "new_skill" ? "NEW_SKILL" : "NEW_VERSION", lang),
           }))}
-          onChange={setKind}
+          onChange={(value) => {
+            clearSelection();
+            setKind(value);
+          }}
         />
         <PeriodFilter
           label={t.reviews.periodLabel}
@@ -488,124 +503,136 @@ export function SkillReviewPanel({
         />
       </ListToolbar>
 
-      <ResizableSplit
-        open={selected !== null}
-        onClose={clearSelection}
-        closeLabel={t.common.closeDetail}
-        storageKey="console:skills-inspector-width"
-        defaultWidth={480}
-        minWidth={340}
-        maxWidth={780}
-        maxRatio={0.62}
-        ariaLabel={t.reviews.inspectorResizeLabel}
-        resizeTitle={t.common.dragToResizeTitle}
-        left={
-          <div className="ledger-pane min-h-0 min-w-0">
-            <div className="ledger-scroll">
-              <table className="w-full border-collapse text-left text-[12.5px]">
-                <thead className="sticky top-0 z-10 border-b border-[var(--border-default)] bg-[var(--surface-subtle)] text-[11.5px] font-semibold text-[var(--text-muted)]">
-                  <tr className="h-[38px]">
-                    <th className="px-4 py-2">{t.reviews.colName}</th>
-                    <th className="px-4 py-2">{t.reviews.colPublisher}</th>
-                    <th className="whitespace-nowrap px-4 py-2">{t.reviews.colKind}</th>
-                    <th className="whitespace-nowrap px-4 py-2">{t.reviews.colScripts}</th>
-                    <th className="whitespace-nowrap px-4 py-2">{t.reviews.colRequestedAt}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {items.length === 0 ? (
-                    <tr>
-                      <td
-                        colSpan={5}
-                        className="px-4 py-10 text-center text-[12.5px] text-[var(--text-muted)]"
-                      >
-                        {t.reviews.empty}
-                      </td>
+      {kind === "deletion" ? (
+        <SkillDeletionList
+          api={api}
+          lang={lang}
+          query={query}
+          period={period}
+          pendingCount={pendingCount}
+          onDecided={onDecided}
+          onError={onError}
+        />
+      ) : (
+        <ResizableSplit
+          open={selected !== null}
+          onClose={clearSelection}
+          closeLabel={t.common.closeDetail}
+          storageKey="console:skills-inspector-width"
+          defaultWidth={480}
+          minWidth={340}
+          maxWidth={780}
+          maxRatio={0.62}
+          ariaLabel={t.reviews.inspectorResizeLabel}
+          resizeTitle={t.common.dragToResizeTitle}
+          left={
+            <div className="ledger-pane min-h-0 min-w-0">
+              <div className="ledger-scroll">
+                <table className="w-full border-collapse text-left text-[12.5px]">
+                  <thead className="sticky top-0 z-10 border-b border-[var(--border-default)] bg-[var(--surface-subtle)] text-[11.5px] font-semibold text-[var(--text-muted)]">
+                    <tr className="h-[38px]">
+                      <th className="px-4 py-2">{t.reviews.colName}</th>
+                      <th className="px-4 py-2">{t.reviews.colPublisher}</th>
+                      <th className="whitespace-nowrap px-4 py-2">{t.reviews.colKind}</th>
+                      <th className="whitespace-nowrap px-4 py-2">{t.reviews.colScripts}</th>
+                      <th className="whitespace-nowrap px-4 py-2">{t.reviews.colRequestedAt}</th>
                     </tr>
-                  ) : (
-                    items.map((item) => (
-                      <tr
-                        key={item.versionId}
-                        onClick={() => select(item)}
-                        aria-selected={selected?.versionId === item.versionId}
-                        className={`h-[44px] cursor-pointer border-b border-[var(--border-soft)] ${
-                          selected?.versionId === item.versionId
-                            ? "ledger-row-selected"
-                            : "hover:bg-[var(--surface-hover)]"
-                        }`}
-                      >
-                        <td className="px-4 py-2.5">
-                          <div className="flex items-center gap-2">
-                            <Lock
-                              className="h-3.5 w-3.5 shrink-0 text-[var(--status-info)]"
-                              strokeWidth={2.1}
-                              aria-hidden="true"
-                            />
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                select(item);
-                              }}
-                              className="cursor-pointer whitespace-nowrap text-left font-mono text-[12.5px] font-medium text-[var(--text-primary)]"
-                            >
-                              {item.skillName}
-                            </button>
-                          </div>
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-2.5 font-mono text-[12px] text-[var(--text-secondary)]">
-                          {item.publisherLoginId ?? item.ownerLoginId}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-2.5 text-[var(--text-secondary)]">
-                          {skillRequestKindLabel(item.requestKind, lang)}
-                          {item.isContribution && (
-                            <span className={`${WARN_CHIP} ml-2`}>{t.reviews.contributionBadge}</span>
-                          )}
-                        </td>
-                        <td className="px-4 py-2.5">
-                          {item.hasScripts ? (
-                            <span className={WARN_CHIP}>
-                              <Terminal className="h-3 w-3" strokeWidth={2.1} aria-hidden="true" />
-                              <span>{t.reviews.scriptsBadge}</span>
-                            </span>
-                          ) : (
-                            <span className="text-[var(--text-muted)]">-</span>
-                          )}
-                        </td>
-                        <td className="tabular-nums whitespace-nowrap px-4 py-2.5 text-[12px] text-[var(--text-muted)]">
-                          <Timestamp value={item.requestedAt} />
+                  </thead>
+                  <tbody>
+                    {items.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={5}
+                          className="px-4 py-10 text-center text-[12.5px] text-[var(--text-muted)]"
+                        >
+                          {t.reviews.empty}
                         </td>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-              <p className="px-4 py-2 text-[11.5px] text-[var(--text-muted)]">
-                {t.reviews.autoRejectedNotice}
-              </p>
+                    ) : (
+                      items.map((item) => (
+                        <tr
+                          key={item.versionId}
+                          onClick={() => select(item)}
+                          aria-selected={selected?.versionId === item.versionId}
+                          className={`h-[44px] cursor-pointer border-b border-[var(--border-soft)] ${
+                            selected?.versionId === item.versionId
+                              ? "ledger-row-selected"
+                              : "hover:bg-[var(--surface-hover)]"
+                          }`}
+                        >
+                          <td className="px-4 py-2.5">
+                            <div className="flex items-center gap-2">
+                              <Lock
+                                className="h-3.5 w-3.5 shrink-0 text-[var(--status-info)]"
+                                strokeWidth={2.1}
+                                aria-hidden="true"
+                              />
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  select(item);
+                                }}
+                                className="cursor-pointer whitespace-nowrap text-left font-mono text-[12.5px] font-medium text-[var(--text-primary)]"
+                              >
+                                {item.skillName}
+                              </button>
+                            </div>
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-2.5 font-mono text-[12px] text-[var(--text-secondary)]">
+                            {item.publisherLoginId ?? item.ownerLoginId}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-2.5 text-[var(--text-secondary)]">
+                            {skillRequestKindLabel(item.requestKind, lang)}
+                            {item.isContribution && (
+                              <span className={`${WARN_CHIP} ml-2`}>{t.reviews.contributionBadge}</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-2.5">
+                            {item.hasScripts ? (
+                              <span className={WARN_CHIP}>
+                                <Terminal className="h-3 w-3" strokeWidth={2.1} aria-hidden="true" />
+                                <span>{t.reviews.scriptsBadge}</span>
+                              </span>
+                            ) : (
+                              <span className="text-[var(--text-muted)]">-</span>
+                            )}
+                          </td>
+                          <td className="tabular-nums whitespace-nowrap px-4 py-2.5 text-[12px] text-[var(--text-muted)]">
+                            <Timestamp value={item.requestedAt} />
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+                <p className="px-4 py-2 text-[11.5px] text-[var(--text-muted)]">
+                  {t.reviews.autoRejectedNotice}
+                </p>
+              </div>
+              <Pager
+                pager={pager}
+                onPage={(index) => void loadList(index)}
+                onRefresh={() => {
+              clearSelection();
+              onDecided?.();
+              void loadList(pager.page);
+            }}
+                lang={lang}
+              />
             </div>
-            <Pager
-              pager={pager}
-              onPage={(index) => void loadList(index)}
-              onRefresh={() => {
-            clearSelection();
-            onDecided?.();
-            void loadList(pager.page);
-          }}
-              lang={lang}
-            />
-          </div>
-        }
-        right={
-          <aside className="min-h-0 min-w-0 flex-1 overflow-auto border-l border-[var(--border-default)] bg-[var(--surface-subtle)] p-5">
-            {review ? (
-              renderReview(review)
-            ) : (
-              <p className="text-[12.5px] text-[var(--text-muted)]">{t.common.processing}</p>
-            )}
-          </aside>
-        }
-      />
+          }
+          right={
+            <aside className="min-h-0 min-w-0 flex-1 overflow-auto border-l border-[var(--border-default)] bg-[var(--surface-subtle)] p-5">
+              {review ? (
+                renderReview(review)
+              ) : (
+                <p className="text-[12.5px] text-[var(--text-muted)]">{t.common.processing}</p>
+              )}
+            </aside>
+          }
+        />
+      )}
 
       {rejecting && (
         <ActionConfirmModal

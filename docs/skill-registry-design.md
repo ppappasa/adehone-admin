@@ -337,7 +337,22 @@ session/status (약 60초마다) 응답의 unreadNotifications ≥ 1 ─▶ 배�
 - 이미 대기 중이면 `409 deletion_request_pending`. 응답 `201`: `{request:{id, status:"PENDING", reason, requestedAt}}`.
 - 소유자가 사용자 삭제(자산 이관) 등으로 바뀌면 요청은 유지하고 **현재 소유자** 기준으로 취소한다.
 
-`DELETE /skills/{id}/deletion-requests/{requestId}`: 소유자가 `PENDING`인 요청을 취소(`204`). 이미 처리된 요청은 `409`.
+`DELETE /skills/{id}/deletion-requests/{requestId}`: 소유자가 `PENDING`인 요청을 취소(`204`). 이미 처리된 요청은 `409 deletion_request_closed`.
+
+**관리자 API** (`SYSTEM_ADMIN`·`SKILL_ADMIN`만, 대리 승인자는 `403`)
+
+| API | 설명 |
+|---|---|
+| `GET /admin/api/approvals/skill-deletions` | 대기 중인 폐기 요청. `q`, `from`, `to`, `cursor`. 항목: 요청 `id`·잠금값 `version`·스킬·현재 소유자·사유·통계·대기 버전 유무 |
+| `POST /admin/api/skills/{id}/deletion-requests/{requestId}/approve` | 승인(`204`). 직접 폐기와 같이 **최근 재인증이 필요**하다(`403 reauth_required`). 사유는 선택 |
+| `POST /admin/api/skills/{id}/deletion-requests/{requestId}/reject` | 반려(`204`). 사유 필수. 소유자 알림에 사유가 담긴다 |
+
+- 폐기가 승인되면 스킬이 삭제되므로, **이미 승인된 요청을 다시 처리하면 `404`**다(`409 deletion_request_closed`는 스킬이 남아 있는 반려·취소 요청에 쓴다).
+- 관리자가 폐기를 직접 하거나 계정 정리로 스킬이 삭제될 때 대기 중인 요청은 같은 트랜잭션에서 `APPROVED`로 닫는다. 폐기 요청이 대기 중인 스킬은 처리 이력을 수동으로 삭제할 수 없다(대기 버전과 같다).
+- 반려·취소된 요청과 그 이력(`request_id`로 연결)은 반려된 버전과 같은 보존 기간으로 삭제한다. 자동 삭제 작업은 S4에서 구현한다.
+- 폐기 요청은 버전이 아니므로 **승인 대기열과 별도 목록**으로 두고, 콘솔이 한 화면에서 `폐기` 구분으로 합쳐 보여 준다(9.2). 버전 목록(`/approvals/skills`)의 `requestKind`는 바뀌지 않는다.
+- `GET /admin/api/approvals/summary`에 `pendingSkillDeletions`를 더한다. 대리 승인자에게는 이 필드가 없다. 승인 배지는 `pendingSkills + pendingSkillDeletions`다.
+- 관리자 스킬 요약에 `pendingDeletionRequestId`를 더한다. 처리 이력의 처리 종류에 `DELETE_REQUESTED`, `DELETE_REQUEST_REJECTED`, `DELETE_REQUEST_WITHDRAWN`을 더하고, 승인은 기존 `DELETED`로 남긴다.
 
 ### 5.9 `POST /skills/status` (신규)
 
@@ -395,6 +410,7 @@ session/status (약 60초마다) 응답의 unreadNotifications ≥ 1 ─▶ 배�
 | 409 `skill_name_taken` · `skill_review_pending` | 기존 |
 | 409 `skill_deletion_pending` | 폐기 요청이 대기 중인 스킬에 새 버전을 예약 |
 | 409 `deletion_request_pending` | 이미 대기 중인 폐기 요청이 있음 |
+| 409 `deletion_request_closed` | 이미 승인·반려·취소된 폐기 요청을 다시 처리함 |
 | 413 | 파일이 4 MiB 초과(파일 열람) |
 | 415 `binary_file` | 바이너리 파일 열람 |
 | 422 `invalid_base_version` | `baseVersionId`가 그 스킬의 버전이 아님 |
