@@ -549,10 +549,9 @@ export function HistoryPanel({
             <Pager
               pager={pager}
               onPage={(index) => void loadList(index)}
-              onRefresh={() => {
-            void loadList(pager.page);
-            if (selected) void loadDetail(selected);
-          }}
+              onRefresh={() =>
+                Promise.all([loadList(pager.page), selected ? loadDetail(selected) : undefined])
+              }
               lang={lang}
             />
           </div>

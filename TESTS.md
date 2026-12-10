@@ -1742,14 +1742,14 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: rule protection
 - Source: `docs/design-console.md` §3
 - Representative input: 51 pending requests over two pages with a checked row; a two-page decision history; an empty pending list; the paging hook walking forward, back, and onto a page emptied by changes
-- Observable expectation: The rows scroll in a box of their own and the footer sits outside it, so scroll bars appear above the footer on every list; the footer holds the only refresh control (an icon, also on empty lists) and page numbers marking the current page, with `‹`/`›` only where there is a page to go to; a page not reached yet is found by walking forward once, after which going back and forth walks no more, and new filters drop the old cursors; the footer shows no total count, only the current page (`1`, then `2`); `다음` loads with the kept cursor and replaces the rows; `이전` returns to the first page without a cursor and clears checks; the buttons disable at the ends; an empty list has no footer; a later page that has emptied steps back; the user summary reads `총 사용자`, `사용 승인`, `승인 철회`, `일시 잠금` from the server and does not follow the list's filter; the skill ribbon shows the server's counts, not the rows on the page
+- Observable expectation: The rows scroll in a box of their own and the footer sits outside it, so scroll bars appear above the footer on every list; the footer holds the only refresh control (an icon, also on empty lists), which spins until the reload ends and for at least 0.5 s, stops after a failed reload, and ignores presses while spinning; and page numbers marking the current page, with `‹`/`›` only where there is a page to go to; a page not reached yet is found by walking forward once, after which going back and forth walks no more, and new filters drop the old cursors; the footer shows no total count, only the current page (`1`, then `2`); `다음` loads with the kept cursor and replaces the rows; `이전` returns to the first page without a cursor and clears checks; the buttons disable at the ends; an empty list has no footer; a later page that has emptied steps back; the user summary reads `총 사용자`, `사용 승인`, `승인 철회`, `일시 잠금` from the server and does not follow the list's filter; the skill ribbon shows the server's counts, not the rows on the page
 - Level: unit
 - Execution group: Consumer contract tests
 - Boundary: Vitest jsdom with fake `fetch` responses that carry `total` (`src/testing/json.ts`); skill queue, skills and audit logs use the same pager but have no paging test of their own
 - Test file: `console/src/components/Pager.test.tsx`, `console/src/ApprovalInbox.test.tsx`, `console/src/SkillGovernance.test.tsx`, `console/src/ListFilters.test.tsx`
-- Test node: `useCursorPager`, `List pages`, `User summary`, `Skill summary`, `filters by decision, ignores Enter during Korean composition, and pages`
+- Test node: `useCursorPager`, `Pager refresh`, `List pages`, `User summary`, `Skill summary`, `filters by decision, ignores Enter during Korean composition, and pages`
 - Command: `npm --prefix console test`
-- Evidence: Exit 0 — 114 passed across the console suite (2026-12-08)
+- Evidence: Exit 0 — 151 passed across the console suite (2026-12-10)
 
 ### TEST-LIST-003 — List Filters Narrow Rows and Totals
 

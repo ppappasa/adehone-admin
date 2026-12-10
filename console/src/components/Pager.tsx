@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { getMessages, type ConsoleLanguage } from "../lib/i18n";
 
@@ -99,10 +99,13 @@ interface PagerProps {
   pager: CursorPager;
   /** Loads page `index` (zero-based). */
   onPage: (index: number) => void;
-  /** Reloads the page on screen. */
-  onRefresh: () => void;
+  /** Reloads the page on screen; the icon spins until the returned promise settles. */
+  onRefresh: () => void | Promise<unknown>;
   lang?: ConsoleLanguage;
 }
+
+/** Least time the refresh icon spins, so a quick reload is still seen. */
+export const REFRESH_SPIN_MS = 500;
 
 const ARROW =
   "inline-flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]";
@@ -113,6 +116,30 @@ const ARROW =
  */
 export function Pager({ pager, onPage, onRefresh, lang = "ko" }: PagerProps) {
   const t = getMessages(lang);
+  const [spinning, setSpinning] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  /** Spins until the reload ends, and at least `REFRESH_SPIN_MS`; presses meanwhile are ignored. */
+  async function refresh() {
+    if (spinning) return;
+    setSpinning(true);
+    const started = Date.now();
+    try {
+      await onRefresh();
+    } catch {
+      // The list announces its own failures; the icon only stops.
+    }
+    const left = REFRESH_SPIN_MS - (Date.now() - started);
+    if (left > 0) await new Promise((resolve) => setTimeout(resolve, left));
+    if (mounted.current) setSpinning(false);
+  }
+
   const count = Math.max(pager.pageCount, pager.page + 1);
   const blockStart = Math.floor(pager.page / PAGE_BLOCK) * PAGE_BLOCK;
   const numbers = Array.from(
@@ -126,12 +153,16 @@ export function Pager({ pager, onPage, onRefresh, lang = "ko" }: PagerProps) {
     >
       <button
         type="button"
-        onClick={onRefresh}
+        onClick={() => void refresh()}
+        aria-busy={spinning}
         aria-label={t.common.refresh}
         title={t.common.refresh}
         className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
       >
-        <RefreshCw className="h-4 w-4" aria-hidden="true" />
+        <RefreshCw
+          className={`h-4 w-4 ${spinning ? "animate-spin motion-reduce:animate-none" : ""}`}
+          aria-hidden="true"
+        />
       </button>
       {pager.total > 0 && (
         <span className="flex items-center gap-0.5 tabular-nums">
