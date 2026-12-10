@@ -544,3 +544,100 @@ async fn test_skl_005_installed_status_check() {
         "skill_access_denied",
     );
 }
+
+/// TEST-SKL-006: the newest approved version is the one with the highest number, not the latest
+/// creation time. Versions made within the same second used to be told apart by their random IDs,
+/// so the list, the status check and both approval queues could name the older one (found by the
+/// simulator scenario R06).
+#[tokio::test]
+async fn test_skl_006_newest_version_follows_version_number() {
+    let w = world().await;
+    let v1 = publish_approved(&w, &w.alice, "corp.order", None).await;
+    let v2 = publish_approved(&w, &w.alice, "corp.order", Some(&v1.skill_id)).await;
+    // The older version now looks newer by creation time, as a same-second tie may.
+    sqlx::query("UPDATE skill_versions SET created_at = '2099-01-01T00:00:00Z' WHERE id = ?")
+        .bind(&v1.version_id)
+        .execute(&w.server.db)
+        .await
+        .unwrap();
+
+    let item = list(&w.bob, "?q=corp.order").await.items.remove(0);
+    assert_eq!(
+        item.latest_version_id.as_deref(),
+        Some(v2.version_id.as_str())
+    );
+    assert_eq!(item.latest_version_number, Some(2));
+
+    let status: SkillStatusResponse = expect(
+        w.bob
+            .post_json(
+                "/v1/adehone/skills/status",
+                &SkillStatusRequest {
+                    items: vec![SkillStatusQueryItem {
+                        skill_id: v1.skill_id.clone(),
+                        version_id: v1.version_id.clone(),
+                    }],
+                },
+            )
+            .await,
+        StatusCode::OK,
+    )
+    .json();
+    assert_eq!(
+        status.items[0].latest_version_id.as_deref(),
+        Some(v2.version_id.as_str())
+    );
+    assert!(status.items[0].update_available);
+
+    // A pending version shows v2 as the newest approved one in the approval queue.
+    let v3 = publish(&w, &w.alice, "corp.order", Some(&v1.skill_id)).await;
+    let queue: AdminSkillReviewListResponse = expect(
+        w.admin.get("/admin/api/approvals/skills").await,
+        StatusCode::OK,
+    )
+    .json();
+    let queued = queue
+        .items
+        .iter()
+        .find(|i| i.version_id == v3.version_id)
+        .unwrap();
+    assert_eq!(
+        queued.latest_version_id.as_deref(),
+        Some(v2.version_id.as_str())
+    );
+    assert_eq!(queued.latest_version_number, Some(2));
+
+    // So does the deletion queue.
+    expect(
+        w.admin
+            .post_json(
+                &format!(
+                    "/admin/api/skills/{}/versions/{}/reject",
+                    v3.skill_id, v3.version_id
+                ),
+                &AdminStateTransitionRequest {
+                    version: queued.version,
+                    reason: Some("no".into()),
+                },
+            )
+            .await,
+        StatusCode::OK,
+    );
+    expect(
+        w.alice
+            .post_json(
+                &format!("/v1/adehone/skills/{}/deletion-requests", v1.skill_id),
+                &SkillDeletionRequestCreate {
+                    reason: "cleanup".into(),
+                },
+            )
+            .await,
+        StatusCode::CREATED,
+    );
+    let deletions: AdminSkillDeletionRequestListResponse = expect(
+        w.admin.get("/admin/api/approvals/skill-deletions").await,
+        StatusCode::OK,
+    )
+    .json();
+    assert_eq!(deletions.items[0].latest_version_number, Some(2));
+}

@@ -294,7 +294,7 @@ pub async fn v1_skills_list(
             r#"SELECT id, manifest_json, version_number, approved_at
                FROM skill_versions
                WHERE skill_id = ? AND status = 'ACTIVE'
-               ORDER BY created_at DESC, id DESC
+               ORDER BY version_number DESC, created_at DESC, id DESC
                LIMIT 1"#,
         )
         .bind(&id)
@@ -566,13 +566,14 @@ pub async fn v1_skill_detail(
         .remove(&id)
         .unwrap_or_else(empty_stats);
 
-    // Only the owner learns of a deletion request, whoever made it.
+    // Only the owner learns of a deletion request, whoever made it. Requests made within the same
+    // second are told apart by insertion order (`rowid`), since IDs are random.
     let deletion_request = if can_manage {
         sqlx::query_as::<_, (String, String, String, Option<String>, String)>(
             r#"SELECT id, status, reason, decision_reason, created_at
                FROM skill_deletion_requests
                WHERE skill_id = ?
-               ORDER BY created_at DESC, id DESC LIMIT 1"#,
+               ORDER BY created_at DESC, rowid DESC LIMIT 1"#,
         )
         .bind(&id)
         .fetch_optional(&state.db)
@@ -1924,7 +1925,7 @@ pub async fn v1_skill_share_resolve(
         sqlx::query_as::<_, VersionRow>(&format!(
             r#"{VERSION_SELECT}
                WHERE skill_id = ? AND status = 'ACTIVE'
-               ORDER BY created_at DESC, id DESC
+               ORDER BY version_number DESC, created_at DESC, id DESC
                LIMIT 1"#
         ))
         .bind(&skill_id)

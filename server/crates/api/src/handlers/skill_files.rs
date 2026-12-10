@@ -333,7 +333,7 @@ async fn skill_status(
         sqlx::query_as::<_, (String, Option<i64>)>(
             r#"SELECT id, version_number FROM skill_versions
                WHERE skill_id = ? AND status = 'ACTIVE'
-               ORDER BY created_at DESC, id DESC LIMIT 1"#,
+               ORDER BY version_number DESC, created_at DESC, id DESC LIMIT 1"#,
         )
         .bind(&item.skill_id)
         .fetch_optional(&state.db)

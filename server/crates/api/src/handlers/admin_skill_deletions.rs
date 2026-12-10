@@ -105,7 +105,7 @@ pub async fn admin_skill_deletions_list(
                   r.reason,
                   (SELECT l.version_number FROM skill_versions l
                    WHERE l.skill_id = s.id AND l.status = 'ACTIVE'
-                   ORDER BY l.created_at DESC, l.id DESC LIMIT 1) AS latest_version_number,
+                   ORDER BY l.version_number DESC, l.created_at DESC, l.id DESC LIMIT 1) AS latest_version_number,
                   EXISTS(SELECT 1 FROM skill_versions p
                          WHERE p.skill_id = s.id AND p.status = 'PENDING') AS has_pending_version,
                   r.created_at
