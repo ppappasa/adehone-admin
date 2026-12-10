@@ -1,13 +1,15 @@
-// 시나리오 실행기. docs/client-integration-auth.md 11장의 인수 시험과 알려진 서버 결함(10장)을 확인한다.
+// 시나리오 실행기. docs/client-integration-auth.md 11장의 인수 시험, 알려진 서버 결함(10장), 스킬 흐름(skill-scenarios.mjs)을 확인한다.
 // 각 시나리오는 새 사용자를 만들어 쓰므로 순서와 무관하게 실행된다.
 import { LinkedClient } from "./client.mjs";
 import { Transport, TraceLog, newFaults } from "./transport.mjs";
 import { randomSuffix } from "./util.mjs";
 import { DUMMY_PASSWORD, DummySeeder } from "./dummy.mjs";
+import { Check, expect, ok } from "./checks.mjs";
+import { skillScenarios } from "./skill-scenarios.mjs";
+
+export { expect };
 
 const PASSWORD = "Sunrise-Harbor-42";
-
-class Check extends Error {}
 
 export function createContext({ admin, adminApi }) {
   const trace = new TraceLog();
@@ -48,13 +50,6 @@ export function createContext({ admin, adminApi }) {
   return ctx;
 }
 
-export function expect(res, status, code, what = "응답") {
-  const got = `${res.status}${res.code ? " " + res.code : ""}`;
-  if (res.status !== status || (code && res.code !== code)) {
-    throw new Check(`${what}: ${status}${code ? " " + code : ""} 기대, 실제 ${got}`);
-  }
-}
-const ok = (cond, msg) => { if (!cond) throw new Check(msg); };
 
 // 시나리오 한 건: {id, spec, title, known?, run(ctx) → 메모 문자열}. known이 있으면 실패해도 "알려진 결함"으로 본다.
 export const scenarios = [
@@ -300,7 +295,7 @@ export const scenarios = [
   },
 
   {
-    id: "T01", spec: "도구", title: "더미 데이터는 메뉴마다 생성한 내용 그대로 실제 API로 한 건씩 들어가고, 앞선 데이터가 없으면 생성을 거절한다",
+    id: "T01", spec: "도구", title: "더미 데이터는 메뉴(8개)마다 생성한 내용 그대로 실제 API로 한 건씩 들어가고, 앞선 데이터가 없으면 생성을 거절한다",
     async run(ctx) {
       const seeder = new DummySeeder({ origin: ctx.admin.origin, adminApi: ctx.adminApi });
       const make = async (menu, options) => { const g = await seeder.generate(menu); return { g, sent: await seeder.send(menu, g.draft, options) }; };
@@ -326,9 +321,30 @@ export const scenarios = [
       const share = await make("share");
       const detail = (await ctx.adminApi.request("GET", `/skills/${share.g.draft.skillId}`)).json;
       ok(detail.shares.some((x) => x.id === share.sent.shareId), "공유 링크가 스킬에 없음");
-      return "사용자 승인(대기·반려), 사용자, 스킬 승인, 스킬, 공유 링크 각 1건이 생성 내용대로 들어감";
+
+      // 기여 버전은 소유자가 아닌 더미 사용자가 있어야 만든다.
+      refused = null;
+      try { await seeder.generate("contribution"); } catch (err) { refused = err.message; }
+      ok(/소유자가 아닌/.test(refused ?? ""), `기여 버전 생성 거절 문구가 다름: ${refused}`);
+      await make("user");
+      const contribution = await make("contribution");
+      const contributed = (await ctx.adminApi.skillQueue()).find((i) => i.versionId === contribution.sent.versionId);
+      ok(contributed?.isContribution && contributed.publisherLoginId === contribution.g.draft.owner && contributed.baseVersionId === contribution.g.draft.baseVersionId, "기여 버전이 승인 대기열에 생성한 내용대로 없음");
+
+      const rejectedSkill = await make("auto-reject");
+      ok(!(await ctx.adminApi.skillQueue()).some((i) => i.versionId === rejectedSkill.sent.versionId), "자동 반려된 더미 스킬이 승인 대기열에 있음");
+      const rejectedVersion = (await ctx.adminApi.skillDetail(rejectedSkill.sent.skillId)).versions.find((v) => v.id === rejectedSkill.sent.versionId);
+      ok(rejectedVersion?.status === "REJECTED" && rejectedVersion.autoRejection?.findings?.[0]?.path === "skills/" + rejectedSkill.g.draft.skillName + "/scripts/run.sh", "자동 반려 버전의 상태·발견 위치가 다름");
+
+      const deletion = await make("deletion-request");
+      const asked = (await ctx.adminApi.deletionQueue()).find((i) => i.id === deletion.sent.requestId);
+      ok(asked?.reason === deletion.g.draft.reason && asked.skillId === deletion.g.draft.skillId, "폐기 요청이 대기열에 생성한 내용대로 없음");
+      return "사용자 승인(대기·반려), 사용자, 스킬 승인, 스킬, 공유 링크, 기여 버전, 자동 반려, 폐기 요청 각 1건이 생성 내용대로 들어감";
     },
   },
+
+  // ---- 스킬 흐름(docs/skill-registry-design.md 12.3) ------------------------------------------
+  ...skillScenarios,
 
   // ---- 서버의 알려진 결함(10장). 고쳐지면 통과로 바뀐다 ----------------------------------------
   {

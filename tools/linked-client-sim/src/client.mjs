@@ -36,13 +36,13 @@ export class LinkedClient {
 
   // ---- 낮은 수준 호출 -------------------------------------------------------
 
-  async call(method, path, { body, bearer, headers = {}, raw } = {}) {
+  async call(method, path, { body, bearer, headers = {}, raw, binary } = {}) {
     const h = { ...headers };
     if (bearer) h.Authorization = `Bearer ${bearer}`;
     try {
-      const res = await this.transport.send({ method, path, headers: h, body, raw });
+      const res = await this.transport.send({ method, path, headers: h, body, raw, binary });
       if (res.status < 500) this.online = true;
-      return { status: res.status, code: res.json?.code ?? null, details: res.json?.details ?? null, json: res.json, text: res.text, retryAfter: res.headers["retry-after"] ?? null, net: false };
+      return { status: res.status, code: res.json?.code ?? null, details: res.json?.details ?? null, json: res.json, text: res.text, bytes: res.bytes ?? null, headers: res.headers, retryAfter: res.headers["retry-after"] ?? null, net: false };
     } catch (err) {
       if (!(err instanceof NetworkError)) throw err;
       this.online = false;
@@ -130,9 +130,9 @@ export class LinkedClient {
 
   /**
    * 보호된 요청(8장). body는 값이거나 (state)=>값(갱신 뒤 refreshToken을 다시 읽어야 할 때).
-   * 만료 약 1분 전이면 먼저 갱신한다.
+   * 만료 약 1분 전이면 먼저 갱신한다. options: {headers, raw, binary}(스킬 업로드·내려받기).
    */
-  async authed(method, path, body) {
+  async authed(method, path, body, options = {}) {
     if (!this.state.session) return { status: 0, code: "not_logged_in", net: false, json: null, text: "로그인 상태가 아닙니다" };
     if (this.state.session.expiresAt - this.clock() < REFRESH_LEAD_MS) {
       const pre = await this.refresh();
@@ -140,14 +140,14 @@ export class LinkedClient {
     }
     const used = this.state.session?.accessToken;
     if (!used) return { status: 0, code: "not_logged_in", net: false, json: null, text: "로그인 상태가 아닙니다" };
-    let res = await this.#send(method, path, body, used);
+    let res = await this.#send(method, path, body, used, options);
 
     if (res.status === 401 && res.code === "session_revoked") {
       if (this.state.session && this.state.session.accessToken !== used) {
-        return this.#send(method, path, body, this.state.session.accessToken); // 다른 호출이 이미 갱신했다
+        return this.#send(method, path, body, this.state.session.accessToken, options); // 다른 호출이 이미 갱신했다
       }
       const r = await this.refresh();
-      if (r.ok) return this.#send(method, path, body, this.state.session.accessToken);
+      if (r.ok) return this.#send(method, path, body, this.state.session.accessToken, options);
       if (r.outcome === "unreachable") return { ...res, offline: true }; // 로그아웃하지 않는다
       return this.#afterRefreshRejected(method, path, body, used, res);
     }
@@ -164,9 +164,9 @@ export class LinkedClient {
     return st; // 5xx, 연결 실패
   }
 
-  #send(method, path, body, token) {
+  #send(method, path, body, token, { headers, raw, binary } = {}) {
     const value = typeof body === "function" ? body(this.state) : body;
-    return this.call(method, path, { body: value, bearer: token });
+    return this.call(method, path, { body: value, bearer: token, headers, raw, binary });
   }
 
   async sessionStatus() {

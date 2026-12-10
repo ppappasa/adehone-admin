@@ -16,7 +16,7 @@
 | Console production build & CSP check | `npm --prefix console run build && npm --prefix console run check:csp` | Critical path or pre-release | None |
 | Shipped-binary E2E | `ADEHONE_REQUIRE_CONSOLE=1 cargo test -p adehone-api --test e2e` (build the console first; without `ADEHONE_REQUIRE_CONSOLE` the console assertions are replaced by a 404 check) | Packaging or CLI changes / pre-release | Built `console/dist` |
 | Package build | `packaging/build-package.sh` | Release | Node, Rust, network for `npm ci` |
-| Linked-client simulator (black-box over real HTTP) | `node tools/linked-client-sim/bin/sim.mjs scenarios && npm --prefix tools/linked-client-sim test` | Auth/session changes, before handing the contract to the client team | Node 22+, `sqlite3` CLI, built `target/debug/adehone-admin` |
+| Linked-client simulator (black-box over real HTTP) | `node tools/linked-client-sim/bin/sim.mjs scenarios && npm --prefix tools/linked-client-sim test` | Auth/session or skill API changes, before handing the contract to the client team | Node 22+, `sqlite3` CLI, built `target/debug/adehone-admin` |
 
 ## 2. Test Asset Map
 
@@ -55,7 +55,7 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Stage 6: Console skill approval queue and skill history | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillReview.test.tsx` | required |
 | Deputy approvers: appointment, permissions, expiry, account protection (ADR-0009) | integration, contract | rule protection, specialized protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/delegate_approval.rs` | required |
 | Deputy approvers: console settings and deputy menus | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/Deputy.test.tsx` | required |
-| Linked-client simulator: client rules of `docs/client-integration-auth.md` (refresh single-flight, 401/403 procedure) against a temp server over HTTP | E2E, unit | critical path, regression protection, specialized protection | Linked-client simulator | Node 22+, `sqlite3`, built `adehone-admin` binary | `tools/linked-client-sim/src/scenarios.mjs`, `tools/linked-client-sim/test/*.test.mjs` | required |
+| Linked-client simulator: client rules of `docs/client-integration-auth.md` (refresh single-flight, 401/403 procedure) and the skill flows of `docs/skill-registry-design.md` §10, §12.3 against a temp server over HTTP | E2E, unit | critical path, regression protection, specialized protection | Linked-client simulator | Node 22+, `sqlite3`, built `adehone-admin` binary | `tools/linked-client-sim/src/scenarios.mjs`, `tools/linked-client-sim/src/skill-scenarios.mjs`, `tools/linked-client-sim/test/*.test.mjs` | required |
 | Stage 5: `install.sh`, systemd unit, `Dockerfile` | smoke | critical path | none automated | Linux host with systemd; Docker | `TODO: clean-host rehearsal` | missing |
 
 ## 3. Cross-Boundary Contract Evidence
@@ -1138,15 +1138,30 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - State: covered
 - Purpose: specialized protection
 - Source: `tools/linked-client-sim/README.md` (손으로 시험하기 6)
-- Representative input: For each menu (사용자 승인 pending and rejected, 스킬 승인, 사용자, 스킬, 공유 링크) generate then send on a temp server; generating skill or share-link data with no approved dummy user or skill; generating user data with a stub admin API that must not be called; a generated bundle
-- Observable expectation: Generation calls nothing that changes the server and returns the full preview (including file contents and the reject reason); sending creates exactly one item whose name, department, owner and script presence match the preview; skills and share links are refused with the menu to use first; the bundle carries the reserved ids and name with entries in order; the dummy password meets the password rules
+- Representative input: For each menu (사용자 승인 pending and rejected, 스킬 승인, 사용자, 스킬, 공유 링크, 기여 버전, 자동 반려, 폐기 요청) generate then send on a temp server; generating skill, share-link, contribution, auto-reject or deletion-request data without the data each needs (an approved dummy user or skill, a second dummy user, a skill with no pending version or deletion request); generating user data with a stub admin API that must not be called; a generated bundle
+- Observable expectation: Generation calls nothing that changes the server and returns the full preview (including file contents and the reject reason); sending creates exactly one item whose name, department, owner and script presence match the preview; a contribution is queued as one with its publisher and base version, an auto-reject is `REJECTED` with its finding and absent from the queue, a deletion request is queued with its reason; missing prerequisites are refused with the menu to use first; the fake secret matches a built-in rule; the bundle carries the reserved ids and name with entries in order; the dummy password meets the password rules
 - Level: E2E, unit
 - Execution group: Linked-client simulator
-- Boundary: The shipped `adehone-admin` binary on a temp directory over real HTTP (scenario `T01`), and `POST /sim/dummy-generate` and `/sim/dummy-send` on a spare-port `up` for every menu. The browser tab itself was not clicked
+- Boundary: The shipped `adehone-admin` binary on a temp directory over real HTTP (scenario `T01`), and `POST /sim/dummy-generate` and `/sim/dummy-send` on a spare-port `up` for every menu (the three skill-review menus rechecked 2026-12-10). The browser tab itself was not clicked
 - Test file: `tools/linked-client-sim/src/scenarios.mjs`, `tools/linked-client-sim/test/dummy.test.mjs`
 - Test node: `T01`; all in `dummy.test.mjs`
 - Command: `node tools/linked-client-sim/bin/sim.mjs scenarios --only T01`; `npm --prefix tools/linked-client-sim test`
-- Evidence: Exit 0 — T01 passed; 20 passed across the simulator suite (2026-12-08)
+- Evidence: Exit 0 — T01 passed; 25 passed across the simulator suite (2026-12-10)
+
+### TEST-SIM-007 — Skill Flows Over Real HTTP
+
+- State: covered
+- Purpose: critical path, rule protection
+- Source: `docs/skill-registry-design.md` §4, §10, §12.1 (items 1, 2, 4, 5, 6, 8–15, 17, 18), §12.2 (items 2, 5, 9), §12.3
+- Representative input: Registration with a lost finalize response; another user browsing before and after approval; file listing and reading, two downloads by one user and one by the owner; a contribution to an `owner_only` then `open` skill; a bundle with a fake Slack token, then a fixed one; installed versions checked after a new version, a block and an administrator deletion; a deletion request refused, re-requested, withdrawn and approved; skill access switched off
+- Observable expectation: Unapproved versions stay hidden from everyone but the publisher; one version per `Idempotency-Key`; the client verifies the archive hash and the manifest ids before keeping a receipt; statistics count installers, not repeats or the owner; contributions are hidden from the owner until approved and then notify both; secrets are rejected by the system without the value in the response or the notice; the status check reports `updateAvailable`, `BLOCKED` and `DELETED`; deletion requests keep the skill usable but block new versions and notify the owner of each decision; the owner's direct delete is `405`; notifications, the badge and marking read work with skill access off
+- Level: E2E, unit
+- Execution group: Linked-client simulator
+- Boundary: The shipped `adehone-admin` binary on a temp directory, driven over real HTTP by `LinkedClient` and `SkillClient`; administrator steps through the admin API. Installs are verified in memory and never written to disk (install location is undecided, §14 Q6), so §12.2 items 3, 4 and 6 are covered only up to the receipt (unit test for refusing a bad hash or manifest). Atomicity on failure (§12.1 item 7) is left to the contract tests. Scenario R06 found the newest-version ordering bug fixed under `TEST-SKL-006`
+- Test file: `tools/linked-client-sim/src/skill-scenarios.mjs`, `tools/linked-client-sim/test/skill-client.test.mjs`
+- Test node: `R01`–`R08`; all in `skill-client.test.mjs`
+- Command: `node tools/linked-client-sim/bin/sim.mjs scenarios --only R01,R02,R03,R04,R05,R06,R07,R08`; `npm --prefix tools/linked-client-sim test`
+- Evidence: Exit 0 — full run 22 passed, 2 known defects, 0 failed, three runs in a row; 25 unit tests passed (2026-12-10)
 
 ### TEST-SKILL-006 — Skill Access Permission Gates Every Skill Route
 
@@ -1432,6 +1447,21 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test node: `test_skl_005_installed_status_check`
 - Command: `cargo test -p adehone-contract-tests --test skill_catalog`
 - Evidence: Exit 0 — passed (2026-12-09)
+
+### TEST-SKL-006 — The Newest Approved Version Follows the Version Number
+
+- State: covered
+- Purpose: regression protection
+- Source: `docs/skill-registry-design.md` §8 (`version_number` is assigned at approval); found by simulator scenario R06 (`TEST-SIM-007`)
+- Representative input: Two approved versions where the older one has the later creation time, as a same-second tie with random IDs may produce; a pending third version; a deletion request
+- Observable expectation: The catalog, the status check, the approval queue and the deletion queue all name the version with the highest number as the newest
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, in-process; the creation time is set in the database to force the tie. The share-link path that follows the newest version uses the same ordering and is not exercised here. Without the fix the test fails on the catalog
+- Test file: `tests/contract/tests/skill_catalog.rs`
+- Test node: `test_skl_006_newest_version_follows_version_number`
+- Command: `cargo test -p adehone-contract-tests --test skill_catalog`
+- Evidence: Exit 0 — passed; fails without the fix (2026-12-10)
 
 ### TEST-MIG-010 — Upgrade Adds a Base Version Without a Foreign Key
 

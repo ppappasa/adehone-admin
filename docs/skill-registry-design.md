@@ -752,6 +752,25 @@ session/status (약 60초마다) 응답의 unreadNotifications ≥ 1 ─▶ 배�
 8. 평문, 토큰이 로그와 크래시 보고에 남지 않는다.
 9. 자동 반려된 등록은 "승인 대기"가 아니라 반려로 표시되고 파일·줄·규칙을 보여 주며, 고쳐서 다시 올릴 수 있다.
 
+### 12.3 시뮬레이터 시나리오 (S5)
+
+연계 클라이언트가 아직 없으므로 `tools/linked-client-sim`이 10장의 클라이언트 동작을 **실제 HTTP로** 흉내 내어 12.1의 흐름을 확인한다. 서버 API는 바꾸지 않는다. 계약 시험(`tests/contract`)이 서버 규칙을 세밀하게 확인하고, 시나리오는 클라이언트가 실제로 겪는 순서(예약→전송→확정, 응답 유실, 폴링)를 확인한다.
+
+| ID | 12.1 / 12.2 | 흐름 |
+|---|---|---|
+| R01 | 12.1-13·18 | 등록과 승인: 예약·전송·확정 → `PENDING`. 다른 사용자에게는 목록·상세에 없다(404). 승인 → 목록에 소유자·`latestVersionNumber`. 게시자에게 `skill.version_approved`, `session/status`의 `unreadNotifications`가 1 → 읽음 처리 뒤 0 |
+| R02 | 12.2-2 | 확정 응답을 잃고 같은 `Idempotency-Key`로 다시 보내도 버전은 하나다 |
+| R03 | 12.1-9·10·11 | 설치: 파일 목록·파일 열람 → 내려받기 → `X-Skill-Archive-Sha256`과 매니페스트의 `packageId`·`versionId` 검증 → 메모리의 설치 영수증. 반복 내려받기는 `downloadCount`만 늘고 `installerCount`는 그대로, 소유자 내려받기는 집계하지 않는다 |
+| R04 | 12.1-1·2·4·14 | 기여: `owner_only`이면 `403 not_skill_owner`, `open`이면 `PENDING`. 대기 중에는 소유자에게 목록·상세·상태 조회·알림 어디에도 보이지 않고 소유자의 예약은 `409 skill_review_pending`. 승인 → 소유자에게 `skill.contribution_approved`, 기여자에게 `skill.version_approved` |
+| R05 | 12.1-15·17, 12.2-9 | 자동 반려: 비밀 패턴이 든 번들은 확정 응답이 `REJECTED`+`autoRejection`(파일·줄·규칙, 값 없음), 승인 대기열에 없고 알림이 오며, 고친 번들을 바로 다시 올리면 `PENDING` |
+| R06 | 12.1-12, 4.5 | 상태 동기화: 설치 영수증으로 `POST /skills/status` → 새 버전 승인 뒤 `updateAvailable`, 차단 뒤 `BLOCKED`(게시자·소유자 알림), 폐기 뒤 `DELETED` |
+| R07 | 12.1-5·6·8 | 폐기 요청: 대기 중에도 내려받기는 되고 새 버전은 `409 skill_deletion_pending`. 반려 → 소유자 알림(사유) → 다시 요청 → 관리자 승인(재인증) → 소유자 알림, 설치자 상태 조회 `DELETED`. 소유자의 `DELETE /skills/{id}`는 `405` |
+| R08 | 12.1-13, 12.2-5 | 스킬 사용 권한을 꺼도 알림 목록·읽음·`unreadNotifications`는 그대로 되고 스킬 API만 `403 skill_access_denied` |
+
+- 설치는 **메모리에서만** 검증하고 파일을 쓰지 않는다. 설치 위치는 클라이언트 사항으로 아직 정하지 않았다(14장 Q6).
+- 관리자 쪽 동작(승인·반려·차단·폐기 결정)은 시뮬레이터의 관리자 API 도구로 한다.
+- 결과는 `TESTS.md`의 `TEST-SIM-007`로 등록한다.
+
 ## 13. 기존 문서·기능과 달라지는 점
 
 | 대상 | 달라지는 점 | 이 문서 승인 후 할 일 |
