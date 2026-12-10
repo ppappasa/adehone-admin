@@ -18,6 +18,7 @@ import { FilterMenu } from "./FilterMenu";
 import { Pager, useCursorPager } from "./Pager";
 import { PeriodFilter } from "./PeriodFilter";
 import { ListToolbar, ToolbarSearch } from "./ToolbarSearch";
+import { InspectorPane } from "./InspectorPane";
 import { ResizableSplit } from "./ResizableSplit";
 import { SignupApplicationFacts } from "./SignupApplicationFacts";
 import {
@@ -278,57 +279,63 @@ export function HistoryPanel({
     );
   }
 
-  function inspectorHeader(target: ApprovalHistoryDetailResponse, item: ApprovalHistoryItemDto) {
+  /** The target's status and name, pinned above the scrolling detail. */
+  function inspectorTitle(target: ApprovalHistoryDetailResponse, item: ApprovalHistoryItemDto) {
     const title = (text: string | null | undefined) => (
       <h2 className="mt-1.5 break-words text-[15.5px] font-bold tracking-[-0.015em] text-[var(--text-primary)]">
         {text}
       </h2>
     );
-    const facts =
-      "grid grid-cols-[88px_minmax(0,1fr)] gap-y-1.5 border-y border-[var(--border-default)] py-3 text-[12px]";
-    const label = "text-[var(--text-muted)]";
-    const mono = "break-all font-mono text-[var(--text-primary)]";
     if (target.skill) {
       const versionId = item.versionId ?? target.skill.versions[0]?.versionId;
       const version = target.skill.versions.find((v) => v.versionId === versionId);
       return (
-        <>
-          <div>
-            {target.targetDeleted ? (
-              <span className="font-medium text-[var(--text-muted)]">{t.history.skillDeleted}</span>
-            ) : (
-              version && <SkillVersionStatusInline status={version.status} lang={lang} />
-            )}
-            {title(target.name)}
-          </div>
-          <dl className={facts}>
-            <dt className={label}>{t.history.versionLabel}</dt>
-            <dd className={mono}>{versionId ?? "-"}</dd>
-            <dt className={label}>{t.history.publisherLabel}</dt>
-            <dd className={mono}>{item.publisherLoginId ?? "-"}</dd>
-            <dt className={label}>{t.skills.ownerLabel}</dt>
-            <dd className={mono}>{target.skill.ownerLoginId ?? t.history.deletedAccount}</dd>
-            <dt className={label}>{t.history.departmentLabel}</dt>
-            <dd className="text-[var(--text-secondary)]">{target.skill.department ?? "-"}</dd>
-          </dl>
-        </>
+        <div>
+          {target.targetDeleted ? (
+            <span className="font-medium text-[var(--text-muted)]">{t.history.skillDeleted}</span>
+          ) : (
+            version && <SkillVersionStatusInline status={version.status} lang={lang} />
+          )}
+          {title(target.name)}
+        </div>
       );
     }
     return (
-      <>
-        <div>
-          {target.user && <UserStatusInline status={target.user.status} lang={lang} />}
-          {title(target.targetDeleted ? t.history.deletedAccount : target.name)}
-        </div>
-        {!target.targetDeleted && (
-          <dl className={facts}>
-            <dt className={label}>{t.history.loginIdLabel}</dt>
-            <dd className={mono}>{target.user?.loginId}</dd>
-            <dt className={label}>{t.history.departmentLabel}</dt>
-            <dd className="text-[var(--text-secondary)]">{target.user?.department ?? "-"}</dd>
-          </dl>
-        )}
-      </>
+      <div>
+        {target.user && <UserStatusInline status={target.user.status} lang={lang} />}
+        {title(target.targetDeleted ? t.history.deletedAccount : target.name)}
+      </div>
+    );
+  }
+
+  function inspectorFacts(target: ApprovalHistoryDetailResponse, item: ApprovalHistoryItemDto) {
+    const facts =
+      "grid grid-cols-[88px_minmax(0,1fr)] gap-y-1.5 border-b border-[var(--border-default)] pb-3 text-[12px]";
+    const label = "text-[var(--text-muted)]";
+    const mono = "break-all font-mono text-[var(--text-primary)]";
+    if (target.skill) {
+      const versionId = item.versionId ?? target.skill.versions[0]?.versionId;
+      return (
+        <dl className={facts}>
+          <dt className={label}>{t.history.versionLabel}</dt>
+          <dd className={mono}>{versionId ?? "-"}</dd>
+          <dt className={label}>{t.history.publisherLabel}</dt>
+          <dd className={mono}>{item.publisherLoginId ?? "-"}</dd>
+          <dt className={label}>{t.skills.ownerLabel}</dt>
+          <dd className={mono}>{target.skill.ownerLoginId ?? t.history.deletedAccount}</dd>
+          <dt className={label}>{t.history.departmentLabel}</dt>
+          <dd className="text-[var(--text-secondary)]">{target.skill.department ?? "-"}</dd>
+        </dl>
+      );
+    }
+    if (target.targetDeleted) return null;
+    return (
+      <dl className={facts}>
+        <dt className={label}>{t.history.loginIdLabel}</dt>
+        <dd className={mono}>{target.user?.loginId}</dd>
+        <dt className={label}>{t.history.departmentLabel}</dt>
+        <dd className="text-[var(--text-secondary)]">{target.user?.department ?? "-"}</dd>
+      </dl>
     );
   }
 
@@ -557,12 +564,43 @@ export function HistoryPanel({
           </div>
         }
         right={
-          <aside className="min-h-0 flex-1 overflow-auto border-l border-[var(--border-default)] bg-[var(--surface-subtle)] p-5">
-            {!selected || !detail ? (
+          !selected || !detail ? (
+            <InspectorPane>
               <p className="text-[12.5px] text-[var(--text-muted)]">{t.common.processing}</p>
-            ) : (
+            </InspectorPane>
+          ) : (
+            <InspectorPane
+              header={inspectorTitle(detail, selected)}
+              footer={
+                (openerFor(detail) || deletableBy !== undefined) && (
+                  <div className="flex flex-col gap-2">
+                    {openTarget(detail)}
+                    {deletableBy !== undefined && (
+                      <div>
+                        <button
+                          type="button"
+                          disabled={deleteBlocker(detail) !== null}
+                          onClick={() => {
+                            setDeleteError(null);
+                            setDeleting(detail);
+                          }}
+                          className="w-full rounded-[var(--radius-md)] border border-[var(--status-danger)] bg-[var(--status-danger-soft)] px-3.5 py-2 text-[12.5px] font-semibold text-[var(--status-danger)] disabled:opacity-40"
+                        >
+                          {t.history.deleteButton}
+                        </button>
+                        {deleteBlocker(detail) && (
+                          <p className="mt-1.5 text-[11.5px] text-[var(--text-muted)]">
+                            {deleteBlocker(detail)}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )
+              }
+            >
               <div className="space-y-4">
-                {inspectorHeader(detail, selected)}
+                {inspectorFacts(detail, selected)}
 
                 {selectedDecision(detail, selected)}
 
@@ -581,32 +619,9 @@ export function HistoryPanel({
                     </div>
                   </div>
                 )}
-
-                {openTarget(detail)}
-
-                {deletableBy !== undefined && (
-                  <div className="border-t border-[var(--border-default)] pt-4">
-                    <button
-                      type="button"
-                      disabled={deleteBlocker(detail) !== null}
-                      onClick={() => {
-                        setDeleteError(null);
-                        setDeleting(detail);
-                      }}
-                      className="w-full rounded-[var(--radius-md)] border border-[var(--status-danger)] bg-[var(--status-danger-soft)] px-3.5 py-2 text-[12.5px] font-semibold text-[var(--status-danger)] disabled:opacity-40"
-                    >
-                      {t.history.deleteButton}
-                    </button>
-                    {deleteBlocker(detail) && (
-                      <p className="mt-1.5 text-[11.5px] text-[var(--text-muted)]">
-                        {deleteBlocker(detail)}
-                      </p>
-                    )}
-                  </div>
-                )}
               </div>
-            )}
-          </aside>
+            </InspectorPane>
+          )
         }
       />
 

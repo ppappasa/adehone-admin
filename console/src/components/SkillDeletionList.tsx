@@ -21,6 +21,7 @@ import { ActionConfirmModal } from "./ActionConfirmModal";
 import { BusyButton } from "./BusyButton";
 import { WARN_CHIP } from "./chips";
 import { Pager, useCursorPager } from "./Pager";
+import { InspectorPane } from "./InspectorPane";
 import { ResizableSplit } from "./ResizableSplit";
 import { Timestamp } from "./Timestamp";
 
@@ -180,99 +181,104 @@ export function SkillDeletionList({
 
   function renderDetail(item: AdminSkillDeletionRequestDto) {
     return (
-      <div className="space-y-4">
-        <div>
-          <span className={WARN_CHIP}>{t.reviews.kindDeletion}</span>
-          <h2 className="mt-1.5 break-all font-mono text-[15.5px] font-bold tracking-[-0.015em] text-[var(--text-primary)]">
-            {item.skillName}
-          </h2>
-        </div>
-
-        <dl className="grid grid-cols-[80px_minmax(0,1fr)] gap-y-1.5 border-y border-[var(--border-default)] py-3 text-[12px]">
-          <dt className="text-[var(--text-muted)]">
-            {t.reviews.deletionOwnerLabel}
-          </dt>
-          <dd className="break-all text-[var(--text-primary)]">
-            {item.ownerName || "-"}{" "}
-            <span className="font-mono text-[var(--text-muted)]">
-              ({item.ownerLoginId})
-            </span>
-            {item.ownerStatus !== "ACTIVE" && (
-              <span className="ml-2 text-[var(--text-muted)]">
-                {userStatusLabel(item.ownerStatus, false, lang)}
-              </span>
-            )}
-          </dd>
-          <dt className="text-[var(--text-muted)]">
-            {t.reviews.deletionRequesterLabel}
-          </dt>
-          <dd className="break-all font-mono text-[var(--text-secondary)]">
-            {item.requestedByLoginId ?? "-"}
-          </dd>
-          <dt className="text-[var(--text-muted)]">
-            {t.reviews.deletionImpactLabel}
-          </dt>
-          <dd className="text-[var(--text-secondary)]">
-            {t.reviews.deletionImpact(
-              item.stats.installerCount,
-              item.stats.downloadCount,
-            )}
-          </dd>
-          <dt className="text-[var(--text-muted)]">
-            {t.reviews.requestedAtLabel}
-          </dt>
-          <dd className="tabular-nums text-[var(--text-secondary)]">
-            <Timestamp value={item.requestedAt} />
-          </dd>
-        </dl>
-
-        <div>
-          <div className="text-[11.5px] font-semibold text-[var(--text-muted)]">
-            {t.reviews.deletionReasonLabel}
+      <InspectorPane
+        header={
+          <div>
+            <span className={WARN_CHIP}>{t.reviews.kindDeletion}</span>
+            <h2 className="mt-1.5 break-all font-mono text-[15.5px] font-bold tracking-[-0.015em] text-[var(--text-primary)]">
+              {item.skillName}
+            </h2>
           </div>
-          <p className="mt-1.5 whitespace-pre-wrap break-words rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] p-3 text-[12.5px] text-[var(--text-primary)]">
-            {item.reason}
+        }
+        footer={
+          <div className="flex flex-col gap-2">
+            <BusyButton
+              disabled={busy}
+              busy={false}
+              busyText={t.common.processing}
+              onClick={() => {
+                setModalError(null);
+                setApproving(item);
+              }}
+              className="w-full rounded-[var(--radius-md)] border border-[var(--status-danger)] bg-[var(--status-danger-soft)] px-3.5 py-2 text-[12.5px] font-semibold text-[var(--status-danger)] disabled:opacity-40"
+            >
+              {t.reviews.deletionApprove}
+            </BusyButton>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setModalError(null);
+                setRejecting(item);
+              }}
+              className="w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3.5 py-2 text-[12.5px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-hover)] disabled:opacity-40"
+            >
+              {t.reviews.reject}
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <dl className="grid grid-cols-[80px_minmax(0,1fr)] gap-y-1.5 border-b border-[var(--border-default)] pb-3 text-[12px]">
+            <dt className="text-[var(--text-muted)]">
+              {t.reviews.deletionOwnerLabel}
+            </dt>
+            <dd className="break-all text-[var(--text-primary)]">
+              {item.ownerName || "-"}{" "}
+              <span className="font-mono text-[var(--text-muted)]">
+                ({item.ownerLoginId})
+              </span>
+              {item.ownerStatus !== "ACTIVE" && (
+                <span className="ml-2 text-[var(--text-muted)]">
+                  {userStatusLabel(item.ownerStatus, false, lang)}
+                </span>
+              )}
+            </dd>
+            <dt className="text-[var(--text-muted)]">
+              {t.reviews.deletionRequesterLabel}
+            </dt>
+            <dd className="break-all font-mono text-[var(--text-secondary)]">
+              {item.requestedByLoginId ?? "-"}
+            </dd>
+            <dt className="text-[var(--text-muted)]">
+              {t.reviews.deletionImpactLabel}
+            </dt>
+            <dd className="text-[var(--text-secondary)]">
+              {t.reviews.deletionImpact(
+                item.stats.installerCount,
+                item.stats.downloadCount,
+              )}
+            </dd>
+            <dt className="text-[var(--text-muted)]">
+              {t.reviews.requestedAtLabel}
+            </dt>
+            <dd className="tabular-nums text-[var(--text-secondary)]">
+              <Timestamp value={item.requestedAt} />
+            </dd>
+          </dl>
+
+          <div>
+            <div className="text-[11.5px] font-semibold text-[var(--text-muted)]">
+              {t.reviews.deletionReasonLabel}
+            </div>
+            <p className="mt-1.5 whitespace-pre-wrap break-words rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] p-3 text-[12.5px] text-[var(--text-primary)]">
+              {item.reason}
+            </p>
+          </div>
+
+          {item.hasPendingVersion && (
+            <p
+              role="note"
+              className="rounded-[var(--radius-sm)] border border-[var(--status-warn)] bg-[var(--status-warn-soft)] px-2.5 py-2 text-[12px] text-[var(--text-primary)]"
+            >
+              {t.reviews.deletionPendingVersion}
+            </p>
+          )}
+          <p className="text-[11.5px] text-[var(--text-muted)]">
+            {t.reviews.deletionNotice}
           </p>
         </div>
-
-        {item.hasPendingVersion && (
-          <p
-            role="note"
-            className="rounded-[var(--radius-sm)] border border-[var(--status-warn)] bg-[var(--status-warn-soft)] px-2.5 py-2 text-[12px] text-[var(--text-primary)]"
-          >
-            {t.reviews.deletionPendingVersion}
-          </p>
-        )}
-        <p className="text-[11.5px] text-[var(--text-muted)]">
-          {t.reviews.deletionNotice}
-        </p>
-
-        <div className="flex flex-col gap-2 border-t border-[var(--border-default)] pt-4">
-          <BusyButton
-            disabled={busy}
-            busy={false}
-            busyText={t.common.processing}
-            onClick={() => {
-              setModalError(null);
-              setApproving(item);
-            }}
-            className="w-full rounded-[var(--radius-md)] border border-[var(--status-danger)] bg-[var(--status-danger-soft)] px-3.5 py-2 text-[12.5px] font-semibold text-[var(--status-danger)] disabled:opacity-40"
-          >
-            {t.reviews.deletionApprove}
-          </BusyButton>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              setModalError(null);
-              setRejecting(item);
-            }}
-            className="w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3.5 py-2 text-[12.5px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-hover)] disabled:opacity-40"
-          >
-            {t.reviews.reject}
-          </button>
-        </div>
-      </div>
+      </InspectorPane>
     );
   }
 
@@ -372,9 +378,7 @@ export function SkillDeletionList({
           </div>
         }
         right={
-          <aside className="min-h-0 min-w-0 flex-1 overflow-auto border-l border-[var(--border-default)] bg-[var(--surface-subtle)] p-5">
-            {selected && renderDetail(selected)}
-          </aside>
+          selected ? renderDetail(selected) : <InspectorPane />
         }
       />
 

@@ -200,6 +200,22 @@ describe("Skill approval screen", () => {
     expect(calls.at(-1)?.url).toContain("/versions/ver_new/files?");
   });
 
+  it("pins the status and name above the scrolling detail and the decision below it", async () => {
+    await openRequest();
+    const approve = await approveButton();
+    const header = screen.getByTestId("inspector-header");
+    const body = screen.getByTestId("inspector-body");
+    const footer = screen.getByTestId("inspector-footer");
+    expect(within(header).getByRole("heading", { name: "corp.guard" })).toBeTruthy();
+    expect(within(header).getByText("승인 대기")).toBeTruthy();
+    expect(footer.contains(approve)).toBe(true);
+    expect(within(footer).getByRole("button", { name: "반려 사유 입력" })).toBeTruthy();
+    // The facts, the changes and the scope scroll between them.
+    expect(within(body).getByText("공유 범위")).toBeTruthy();
+    expect(within(body).queryByRole("button", { name: "승인 확정" })).toBeNull();
+    expect(within(body).queryByRole("heading", { name: "corp.guard" })).toBeNull();
+  });
+
   it("approves the version the administrator saw and moves on only after the server", async () => {
     let resolve: (r: Response) => void = () => {};
     const { calls } = await openRequest(
