@@ -7,8 +7,8 @@ import { containsLoginId, PASSWORD_POLICY } from "../public/password.mjs";
 
 const noFetch = () => { throw new Error("생성 단계에서 서버를 부르면 안 됨"); };
 
-test("메뉴는 콘솔 메뉴 네 개와 스킬 승인 화면용 세 개이고, 사용자 메뉴의 생성은 서버에 아무것도 보내지 않는다", async () => {
-  assert.deepEqual(MENUS.map((m) => m.label), ["사용자 승인", "스킬 승인", "사용자", "스킬", "기여 버전", "자동 반려", "폐기 요청"]);
+test("메뉴는 콘솔 메뉴 네 개와 스킬 승인 화면용 세 개, 사용자 결재 화면용 한 개이고, 사용자 메뉴의 생성은 서버에 아무것도 보내지 않는다", async () => {
+  assert.deepEqual(MENUS.map((m) => m.label), ["사용자 승인", "스킬 승인", "사용자", "스킬", "기여 버전", "자동 반려", "폐기 요청", "계정 폐기 신청"]);
   const seeder = new DummySeeder({ origin: "http://127.0.0.1:1", adminApi: { request: noFetch, act: noFetch } });
   const signup = await seeder.generate("signup");
   assert.ok(signup.draft.loginId.startsWith(DUMMY_PREFIX));
@@ -22,7 +22,7 @@ test("메뉴는 콘솔 메뉴 네 개와 스킬 승인 화면용 세 개이고, 
 });
 
 test("앞선 데이터가 필요한 메뉴는 설명에 먼저 만들 메뉴를 적는다", () => {
-  const needs = { "skill-request": ["사용자"], skill: ["사용자"], contribution: ["사용자", "스킬"], "auto-reject": ["사용자"], "deletion-request": ["스킬"] };
+  const needs = { "skill-request": ["사용자"], skill: ["사용자"], contribution: ["사용자", "스킬"], "auto-reject": ["사용자"], "deletion-request": ["스킬"], "user-deletion": ["사용자"] };
   for (const m of MENUS) {
     for (const menu of needs[m.id] ?? []) assert.match(m.description, new RegExp(`먼저 .*'${menu}'`), `${m.label}: '${menu}'를 먼저 만들라는 안내가 없음`);
     if (!needs[m.id]) assert.doesNotMatch(m.description, /먼저/, `${m.label}: 필요 없는 선행 안내`);

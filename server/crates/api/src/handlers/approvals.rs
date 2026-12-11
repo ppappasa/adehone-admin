@@ -85,7 +85,8 @@ impl Target {
 
 /// `user_status_history` records transitions; the decision is derived from them in one place so
 /// that filtering and display cannot disagree. Skill access switches (ADR-0011) come from
-/// `user_skill_access_history`. A deleted account keeps only a tombstone login ID, which is never
+/// `user_skill_access_history`, and the account holder's deletion requests with their rejection
+/// or withdrawal from `user_deletion_requests` (ADR-0027; an approval is the `DELETED` step). A deleted account keeps only a tombstone login ID, which is never
 /// shown as an identity.
 const USER_HISTORY_SOURCE: &str = r#"
     SELECT h.id, 'user' AS target_type, h.user_id AS target_id, NULL AS version_id, h.reason,
@@ -122,6 +123,37 @@ const USER_HISTORY_SOURCE: &str = r#"
     FROM user_skill_access_history h
     JOIN users u ON u.id = h.user_id
     LEFT JOIN users a ON a.id = h.actor_id
+    UNION ALL
+    SELECT r.id, 'user' AS target_type, r.user_id AS target_id, NULL AS version_id, r.reason,
+           r.user_id AS actor_id, r.created_at, 'DELETE_REQUESTED' AS action,
+           (u.status = 'DELETED') AS target_deleted,
+           CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.login_id END AS target_login_id,
+           CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.name END AS target_name,
+           NULL AS publisher_login_id,
+           CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.login_id END AS actor_login_id,
+           CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.name END AS actor_name,
+           2 AS src, r.rowid AS seq
+    FROM user_deletion_requests r
+    JOIN users u ON u.id = r.user_id
+    UNION ALL
+    SELECT r.id || ':closed', 'user' AS target_type, r.user_id AS target_id, NULL AS version_id,
+           CASE WHEN r.status = 'REJECTED' THEN r.decision_reason END AS reason,
+           CASE WHEN r.status = 'REJECTED' THEN r.decided_by ELSE r.user_id END AS actor_id,
+           r.closed_at AS created_at,
+           CASE WHEN r.status = 'REJECTED' THEN 'DELETE_REQUEST_REJECTED'
+                ELSE 'DELETE_REQUEST_WITHDRAWN' END AS action,
+           (u.status = 'DELETED') AS target_deleted,
+           CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.login_id END AS target_login_id,
+           CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.name END AS target_name,
+           NULL AS publisher_login_id,
+           CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.login_id END AS actor_login_id,
+           CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.name END AS actor_name,
+           2 AS src, r.rowid AS seq
+    FROM user_deletion_requests r
+    JOIN users u ON u.id = r.user_id
+    LEFT JOIN users a
+      ON a.id = CASE WHEN r.status = 'REJECTED' THEN r.decided_by ELSE r.user_id END
+    WHERE r.status IN ('REJECTED', 'WITHDRAWN')
 "#;
 
 /// The publisher of a version is whoever asked for it to be shared; steps on the whole skill are
@@ -283,6 +315,18 @@ pub async fn admin_approvals_summary(
         .await
         .map_err(|_| ApiError::internal("count pending skill deletions"))?;
         summary.pending_skill_deletions = Some(pending.max(0) as u64);
+    }
+    // Only a system administrator deletes accounts, so only they see these (ADR-0027).
+    if admin.has_any_role(&[AdminRole::SystemAdmin]) {
+        let (pending,): (i64,) = sqlx::query_as(
+            r#"SELECT COUNT(*) FROM user_deletion_requests r
+               JOIN users u ON u.id = r.user_id
+               WHERE r.status = 'PENDING' AND u.status <> 'DELETED'"#,
+        )
+        .fetch_one(&state.db)
+        .await
+        .map_err(|_| ApiError::internal("count pending user deletions"))?;
+        summary.pending_user_deletions = Some(pending.max(0) as u64);
     }
     Ok(Json(summary))
 }
@@ -972,15 +1016,25 @@ async fn delete_user_history_tx(
             .fetch_one(&mut **tx)
             .await
             .map_err(|_| ApiError::internal("read history target"))?;
-    if status == "PENDING" {
+    let (pending_deletion,): (bool,) = sqlx::query_as(
+        "SELECT EXISTS(SELECT 1 FROM user_deletion_requests WHERE user_id = ? AND status = 'PENDING')",
+    )
+    .bind(target_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|_| ApiError::internal("check pending user deletion request"))?;
+    if status == "PENDING" || pending_deletion {
         return Err(pending_review_exists());
     }
     if version != expected_version {
         return Err(DomainError::VersionConflict.into());
     }
+    // A request yields one step, and one more once rejected or withdrawn.
     let (entries,): (i64,) = sqlx::query_as(
         r#"SELECT (SELECT COUNT(*) FROM user_status_history WHERE user_id = ?1)
-                + (SELECT COUNT(*) FROM user_skill_access_history WHERE user_id = ?1)"#,
+                + (SELECT COUNT(*) FROM user_skill_access_history WHERE user_id = ?1)
+                + (SELECT COUNT(*) + COALESCE(SUM(status IN ('REJECTED', 'WITHDRAWN')), 0)
+                   FROM user_deletion_requests WHERE user_id = ?1)"#,
     )
     .bind(target_id)
     .fetch_one(&mut **tx)
@@ -999,6 +1053,7 @@ async fn delete_user_history_tx(
             "DELETE FROM signup_applications WHERE user_id = ?",
             "DELETE FROM user_status_history WHERE user_id = ?",
             "DELETE FROM user_skill_access_history WHERE user_id = ?",
+            "DELETE FROM user_deletion_requests WHERE user_id = ?",
         ] {
             sqlx::query(sql)
                 .bind(target_id)

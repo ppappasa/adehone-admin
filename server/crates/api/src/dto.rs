@@ -563,11 +563,11 @@ pub struct SkillPolicyUpdateRequest {
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ApiDeletionRequestStatus {
     Pending,
-    /// An administrator approved it and the skill is deleted.
+    /// An administrator approved it and the skill or account is deleted.
     Approved,
-    /// An administrator rejected it; the skill stays (`decisionReason` says why).
+    /// An administrator rejected it; the skill or account stays (`decisionReason` says why).
     Rejected,
-    /// The owner withdrew it.
+    /// The owner or account holder withdrew it.
     Withdrawn,
 }
 
@@ -596,6 +596,45 @@ pub struct SkillDeletionRequestDto {
 #[serde(rename_all = "camelCase")]
 pub struct SkillDeletionRequestResponse {
     pub request: SkillDeletionRequestDto,
+}
+
+/// Asks an administrator to delete one's own account (ADR-0027).
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UserDeletionRequestCreate {
+    /// 1 to 500 characters after trimming.
+    pub reason: String,
+}
+
+/// An account deletion request as its holder sees it.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UserDeletionRequestDto {
+    pub id: String,
+    /// `APPROVED` is never returned: an approved request deletes the account that would read it.
+    pub status: ApiDeletionRequestStatus,
+    pub reason: String,
+    /// The administrator's reason, present on a `REJECTED` request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision_reason: Option<String>,
+    pub requested_at: String,
+    /// When the request was rejected or withdrawn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UserDeletionRequestResponse {
+    pub request: UserDeletionRequestDto,
+}
+
+/// The account holder's latest deletion request, absent when there is none.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UserDeletionRequestStateResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<UserDeletionRequestDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -740,6 +779,10 @@ pub struct AdminUserListItemDto {
     #[serde(default)]
     pub last_login_at: Option<String>,
     pub created_at: String,
+    /// The account was resubmitted after a rejection. On a `PENDING` row the request waiting
+    /// for a decision is a resubmission rather than a first signup.
+    #[serde(default)]
+    pub resubmitted: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -1535,6 +1578,54 @@ pub struct AdminSkillDeletionRequestListResponse {
     pub total: u64,
 }
 
+/// An account deletion request waiting for a system administrator (ADR-0027).
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserDeletionRequestDto {
+    pub id: String,
+    /// Optimistic lock value of the request, required to decide it.
+    pub version: i64,
+    pub user_id: String,
+    pub login_id: String,
+    pub name: String,
+    #[serde(default)]
+    pub department: Option<String>,
+    /// The account's current status; a request stays pending if the account is revoked.
+    pub user_status: ApiUserStatus,
+    /// Admin roles the account holds. Deleting such an account follows the admin protections.
+    pub roles: Vec<ApiAdminRole>,
+    pub reason: String,
+    /// Skills and artifacts the account owns, which the approval transfers or disposes of.
+    pub owned_skill_count: u64,
+    pub owned_artifact_count: u64,
+    pub requested_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserDeletionRequestListResponse {
+    pub items: Vec<AdminUserDeletionRequestDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+    /// Rows matching the filters across all pages.
+    pub total: u64,
+}
+
+/// Approves an account deletion request. The owned skills and artifacts are handled as in a
+/// direct deletion (`AdminUserDeleteRequest`).
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserDeletionApproveRequest {
+    /// The request's `version`.
+    pub version: i64,
+    /// Optional, up to 500 characters; recorded on the `DELETED` step.
+    #[serde(default)]
+    pub reason: Option<String>,
+    pub asset_disposition: AssetDisposition,
+    #[serde(default)]
+    pub transfer_to_user_id: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminSkillOwnerUpdateRequest {
@@ -1608,6 +1699,10 @@ pub struct ApprovalSummaryResponse {
     /// (ADR-0009, ADR-0018). The approval badge is `pendingSkills + pendingSkillDeletions`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pending_skill_deletions: Option<u64>,
+    /// Pending account deletion requests. Present for system administrators only, who alone
+    /// decide them (ADR-0027). The user approval badge is `pendingUsers + pendingUserDeletions`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pending_user_deletions: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -1618,8 +1713,9 @@ pub enum ApiApprovalTargetType {
 }
 
 /// `REQUESTED`, `RESUBMITTED`, `WITHDRAWN`, `OWNER_DELETED`, `DELETE_REQUESTED` and
-/// `DELETE_REQUEST_WITHDRAWN` are the applicant's, publisher's or owner's own steps and appear only in a target's timeline; the history list holds administrator
-/// decisions. Users: `APPROVED`, `REJECTED`, `REVOKED`, `REINSTATED`, `DELETED`,
+/// `DELETE_REQUEST_WITHDRAWN` are the applicant's, publisher's, owner's or account holder's own steps and appear only in a target's timeline; the history list holds administrator
+/// decisions. Users: `APPROVED`, `REJECTED`, `REVOKED`, `REINSTATED`, `DELETED` (a direct
+/// deletion, or an approved account deletion request), `DELETE_REQUEST_REJECTED` (ADR-0027),
 /// `SKILL_ACCESS_REVOKED`, `SKILL_ACCESS_GRANTED`. Skills: `APPROVED`, `REJECTED`, `BLOCKED`,
 /// `UNBLOCKED`, `DELETED` (a direct deletion, or an approved deletion request), `DELETE_REQUEST_REJECTED`, and `AUTO_REJECTED`, the system's own decision at finalization (the
 /// item has no actor; the console shows `시스템`).

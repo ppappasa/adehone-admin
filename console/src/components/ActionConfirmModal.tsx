@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { OctagonAlert, X } from "lucide-react";
 import { getMessages, type ConsoleLanguage } from "../lib/i18n";
 import { isImeComposing } from "../lib/ime";
@@ -13,6 +13,10 @@ export interface ActionConfirmModalProps {
   destructive?: boolean;
   requireReason?: boolean;
   requireReauth?: boolean;
+  /** Further choices the action needs, shown above the reason and password. */
+  children?: ReactNode;
+  /** Holds the confirm button back until those choices are complete. */
+  confirmBlocked?: boolean;
   submitting: boolean;
   errorMessage?: string | null;
   lang?: ConsoleLanguage;
@@ -28,6 +32,8 @@ export function ActionConfirmModal({
   destructive = false,
   requireReason = false,
   requireReauth = false,
+  children,
+  confirmBlocked = false,
   submitting,
   errorMessage,
   lang = "ko",
@@ -45,6 +51,7 @@ export function ActionConfirmModal({
 
   const canSubmit =
     !submitting &&
+    !confirmBlocked &&
     (!requireReason || reason.trim().length > 0) &&
     (!requireReauth || reauthPassword.length > 0);
 
@@ -99,6 +106,8 @@ export function ActionConfirmModal({
             {warning}
           </p>
         )}
+
+        {children}
 
         {requireReason && (
           <div className="mt-4">

@@ -1,6 +1,7 @@
 //! Retention of rejected and unprocessed requests (`docs/user-approval.md` §9, ADR-0008):
 //! signups that were never approved, rejected or withdrawn skill versions, and rejected or
-//! withdrawn skill deletion requests. Notifications have their own fixed periods (ADR-0019).
+//! withdrawn skill and account deletion requests (ADR-0018, ADR-0027). Notifications have their
+//! own fixed periods (ADR-0019).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -51,6 +52,8 @@ pub struct RetentionReport {
     pub signups_deleted: usize,
     pub skill_versions_deleted: usize,
     pub deletion_requests_deleted: usize,
+    /// Rejected or withdrawn account deletion requests (ADR-0027).
+    pub user_deletion_requests_deleted: usize,
     pub notifications_deleted: usize,
 }
 
@@ -65,6 +68,7 @@ pub fn spawn(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
                     signups_deleted = report.signups_deleted,
                     skill_versions_deleted = report.skill_versions_deleted,
                     deletion_requests_deleted = report.deletion_requests_deleted,
+                    user_deletion_requests_deleted = report.user_deletion_requests_deleted,
                     notifications_deleted = report.notifications_deleted,
                     "retention pass deleted expired records"
                 ),
@@ -148,7 +152,88 @@ pub async fn run_once(state: &AppState) -> Result<RetentionReport, ApiError> {
         delete_expired_skill_versions(state, now_unix, &cutoff, settings.retention_days).await?;
     report.deletion_requests_deleted =
         delete_expired_deletion_requests(state, now_unix, &cutoff, settings.retention_days).await?;
+    report.user_deletion_requests_deleted =
+        delete_expired_user_deletion_requests(state, now_unix, &cutoff, settings.retention_days)
+            .await?;
     Ok(report)
+}
+
+/// Deletes rejected or withdrawn account deletion requests, whose rows are their history steps,
+/// each in its own transaction with its audit entry. The account itself stays.
+async fn delete_expired_user_deletion_requests(
+    state: &AppState,
+    now_unix: i64,
+    cutoff: &str,
+    retention_days: u32,
+) -> Result<usize, ApiError> {
+    let candidates: Vec<(String,)> = sqlx::query_as(&format!(
+        "SELECT id FROM user_deletion_requests WHERE {EXPIRED_DELETION_REQUEST}"
+    ))
+    .bind(cutoff)
+    .fetch_all(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("find expired user deletion requests"))?;
+
+    let mut deleted = 0;
+    for (request_id,) in candidates {
+        let mut tx = state
+            .db
+            .begin()
+            .await
+            .map_err(|_| ApiError::internal("begin user deletion request retention tx"))?;
+        let still_expired = sqlx::query(&format!(
+            r#"UPDATE user_deletion_requests SET version = version
+               WHERE id = ?2 AND {EXPIRED_DELETION_REQUEST}"#
+        ))
+        .bind(cutoff)
+        .bind(&request_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("recheck expired user deletion request"))?;
+        if still_expired.rows_affected() == 0 {
+            continue;
+        }
+        let (user_id, status): (String, String) =
+            sqlx::query_as("SELECT user_id, status FROM user_deletion_requests WHERE id = ?")
+                .bind(&request_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(|_| ApiError::internal("read expired user deletion request"))?;
+        sqlx::query("DELETE FROM user_deletion_requests WHERE id = ?")
+            .bind(&request_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal("purge user deletion request"))?;
+        // The account's history shrank, so a history deletion decided on the older state must
+        // not apply.
+        sqlx::query("UPDATE users SET version = version + 1 WHERE id = ?")
+            .bind(&user_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal("bump user version"))?;
+        record_audit_tx(
+            &mut tx,
+            now_unix,
+            None,
+            "approval_history.auto_delete",
+            "user_deletion_request",
+            Some(&request_id),
+            None,
+            "SUCCESS",
+            Some(&json!({
+                "scope": "user_deletion_request",
+                "userId": user_id,
+                "status": status,
+                "retentionDays": retention_days,
+            })),
+        )
+        .await?;
+        tx.commit()
+            .await
+            .map_err(|_| ApiError::internal("commit user deletion request retention"))?;
+        deleted += 1;
+    }
+    Ok(deleted)
 }
 
 /// Deletes notifications past their period in one transaction, with one audit entry carrying
@@ -484,6 +569,7 @@ pub(crate) async fn purge_signup_tx(
         "DELETE FROM signup_applications WHERE user_id = ?",
         "DELETE FROM user_status_history WHERE user_id = ?",
         "DELETE FROM user_skill_access_history WHERE user_id = ?",
+        "DELETE FROM user_deletion_requests WHERE user_id = ?",
         "DELETE FROM password_change_tokens WHERE user_id = ?",
         "DELETE FROM app_sessions WHERE user_id = ?",
         "DELETE FROM admin_sessions WHERE user_id = ?",

@@ -89,6 +89,16 @@
         <button data-act="logout">로그아웃</button>
         <button data-act="reset" class="danger">클라이언트 초기화</button>
       </div>
+      <form id="deletion-form" autocomplete="off" class="inline">
+        <h3>계정 폐기 신청</h3>
+        <p class="hint">관리자(시스템 관리자)가 승인하면 계정이 삭제됩니다. 승인 전까지는 계정을 그대로 쓰고, 대기 중인 신청은 취소할 수 있습니다.</p>
+        <label>사유 <input name="reason" maxlength="500" placeholder="예: 퇴사 예정입니다" required></label>
+        <div class="row wrap">
+          <button type="submit">폐기 신청</button>
+          <button type="button" data-act="deletion-get">내 신청 조회</button>
+          <button type="button" data-act="deletion-withdraw" class="danger">신청 취소</button>
+        </div>
+      </form>
       <form id="pw-form" autocomplete="off" class="inline">
         <h3>로그인 상태에서 비밀번호 변경</h3>
         <label>현재 비밀번호 <input name="currentPassword" type="password" required></label>

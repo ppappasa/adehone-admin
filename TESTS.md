@@ -43,6 +43,8 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Share link removal (ADR-0022): routes and `shares` field gone, `skill_shares` dropped on upgrade | integration, contract | regression protection | Provider contract tests, Default server tests | SQLite tempdir | `tests/contract/tests/skill_catalog.rs`, `server/crates/storage/tests/upgrade_remove_skill_shares.rs` | required |
 | Filter rules (secret scan rule management), `WARN` warnings, allow-lists, rule test and scan time budget (design 5.13, ADR-0021) | contract, integration, unit | rule protection, specialized protection | Provider contract tests, Default server tests, Consumer contract tests | SQLite tempdir, jsdom | `tests/contract/tests/secret_scan_rules.rs`, `server/crates/storage/tests/upgrade_secret_scan_rule_match_type.rs`, `console/src/FilterRules.test.tsx` | required |
 | Console deletion requests in the skill approval screen | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillDeletion.test.tsx` | required |
+| Account deletion requests (ADR-0027): holder request, read and withdrawal, system-administrator-only queue and decision, transfer or disposal on approval, history steps, retention, signup kind filter | integration, contract | rule protection, critical path, specialized protection | Provider contract tests | SQLite + blob tempdir, manual clock | `tests/contract/tests/user_deletion.rs` | required |
+| Console account deletion requests and request kinds in the user approval screen | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/UserDeletion.test.tsx` | required |
 | Stage 3: Console skill screens | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillGovernance.test.tsx` | required |
 | Server keys: persistence across restart, fail-closed loading, CLI `init` | unit, integration, E2E | critical path, specialized protection, regression protection | Default server tests, Provider contract tests | SQLite + key file tempdir | `server/crates/api/src/keystore_tests.rs`, `tests/contract/tests/key_persistence.rs`, `server/crates/api/tests/cli.rs` | required |
 | Stage 4: Artifact CRUD, revision binding, encrypted delivery | integration, contract | critical path, rule protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage4_artifacts.rs`, `server/crates/domain/src/lib.rs` | required |
@@ -1283,9 +1285,9 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Execution group: Linked-client simulator
 - Boundary: The shipped `adehone-admin` binary on a temp directory, driven over real HTTP by `LinkedClient`. The desktop entry-point restriction (§11 item 9) and TLS are not covered. Token and lockout expiry are simulated by editing the temp database. A mutation check (single-flight, retry and replay removed from the client) made S05 and S06 fail
 - Test file: `tools/linked-client-sim/src/scenarios.mjs`
-- Test node: `S01`–`S07`, `S10`–`S15`
+- Test node: `S01`–`S07`, `S10`–`S16`
 - Command: `node tools/linked-client-sim/bin/sim.mjs scenarios`
-- Evidence: Exit 0 — 13 scenarios passed, 2 known defects (2026-12-08). Rerun 2026-12-11 with email and phone in every signup and resubmission and S12 checking their `422 invalid_body` and `validation_error` and the unified `400 malformed_json`/`415 unsupported_media_type`: all 24 scenarios of the run passed, no known defects
+- Evidence: Exit 0 — 13 scenarios passed, 2 known defects (2026-12-08). Rerun 2026-12-11 with email and phone in every signup and resubmission and S12 checking their `422 invalid_body` and `validation_error` and the unified `400 malformed_json`/`415 unsupported_media_type`: all 24 scenarios of the run passed, no known defects. Rerun 2026-12-11 with `S16` (account deletion request: kept working while pending, duplicate `409`, withdrawal, rejection with reason and notification, approval ending the session, ADR-0027): all 25 scenarios passed
 
 ### TEST-SIM-002 — Fixed Server Defects Stay Fixed Over Real HTTP
 
@@ -1352,15 +1354,15 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - State: covered
 - Purpose: specialized protection
 - Source: `tools/linked-client-sim/README.md` (손으로 시험하기 6)
-- Representative input: For each menu (사용자 승인 pending and rejected, 스킬 승인, 사용자, 스킬, 기여 버전, 자동 반려, 폐기 요청) generate then send on a temp server; generating skill, contribution, auto-reject or deletion-request data without the data each needs (an approved dummy user or skill, a second dummy user, a skill with no pending version or deletion request); generating user data with a stub admin API that must not be called; a generated bundle
-- Observable expectation: Generation calls nothing that changes the server and returns the full preview (including file contents and the reject reason); sending creates exactly one item whose name, department, owner and script presence match the preview; user previews list the email (from the login ID) and a `010-` phone number that the server accepts; a contribution is queued as one with its publisher and base version, an auto-reject is `REJECTED` with its finding and absent from the queue, a deletion request is queued with its reason; each menu's description names the menus to fill first, and missing prerequisites are refused with the menu to use first; the fake secret matches a built-in rule; the bundle carries the reserved ids and name with entries in order; the dummy password meets the password rules
+- Representative input: For each menu (사용자 승인 pending and rejected, 스킬 승인, 사용자, 스킬, 기여 버전, 자동 반려, 폐기 요청, 계정 폐기 신청) generate then send on a temp server; generating skill, contribution, auto-reject or deletion-request data without the data each needs (an approved dummy user or skill, a second dummy user, a skill with no pending version or deletion request); generating user data with a stub admin API that must not be called; a generated bundle
+- Observable expectation: Generation calls nothing that changes the server and returns the full preview (including file contents and the reject reason); sending creates exactly one item whose name, department, owner and script presence match the preview; user previews list the email (from the login ID) and a `010-` phone number that the server accepts; a contribution is queued as one with its publisher and base version, an auto-reject is `REJECTED` with its finding and absent from the queue, a deletion request is queued with its reason, an account deletion request is in the user deletion queue with its login ID and reason; each menu's description names the menus to fill first, and missing prerequisites are refused with the menu to use first; the fake secret matches a built-in rule; the bundle carries the reserved ids and name with entries in order; the dummy password meets the password rules
 - Level: E2E, unit
 - Execution group: Linked-client simulator
 - Boundary: The shipped `adehone-admin` binary on a temp directory over real HTTP (scenario `T01`), and `POST /sim/dummy-generate` and `/sim/dummy-send` on a spare-port `up` for every menu (the three skill-review menus rechecked 2026-12-10). The browser tab itself was not clicked
 - Test file: `tools/linked-client-sim/src/scenarios.mjs`, `tools/linked-client-sim/test/dummy.test.mjs`
 - Test node: `T01`; all in `dummy.test.mjs`
 - Command: `node tools/linked-client-sim/bin/sim.mjs scenarios --only T01`; `npm --prefix tools/linked-client-sim test`
-- Evidence: Exit 0 — T01 passed; 26 passed across the simulator suite, including menu descriptions naming the menus to fill first (2026-12-10). Rerun with contact details: T01 and 26 unit tests passed (2026-12-11)
+- Evidence: Exit 0 — T01 passed; 26 passed across the simulator suite, including menu descriptions naming the menus to fill first (2026-12-10). Rerun with contact details: T01 and 26 unit tests passed (2026-12-11). Rerun with the 계정 폐기 신청 menu (ADR-0027): T01 and 27 unit tests passed (2026-12-11)
 
 ### TEST-SIM-007 — Skill Flows Over Real HTTP
 
@@ -2455,6 +2457,126 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test node: `is no longer shown at the top of the rail`; `shows the version, master key and storage in the settings for %s`; `is not offered to roles the server does not let read it`; `reports a failure to load and shows no made-up values`; `is offered to every console account, deputies included`
 - Command: `npm --prefix console test`
 - Evidence: Exit 0 — 173 passed across the console suite (2026-12-11)
+
+### TEST-UDR-001 — Account Holders Ask Once, Keep Working, and Only System Administrators See the Queue
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/user-approval.md` §4 (폐기 신청), §6, §9, ADR-0027
+- Representative input: An empty and a 501-character reason, a trimmed reason, a second request, `/me` while pending, the queue searched by login ID, an app token on the queue, a user administrator's summary, queue and rejection
+- Observable expectation: Reasons are validated (`400 validation_error`) and trimmed; a second request is `409 deletion_request_pending`; the account keeps working; the queue lists the request with status, roles and owned counts and `pendingUserDeletions` is `1`; an app token gets `401`; a user administrator gets `403` on the queue and decisions and no `pendingUserDeletions`
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
+- Test file: `tests/contract/tests/user_deletion.rs`
+- Test node: `test_udr_001_request_queue_and_count`
+- Command: `cargo test -p adehone-contract-tests --test user_deletion`
+- Evidence: Exit 0 — 7 passed (2026-12-11)
+
+### TEST-UDR-002 — The Holder Withdraws a Pending Request Once and May Ask Again
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/user-approval.md` §4 (폐기 신청), §6, §9, ADR-0027
+- Representative input: Withdrawal twice, an unknown request ID, a decision on the withdrawn request, a new request after it
+- Observable expectation: The first withdrawal is `204`, the second `409 deletion_request_closed`, an unknown ID `404`; the holder reads `WITHDRAWN` with `closedAt`; the queue and count are empty; a later decision is `409 deletion_request_closed`; a new request is accepted and the timeline shows `DELETE_REQUESTED`, `DELETE_REQUEST_WITHDRAWN`, `DELETE_REQUESTED`
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
+- Test file: `tests/contract/tests/user_deletion.rs`
+- Test node: `test_udr_002_withdraw`
+- Command: `cargo test -p adehone-contract-tests --test user_deletion`
+- Evidence: Exit 0 — 7 passed (2026-12-11)
+
+### TEST-UDR-003 — Rejection Needs a Reason, Keeps the Account and Tells the Holder
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/user-approval.md` §4 (폐기 신청), §6, §9, ADR-0027
+- Representative input: Rejection without a reason, with a stale lock value, then with a reason; the history list filtered by `DELETE_REQUEST_REJECTED` and by `DELETE_REQUESTED`
+- Observable expectation: `400 validation_error`, then `409 version_conflict`, then `204`; the holder reads `REJECTED` with `decisionReason` and keeps using the account; one `user.deletion_rejected` notification carries the reason; the timeline ends `DELETE_REQUESTED`, `DELETE_REQUEST_REJECTED`; the history list holds the rejection for the user while the holder's own step is refused as an `action` filter
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
+- Test file: `tests/contract/tests/user_deletion.rs`
+- Test node: `test_udr_003_reject`
+- Command: `cargo test -p adehone-contract-tests --test user_deletion`
+- Evidence: Exit 0 — 7 passed (2026-12-11)
+
+### TEST-UDR-004 — Approval Deletes the Account as a Direct Deletion Does
+
+- State: covered
+- Purpose: critical path
+- Source: `docs/user-approval.md` §4 (폐기 신청), §6, §9, ADR-0027
+- Representative input: Approval with lapsed re-authentication, a transfer without a target, a transfer to the requester, a stale lock value, then a transfer to another active user with a reason, then a second approval
+- Observable expectation: `403 reauth_required`, `400 validation_error` twice and `409 version_conflict` change nothing; the approval is `204`, the holder's session answers `401 session_revoked`, the queue and count are empty, a second approval is `404`; the history marks the target deleted and ends `DELETE_REQUESTED` (holder's reason) then `DELETED` (administrator's reason); the request is `APPROVED` and `user.delete_approve` is audited once
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
+- Test file: `tests/contract/tests/user_deletion.rs`
+- Test node: `test_udr_004_approve_deletes_account`
+- Command: `cargo test -p adehone-contract-tests --test user_deletion`
+- Evidence: Exit 0 — 7 passed (2026-12-11)
+
+### TEST-UDR-005 — Nobody Decides Their Own Request, and Deputies Never Decide
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/user-approval.md` §4, §9 (대리 승인), ADR-0009, ADR-0027
+- Representative input: The system administrator asks from the app and tries to approve and reject it; a user deputy reads the summary and queue and rejects another user's request
+- Observable expectation: Both own decisions are `403 self_action_forbidden`; the deputy has `pendingUsers` but no `pendingUserDeletions` and gets `403 forbidden` on the queue and the decision
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
+- Test file: `tests/contract/tests/user_deletion.rs`
+- Test node: `test_udr_005_self_and_deputy_refused`
+- Command: `cargo test -p adehone-contract-tests --test user_deletion`
+- Evidence: Exit 0 — 7 passed (2026-12-11)
+
+### TEST-UDR-006 — Pending Requests Block History Deletion; Retention and Direct Deletion Close Them
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/user-approval.md` §4, §9 (보존 기간과 이력 삭제), ADR-0008, ADR-0027
+- Representative input: History deletion with a pending request; a rejection; a retention pass 91 days later; a new request and a direct deletion of the account
+- Observable expectation: History deletion is `409 pending_review_exists`; the retention pass removes the rejected request (`user_deletion_requests_deleted = 1`) and its history steps while the account stays `ACTIVE`; a direct deletion closes the pending request as `APPROVED` and empties the queue
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
+- Test file: `tests/contract/tests/user_deletion.rs`
+- Test node: `test_udr_006_direct_delete_history_and_retention`
+- Command: `cargo test -p adehone-contract-tests --test user_deletion`
+- Evidence: Exit 0 — 7 passed (2026-12-11)
+
+### TEST-UDR-007 — The Signup Queue Tells First Signups From Resubmissions
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/user-approval.md` §9 (사용자 결재), ADR-0027
+- Representative input: One first signup and one resubmission after a rejection, listed with `status=PENDING` alone, with `kind=signup`, `kind=resubmit` and an unknown kind
+- Observable expectation: Every row carries `resubmitted`; `kind=signup` lists only the first signup with `total` 1, `kind=resubmit` only the resubmission, and an unknown kind is `400 validation_error`
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
+- Test file: `tests/contract/tests/user_deletion.rs`
+- Test node: `test_udr_007_signup_kind_filter`
+- Command: `cargo test -p adehone-contract-tests --test user_deletion`
+- Evidence: Exit 0 — 7 passed (2026-12-11)
+
+### TEST-UI-034 — Console User Approval Shows Request Kinds and Decides Account Deletions
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #60, `docs/user-approval.md` §9 (사용자 결재), ADR-0027
+- Representative input: A system administrator's inbox with a first signup, a resubmission and a deletion request with a hostile reason; owned content; approval with a password, with a transfer target; rejection; a `409` answer; a user administrator's inbox
+- Observable expectation: Rows show `가입 신청` or `재신청` and the `구분` filter offers `전체`, `가입 신청`, `재신청`, `폐기` and sends `kind`; the badge adds deletions; the reason shows as inert text with owned counts and an admin-role note and no bulk approval; approval re-authenticates first, sends `dispose` when nothing is owned, blocks confirmation until a transfer target is picked and sends `transferToUserId`, and claims nothing before the server answers; rejection needs a reason; a stale request reloads with an explanation; a user administrator gets no `폐기` choice
+- Level: component
+- Execution group: Console tests
+- Boundary: Vitest jsdom with a fake `fetch`
+- Test file: `console/src/UserDeletion.test.tsx`
+- Test node: `tells signups from resubmissions and filters by kind`; `shows the request as inert text with what the account owns`; `asks for the password before approving, then reloads only after the server confirms`; `transfers owned content only once a recipient is chosen`; `requires a reason to reject`; `reloads and explains when the request was already decided`; `offers no deletion filter to a user administrator, who cannot decide deletions`
+- Command: `npm --prefix console test`
+- Evidence: Exit 0 — 180 passed across the console suite (2026-12-11)
 
 ## 5. Manual Verification Exits
 

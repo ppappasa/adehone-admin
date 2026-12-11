@@ -33,6 +33,11 @@ export type AdminSkillReviewListResponse = components["schemas"]["AdminSkillRevi
 export type AdminSkillDeletionRequestDto = components["schemas"]["AdminSkillDeletionRequestDto"];
 export type AdminSkillDeletionRequestListResponse =
   components["schemas"]["AdminSkillDeletionRequestListResponse"];
+export type AdminUserDeletionRequestDto = components["schemas"]["AdminUserDeletionRequestDto"];
+export type AdminUserDeletionRequestListResponse =
+  components["schemas"]["AdminUserDeletionRequestListResponse"];
+export type AdminUserDeletionApproveRequest =
+  components["schemas"]["AdminUserDeletionApproveRequest"];
 export type ApiSkillVersionStatus = components["schemas"]["ApiSkillVersionStatus"];
 export type ApiSkillRequestKind = components["schemas"]["ApiSkillRequestKind"];
 export type DelegateDto = components["schemas"]["DelegateDto"];
@@ -233,6 +238,8 @@ export class AdminApiClient {
     from?: string;
     to?: string;
     skillAccess?: "allowed" | "blocked";
+    /** A first signup, or a resubmission after a rejection (ADR-0027). */
+    kind?: "signup" | "resubmit";
     cursor?: string;
   } = {}): Promise<AdminUserListResponse> {
     const qs = new URLSearchParams();
@@ -241,6 +248,7 @@ export class AdminApiClient {
     if (params.from) qs.set("from", params.from);
     if (params.to) qs.set("to", params.to);
     if (params.skillAccess) qs.set("skillAccess", params.skillAccess);
+    if (params.kind) qs.set("kind", params.kind);
     if (params.cursor) qs.set("cursor", params.cursor);
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return this.request<AdminUserListResponse>("GET", `/admin/api/users${suffix}`);
@@ -409,6 +417,48 @@ export class AdminApiClient {
     await this.request<void>(
       "POST",
       `/admin/api/skills/${encodeURIComponent(skillId)}/deletion-requests/${encodeURIComponent(requestId)}/reject`,
+      { version, reason }
+    );
+  }
+
+  /** Account deletion requests waiting for a system administrator (ADR-0027). */
+  async listUserDeletionRequests(
+    params: { q?: string; from?: string; to?: string; cursor?: string } = {}
+  ): Promise<AdminUserDeletionRequestListResponse> {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set("q", params.q);
+    if (params.from) qs.set("from", params.from);
+    if (params.to) qs.set("to", params.to);
+    if (params.cursor) qs.set("cursor", params.cursor);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return this.request<AdminUserDeletionRequestListResponse>(
+      "GET",
+      `/admin/api/approvals/user-deletions${suffix}`
+    );
+  }
+
+  /** Approval deletes the account; the server wants a recent password confirmation first. */
+  async approveUserDeletion(
+    userId: string,
+    requestId: string,
+    body: AdminUserDeletionApproveRequest
+  ): Promise<void> {
+    await this.request<void>(
+      "POST",
+      `/admin/api/users/${encodeURIComponent(userId)}/deletion-requests/${encodeURIComponent(requestId)}/approve`,
+      body
+    );
+  }
+
+  async rejectUserDeletion(
+    userId: string,
+    requestId: string,
+    version: number,
+    reason: string
+  ): Promise<void> {
+    await this.request<void>(
+      "POST",
+      `/admin/api/users/${encodeURIComponent(userId)}/deletion-requests/${encodeURIComponent(requestId)}/reject`,
       { version, reason }
     );
   }

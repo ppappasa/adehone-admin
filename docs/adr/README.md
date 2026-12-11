@@ -10,7 +10,7 @@
 | [0006](0006-single-binary-packaging-and-key-separated-backup.md) | Ship one binary with the console embedded, and back up data without the master key | accepted | 2026-12-02 |
 | [0007](0007-skill-share-approval-and-scope.md) | Require administrator approval before a published skill version is shared | accepted (new-version and deletion rules amended by [0017](0017-contribution-policy-and-publisher-based-visibility.md), [0018](0018-skill-deletion-by-request-and-approval.md)) | 2026-12-03 |
 | [0008](0008-retention-and-decision-history-deletion.md) | Delete rejected and unprocessed requests after a configurable retention period, and let system administrators delete decision history | accepted (exception by [0021](0021-secret-scan-and-automatic-rejection.md)) | 2026-12-03 |
-| [0009](0009-deputy-approvers.md) | Let system administrators appoint deputy approvers with approval-only permission | accepted (deletion requests excluded by [0018](0018-skill-deletion-by-request-and-approval.md)) | 2026-12-04 |
+| [0009](0009-deputy-approvers.md) | Let system administrators appoint deputy approvers with approval-only permission | accepted (deletion requests excluded by [0018](0018-skill-deletion-by-request-and-approval.md), [0027](0027-user-account-deletion-request.md)) | 2026-12-04 |
 | [0010](0010-console-failure-notices-and-busy-buttons.md) | Announce only failures in the console, and show a running request on its button | accepted | 2026-12-04 |
 | [0011](0011-plaintext-delivery-and-skill-access-permission.md) | Deliver content to approved users as plaintext over TLS, keep encryption at rest, and let administrators switch off a user's skill access | accepted (decision 4 corrected, amended by 0022) | 2026-12-07 |
 | [0012](0012-device-identity-without-public-key.md) | Identify devices by user, name and OS, and remove `device.publicKey` and the HPKE code | superseded by [0013](0013-remove-offline-lease-and-device.md) | 2026-12-07 |
@@ -28,3 +28,4 @@
 | [0024](0024-console-own-password-change.md) | Let every console account change its own password, ending its other sessions | accepted | 2026-12-11 |
 | [0025](0025-skill-bulk-approval.md) | Allow bulk approval of skill share requests, as for signups | accepted | 2026-12-11 |
 | [0026](0026-signup-email-and-phone.md) | Require an email address and a phone number at signup, keep them encrypted with each submission, and show them only through an audited reveal | accepted | 2026-12-11 |
+| [0027](0027-user-account-deletion-request.md) | Let account holders request deletion of their own account, decided by a system administrator | accepted | 2026-12-11 |
