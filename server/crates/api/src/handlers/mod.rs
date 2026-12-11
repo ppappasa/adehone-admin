@@ -1,6 +1,7 @@
 pub mod admin;
 pub mod admin_skill_deletions;
 pub mod admin_skills;
+pub mod admin_user_deletions;
 pub mod approvals;
 pub mod artifacts;
 pub mod delegates;
@@ -11,3 +12,4 @@ pub mod skill_deletion;
 pub mod skill_files;
 pub mod skills;
 pub mod user_auth;
+pub mod user_deletion;

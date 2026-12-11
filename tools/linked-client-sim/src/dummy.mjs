@@ -1,6 +1,6 @@
 // 더미 데이터: 시험용 관리자 서버에 콘솔 메뉴별로 한 건씩 넣는다.
 // 메뉴마다 먼저 무작위 내용을 "생성"해 보여 주고, 사람이 확인한 뒤 "전송"하면 그 내용 그대로 넣는다.
-// 사람이 하는 것과 같은 API(가입, 관리자 승인·반려, 스킬 업로드·기여, 폐기 요청)를 쓰므로 암호화·감사 로그·처리 이력이 실제와 같다.
+// 사람이 하는 것과 같은 API(가입, 관리자 승인·반려, 스킬 업로드·기여, 폐기 요청, 계정 폐기 신청)를 쓰므로 암호화·감사 로그·처리 이력이 실제와 같다.
 // 시뮬레이터가 띄운 임시 서버에서만 쓴다(sim-server가 확인한다). 더미 사용자는 아이디가 dummy. 으로 시작하고 비밀번호가 모두 같다.
 import { buildBundle, sha256Hex } from "./bundle.mjs";
 
@@ -26,6 +26,7 @@ const SKILLS = [
 const RELEASE_NOTES = ["첫 공유 요청입니다", "팀 내 시험을 마쳤습니다", null];
 const CONTRIBUTION_NOTES = ["오류 처리를 보강했습니다", "설명을 고치고 예시를 추가했습니다", "스크립트를 POSIX sh로 바꿨습니다"];
 const DELETION_REASONS = ["더 이상 유지하지 않습니다", "새 스킬로 대체되었습니다", "팀에서 쓰지 않게 되었습니다"];
+const ACCOUNT_DELETION_REASONS = ["퇴사 예정입니다", "프로젝트가 끝나 더 이상 사용하지 않습니다", "다른 계정으로 옮겨 갑니다"];
 // 서버의 비밀 정보 검사(5.12)가 알아보는 형식의 가짜 값. 소스에 한 덩어리로 두지 않는다.
 const FAKE_SECRETS = [
   { label: "Slack 토큰", line: () => `SLACK_TOKEN=${["xoxb", "123456789012", "abcdefghij"].join("-")}` },
@@ -41,6 +42,7 @@ export const MENUS = [
   { id: "contribution", label: "기여 버전", description: "공유 승인된 더미 스킬의 소유자가 기여를 허용하고, 다른 더미 사용자가 새 버전을 올립니다(승인 대기, 소유자가 아닌 사용자의 버전). 먼저 '사용자'에서 2명 이상, '스킬'에서 공유 승인된 스킬을 만들어야 합니다. 승인 대기 버전이나 폐기 요청이 걸린 스킬은 고르지 않습니다." },
   { id: "auto-reject", label: "자동 반려", description: "승인된 더미 사용자가 가짜 토큰이 든 스킬을 올립니다. 서버가 자동 반려하므로 승인 대기에는 없고 처리 이력에 남습니다. 먼저 '사용자'에서 승인된 사용자를 1명 이상 만들어야 합니다." },
   { id: "deletion-request", label: "폐기 요청", description: "공유 승인된 더미 스킬의 소유자가 폐기를 요청합니다(스킬 승인의 '폐기' 구분). 먼저 '스킬'에서 공유 승인된 스킬을 만들어야 합니다. 폐기 요청이 이미 대기 중인 스킬은 고르지 않습니다." },
+  { id: "user-deletion", label: "계정 폐기 신청", description: "승인된 더미 사용자가 자기 계정의 폐기를 신청합니다(사용자 결재의 '폐기' 구분). 먼저 '사용자'에서 승인된 사용자를 만들어야 합니다. 폐기 신청이 이미 대기 중인 사용자는 고르지 않습니다." },
 ];
 
 const pick = (list, random) => list[Math.floor(random() * list.length)];
@@ -116,6 +118,16 @@ export class DummySeeder {
         const draft = { skillId: skill.id, skillName: skill.name, owner: skill.ownerLoginId, reason: pick(DELETION_REASONS, this.random) };
         return { menu, draft, preview: deletionPreview(draft) };
       }
+      case "user-deletion": {
+        const users = await this.#adminOk("GET", `/users?status=ACTIVE&q=${encodeURIComponent(DUMMY_PREFIX)}`, "사용자 목록");
+        const waiting = await this.#adminOk("GET", `/approvals/user-deletions?q=${encodeURIComponent(DUMMY_PREFIX)}`, "폐기 신청 목록");
+        const busy = new Set((waiting.items ?? []).map((r) => r.userId));
+        const candidates = (users.items ?? []).filter((u) => u.loginId.startsWith(DUMMY_PREFIX) && !u.locked && !busy.has(u.id));
+        if (!candidates.length) throw new Error("폐기를 신청할 수 있는 더미 사용자가 없습니다(승인되었고 폐기 신청이 대기 중이 아닌 사용자). 먼저 '사용자' 메뉴에서 만드세요");
+        const user = pick(candidates, this.random);
+        const draft = { loginId: user.loginId, name: user.name, reason: pick(ACCOUNT_DELETION_REASONS, this.random) };
+        return { menu, draft, preview: accountDeletionPreview(draft) };
+      }
       default: throw new Error(`알 수 없는 메뉴: ${menu}`);
     }
   }
@@ -164,6 +176,11 @@ export class DummySeeder {
         const token = await this.#login(draft.owner);
         const r = await this.#expect(this.#app("POST", `/v1/adehone/skills/${draft.skillId}/deletion-requests`, { token, body: { reason: draft.reason } }), 201, "폐기 요청");
         return { menu, label, requestId: r.json.request.id, skillId: draft.skillId, skillName: draft.skillName, summary: `${draft.skillName} (소유자 ${draft.owner}), 폐기 요청 "${draft.reason}"` };
+      }
+      case "user-deletion": {
+        const token = await this.#login(draft.loginId);
+        const r = await this.#expect(this.#app("POST", "/v1/adehone/me/deletion-request", { token, body: { reason: draft.reason } }), 201, "계정 폐기 신청");
+        return { menu, label, requestId: r.json.request.id, loginId: draft.loginId, summary: `${draft.name}(${draft.loginId}), 계정 폐기 신청 "${draft.reason}"` };
       }
       default: throw new Error(`알 수 없는 메뉴: ${menu}`);
     }
@@ -306,6 +323,13 @@ function contributionPreview(d) {
     { label: "설명", value: d.releaseNotes },
     { label: "SKILL.md", value: d.skillMd, mono: true },
     { label: "scripts/run.sh", value: d.script ?? "(없음)", mono: Boolean(d.script) },
+  ];
+}
+
+function accountDeletionPreview(d) {
+  return [
+    { label: "신청하는 사람", value: `${d.name}(${d.loginId})`, mono: true },
+    { label: "사유", value: d.reason },
   ];
 }
 

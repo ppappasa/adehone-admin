@@ -32,8 +32,9 @@ use tower_http::set_header::SetResponseHeaderLayer;
 use crate::dto::{HealthResponse, ReadyzResponse};
 use crate::error::ApiError;
 use crate::handlers::{
-    admin, admin_skill_deletions, admin_skills, approvals, artifacts, delegates, notifications,
-    secret_scan_rules, skill_contribution, skill_deletion, skill_files, skills, user_auth,
+    admin, admin_skill_deletions, admin_skills, admin_user_deletions, approvals, artifacts,
+    delegates, notifications, secret_scan_rules, skill_contribution, skill_deletion, skill_files,
+    skills, user_auth, user_deletion,
 };
 pub use crate::state::{bootstrap_system_admin, AppState};
 
@@ -73,6 +74,16 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             post(user_auth::v1_session_status),
         )
         .route("/v1/adehone/me", get(user_auth::v1_me))
+        // Account deletion requests (ADR-0027)
+        .route(
+            "/v1/adehone/me/deletion-request",
+            get(user_deletion::v1_me_deletion_request_get)
+                .post(user_deletion::v1_me_deletion_request_create),
+        )
+        .route(
+            "/v1/adehone/me/deletion-request/:request_id",
+            delete(user_deletion::v1_me_deletion_request_withdraw),
+        )
         .route(
             "/v1/adehone/notifications",
             get(notifications::v1_notifications_list),
@@ -300,6 +311,18 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route(
             "/admin/api/approvals/skill-deletions",
             get(admin_skill_deletions::admin_skill_deletions_list),
+        )
+        .route(
+            "/admin/api/approvals/user-deletions",
+            get(admin_user_deletions::admin_user_deletions_list),
+        )
+        .route(
+            "/admin/api/users/:id/deletion-requests/:request_id/approve",
+            post(admin_user_deletions::admin_user_deletion_approve),
+        )
+        .route(
+            "/admin/api/users/:id/deletion-requests/:request_id/reject",
+            post(admin_user_deletions::admin_user_deletion_reject),
         )
         .route(
             "/admin/api/skills/:id/deletion-requests/:request_id/approve",

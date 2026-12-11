@@ -275,8 +275,18 @@ $("#dummy-send").addEventListener("click", (e) => dummyCall("dummy-send", "더�
 $("#dummy-outcome").addEventListener("change", renderDummy);
 
 // ---- 세션 ------------------------------------------------------------------
-const LABELS = { status: "POST session/status", me: "GET me", refresh: "POST auth/refresh", logout: "POST auth/logout", reset: "초기화" };
+const LABELS = {
+  status: "POST session/status", me: "GET me", refresh: "POST auth/refresh", logout: "POST auth/logout", reset: "초기화",
+  "deletion-get": "GET me/deletion-request", "deletion-withdraw": "DELETE me/deletion-request",
+};
 for (const b of $$("button[data-act]")) b.addEventListener("click", () => run(LABELS[b.dataset.act], b.dataset.act, {}, b));
+
+$("#deletion-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const r = await run("POST me/deletion-request", "deletion-request", { reason: f.get("reason") }, e.submitter);
+  if (r?.status === 201) e.target.reset();
+});
 
 $("#pw-form").addEventListener("submit", async (e) => {
   e.preventDefault();

@@ -111,6 +111,21 @@ export class AdminApi {
     return this.request("POST", `/skills/${skillId}/deletion-requests/${requestId}/${what}`, { version: item.version, ...(reason ? { reason } : {}) });
   }
 
+  async userDeletionQueue() { return (await this.request("GET", "/approvals/user-deletions")).json?.items ?? []; }
+
+  /** 계정 폐기 신청 승인(재인증 필요, 소유물은 폐기) 또는 반려(사유 필수). ADR-0027. */
+  async decideUserDeletion(requestId, what, reason) {
+    const item = (await this.userDeletionQueue()).find((i) => i.id === requestId);
+    if (!item) throw new Error(`대기 중인 계정 폐기 신청 없음: ${requestId}`);
+    const path = `/users/${item.userId}/deletion-requests/${requestId}/${what}`;
+    if (what === "approve") {
+      const re = await this.reauth();
+      if (re.status !== 204) return re;
+      return this.request("POST", path, { version: item.version, assetDisposition: "dispose", ...(reason ? { reason } : {}) });
+    }
+    return this.request("POST", path, { version: item.version, ...(reason ? { reason } : {}) });
+  }
+
   async settings() { return (await this.request("GET", "/settings")).json; }
   async updateSettings(patch) { return this.request("PUT", "/settings", { ...(await this.settings()), ...patch }); }
 }

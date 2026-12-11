@@ -69,6 +69,7 @@ import { InspectorPane } from "./components/InspectorPane";
 import { SkillReviewPanel } from "./components/SkillReviewPanel";
 import { SkillsPanel } from "./components/SkillsPanel";
 import { TempPasswordDialog } from "./components/TempPasswordDialog";
+import { UserDeletionList } from "./components/UserDeletionList";
 import { Timestamp } from "./components/Timestamp";
 import {
   AuditActionIcon,
@@ -104,6 +105,9 @@ const USER_HISTORY_ROLES: ApiAdminRole[] = ["SYSTEM_ADMIN", "USER_ADMIN", "AUDIT
 const SKILL_HISTORY_ROLES: ApiAdminRole[] = ["SYSTEM_ADMIN", "SKILL_ADMIN", "AUDITOR"];
 const HISTORY_ROLES: ApiAdminRole[] = ["SYSTEM_ADMIN", "USER_ADMIN", "SKILL_ADMIN", "AUDITOR"];
 const SUMMARY_POLL_MS = 60_000;
+
+/** The user approval queue's request kinds; `""` lists signups and resubmissions together. */
+type PendingKind = "" | "signup" | "resubmit" | "deletion";
 
 // Menu visibility only (docs/user-approval.md §9); the server enforces every permission.
 const NAV_ITEMS = [
@@ -179,6 +183,14 @@ function Console({
 
   const [language, setLanguage] = useState<ConsoleLanguage>(() => readStoredLanguage());
   const t = useMemo(() => getMessages(language), [language]);
+  const pendingKindLabel = (kind: PendingKind): string =>
+    kind === "signup"
+      ? t.pending.kindSignup
+      : kind === "resubmit"
+        ? t.pending.kindResubmit
+        : kind === "deletion"
+          ? t.pending.kindDeletion
+          : t.pending.kindAll;
 
   const [theme, setTheme] = useState<ConsoleTheme>(() => readStoredTheme());
   const [isNarrowDesktop, setIsNarrowDesktop] = useState<boolean>(() => {
@@ -227,6 +239,9 @@ function Console({
   const [pendingSkillCount, setPendingSkillCount] = useState<number | null>(null);
   // Whether the caller may decide deletion requests (deputies may not).
   const [deletionsEnabled, setDeletionsEnabled] = useState(false);
+  // Account deletion requests; counted only for system administrators, who decide them.
+  const [pendingUserDeletionCount, setPendingUserDeletionCount] = useState<number | null>(null);
+  const [pendingKind, setPendingKind] = useState<PendingKind>("");
   // The skill to show when another screen links to the skill list.
   const [linkedSkillId, setLinkedSkillId] = useState<string | undefined>(undefined);
   const summarySeq = useRef(0);
@@ -368,6 +383,7 @@ function Console({
       setPendingCount(null);
       setPendingSkillCount(null);
       setDeletionsEnabled(false);
+      setPendingUserDeletionCount(null);
       return;
     }
     try {
@@ -381,6 +397,7 @@ function Console({
             : (res.pendingSkills ?? 0) + (res.pendingSkillDeletions ?? 0)
         );
         setDeletionsEnabled(res.pendingSkillDeletions != null);
+        setPendingUserDeletionCount(res.pendingUserDeletions ?? null);
         // An appointment can lapse or be added while the console is open; the counts show it.
         if (
           isDeputy &&
@@ -433,11 +450,14 @@ function Console({
   const loadPending = useCallback(
     async function loadPendingPage(background = false, index = 0): Promise<void> {
       if (!background) void refreshSummary();
+      // Deletion requests have their own list, which loads itself.
+      if (pendingKind === "deletion") return;
       const seq = ++pendingSeq.current;
       const { from, to } = periodRange(pendingFilters.period);
       const fetchPage = (cursor: string | undefined) =>
         api.listUsers({
           status: "PENDING",
+          kind: pendingKind || undefined,
           q: pendingFilters.q || undefined,
           from: localDayBoundary(from, "start"),
           to: localDayBoundary(to, "end"),
@@ -454,7 +474,7 @@ function Console({
       );
       setSelectedPendingDetail((prev) => (prev && stillPending(prev.id) ? prev : null));
     },
-    [api, refreshSummary, pendingFilters, pendingPager.cursorUpTo, pendingPager.loaded]
+    [api, refreshSummary, pendingFilters, pendingKind, pendingPager.cursorUpTo, pendingPager.loaded]
   );
 
   // The rail count is polled; when it moves while the queue is open, the list follows it.
@@ -927,7 +947,7 @@ function Console({
                     const label = t.rail.tabs[id];
                     const waiting =
                       id === "pending"
-                        ? (pendingCount ?? 0)
+                        ? (pendingCount ?? 0) + (pendingUserDeletionCount ?? 0)
                         : id === "reviews"
                           ? (pendingSkillCount ?? 0)
                           : 0;
@@ -1060,6 +1080,7 @@ function Console({
                     {t.pending.subtitle}
                   </p>
                 </div>
+                {pendingKind !== "deletion" && (
                 <div className="flex items-center gap-2">
                   <BusyButton
                     {...whileRunning("bulk-approve")}
@@ -1070,9 +1091,24 @@ function Console({
                     {t.pending.bulkApprove(selectedPendingIds.size)}
                   </BusyButton>
                 </div>
+                )}
               </div>
 
               <ListToolbar>
+                <FilterMenu<PendingKind>
+                  label={t.pending.kindFilterLabel}
+                  menuLabel={t.pending.kindAria}
+                  value={pendingKind}
+                  options={(pendingUserDeletionCount != null
+                    ? (["", "signup", "resubmit", "deletion"] as const)
+                    : (["", "signup", "resubmit"] as const)
+                  ).map((value) => ({ value, label: pendingKindLabel(value) }))}
+                  onChange={(value) => {
+                    setSelectedPendingIds(new Set());
+                    setSelectedPendingDetail(null);
+                    setPendingKind(value);
+                  }}
+                />
                 <PeriodFilter
                   label={t.pending.periodLabel}
                   menuLabel={t.pending.periodAria}
@@ -1091,6 +1127,17 @@ function Console({
                 />
               </ListToolbar>
 
+              {pendingKind === "deletion" ? (
+                <UserDeletionList
+                  api={api}
+                  lang={language}
+                  query={pendingFilters.q}
+                  period={pendingFilters.period}
+                  pendingCount={pendingUserDeletionCount}
+                  onDecided={() => void refreshSummary()}
+                  onError={setFailure}
+                />
+              ) : (
               <ResizableSplit
                 open={selectedPendingDetail !== null}
                 onClose={() => setSelectedPendingDetail(null)}
@@ -1108,6 +1155,7 @@ function Console({
                               {t.pending.colSelect}
                             </th>
                             <th className="px-4 py-2">{t.pending.colLoginId}</th>
+                            <th className="px-4 py-2">{t.pending.colKind}</th>
                             <th className="px-4 py-2">{t.pending.colName}</th>
                             <th className="px-4 py-2">{t.pending.colDepartment}</th>
                             <th className="px-4 py-2">{t.pending.colRequestedAt}</th>
@@ -1117,7 +1165,7 @@ function Console({
                           {pendingUsers.length === 0 ? (
                             <tr>
                               <td
-                                colSpan={5}
+                                colSpan={6}
                                 className="px-4 py-10 text-center text-[12.5px] text-[var(--text-muted)]"
                               >
                                 {t.pending.empty}
@@ -1161,6 +1209,9 @@ function Console({
                                       />
                                       <span>{u.loginId}</span>
                                     </span>
+                                  </td>
+                                  <td className="whitespace-nowrap px-4 py-2.5 text-[var(--text-secondary)]">
+                                    {pendingKindLabel(u.resubmitted ? "resubmit" : "signup")}
                                   </td>
                                   <td className="px-4 py-2.5 font-medium text-[var(--text-primary)]">
                                     {u.name}
@@ -1272,6 +1323,7 @@ function Console({
                   )
                 }
               />
+              )}
             </section>
           )}
 

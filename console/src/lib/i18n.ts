@@ -104,9 +104,9 @@ export function approvalActionLabel(
     WITHDRAWN: "요청 취소",
     OWNER_DELETED: "게시자 삭제",
     AUTO_REJECTED: "자동 반려",
-    DELETE_REQUESTED: "폐기 요청",
-    DELETE_REQUEST_REJECTED: "폐기 요청 반려",
-    DELETE_REQUEST_WITHDRAWN: "폐기 요청 취소",
+    DELETE_REQUESTED: targetType === "user" ? "폐기 신청" : "폐기 요청",
+    DELETE_REQUEST_REJECTED: targetType === "user" ? "폐기 신청 반려" : "폐기 요청 반려",
+    DELETE_REQUEST_WITHDRAWN: targetType === "user" ? "폐기 신청 취소" : "폐기 요청 취소",
     SKILL_ACCESS_REVOKED: "스킬 사용 차단",
     SKILL_ACCESS_GRANTED: "스킬 사용 허용",
   };
@@ -582,6 +582,37 @@ export interface ConsoleMessages {
     rejectModalTitle: string;
     rejectModalDesc: (loginId: string) => string;
     rejectModalConfirm: string;
+    kindFilterLabel: string;
+    kindAria: string;
+    kindAll: string;
+    kindSignup: string;
+    kindResubmit: string;
+    kindDeletion: string;
+    colKind: string;
+    deletionEmpty: string;
+    deletionColReason: string;
+    deletionStatusLabel: string;
+    deletionRolesLabel: string;
+    deletionOwnedLabel: string;
+    deletionOwned: (skills: number, artifacts: number) => string;
+    deletionReasonLabel: string;
+    deletionAdminNote: string;
+    deletionNotice: string;
+    deletionApprove: string;
+    deletionApproveTitle: string;
+    deletionApproveDesc: (loginId: string) => string;
+    deletionApproveConfirm: string;
+    deletionApproveFailed: (loginId: string) => string;
+    dispositionLabel: string;
+    dispositionDispose: string;
+    dispositionTransfer: string;
+    transferTargetLabel: string;
+    transferSelf: string;
+    deletionRejectTitle: string;
+    deletionRejectDesc: (loginId: string) => string;
+    deletionRejectFailed: (loginId: string) => string;
+    deletionLoadFailed: string;
+    deletionAlreadyDecided: string;
   };
   users: {
     skillAccessFilterLabel: string;
@@ -1237,7 +1268,8 @@ const KO_MESSAGES: ConsoleMessages = {
     searchAria: "신청자 아이디 또는 이름 검색",
     searchPlaceholder: "아이디, 이름 검색",
     title: "사용자 결재",
-    subtitle: "신규 가입 신청자의 신원과 사용 목적을 확인한 뒤 승인하거나 사유를 적어 반려합니다.",
+    subtitle:
+      "가입 신청은 신원과 사용 목적을, 폐기 신청은 사유와 소유한 스킬을 확인한 뒤 승인하거나 사유를 적어 반려합니다.",
     bulkApprove: (count) => `선택 승인 (${count})`,
     inspectorResizeLabel: "사용자 결재 상세 패널 너비 조절",
     colSelect: "선택",
@@ -1264,6 +1296,41 @@ const KO_MESSAGES: ConsoleMessages = {
     rejectModalTitle: "가입 신청 반려",
     rejectModalDesc: (loginId) => `${loginId} 신청을 반려합니다.`,
     rejectModalConfirm: "반려 확정",
+    kindFilterLabel: "구분",
+    kindAria: "요청 구분 필터",
+    kindAll: "전체",
+    kindSignup: "가입 신청",
+    kindResubmit: "재신청",
+    kindDeletion: "폐기",
+    colKind: "구분",
+    deletionEmpty: "대기 중인 폐기 신청이 없습니다.",
+    deletionColReason: "사유",
+    deletionStatusLabel: "계정 상태",
+    deletionRolesLabel: "관리자 역할",
+    deletionOwnedLabel: "소유",
+    deletionOwned: (skills, artifacts) => `스킬 ${skills}개, 아티팩트 ${artifacts}개`,
+    deletionReasonLabel: "폐기 사유",
+    deletionAdminNote:
+      "관리자 역할이 있는 계정입니다. 승인하면 역할과 대리 승인 지정도 함께 해제됩니다.",
+    deletionNotice:
+      "승인하면 계정이 삭제되어 되돌릴 수 없습니다. 이름·부서·연락처 등 개인정보를 지우고, 같은 아이디로 다시 가입할 수 없습니다.",
+    deletionApprove: "폐기 승인",
+    deletionApproveTitle: "계정 폐기 승인",
+    deletionApproveDesc: (loginId) =>
+      `${loginId} 계정을 삭제하고 모든 세션을 종료합니다. 되돌릴 수 없습니다.`,
+    deletionApproveConfirm: "폐기 확정",
+    deletionApproveFailed: (loginId) => `${loginId} 폐기 신청을 승인하지 못했습니다.`,
+    dispositionLabel: "소유 스킬·아티팩트 처리",
+    dispositionDispose: "함께 폐기",
+    dispositionTransfer: "다른 사용자에게 이관",
+    transferTargetLabel: "이관 받을 사용자",
+    transferSelf: "신청자 본인",
+    deletionRejectTitle: "폐기 신청 반려",
+    deletionRejectDesc: (loginId) =>
+      `${loginId} 계정의 폐기 신청을 반려합니다. 사유는 신청자에게 알림으로 전달됩니다.`,
+    deletionRejectFailed: (loginId) => `${loginId} 폐기 신청을 반려하지 못했습니다.`,
+    deletionLoadFailed: "대기 중인 폐기 신청을 불러오지 못했습니다.",
+    deletionAlreadyDecided: "이미 처리되었거나 취소된 신청입니다. 목록을 다시 불러왔습니다.",
   },
   users: {
     skillAccessFilterLabel: "스킬 사용",
@@ -1907,7 +1974,8 @@ const EN_MESSAGES: ConsoleMessages = {
     searchAria: "Search applicant login ID or name",
     searchPlaceholder: "Search login ID or name",
     title: "User Approvals",
-    subtitle: "Verify each applicant's identity and purpose before approving or rejecting with a reason.",
+    subtitle:
+      "Check an applicant's identity and purpose, or a deletion request's reason and owned skills, before approving or rejecting with a reason.",
     bulkApprove: (count) => `Approve Selected (${count})`,
     inspectorResizeLabel: "Resize user approval detail panel",
     colSelect: "Select",
@@ -1934,6 +2002,42 @@ const EN_MESSAGES: ConsoleMessages = {
     rejectModalTitle: "Reject Signup Request",
     rejectModalDesc: (loginId) => `Reject signup request from ${loginId}.`,
     rejectModalConfirm: "Confirm Rejection",
+    kindFilterLabel: "Kind",
+    kindAria: "Request kind filter",
+    kindAll: "All",
+    kindSignup: "Signup",
+    kindResubmit: "Resubmission",
+    kindDeletion: "Deletion",
+    colKind: "Kind",
+    deletionEmpty: "No account deletion requests are waiting.",
+    deletionColReason: "Reason",
+    deletionStatusLabel: "Account status",
+    deletionRolesLabel: "Admin roles",
+    deletionOwnedLabel: "Owns",
+    deletionOwned: (skills, artifacts) =>
+      `${skills} skill${skills === 1 ? "" : "s"}, ${artifacts} artifact${artifacts === 1 ? "" : "s"}`,
+    deletionReasonLabel: "Reason for deletion",
+    deletionAdminNote:
+      "This account holds admin roles. Approving removes them and any deputy appointment too.",
+    deletionNotice:
+      "Approving deletes the account for good. Its name, department and contact details are erased, and the login ID cannot be registered again.",
+    deletionApprove: "Approve Deletion",
+    deletionApproveTitle: "Approve Account Deletion",
+    deletionApproveDesc: (loginId) =>
+      `Delete the account ${loginId} and end all of its sessions. This cannot be undone.`,
+    deletionApproveConfirm: "Confirm Deletion",
+    deletionApproveFailed: (loginId) => `Could not approve the deletion request of ${loginId}.`,
+    dispositionLabel: "Owned skills and artifacts",
+    dispositionDispose: "Delete them too",
+    dispositionTransfer: "Transfer to another user",
+    transferTargetLabel: "User to transfer to",
+    transferSelf: "The requester",
+    deletionRejectTitle: "Reject Deletion Request",
+    deletionRejectDesc: (loginId) =>
+      `Reject the account deletion request of ${loginId}. The reason is sent to the requester as a notification.`,
+    deletionRejectFailed: (loginId) => `Could not reject the deletion request of ${loginId}.`,
+    deletionLoadFailed: "Could not load the waiting account deletion requests.",
+    deletionAlreadyDecided: "The request was already decided or withdrawn. The list was reloaded.",
   },
   users: {
     skillAccessFilterLabel: "Skill access",

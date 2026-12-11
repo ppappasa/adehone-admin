@@ -117,6 +117,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/api/approvals/user-deletions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lists account deletion requests waiting for a decision, newest first. */
+        get: operations["admin_user_deletions_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/api/audit-logs": {
         parameters: {
             query?: never;
@@ -740,6 +757,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/api/users/{id}/deletion-requests/{request_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approves an account deletion request: the account is deleted exactly as by a direct deletion
+         * @description (`DELETE /admin/api/users/{id}`), with the owned skills and artifacts transferred or disposed
+         *     of as chosen here. The request, the deletion, its `DELETED` step and the audit record
+         *     (`user.delete_approve`) are written in one transaction.
+         *
+         *     Needs a recent password re-authentication. `reason` is optional here.
+         */
+        post: operations["admin_user_deletion_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/users/{id}/deletion-requests/{request_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rejects an account deletion request with a reason the account holder can read; the account
+         * @description stays. The request, the audit record (`user.delete_reject`) and the account holder's
+         *     `user.deletion_rejected` notification are written in one transaction.
+         */
+        post: operations["admin_user_deletion_reject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/api/users/{id}/password-reset": {
         parameters: {
             query?: never;
@@ -1081,6 +1143,51 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/adehone/me/deletion-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Returns the caller's latest account deletion request, or none. */
+        get: operations["v1_me_deletion_request_get"];
+        put?: never;
+        /**
+         * Asks a system administrator to delete the caller's account. The account stays in use while
+         * @description the request is pending, and an account has at most one pending request.
+         *
+         *     The request, the audit record (`user.delete_request`) and the pending count are written in
+         *     one transaction. The decision history shows the step as `DELETE_REQUESTED`.
+         */
+        post: operations["v1_me_deletion_request_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/adehone/me/deletion-request/{request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Withdraws the caller's pending account deletion request. The request and the audit record
+         * @description (`user.delete_withdraw`) are written in one transaction; the decision history shows the step
+         *     as `DELETE_REQUEST_WITHDRAWN`.
+         */
+        delete: operations["v1_me_deletion_request_withdraw"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1845,6 +1952,55 @@ export interface components {
             /** Format: int64 */
             version: number;
         };
+        /**
+         * @description Approves an account deletion request. The owned skills and artifacts are handled as in a
+         *     direct deletion (`AdminUserDeleteRequest`).
+         */
+        AdminUserDeletionApproveRequest: {
+            assetDisposition: components["schemas"]["AssetDisposition"];
+            /** @description Optional, up to 500 characters; recorded on the `DELETED` step. */
+            reason?: string | null;
+            transferToUserId?: string | null;
+            /**
+             * Format: int64
+             * @description The request's `version`.
+             */
+            version: number;
+        };
+        /** @description An account deletion request waiting for a system administrator (ADR-0027). */
+        AdminUserDeletionRequestDto: {
+            department?: string | null;
+            id: string;
+            loginId: string;
+            name: string;
+            /** Format: int64 */
+            ownedArtifactCount: number;
+            /**
+             * Format: int64
+             * @description Skills and artifacts the account owns, which the approval transfers or disposes of.
+             */
+            ownedSkillCount: number;
+            reason: string;
+            requestedAt: string;
+            /** @description Admin roles the account holds. Deleting such an account follows the admin protections. */
+            roles: components["schemas"]["ApiAdminRole"][];
+            userId: string;
+            userStatus: components["schemas"]["ApiUserStatus"];
+            /**
+             * Format: int64
+             * @description Optimistic lock value of the request, required to decide it.
+             */
+            version: number;
+        };
+        AdminUserDeletionRequestListResponse: {
+            items: components["schemas"]["AdminUserDeletionRequestDto"][];
+            nextCursor?: string | null;
+            /**
+             * Format: int64
+             * @description Rows matching the filters across all pages.
+             */
+            total: number;
+        };
         AdminUserDetailResponse: {
             activeSessions: components["schemas"]["SessionSummaryDto"][];
             approvedAt?: string | null;
@@ -1900,6 +2056,11 @@ export interface components {
             locked: boolean;
             loginId: string;
             name: string;
+            /**
+             * @description The account was resubmitted after a rejection. On a `PENDING` row the request waiting
+             *     for a decision is a resubmission rather than a first signup.
+             */
+            resubmitted?: boolean;
             roles: components["schemas"]["ApiAdminRole"][];
             /** @description `false` while skill access is switched off. */
             skillAccess: boolean;
@@ -1957,8 +2118,9 @@ export interface components {
         ApiAdminRole: "SYSTEM_ADMIN" | "USER_ADMIN" | "SKILL_ADMIN" | "AUDITOR";
         /**
          * @description `REQUESTED`, `RESUBMITTED`, `WITHDRAWN`, `OWNER_DELETED`, `DELETE_REQUESTED` and
-         *     `DELETE_REQUEST_WITHDRAWN` are the applicant's, publisher's or owner's own steps and appear only in a target's timeline; the history list holds administrator
-         *     decisions. Users: `APPROVED`, `REJECTED`, `REVOKED`, `REINSTATED`, `DELETED`,
+         *     `DELETE_REQUEST_WITHDRAWN` are the applicant's, publisher's, owner's or account holder's own steps and appear only in a target's timeline; the history list holds administrator
+         *     decisions. Users: `APPROVED`, `REJECTED`, `REVOKED`, `REINSTATED`, `DELETED` (a direct
+         *     deletion, or an approved account deletion request), `DELETE_REQUEST_REJECTED` (ADR-0027),
          *     `SKILL_ACCESS_REVOKED`, `SKILL_ACCESS_GRANTED`. Skills: `APPROVED`, `REJECTED`, `BLOCKED`,
          *     `UNBLOCKED`, `DELETED` (a direct deletion, or an approved deletion request), `DELETE_REQUEST_REJECTED`, and `AUTO_REJECTED`, the system's own decision at finalization (the
          *     item has no actor; the console shows `시스템`).
@@ -2122,6 +2284,12 @@ export interface components {
             pendingSkillDeletions?: number | null;
             /** Format: int64 */
             pendingSkills?: number | null;
+            /**
+             * Format: int64
+             * @description Pending account deletion requests. Present for system administrators only, who alone
+             *     decide them (ADR-0027). The user approval badge is `pendingUsers + pendingUserDeletions`.
+             */
+            pendingUserDeletions?: number | null;
             /** Format: int64 */
             pendingUsers?: number | null;
         };
@@ -2779,6 +2947,29 @@ export interface components {
              */
             versionNumber?: number | null;
         };
+        /** @description Asks an administrator to delete one's own account (ADR-0027). */
+        UserDeletionRequestCreate: {
+            /** @description 1 to 500 characters after trimming. */
+            reason: string;
+        };
+        /** @description An account deletion request as its holder sees it. */
+        UserDeletionRequestDto: {
+            /** @description When the request was rejected or withdrawn. */
+            closedAt?: string | null;
+            /** @description The administrator's reason, present on a `REJECTED` request. */
+            decisionReason?: string | null;
+            id: string;
+            reason: string;
+            requestedAt: string;
+            status: components["schemas"]["ApiDeletionRequestStatus"];
+        };
+        UserDeletionRequestResponse: {
+            request: components["schemas"]["UserDeletionRequestDto"];
+        };
+        /** @description The account holder's latest deletion request, absent when there is none. */
+        UserDeletionRequestStateResponse: {
+            request?: components["schemas"]["UserDeletionRequestDto"] | null;
+        };
         UserMeResponse: {
             approvedAt?: string | null;
             department?: string | null;
@@ -3144,6 +3335,62 @@ export interface operations {
             };
             /** @description Admin session missing or expired */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_user_deletions_list: {
+        parameters: {
+            query?: {
+                /** @description Login ID or name contains this text, ignoring case */
+                q?: string | null;
+                /** @description Earliest request time, `YYYY-MM-DDTHH:MM:SSZ` */
+                from?: string | null;
+                /** @description Latest request time, `YYYY-MM-DDTHH:MM:SSZ` */
+                to?: string | null;
+                /** @description `nextCursor` of the previous page */
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pending account deletion requests */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserDeletionRequestListResponse"];
+                };
+            };
+            /** @description Invalid cursor or time */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admin login required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin; deputies and user administrators are refused */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4933,6 +5180,8 @@ export interface operations {
                 to?: string | null;
                 /** @description `allowed` or `blocked` skill access (ADR-0011) */
                 skillAccess?: string | null;
+                /** @description `signup` (never rejected) or `resubmit` (resubmitted after a rejection); with `status=PENDING`, the kind of request waiting (ADR-0027) */
+                kind?: string | null;
                 /** @description `nextCursor` of the previous page */
                 cursor?: string | null;
             };
@@ -5210,6 +5459,150 @@ export interface operations {
             };
             /** @description User not found or deleted */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_user_deletion_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User ID */
+                id: string;
+                /** @description Deletion request ID */
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminUserDeletionApproveRequest"];
+            };
+        };
+        responses: {
+            /** @description Request approved and account deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Reason longer than 500 characters, transfer target missing (`validation_error`) or not `ACTIVE` (`invalid_transfer_target`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admin login required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin (deputies are refused), CSRF failure, recent re-authentication missing (`reauth_required`), or one's own account (`self_action_forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Account or request not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Version conflict, the request is no longer pending (`deletion_request_closed`), or the last SystemAdmin is protected */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_user_deletion_reject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User ID */
+                id: string;
+                /** @description Deletion request ID */
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminStateTransitionRequest"];
+            };
+        };
+        responses: {
+            /** @description Request rejected */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Reason missing (`validation_error`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admin login required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin (deputies are refused), CSRF failure, or one's own account (`self_action_forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Account or request not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Version conflict, or the request is no longer pending (`deletion_request_closed`) */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6072,6 +6465,134 @@ export interface operations {
             };
             /** @description Session revoked */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    v1_me_deletion_request_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The latest request; `request` is absent when there is none */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserDeletionRequestStateResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    v1_me_deletion_request_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserDeletionRequestCreate"];
+            };
+        };
+        responses: {
+            /** @description Request created and waiting for a system administrator */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserDeletionRequestResponse"];
+                };
+            };
+            /** @description Reason missing or longer than 500 characters (`validation_error`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A request is already pending (`deletion_request_pending`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    v1_me_deletion_request_withdraw: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Deletion request ID */
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request withdrawn */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such request of the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request is already decided or withdrawn (`deletion_request_closed`) */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -5,7 +5,7 @@
 - 필드와 형식의 기준: [`contract/openapi.json`](../contract/openapi.json)
 - 이 문서: 클라이언트가 지켜야 할 동작과, 계약에 드러나지 않는 서버 동작
 - 설계 근거: [user-approval.md](user-approval.md) 3~8장, [architecture.md](architecture.md) 7장
-- 확인 기준: `develop`, 2026-12-11(가입 이메일·전화번호 필수, [ADR-0026](adr/0026-signup-email-and-phone.md)). 2026-12-10에 10장 1·2번 수정을 반영했다. 처음 작성할 때(`fc9847a`, 2026-12-04) 주요 동작을 임시 서버로 확인했고, 이후 바뀐 동작은 계약 시험과 [연계 클라이언트 시뮬레이터](../tools/linked-client-sim/README.md)로 확인한다. 설계문서와 다르거나 보완이 필요한 점은 10장에 모았다.
+- 확인 기준: `develop`, 2026-12-11(가입 이메일·전화번호 필수 [ADR-0026](adr/0026-signup-email-and-phone.md), 계정 폐기 신청 [ADR-0027](adr/0027-user-account-deletion-request.md)). 2026-12-10에 10장 1·2번 수정을 반영했다. 처음 작성할 때(`fc9847a`, 2026-12-04) 주요 동작을 임시 서버로 확인했고, 이후 바뀐 동작은 계약 시험과 [연계 클라이언트 시뮬레이터](../tools/linked-client-sim/README.md)로 확인한다. 설계문서와 다르거나 보완이 필요한 점은 10장에 모았다.
 
 범위는 가입, 로그인, 세션이다. 스킬 API와 클라이언트 동작은 [skill-registry-design.md](skill-registry-design.md)(10장이 클라이언트 개발 기준), 아티팩트 API는 [content-sharing.md](content-sharing.md)를 본다. 스킬과 아티팩트는 서버가 TLS로 평문을 내려주며 클라이언트는 콘텐츠 키를 다루지 않는다([ADR-0011](adr/0011-plaintext-delivery-and-skill-access-permission.md)).
 
@@ -242,7 +242,21 @@
 
 `{id, loginId, name, department?, email?, phone?, status, approvedAt?, skillAccess}`. `email`·`phone`은 이 항목을 받기 전에 가입한 계정에는 없다. 본인에게는 가리지 않은 값을 준다. 클라이언트는 화면에 보여 줄 때만 쓰고 로그·진단 정보에 남기지 않는다.
 
-### 7.5 `POST /v1/adehone/auth/logout`
+### 7.5 계정 폐기 신청 (`/v1/adehone/me/deletion-request`)
+
+사용자가 자기 계정의 삭제를 시스템 관리자에게 신청한다([user-approval.md](user-approval.md) 4장 "폐기 신청", [ADR-0027](adr/0027-user-account-deletion-request.md)). 모두 액세스 토큰 인증이다.
+
+| 요청 | 응답 |
+|---|---|
+| `GET /v1/adehone/me/deletion-request` | `200 {"request"?: {id, status, reason, decisionReason?, requestedAt, closedAt?}}`. 가장 최근 신청. 없으면 `request`가 없다 |
+| `POST /v1/adehone/me/deletion-request` `{"reason":"…"}` | `201 {"request": {…, "status":"PENDING"}}`. 사유는 앞뒤 공백 제외 1~500자(`400 validation_error`). 대기 중인 신청이 있으면 `409 deletion_request_pending` |
+| `DELETE /v1/adehone/me/deletion-request/{id}` | `204`. 이미 결정되었거나 취소했으면 `409 deletion_request_closed`, 남의 신청이나 없는 ID는 `404` |
+
+- 신청해도 계정은 승인 전까지 그대로 쓴다. 화면에는 대기 중임과 취소 버튼을 보여 준다.
+- 반려되면 `status`가 `REJECTED`, 사유가 `decisionReason`이고, 알림(`user.deletion_rejected`)으로도 온다. 다시 신청할 수 있다.
+- 승인되면 계정이 삭제되어 다음 요청이 `401 session_revoked`다(9.3의 "삭제"와 같다). 로컬의 토큰과 캐시를 지운다.
+
+### 7.6 `POST /v1/adehone/auth/logout`
 
 액세스 토큰 인증과 본문 `{"refreshToken":"…"}`이 필요하며 `204`다. 현재 세션 하나를 끝낸다.
 
@@ -299,7 +313,8 @@
 | 정보 변경 | 세션 유지 | 변경한 정보 |
 | 승인 철회 | `session/status`는 `account_revoked`, 다른 API와 갱신은 `session_revoked` | `account_revoked` |
 | 재승인 | 철회 전 토큰은 계속 `account_revoked`. **다시 로그인해야 한다** | `200` |
-| 삭제 | `session_revoked` | `invalid_credentials`, 재가입 불가 |
+| 삭제, 계정 폐기 신청 승인 | `session_revoked` | `invalid_credentials`, 재가입 불가 |
+| 계정 폐기 신청 반려 | 세션 유지, 알림 `user.deletion_rejected`, 7.5의 조회에 `REJECTED`와 사유 | `200` |
 | 비밀번호 초기화 | `session_revoked` | 임시 비밀번호 → `password_change_required` |
 | 잠금 해제 | - | 바로 가능. 로그인과 비밀번호 변경의 오류 횟수도 함께 초기화된다 |
 | 세션 강제 종료 | `session_revoked` | `200` |
@@ -336,3 +351,4 @@
 8. 로그아웃과 사용자 전환 뒤 이전 사용자의 세션과 작업이 남지 않는다.
 9. CLI, 화면 없는 실행, 자동화, 모바일 등 모든 진입점에서 미승인 사용자는 실행할 수 없다.
 10. 관리자가 스킬 사용 권한을 끄면 스킬 API만 `403 skill_access_denied`를 받고 로그아웃 없이 로그인, 갱신, 아티팩트는 계속 쓸 수 있으며, `/me`의 `skillAccess`가 `false`로 바뀐다. 켜면 곧바로 복구된다.
+11. 계정 폐기를 신청해도 승인 전까지 계속 쓰고 취소할 수 있다. 반려되면 사유를 보여 주고, 승인되면 로그인 화면으로 돌아가 캐시를 지운다.

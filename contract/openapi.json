@@ -554,6 +554,99 @@
         }
       }
     },
+    "/admin/api/approvals/user-deletions": {
+      "get": {
+        "tags": [
+          "admin-approvals"
+        ],
+        "summary": "Lists account deletion requests waiting for a decision, newest first.",
+        "operationId": "admin_user_deletions_list",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Login ID or name contains this text, ignoring case",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Earliest request time, `YYYY-MM-DDTHH:MM:SSZ`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Latest request time, `YYYY-MM-DDTHH:MM:SSZ`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`nextCursor` of the previous page",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Pending account deletion requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserDeletionRequestListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid cursor or time",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin login required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin; deputies and user administrators are refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/api/audit-logs": {
       "get": {
         "tags": [
@@ -2839,6 +2932,16 @@
             }
           },
           {
+            "name": "kind",
+            "in": "query",
+            "description": "`signup` (never rejected) or `resubmit` (resubmitted after a rejection); with `status=PENDING`, the kind of request waiting (ADR-0027)",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "description": "`nextCursor` of the previous page",
@@ -3187,6 +3290,196 @@
           },
           "404": {
             "description": "User not found or deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/users/{id}/deletion-requests/{request_id}/approve": {
+      "post": {
+        "tags": [
+          "admin-users"
+        ],
+        "summary": "Approves an account deletion request: the account is deleted exactly as by a direct deletion",
+        "description": "(`DELETE /admin/api/users/{id}`), with the owned skills and artifacts transferred or disposed\nof as chosen here. The request, the deletion, its `DELETED` step and the audit record\n(`user.delete_approve`) are written in one transaction.\n\nNeeds a recent password re-authentication. `reason` is optional here.",
+        "operationId": "admin_user_deletion_approve",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "request_id",
+            "in": "path",
+            "description": "Deletion request ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminUserDeletionApproveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Request approved and account deleted"
+          },
+          "400": {
+            "description": "Reason longer than 500 characters, transfer target missing (`validation_error`) or not `ACTIVE` (`invalid_transfer_target`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin login required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin (deputies are refused), CSRF failure, recent re-authentication missing (`reauth_required`), or one's own account (`self_action_forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Account or request not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict, the request is no longer pending (`deletion_request_closed`), or the last SystemAdmin is protected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/users/{id}/deletion-requests/{request_id}/reject": {
+      "post": {
+        "tags": [
+          "admin-users"
+        ],
+        "summary": "Rejects an account deletion request with a reason the account holder can read; the account",
+        "description": "stays. The request, the audit record (`user.delete_reject`) and the account holder's\n`user.deletion_rejected` notification are written in one transaction.",
+        "operationId": "admin_user_deletion_reject",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "request_id",
+            "in": "path",
+            "description": "Deletion request ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminStateTransitionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Request rejected"
+          },
+          "400": {
+            "description": "Reason missing (`validation_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin login required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin (deputies are refused), CSRF failure, or one's own account (`self_action_forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Account or request not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict, or the request is no longer pending (`deletion_request_closed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4260,6 +4553,153 @@
           },
           "401": {
             "description": "Session revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/adehone/me/deletion-request": {
+      "get": {
+        "tags": [
+          "adehone-auth"
+        ],
+        "summary": "Returns the caller's latest account deletion request, or none.",
+        "operationId": "v1_me_deletion_request_get",
+        "responses": {
+          "200": {
+            "description": "The latest request; `request` is absent when there is none",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserDeletionRequestStateResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "adehone-auth"
+        ],
+        "summary": "Asks a system administrator to delete the caller's account. The account stays in use while",
+        "description": "the request is pending, and an account has at most one pending request.\n\nThe request, the audit record (`user.delete_request`) and the pending count are written in\none transaction. The decision history shows the step as `DELETE_REQUESTED`.",
+        "operationId": "v1_me_deletion_request_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserDeletionRequestCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Request created and waiting for a system administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserDeletionRequestResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Reason missing or longer than 500 characters (`validation_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A request is already pending (`deletion_request_pending`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/adehone/me/deletion-request/{request_id}": {
+      "delete": {
+        "tags": [
+          "adehone-auth"
+        ],
+        "summary": "Withdraws the caller's pending account deletion request. The request and the audit record",
+        "description": "(`user.delete_withdraw`) are written in one transaction; the decision history shows the step\nas `DELETE_REQUEST_WITHDRAWN`.",
+        "operationId": "v1_me_deletion_request_withdraw",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "description": "Deletion request ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Request withdrawn"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such request of the caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is already decided or withdrawn (`deletion_request_closed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6669,6 +7109,125 @@
           }
         }
       },
+      "AdminUserDeletionApproveRequest": {
+        "type": "object",
+        "description": "Approves an account deletion request. The owned skills and artifacts are handled as in a\ndirect deletion (`AdminUserDeleteRequest`).",
+        "required": [
+          "version",
+          "assetDisposition"
+        ],
+        "properties": {
+          "assetDisposition": {
+            "$ref": "#/components/schemas/AssetDisposition"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Optional, up to 500 characters; recorded on the `DELETED` step.",
+            "nullable": true
+          },
+          "transferToUserId": {
+            "type": "string",
+            "nullable": true
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The request's `version`."
+          }
+        }
+      },
+      "AdminUserDeletionRequestDto": {
+        "type": "object",
+        "description": "An account deletion request waiting for a system administrator (ADR-0027).",
+        "required": [
+          "id",
+          "version",
+          "userId",
+          "loginId",
+          "name",
+          "userStatus",
+          "roles",
+          "reason",
+          "ownedSkillCount",
+          "ownedArtifactCount",
+          "requestedAt"
+        ],
+        "properties": {
+          "department": {
+            "type": "string",
+            "nullable": true
+          },
+          "id": {
+            "type": "string"
+          },
+          "loginId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ownedArtifactCount": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "ownedSkillCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Skills and artifacts the account owns, which the approval transfers or disposes of.",
+            "minimum": 0
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requestedAt": {
+            "type": "string"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApiAdminRole"
+            },
+            "description": "Admin roles the account holds. Deleting such an account follows the admin protections."
+          },
+          "userId": {
+            "type": "string"
+          },
+          "userStatus": {
+            "$ref": "#/components/schemas/ApiUserStatus"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Optimistic lock value of the request, required to decide it."
+          }
+        }
+      },
+      "AdminUserDeletionRequestListResponse": {
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminUserDeletionRequestDto"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Rows matching the filters across all pages.",
+            "minimum": 0
+          }
+        }
+      },
       "AdminUserDetailResponse": {
         "type": "object",
         "required": [
@@ -6832,6 +7391,10 @@
           "name": {
             "type": "string"
           },
+          "resubmitted": {
+            "type": "boolean",
+            "description": "The account was resubmitted after a rejection. On a `PENDING` row the request waiting\nfor a decision is a resubmission rather than a first signup."
+          },
           "roles": {
             "type": "array",
             "items": {
@@ -6954,7 +7517,7 @@
       },
       "ApiApprovalAction": {
         "type": "string",
-        "description": "`REQUESTED`, `RESUBMITTED`, `WITHDRAWN`, `OWNER_DELETED`, `DELETE_REQUESTED` and\n`DELETE_REQUEST_WITHDRAWN` are the applicant's, publisher's or owner's own steps and appear only in a target's timeline; the history list holds administrator\ndecisions. Users: `APPROVED`, `REJECTED`, `REVOKED`, `REINSTATED`, `DELETED`,\n`SKILL_ACCESS_REVOKED`, `SKILL_ACCESS_GRANTED`. Skills: `APPROVED`, `REJECTED`, `BLOCKED`,\n`UNBLOCKED`, `DELETED` (a direct deletion, or an approved deletion request), `DELETE_REQUEST_REJECTED`, and `AUTO_REJECTED`, the system's own decision at finalization (the\nitem has no actor; the console shows `시스템`).",
+        "description": "`REQUESTED`, `RESUBMITTED`, `WITHDRAWN`, `OWNER_DELETED`, `DELETE_REQUESTED` and\n`DELETE_REQUEST_WITHDRAWN` are the applicant's, publisher's, owner's or account holder's own steps and appear only in a target's timeline; the history list holds administrator\ndecisions. Users: `APPROVED`, `REJECTED`, `REVOKED`, `REINSTATED`, `DELETED` (a direct\ndeletion, or an approved account deletion request), `DELETE_REQUEST_REJECTED` (ADR-0027),\n`SKILL_ACCESS_REVOKED`, `SKILL_ACCESS_GRANTED`. Skills: `APPROVED`, `REJECTED`, `BLOCKED`,\n`UNBLOCKED`, `DELETED` (a direct deletion, or an approved deletion request), `DELETE_REQUEST_REJECTED`, and `AUTO_REJECTED`, the system's own decision at finalization (the\nitem has no actor; the console shows `시스템`).",
         "enum": [
           "REQUESTED",
           "RESUBMITTED",
@@ -7369,6 +7932,13 @@
           "pendingSkills": {
             "type": "integer",
             "format": "int64",
+            "nullable": true,
+            "minimum": 0
+          },
+          "pendingUserDeletions": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Pending account deletion requests. Present for system administrators only, who alone\ndecide them (ADR-0027). The user approval badge is `pendingUsers + pendingUserDeletions`.",
             "nullable": true,
             "minimum": 0
           },
@@ -9207,6 +9777,78 @@
             "description": "Sequence number among the skill's approved versions. Absent until approved.",
             "nullable": true,
             "minimum": 0
+          }
+        }
+      },
+      "UserDeletionRequestCreate": {
+        "type": "object",
+        "description": "Asks an administrator to delete one's own account (ADR-0027).",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "1 to 500 characters after trimming."
+          }
+        }
+      },
+      "UserDeletionRequestDto": {
+        "type": "object",
+        "description": "An account deletion request as its holder sees it.",
+        "required": [
+          "id",
+          "status",
+          "reason",
+          "requestedAt"
+        ],
+        "properties": {
+          "closedAt": {
+            "type": "string",
+            "description": "When the request was rejected or withdrawn.",
+            "nullable": true
+          },
+          "decisionReason": {
+            "type": "string",
+            "description": "The administrator's reason, present on a `REJECTED` request.",
+            "nullable": true
+          },
+          "id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requestedAt": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ApiDeletionRequestStatus"
+          }
+        }
+      },
+      "UserDeletionRequestResponse": {
+        "type": "object",
+        "required": [
+          "request"
+        ],
+        "properties": {
+          "request": {
+            "$ref": "#/components/schemas/UserDeletionRequestDto"
+          }
+        }
+      },
+      "UserDeletionRequestStateResponse": {
+        "type": "object",
+        "description": "The account holder's latest deletion request, absent when there is none.",
+        "properties": {
+          "request": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/UserDeletionRequestDto"
+              }
+            ],
+            "nullable": true
           }
         }
       },

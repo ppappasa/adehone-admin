@@ -177,6 +177,23 @@ export class LinkedClient {
 
   me() { return this.authed("GET", "/v1/adehone/me"); }
 
+  // ---- 계정 폐기 신청(ADR-0027) -----------------------------------------------
+  // 신청해도 승인 전까지 계정을 그대로 쓴다. 승인되면 계정이 삭제되어 다음 호출이나 상태 확인에서 세션이 끝난다.
+
+  deletionRequest() { return this.authed("GET", "/v1/adehone/me/deletion-request"); }
+
+  requestDeletion(reason) {
+    return this.authed("POST", "/v1/adehone/me/deletion-request", { reason });
+  }
+
+  /** 가장 최근 신청을 조회해 대기 중이면 취소한다. */
+  async withdrawDeletion() {
+    const latest = await this.deletionRequest();
+    const request = latest.status === 200 ? latest.json?.request : null;
+    if (!request) return latest.status === 200 ? { ...latest, code: "no_request", text: "폐기 신청이 없습니다" } : latest;
+    return this.authed("DELETE", `/v1/adehone/me/deletion-request/${encodeURIComponent(request.id)}`);
+  }
+
   async logout() {
     // 서버 호출이 실패해도 로컬 정보는 지운다(7.5)
     const res = await this.authed("POST", "/v1/adehone/auth/logout", (s) => ({ refreshToken: s.session?.refreshToken }));

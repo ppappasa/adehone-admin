@@ -646,15 +646,27 @@ pub struct AdminUsersQuery {
     pub to: Option<String>,
     #[serde(rename = "skillAccess")]
     pub skill_access: Option<String>,
+    /// `signup` or `resubmit`: a first signup or a resubmission after a rejection.
+    pub kind: Option<String>,
     pub cursor: Option<String>,
 }
 
+/// Whether the account was ever resubmitted after a rejection. A `PENDING` account that was is
+/// waiting with a resubmission.
+const RESUBMITTED: &str = "EXISTS(SELECT 1 FROM user_status_history rh
+                                  WHERE rh.user_id = users.id AND rh.from_status = 'REJECTED')";
+
 /// The user list's filters; the list and its total share them.
-const USER_FILTERS: &str = r#"(status = ?1 OR (?1 IS NULL AND status <> 'DELETED'))
+fn user_filters() -> String {
+    format!(
+        r#"(status = ?1 OR (?1 IS NULL AND status <> 'DELETED'))
              AND (?2 IS NULL OR LOWER(login_id) LIKE ?2 OR LOWER(COALESCE(name, '')) LIKE ?2)
              AND (?3 IS NULL OR created_at >= ?3)
              AND (?4 IS NULL OR created_at <= ?4)
-             AND (?5 IS NULL OR (?5 = 'blocked') = (skill_access_revoked_at IS NOT NULL))"#;
+             AND (?5 IS NULL OR (?5 = 'blocked') = (skill_access_revoked_at IS NOT NULL))
+             AND (?6 IS NULL OR (?6 = 'resubmit') = {RESUBMITTED})"#
+    )
+}
 
 /// Lists users with optional status and search query filters, newest first. Deleted accounts are
 /// left out unless asked for by status.
@@ -668,6 +680,7 @@ const USER_FILTERS: &str = r#"(status = ?1 OR (?1 IS NULL AND status <> 'DELETED
         ("from" = Option<String>, Query, description = "Earliest sign-up time, `YYYY-MM-DDTHH:MM:SSZ`"),
         ("to" = Option<String>, Query, description = "Latest sign-up time, `YYYY-MM-DDTHH:MM:SSZ`"),
         ("skillAccess" = Option<String>, Query, description = "`allowed` or `blocked` skill access (ADR-0011)"),
+        ("kind" = Option<String>, Query, description = "`signup` (never rejected) or `resubmit` (resubmitted after a rejection); with `status=PENDING`, the kind of request waiting (ADR-0027)"),
         ("cursor" = Option<String>, Query, description = "`nextCursor` of the previous page")
     ),
     responses(
@@ -698,7 +711,9 @@ pub async fn admin_users_list(
         &["allowed", "blocked"],
         "skillAccess",
     )?;
+    let kind = parse_choice(query.kind.as_deref(), &["signup", "resubmit"], "kind")?;
     let (cursor_created_at, cursor_id) = decode_cursor(query.cursor.as_deref())?;
+    let filters = user_filters();
 
     #[allow(clippy::type_complexity)]
     let rows = sqlx::query_as::<
@@ -714,13 +729,14 @@ pub async fn admin_users_list(
             Option<String>,
             String,
             Option<String>,
+            bool,
         ),
     >(&format!(
         r#"SELECT id, login_id, name, department, status, version, locked_until, last_login_at, created_at,
-                  skill_access_revoked_at
+                  skill_access_revoked_at, {RESUBMITTED} AS resubmitted
            FROM users
-           WHERE {USER_FILTERS}
-             AND (?6 IS NULL OR created_at < ?6 OR (created_at = ?6 AND id < ?7))
+           WHERE {filters}
+             AND (?7 IS NULL OR created_at < ?7 OR (created_at = ?7 AND id < ?8))
            ORDER BY created_at DESC, id DESC
            LIMIT 51"#
     ))
@@ -729,21 +745,22 @@ pub async fn admin_users_list(
     .bind(from)
     .bind(to)
     .bind(skill_access)
+    .bind(kind)
     .bind(&cursor_created_at)
     .bind(&cursor_id)
     .fetch_all(&state.db)
     .await
     .map_err(|_| ApiError::internal("list users"))?;
-    let (total,): (i64,) =
-        sqlx::query_as(&format!("SELECT COUNT(*) FROM users WHERE {USER_FILTERS}"))
-            .bind(&query.status)
-            .bind(&q_like)
-            .bind(from)
-            .bind(to)
-            .bind(skill_access)
-            .fetch_one(&state.db)
-            .await
-            .map_err(|_| ApiError::internal("count users"))?;
+    let (total,): (i64,) = sqlx::query_as(&format!("SELECT COUNT(*) FROM users WHERE {filters}"))
+        .bind(&query.status)
+        .bind(&q_like)
+        .bind(from)
+        .bind(to)
+        .bind(skill_access)
+        .bind(kind)
+        .fetch_one(&state.db)
+        .await
+        .map_err(|_| ApiError::internal("count users"))?;
 
     let has_more = rows.len() > 50;
     let mut items = Vec::with_capacity(rows.len().min(50));
@@ -758,6 +775,7 @@ pub async fn admin_users_list(
         last_login_at,
         created_at,
         skill_access_revoked_at,
+        resubmitted,
     ) in rows.into_iter().take(50)
     {
         let role_rows =
@@ -791,6 +809,7 @@ pub async fn admin_users_list(
             roles,
             last_login_at,
             created_at,
+            resubmitted,
         });
     }
 
@@ -1603,20 +1622,90 @@ pub async fn admin_user_delete(
     let now_unix = state.clock.now_unix();
     admin.require_recent_reauth(now_unix)?;
     let reason = validate_mandatory_reason(Some(&req.reason))?;
-    let now_iso = format_unix_utc(now_unix);
-    let now_str = now_unix.to_string();
 
     let mut tx = state
         .db
         .begin()
         .await
         .map_err(|_| ApiError::internal("begin delete user tx"))?;
+    let disposed_blobs = delete_user_tx(
+        &mut tx,
+        &state,
+        &admin,
+        now_unix,
+        &user_id,
+        Some(req.version),
+        UserDeletion {
+            reason: Some(&reason),
+            asset_disposition: req.asset_disposition,
+            transfer_to_user_id: req.transfer_to_user_id.as_deref(),
+        },
+    )
+    .await?;
+    record_audit_tx(
+        &mut tx,
+        now_unix,
+        Some(&admin.user_id),
+        "user.delete",
+        "user",
+        Some(&user_id),
+        None,
+        "SUCCESS",
+        Some(&json!({
+            "reason": reason,
+            "assetDisposition": req.asset_disposition,
+            "transferToUserId": req.transfer_to_user_id,
+        })),
+    )
+    .await?;
+
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("commit delete user"))?;
+    remove_disposed_blobs(&state, disposed_blobs).await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// How an account is deleted: the decision's reason and what happens to what it owns.
+pub(crate) struct UserDeletion<'a> {
+    pub reason: Option<&'a str>,
+    pub asset_disposition: AssetDisposition,
+    pub transfer_to_user_id: Option<&'a str>,
+}
+
+/// Removes the ciphertext of disposed artifacts once the deletion has committed.
+pub(crate) async fn remove_disposed_blobs(state: &AppState, blobs: Vec<String>) {
+    for blob_sha256 in blobs {
+        let _ = state.blobs.delete_ciphertext(&blob_sha256).await;
+    }
+}
+
+/// Deletes an account inside the caller's transaction: transfers or disposes of what it owns,
+/// wipes its personal data and credentials, reserves its login ID, ends its sessions, closes a
+/// pending deletion request as approved and records the `DELETED` step. The caller writes the
+/// audit record. `expected_version` is the account's optimistic lock; an approval passes `None`
+/// because the request's version locked the decision instead.
+///
+/// Returns the ciphertext to remove once the transaction commits.
+pub(crate) async fn delete_user_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    state: &AppState,
+    admin: &AdminAuth,
+    now_unix: i64,
+    user_id: &str,
+    expected_version: Option<i64>,
+    deletion: UserDeletion<'_>,
+) -> Result<Vec<String>, ApiError> {
+    let now_iso = format_unix_utc(now_unix);
+    let now_str = now_unix.to_string();
+    let reason = deletion.reason;
+    let user_id = user_id.to_owned();
 
     let row = sqlx::query_as::<_, (String, String, i64)>(
         "SELECT login_id, status, version FROM users WHERE id = ?",
     )
     .bind(&user_id)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await
     .map_err(|_| ApiError::internal("delete user lookup"))?;
 
@@ -1625,7 +1714,7 @@ pub async fn admin_user_delete(
     };
     let current_status = UserStatus::from_db_str(&current_status_str)
         .ok_or_else(|| ApiError::internal("invalid db status"))?;
-    if current_version != req.version {
+    if expected_version.is_some_and(|expected| expected != current_version) {
         return Err(ApiError::conflict(
             "version_conflict",
             "User was modified concurrently",
@@ -1633,8 +1722,8 @@ pub async fn admin_user_delete(
     }
     validate_status_transition(current_status, UserStatus::Deleted)?;
 
-    let target_roles = load_user_roles_tx(&mut tx, &user_id).await?;
-    let other_sysadmins = count_other_active_system_admins_tx(&mut tx, &user_id).await?;
+    let target_roles = load_user_roles_tx(tx, &user_id).await?;
+    let other_sysadmins = count_other_active_system_admins_tx(tx, &user_id).await?;
     check_admin_target_mutation(
         &admin.user_id,
         &admin.roles,
@@ -1648,9 +1737,9 @@ pub async fn admin_user_delete(
     let mut disposed_blobs: Vec<String> = Vec::new();
 
     // Apply explicit skill & artifact disposition before deleting user.
-    match req.asset_disposition {
+    match deletion.asset_disposition {
         AssetDisposition::Transfer => {
-            let transfer_to = req.transfer_to_user_id.as_deref().ok_or_else(|| {
+            let transfer_to = deletion.transfer_to_user_id.ok_or_else(|| {
                 ApiError::bad_request(
                     "validation_error",
                     "transferToUserId is required when assetDisposition is 'transfer'",
@@ -1665,7 +1754,7 @@ pub async fn admin_user_delete(
             let target_active =
                 sqlx::query_as::<_, (String,)>("SELECT status FROM users WHERE id = ?")
                     .bind(transfer_to)
-                    .fetch_optional(&mut *tx)
+                    .fetch_optional(&mut **tx)
                     .await
                     .map_err(|_| ApiError::internal("check transfer target"))?;
             if target_active.as_ref().map(|(s,)| s.as_str()) != Some("ACTIVE") {
@@ -1678,19 +1767,19 @@ pub async fn admin_user_delete(
                 "SELECT id, name FROM skills WHERE owner_id = ? AND deleted_at IS NULL",
             )
             .bind(&user_id)
-            .fetch_all(&mut *tx)
+            .fetch_all(&mut **tx)
             .await
             .map_err(|_| ApiError::internal("list skills to transfer"))?;
             sqlx::query("UPDATE skills SET owner_id = ?, version = version + 1 WHERE owner_id = ? AND deleted_at IS NULL")
                 .bind(transfer_to)
                 .bind(&user_id)
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await
                 .map_err(|_| ApiError::internal("transfer skills"))?;
             // Only the new owner hears of it; the previous owner's account is being removed.
             for (skill_id, skill_name) in &transferred {
                 notify_tx(
-                    &mut tx,
+                    tx,
                     now_unix,
                     transfer_to,
                     "skill.owner_changed",
@@ -1705,7 +1794,7 @@ pub async fn admin_user_delete(
             )
             .bind(transfer_to)
             .bind(&user_id)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(|_| ApiError::internal("transfer artifacts"))?;
         }
@@ -1714,17 +1803,17 @@ pub async fn admin_user_delete(
                 "SELECT id FROM skills WHERE owner_id = ? AND deleted_at IS NULL",
             )
             .bind(&user_id)
-            .fetch_all(&mut *tx)
+            .fetch_all(&mut **tx)
             .await
             .map_err(|_| ApiError::internal("list skills to dispose"))?;
             for (skill_id,) in disposed_skills {
                 record_skill_deletion_tx(
-                    &mut tx,
+                    tx,
                     now_unix,
                     &skill_id,
                     &admin.user_id,
                     ReviewAction::Deleted,
-                    Some(&reason),
+                    reason,
                 )
                 .await?;
             }
@@ -1733,14 +1822,14 @@ pub async fn admin_user_delete(
             )
             .bind(&now_iso)
             .bind(&user_id)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(|_| ApiError::internal("dispose skills"))?;
             disposed_blobs = sqlx::query_as::<_, (String,)>(
                 "SELECT blob_sha256 FROM artifacts WHERE owner_id = ? AND deleted_at IS NULL",
             )
             .bind(&user_id)
-            .fetch_all(&mut *tx)
+            .fetch_all(&mut **tx)
             .await
             .map_err(|_| ApiError::internal("list artifact blobs to dispose"))?
             .into_iter()
@@ -1751,7 +1840,7 @@ pub async fn admin_user_delete(
             )
             .bind(&now_iso)
             .bind(&user_id)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(|_| ApiError::internal("dispose artifacts"))?;
         }
@@ -1765,7 +1854,7 @@ pub async fn admin_user_delete(
     )
     .bind(&login_hmac)
     .bind(&now_iso)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await
     .map_err(|_| ApiError::internal("insert reserved_login_ids"))?;
 
@@ -1791,35 +1880,28 @@ pub async fn admin_user_delete(
     .bind(&tombstone_login)
     .bind(&now_iso)
     .bind(&user_id)
-    .bind(req.version)
-    .execute(&mut *tx)
+    .bind(current_version)
+    .execute(&mut **tx)
     .await
     .map_err(|_| ApiError::internal("tombstone user"))?;
 
     // The submitted applications are personal data too; the decision steps themselves stay.
     sqlx::query("DELETE FROM signup_applications WHERE user_id = ?")
         .bind(&user_id)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(|_| ApiError::internal("delete signup applications"))?;
 
     sqlx::query("DELETE FROM admin_roles WHERE user_id = ?")
         .bind(&user_id)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(|_| ApiError::internal("delete admin_roles"))?;
-    release_all_tx(
-        &mut tx,
-        now_unix,
-        &admin.user_id,
-        &user_id,
-        "account_deleted",
-    )
-    .await?;
+    release_all_tx(tx, now_unix, &admin.user_id, &user_id, "account_deleted").await?;
 
     sqlx::query("DELETE FROM admin_sessions WHERE user_id = ?")
         .bind(&user_id)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(|_| ApiError::internal("delete admin_sessions"))?;
 
@@ -1828,7 +1910,7 @@ pub async fn admin_user_delete(
     )
     .bind(&now_str)
     .bind(&user_id)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await
     .map_err(|_| ApiError::internal("revoke sessions on delete"))?;
 
@@ -1840,38 +1922,30 @@ pub async fn admin_user_delete(
     .bind(&hist_id)
     .bind(&user_id)
     .bind(current_status.as_db_str())
-    .bind(&reason)
+    .bind(reason)
     .bind(&admin.user_id)
     .bind(&now_iso)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await
     .map_err(|_| ApiError::internal("insert delete history"))?;
 
-    record_audit_tx(
-        &mut tx,
-        now_unix,
-        Some(&admin.user_id),
-        "user.delete",
-        "user",
-        Some(&user_id),
-        None,
-        "SUCCESS",
-        Some(&json!({
-            "reason": reason,
-            "assetDisposition": req.asset_disposition,
-            "transferToUserId": req.transfer_to_user_id,
-        })),
+    // A deletion fulfils whatever deletion request the account holder had waiting (ADR-0027).
+    sqlx::query(
+        r#"UPDATE user_deletion_requests
+           SET status = 'APPROVED', decided_by = ?, decision_reason = ?, decided_at = ?,
+               closed_at = ?, version = version + 1
+           WHERE user_id = ? AND status = 'PENDING'"#,
     )
-    .await?;
+    .bind(&admin.user_id)
+    .bind(reason)
+    .bind(&now_iso)
+    .bind(&now_iso)
+    .bind(&user_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|_| ApiError::internal("close deletion request on delete"))?;
 
-    tx.commit()
-        .await
-        .map_err(|_| ApiError::internal("commit delete user"))?;
-
-    for blob_sha256 in disposed_blobs {
-        let _ = state.blobs.delete_ciphertext(&blob_sha256).await;
-    }
-    Ok(StatusCode::NO_CONTENT)
+    Ok(disposed_blobs)
 }
 
 /// Resets a user's password to a 24h temporary password (displayed once), forces password change,

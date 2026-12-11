@@ -50,6 +50,7 @@ const DECISIONS: Record<ApiApprovalTargetType, ApiApprovalAction[]> = {
     "REVOKED",
     "REINSTATED",
     "DELETED",
+    "DELETE_REQUEST_REJECTED",
     "SKILL_ACCESS_REVOKED",
     "SKILL_ACCESS_GRANTED",
   ],
@@ -478,9 +479,16 @@ export function HistoryPanel({
             value={filters.action}
             options={(["", ...actions] as const).map((action) => ({
               value: action,
-              label: action ? approvalActionLabel(action, lang) : t.history.allActions,
+              // With both targets listed, a deletion request reads as the skill's wording.
+              label: action
+                ? approvalActionLabel(action, lang, filters.targetType || "skill")
+                : t.history.allActions,
               content: action ? (
-                <ApprovalActionInline action={action} lang={lang} />
+                <ApprovalActionInline
+                  action={action}
+                  targetType={filters.targetType || "skill"}
+                  lang={lang}
+                />
               ) : undefined,
             }))}
             onChange={(action) => applyFilters({ action })}

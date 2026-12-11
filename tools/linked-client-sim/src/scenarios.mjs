@@ -308,7 +308,43 @@ export const scenarios = [
   },
 
   {
-    id: "T01", spec: "도구", title: "더미 데이터는 메뉴(7개)마다 생성한 내용 그대로 실제 API로 한 건씩 들어가고, 앞선 데이터가 없으면 생성을 거절한다",
+    id: "S16", spec: "6", title: "계정 폐기 신청은 승인 전까지 계정을 그대로 쓰고, 취소·반려 뒤 다시 신청할 수 있으며, 승인되면 세션이 끝난다",
+    async run(ctx) {
+      const { client, loginId } = await ctx.provision();
+      expect(await client.deletionRequest(), 200, null, "신청 전 조회");
+      ok(!(await client.deletionRequest()).json.request, "신청 전에 신청이 있음");
+      expect(await client.requestDeletion("  "), 400, "validation_error", "사유 없는 신청");
+
+      const first = await client.requestDeletion("프로젝트가 끝났습니다");
+      expect(first, 201, null, "신청");
+      expect(await client.requestDeletion("한 번 더"), 409, "deletion_request_pending", "중복 신청");
+      expect(await client.me(), 200, null, "대기 중 /me");
+      ok((await ctx.adminApi.userDeletionQueue()).some((i) => i.id === first.json.request.id && i.loginId === loginId), "결재 대기열에 신청이 없음");
+      expect(await client.withdrawDeletion(), 204, null, "취소");
+      ok((await client.deletionRequest()).json.request?.status === "WITHDRAWN", "취소한 신청이 WITHDRAWN이 아님");
+
+      const second = await client.requestDeletion("다시 신청합니다");
+      expect(second, 201, null, "재신청");
+      const bare = await ctx.adminApi.decideUserDeletion(second.json.request.id, "reject");
+      ok(bare.status === 400 && bare.json?.code === "validation_error", `사유 없는 반려: 400 validation_error 기대, 실제 ${bare.status} ${bare.json?.code ?? ""}`);
+      expect(await ctx.adminApi.decideUserDeletion(second.json.request.id, "reject", "인수인계 뒤 다시 신청하세요"), 204, null, "반려");
+      const rejected = (await client.deletionRequest()).json.request;
+      ok(rejected?.status === "REJECTED" && rejected.decisionReason === "인수인계 뒤 다시 신청하세요", "반려 사유가 신청자에게 보이지 않음");
+      const notices = (await client.authed("GET", "/v1/adehone/notifications")).json?.items ?? [];
+      ok(notices.some((n) => n.kind === "user.deletion_rejected"), "반려 알림이 없음");
+
+      const third = await client.requestDeletion("인수인계를 마쳤습니다");
+      expect(third, 201, null, "세 번째 신청");
+      expect(await ctx.adminApi.decideUserDeletion(third.json.request.id, "approve"), 204, null, "승인");
+      await client.me();
+      ok(client.state.phase === "loggedOut", `승인 뒤에도 세션이 남음(${client.state.phase})`);
+      expect(await ctx.newClient("after").login(loginId, "Sunrise-Harbor-42"), 401, "invalid_credentials", "삭제된 계정 로그인");
+      return "신청 → 중복 409 → 취소 → 재신청 → 반려(알림) → 신청 → 승인 → 세션 종료·로그인 불가";
+    },
+  },
+
+  {
+    id: "T01", spec: "도구", title: "더미 데이터는 메뉴(8개)마다 생성한 내용 그대로 실제 API로 한 건씩 들어가고, 앞선 데이터가 없으면 생성을 거절한다",
     async run(ctx) {
       const seeder = new DummySeeder({ origin: ctx.admin.origin, adminApi: ctx.adminApi });
       const make = async (menu, options) => { const g = await seeder.generate(menu); return { g, sent: await seeder.send(menu, g.draft, options) }; };
@@ -349,7 +385,11 @@ export const scenarios = [
       const deletion = await make("deletion-request");
       const asked = (await ctx.adminApi.deletionQueue()).find((i) => i.id === deletion.sent.requestId);
       ok(asked?.reason === deletion.g.draft.reason && asked.skillId === deletion.g.draft.skillId, "폐기 요청이 대기열에 생성한 내용대로 없음");
-      return "사용자 승인(대기·반려), 사용자, 스킬 승인, 스킬, 기여 버전, 자동 반려, 폐기 요청 각 1건이 생성 내용대로 들어감";
+
+      const leaving = await make("user-deletion");
+      const waiting = (await ctx.adminApi.userDeletionQueue()).find((i) => i.id === leaving.sent.requestId);
+      ok(waiting?.reason === leaving.g.draft.reason && waiting.loginId === leaving.g.draft.loginId, "계정 폐기 신청이 대기열에 생성한 내용대로 없음");
+      return "사용자 승인(대기·반려), 사용자, 스킬 승인, 스킬, 기여 버전, 자동 반려, 폐기 요청, 계정 폐기 신청 각 1건이 생성 내용대로 들어감";
     },
   },
 
