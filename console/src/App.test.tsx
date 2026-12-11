@@ -214,7 +214,7 @@ describe("Console security and Stage 1 UX invariants", () => {
     expect(within(footer).getByRole("button", { name: "반려 사유 입력" })).toBeTruthy();
   });
 
-  it("toggles desktop rail collapse and respects narrow desktop auto-collapse", async () => {
+  it("folds the rail to icons on a narrow desktop, with no toggle to open or close it", async () => {
     const fetchMock = vi.fn<typeof fetch>(async () =>
       json({ items: [] })
     );
@@ -235,11 +235,10 @@ describe("Console security and Stage 1 UX invariants", () => {
         "var(--rail-collapsed-width)"
       );
 
-      // Manual expand overrides narrow desktop auto-collapse
-      fireEvent.click(screen.getByRole("button", { name: "사이드바 펼치기" }));
-      // The narrow-desktop breakpoint width until the administrator picks one.
-      expect(shell.style.getPropertyValue("--active-rail-width")).toBe("220px");
-      expect(screen.getByRole("button", { name: "사이드바 접기" })).toBeTruthy();
+      // The brand stays as its mark; the rail has no button to open or close it, and a folded
+      // rail has no handle to widen it.
+      expect(screen.queryByRole("button", { name: /사이드바/ })).toBeNull();
+      expect(screen.queryByRole("separator", { name: "사이드바 너비 조절" })).toBeNull();
     } finally {
       vi.unstubAllGlobals();
     }
@@ -296,9 +295,8 @@ describe("Console security and Stage 1 UX invariants", () => {
       expect(width()).toBe("220px");
       expect(window.localStorage.getItem("console:rail-width")).toBeNull();
 
-      // A collapsed rail has no handle.
-      fireEvent.click(screen.getByRole("button", { name: "사이드바 접기" }));
-      expect(screen.queryByRole("separator", { name: "사이드바 너비 조절" })).toBeNull();
+      // A wide window has no button to fold the rail either.
+      expect(screen.queryByRole("button", { name: /사이드바/ })).toBeNull();
     } finally {
       Object.defineProperty(window, "innerWidth", { configurable: true, value: innerWidth });
       window.localStorage.removeItem("console:rail-width");
@@ -442,6 +440,63 @@ describe("Console security and Stage 1 UX invariants", () => {
     expect(screen.getByRole("heading", { name: "사용자", level: 1 })).toBeTruthy();
     expect(screen.getByRole("navigation", { name: "관리 메뉴" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "로그아웃" })).toBeTruthy();
+  });
+
+  it("closes the settings with the X at the heading's right, which stays put while the body scrolls", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => json({ items: [], total: 0 }));
+    const client = new AdminApiClient({ fetchImpl: withSession(fetchMock) });
+    render(<App client={client} initialAdmin={{ ...mockAdmin, roles: ["USER_ADMIN"] }} />);
+    fireEvent.click(screen.getByRole("button", { name: "사용자" }));
+    expect(await screen.findByRole("heading", { name: "사용자", level: 1 })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "설정" }));
+    const page = screen.getByTestId("settings-page");
+    const heading = within(page).getByRole("heading", { name: "콘솔 표시", level: 1 });
+    const close = within(page).getByRole("button", { name: "설정 닫기" });
+    // The heading row holds the title and the X, with no description; it never shrinks or
+    // scrolls, the body below does.
+    const header = within(page).getByTestId("settings-header");
+    expect(header.contains(heading)).toBe(true);
+    expect(header.contains(close)).toBe(true);
+    expect(header.querySelector("p")).toBeNull();
+    expect(header.className).toContain("shrink-0");
+    const body = within(page).getByTestId("settings-scroll");
+    expect(body.className).toContain("overflow-auto");
+    expect(body.className).toContain("flex-1");
+
+    // No line under the heading until the body scrolls under it, and none again back at the top.
+    expect(header.className).toContain("border-transparent");
+    body.scrollTop = 40;
+    fireEvent.scroll(body);
+    expect(header.className).not.toContain("border-transparent");
+    expect(header.className).toContain("border-[var(--border-default)]");
+    body.scrollTop = 0;
+    fireEvent.scroll(body);
+    expect(header.className).toContain("border-transparent");
+
+    // Another settings page starts at the top, without the line.
+    const scrolled = within(page).getByTestId("settings-scroll");
+    scrolled.scrollTop = 40;
+    fireEvent.scroll(scrolled);
+    fireEvent.click(
+      within(screen.getByRole("navigation", { name: "설정 메뉴" })).getByRole("button", {
+        name: "로그인 세션",
+      })
+    );
+    expect(within(page).getByTestId("settings-header").className).toContain("border-transparent");
+    fireEvent.click(
+      within(screen.getByRole("navigation", { name: "설정 메뉴" })).getByRole("button", {
+        name: "콘솔 표시",
+      })
+    );
+    // Every settings page's content sits in the middle of the sheet across, at the top down.
+    expect(within(page).getByTestId("settings-body").className).toContain("mx-auto");
+
+    // The X does what "콘솔로 돌아가기" does: back to the screen the settings were opened from.
+    fireEvent.click(close);
+    expect(screen.getByRole("heading", { name: "사용자", level: 1 })).toBeTruthy();
+    expect(screen.getByRole("navigation", { name: "관리 메뉴" })).toBeTruthy();
+    expect(screen.queryByTestId("settings-page")).toBeNull();
   });
 
   it("keeps sidebar footer anchored and makes nav menu scrollable independently", async () => {

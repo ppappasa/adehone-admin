@@ -223,8 +223,6 @@ export interface ConsoleMessages {
     latest: string;
     themeToggle: string;
     logout: string;
-    sidebarExpand: string;
-    sidebarCollapse: string;
     sidebarResize: string;
     navAriaLabel: string;
     dragToResizeTitle: string;
@@ -745,11 +743,13 @@ export interface ConsoleMessages {
   settings: {
     title: string;
     backToConsole: string;
+    /** The X at the right of the settings page heading; it does what backToConsole does. */
+    close: string;
     navAriaLabel: string;
-    /** Each settings menu item: its name in the rail and the title and description of its page. */
+    /** Each settings menu item: its name in the rail and the title of its page. */
     sections: Record<
       "display" | "policy" | "session" | "password" | "retention" | "delegates" | "filterRules",
-      { title: string; subtitle: string }
+      { title: string }
     >;
     languageLabel: string;
     languageHelp: string;
@@ -842,8 +842,6 @@ const KO_MESSAGES: ConsoleMessages = {
     latest: "최신",
     themeToggle: "테마 전환",
     logout: "로그아웃",
-    sidebarExpand: "사이드바 펼치기",
-    sidebarCollapse: "사이드바 접기",
     sidebarResize: "사이드바 너비 조절",
     navAriaLabel: "관리 메뉴",
     dragToResizeTitle: "드래그하여 너비 조절 (더블클릭 시 기본값 복원)",
@@ -1409,38 +1407,16 @@ const KO_MESSAGES: ConsoleMessages = {
   settings: {
     title: "설정",
     backToConsole: "콘솔로 돌아가기",
+    close: "설정 닫기",
     navAriaLabel: "설정 메뉴",
     sections: {
-      display: {
-        title: "콘솔 표시",
-        subtitle: "관리 콘솔의 표시 언어와 화면 모드를 고릅니다. 이 브라우저에만 적용됩니다.",
-      },
-      policy: {
-        title: "접근 정책",
-        subtitle: "신규 가입 접수 여부와 가입할 때 동의받는 약관을 관리합니다.",
-      },
-      session: {
-        title: "로그인 세션",
-        subtitle:
-          "관리 콘솔을 사용하지 않는 상태가 얼마나 이어지면 자동으로 로그아웃할지 정합니다. 내 계정에만 적용되며, 이 계정으로 로그인한 모든 브라우저에 적용됩니다.",
-      },
-      password: {
-        title: "비밀번호 변경",
-        subtitle:
-          "내 계정의 비밀번호를 바꿉니다. 앱 로그인에도 같은 비밀번호를 씁니다. 바꾸면 지금 쓰는 이 브라우저를 뺀 다른 콘솔 세션과 앱 세션은 모두 로그아웃됩니다.",
-      },
-      retention: {
-        title: "데이터 보존",
-        subtitle: "처리가 끝난 신청과 요청의 기록을 자동으로 삭제할지와 보존 기간을 정합니다.",
-      },
-      delegates: {
-        title: "대리 승인",
-        subtitle: "관리자가 자리를 비울 때 대기 중인 요청을 대신 처리할 사람을 지정합니다.",
-      },
-      filterRules: {
-        title: "필터 규칙",
-        subtitle: "스킬을 확정할 때 키·토큰 같은 비밀 정보를 찾는 규칙과 규칙마다의 동작을 정합니다.",
-      },
+      display: { title: "콘솔 표시" },
+      policy: { title: "접근 정책" },
+      session: { title: "로그인 세션" },
+      password: { title: "비밀번호 변경" },
+      retention: { title: "데이터 보존" },
+      delegates: { title: "대리 승인" },
+      filterRules: { title: "필터 규칙" },
     },
     languageLabel: "언어 설정",
     languageHelp: "관리 콘솔 화면과 오류 메시지 표시 언어를 선택합니다. (기본값: 한국어)",
@@ -1516,8 +1492,6 @@ const EN_MESSAGES: ConsoleMessages = {
     latest: "Latest",
     themeToggle: "Toggle theme",
     logout: "Log out",
-    sidebarExpand: "Expand sidebar",
-    sidebarCollapse: "Collapse sidebar",
     sidebarResize: "Resize sidebar",
     navAriaLabel: "Admin navigation",
     dragToResizeTitle: "Drag to resize (double-click to reset)",
@@ -2085,38 +2059,16 @@ const EN_MESSAGES: ConsoleMessages = {
   settings: {
     title: "Settings",
     backToConsole: "Back to console",
+    close: "Close settings",
     navAriaLabel: "Settings menu",
     sections: {
-      display: {
-        title: "Console Display",
-        subtitle: "Choose the console language and appearance mode. They apply to this browser only.",
-      },
-      policy: {
-        title: "Access Policy",
-        subtitle: "Manage whether new signups are accepted and the terms applicants agree to.",
-      },
-      session: {
-        title: "Sign-in Session",
-        subtitle:
-          "Choose how long the admin console may go unused before it signs out on its own. Applies to your account only, in every browser it is signed in to.",
-      },
-      password: {
-        title: "Change Password",
-        subtitle:
-          "Change your account's password. The app sign-in uses the same password. Changing it signs out every other console session and every app session, keeping only this browser.",
-      },
-      retention: {
-        title: "Data Retention",
-        subtitle: "Decide whether records of finished requests are deleted automatically, and after how long.",
-      },
-      delegates: {
-        title: "Deputy Approval",
-        subtitle: "Appoint people who decide pending requests while administrators are away.",
-      },
-      filterRules: {
-        title: "Filter Rules",
-        subtitle: "Choose the rules that look for secrets such as keys and tokens at finalization, and what each one does.",
-      },
+      display: { title: "Console Display" },
+      policy: { title: "Access Policy" },
+      session: { title: "Sign-in Session" },
+      password: { title: "Change Password" },
+      retention: { title: "Data Retention" },
+      delegates: { title: "Deputy Approval" },
+      filterRules: { title: "Filter Rules" },
     },
     languageLabel: "Language",
     languageHelp: "Select the display language for console UI and error messages. (Default: Korean)",

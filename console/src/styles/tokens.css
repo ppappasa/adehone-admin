@@ -141,6 +141,40 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/*
+ * Every scrollbar shows only its thumb: the track and the line along its edge are transparent
+ * (issue #58). `scrollbar-color` is inherited, so setting it on the root reaches every scroll
+ * area; Chrome and Firefox use it. Safari uses the `::-webkit-scrollbar` rules below, which
+ * Chrome ignores once `scrollbar-color` is set.
+ */
+:root {
+  scrollbar-color: var(--border-default) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+  background-color: transparent;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background-color: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--border-default);
+  background-clip: padding-box;
+  border: 2px solid transparent;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--border-strong);
+}
+
 code,
 pre,
 .font-mono {

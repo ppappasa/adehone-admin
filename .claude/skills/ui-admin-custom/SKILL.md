@@ -29,7 +29,7 @@ The admin console (`/console`) is an embedded static React SPA served directly b
 - **Desktop browser only (never mobile vertical stack)**:
   - `>= 1440px`: `232px` expanded left rail + fluid ledger table (`minmax(0, 1fr)`) + `330px` right inspector.
   - `1200px–1439px`: `220px` expanded left rail + fluid ledger table + `310px` right inspector.
-  - `1024px–1199px`: Left rail **auto-collapses to `62px` icon-only rail** (manual user toggle overrides auto-collapse) + fluid ledger table (horizontal scroll allowed) + `280px` right inspector.
+  - `1024px–1199px`: Left rail **auto-collapses to `62px` icon-only rail** (no manual collapse/expand button; issue #58) + fluid ledger table (horizontal scroll allowed) + `280px` right inspector.
   - Row-oriented forms (`settings`): hide inspector and constrain sheet body to `max-w-[720px]`.
 - **Tokens only (`console/src/styles/tokens.css`)**:
   - Never hardcode hex/rgb values in TSX components; use the semantic CSS custom properties (`--surface-canvas`, `--surface-rail`, `--surface-sheet`, `--surface-subtle`, `--surface-hover`, `--border-default`, `--border-soft`, `--text-primary`, `--text-secondary`, `--text-muted`, `--accent-primary`, `--accent-soft`, `--accent-ink`, `--monolith-bg`, `--monolith-border`, `--status-ok/-warn/-danger/-info` and their `-soft` pairs).
@@ -52,7 +52,7 @@ The admin console (`/console`) is an embedded static React SPA served directly b
   - No ALL-CAPS eyebrow labels, no decorative em-dashes (`—`), no trailing `→` arrows on buttons, no `01/02/03` numbering for non-sequential items.
   - Plain active Korean verbs consistent across button, dialog, and failure notice.
   - Notices appear only for failures (`FailureBanner` at the top of the sheet, closed by its X): a title saying what was not done, then one to three lines with the reason and what to do (`describeFailure`). Success is never announced; the reloaded screen shows it.
-  - No page-load reveal animations or card hover lift; only minimal interactive transitions (`160ms` rail toggle, row selection) respecting `prefers-reduced-motion: reduce`.
+  - No page-load reveal animations or card hover lift; only minimal interactive transitions (`160ms` rail width change at the breakpoint, row selection) respecting `prefers-reduced-motion: reduce`.
 - **Destructive actions** (reject, revoke, delete, block version, revoke link): visually distinct (`--status-danger` / `--status-danger-soft`), mandatory reason before confirm is enabled, dismissal is the quietest control.
 - **No premature optimistic copy**: Never display "승인했습니다", "삭제했습니다", "철회했습니다", "차단했습니다" before the server confirms the result. Lock buttons while pending and show `BusyButton` (a turning circle in front of the unchanged label, still under reduced motion), then render confirmed server state or explicit error.
 - **Exclude desktop-app-only rules**: Do not replicate Electron titlebars, shortcut badges, SSH latency indicators, or worktree sidebars.

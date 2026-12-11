@@ -8,12 +8,11 @@ import {
   OctagonAlert,
   Package,
   PackageCheck,
-  PanelLeftClose,
-  PanelLeftOpen,
   Settings,
   ShieldCheck,
   UserCheck,
   Users,
+  X,
 } from "lucide-react";
 import {
   AdminApiClient,
@@ -186,8 +185,8 @@ function Console({
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
     return window.matchMedia("(max-width: 1199px)").matches;
   });
-  const [manualRailCollapsed, setManualRailCollapsed] = useState<boolean | null>(null);
-  const railCollapsed = manualRailCollapsed ?? isNarrowDesktop;
+  // Narrow desktop windows fold the rail to icons; there is no manual toggle.
+  const railCollapsed = isNarrowDesktop;
   const rail = useResizableWidth({
     storageKey: "console:rail-width",
     // The breakpoint widths of `--rail-width`, until the administrator picks one.
@@ -271,6 +270,10 @@ function Console({
       ? ["display", "session", "password", "filterRules"]
       : ["display", "session", "password"];
   const activeSettings = settingsSections.includes(settingsSection) ? settingsSection : "display";
+  // The settings page whose body is scrolled down, if any. Another page, or the same page opened
+  // again, starts at the top with no line under the heading.
+  const [scrolledSettings, setScrolledSettings] = useState<SettingsSection | null>(null);
+  const settingsScrolled = scrolledSettings === activeSettings;
   const holds = (roles: readonly ApiAdminRole[]) =>
     admin?.roles.some((r) => roles.includes(r)) ?? false;
   const delegations = admin?.delegations ?? [];
@@ -857,7 +860,13 @@ function Console({
 
   function openSettings() {
     if (tab !== "settings") setReturnTab(tab);
+    setScrolledSettings(null);
     setTab("settings");
+  }
+
+  // The rail's way back and the sheet's X both return to the screen the settings were opened from.
+  function closeSettings() {
+    setTab(returnTab);
   }
 
   const shellStyle = {
@@ -887,14 +896,12 @@ function Console({
             collapsed={railCollapsed}
             lang={language}
             onSelect={setSettingsSection}
-            onBack={() => setTab(returnTab)}
+            onBack={closeSettings}
           />
         ) : (
         <>
         <div
-          className={`flex shrink-0 items-center border-b border-[var(--border-default)] px-3 py-3 ${
-            railCollapsed ? "flex-col gap-2" : "justify-between"
-          }`}
+          className={`flex shrink-0 items-center px-3 py-3 ${railCollapsed ? "justify-center" : ""}`}
         >
           <div className="flex min-w-0 items-center gap-2">
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-[var(--accent-primary)] text-[var(--accent-primary-fg)]">
@@ -906,19 +913,6 @@ function Console({
               </span>
             )}
           </div>
-          <button
-            type="button"
-            onClick={() => setManualRailCollapsed(!railCollapsed)}
-            aria-label={railCollapsed ? t.common.sidebarExpand : t.common.sidebarCollapse}
-            title={railCollapsed ? t.common.sidebarExpand : t.common.sidebarCollapse}
-            className="rounded-[var(--radius-sm)] p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
-          >
-            {railCollapsed ? (
-              <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
-            ) : (
-              <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
-            )}
-          </button>
         </div>
 
         <div className="shrink-0 px-2.5 pt-3">
@@ -1805,17 +1799,37 @@ function Console({
 
           {tab === "settings" && (
             <section data-testid="settings-page" className="settings-enter flex min-h-0 flex-1 flex-col">
-              <div className="shrink-0 border-b border-[var(--border-default)] px-6 py-4">
-                <h1 className="text-[19px] font-bold leading-tight tracking-[-0.025em] text-[var(--text-primary)]">
+              {/* The heading and its X stay put; only the body below scrolls. The line under the
+                  heading shows only once the body has scrolled under it. */}
+              <div
+                data-testid="settings-header"
+                className={`flex shrink-0 items-center justify-between gap-4 border-b px-6 py-4 ${
+                  settingsScrolled ? "border-[var(--border-default)]" : "border-transparent"
+                }`}
+              >
+                <h1 className="min-w-0 text-[19px] font-bold leading-tight tracking-[-0.025em] text-[var(--text-primary)]">
                   {t.settings.sections[activeSettings].title}
                 </h1>
-                <p className="mt-1 max-w-[68ch] text-[12.5px] text-[var(--text-secondary)]">
-                  {t.settings.sections[activeSettings].subtitle}
-                </p>
+                <button
+                  type="button"
+                  onClick={closeSettings}
+                  aria-label={t.settings.close}
+                  title={t.settings.close}
+                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-transparent text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+                >
+                  <X className="h-4 w-4" strokeWidth={2.1} aria-hidden="true" />
+                </button>
               </div>
 
-              <div className="min-h-0 flex-1 overflow-auto">
-                <div className="w-full max-w-[720px] p-6">
+              <div
+                key={activeSettings}
+                data-testid="settings-scroll"
+                onScroll={(event) =>
+                  setScrolledSettings(event.currentTarget.scrollTop > 0 ? activeSettings : null)
+                }
+                className="min-h-0 flex-1 overflow-auto"
+              >
+                <div data-testid="settings-body" className="mx-auto w-full max-w-[720px] p-6">
                   {activeSettings === "display" && (
                     <div className="divide-y divide-[var(--border-soft)] rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)]">
                       <div className="flex items-center justify-between gap-4 px-4 py-3.5 text-[13px]">
