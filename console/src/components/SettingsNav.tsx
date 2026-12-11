@@ -4,6 +4,7 @@ import {
   KeyRound,
   Monitor,
   ScrollText,
+  Server,
   ShieldCheck,
   Timer,
   UserCog,
@@ -18,7 +19,8 @@ export type SettingsSection =
   | "password"
   | "retention"
   | "delegates"
-  | "filterRules";
+  | "filterRules"
+  | "server";
 
 export const SETTINGS_SECTION_ICONS: Record<SettingsSection, LucideIcon> = {
   display: Monitor,
@@ -28,6 +30,7 @@ export const SETTINGS_SECTION_ICONS: Record<SettingsSection, LucideIcon> = {
   retention: Archive,
   delegates: UserCog,
   filterRules: ShieldCheck,
+  server: Server,
 };
 
 export interface SettingsNavProps {

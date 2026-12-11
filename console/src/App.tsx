@@ -1,6 +1,5 @@
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  CheckCircle2,
   Clock,
   FileClock,
   History,
@@ -20,7 +19,6 @@ import {
   type BulkApproveResponse,
   type AdminMeResponse,
   type AdminPasswordResetResponse,
-  type AdminSystemStatusResponse,
   type AdminUserDetailResponse,
   type AdminUserListItemDto,
   type AdminUserSummaryResponse,
@@ -54,6 +52,7 @@ import { FilterMenu } from "./components/FilterMenu";
 import { Pager, useCursorPager } from "./components/Pager";
 import { TermsAgreement } from "./components/TermsAgreement";
 import { FilterRuleSettings } from "./components/FilterRuleSettings";
+import { ServerInfoSettings } from "./components/ServerInfoSettings";
 import { SettingsNav, type SettingsSection } from "./components/SettingsNav";
 import { PeriodFilter } from "./components/PeriodFilter";
 import { ListToolbar, ToolbarSearch } from "./components/ToolbarSearch";
@@ -221,7 +220,6 @@ function Console({
   const [failure, setFailure] = useState<Failure | null>(null);
 
   // Data state
-  const [systemStatus, setSystemStatus] = useState<AdminSystemStatusResponse | null>(null);
   const [pendingUsers, setPendingUsers] = useState<AdminUserListItemDto[]>([]);
   const pendingPager = useCursorPager();
   // Exact server count; the pending list itself is paginated.
@@ -270,12 +268,16 @@ function Console({
   const isSystemAdmin = admin?.roles.includes("SYSTEM_ADMIN") ?? false;
   // Display and the account's own sign-in session are everyone's; the server settings and deputies
   // are the system administrator's. Filter rules are changed by the system administrator and read
-  // by the skill administrator.
-  const settingsSections: readonly SettingsSection[] = isSystemAdmin
-    ? ["display", "session", "password", "policy", "retention", "delegates", "filterRules"]
-    : admin?.roles.includes("SKILL_ADMIN")
-      ? ["display", "session", "password", "filterRules"]
-      : ["display", "session", "password"];
+  // by the skill administrator. Server information is read by the system administrator and the
+  // auditor, the roles the server lets read it.
+  const settingsSections: readonly SettingsSection[] = [
+    "display",
+    "session",
+    "password",
+    ...(isSystemAdmin ? (["policy", "retention", "delegates"] as const) : []),
+    ...(isSystemAdmin || admin?.roles.includes("SKILL_ADMIN") ? (["filterRules"] as const) : []),
+    ...(isSystemAdmin || admin?.roles.includes("AUDITOR") ? (["server"] as const) : []),
+  ];
   const activeSettings = settingsSections.includes(settingsSection) ? settingsSection : "display";
   // The settings page whose body is scrolled down, if any. Another page, or the same page opened
   // again, starts at the top with no line under the heading.
@@ -354,29 +356,6 @@ function Console({
       active = false;
     };
   }, [api, initialAdmin]);
-
-  useEffect(() => {
-    if (!admin) {
-      setSystemStatus(null);
-      return;
-    }
-    const canViewSystem = admin.roles.some((r) => r === "SYSTEM_ADMIN" || r === "AUDITOR");
-    if (!canViewSystem) return;
-    let active = true;
-    api
-      .getSystemStatus()
-      .then((res) => {
-        if (active && res && typeof res.masterKeyKid === "string") {
-          setSystemStatus(res);
-        }
-      })
-      .catch(() => {
-        // Non-blocking: sidebar monolith falls back gracefully if status cannot be loaded.
-      });
-    return () => {
-      active = false;
-    };
-  }, [admin, api]);
 
   const fail = useCallback(
     (e: unknown, title: string) => setFailure(describeFailure(e, title, language)),
@@ -926,57 +905,6 @@ function Console({
               </span>
             )}
           </div>
-        </div>
-
-        <div className="shrink-0 px-2.5 pt-3">
-          {railCollapsed ? (
-            <div
-              title={
-                systemStatus
-                  ? t.rail.serverHealthyTitle(systemStatus.masterKeyKid)
-                  : t.rail.serverConnected
-              }
-              className="flex items-center justify-center rounded-[var(--radius-md)] border border-[var(--monolith-border)] bg-[var(--monolith-bg)] py-2"
-            >
-              <CheckCircle2
-                className="h-4 w-4 text-[var(--status-ok)]"
-                strokeWidth={2.2}
-                aria-hidden="true"
-              />
-            </div>
-          ) : (
-            <div className="rounded-[var(--radius-md)] border border-[var(--monolith-border)] bg-[var(--monolith-bg)] p-3 text-[var(--monolith-text)]">
-              <div className="flex items-center justify-between gap-2 text-[12px] font-semibold">
-                <span className="inline-flex items-center gap-1.5">
-                  <CheckCircle2
-                    className="h-3.5 w-3.5 text-[var(--status-ok)]"
-                    strokeWidth={2.2}
-                    aria-hidden="true"
-                  />
-                  <span>{t.rail.serverHealthy}</span>
-                </span>
-                {systemStatus?.serverVersion && (
-                  <span className="tabular-nums font-mono text-[11px] text-[var(--monolith-muted)]">
-                    v{systemStatus.serverVersion}
-                  </span>
-                )}
-              </div>
-              <dl className="mt-2 space-y-1 text-[11px]">
-                <div className="flex items-center justify-between gap-2">
-                  <dt className="text-[var(--monolith-muted)]">{t.rail.masterKey}</dt>
-                  <dd className="truncate font-mono text-[var(--monolith-text)]">
-                    {systemStatus?.masterKeyKid ?? t.rail.connectedConfirmed}
-                  </dd>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <dt className="text-[var(--monolith-muted)]">{t.rail.storageEngine}</dt>
-                  <dd className="font-mono text-[var(--monolith-text)]">
-                    {systemStatus?.dbEngine ?? "sqlite-wal"}
-                  </dd>
-                </div>
-              </dl>
-            </div>
-          )}
         </div>
 
         <nav
@@ -1916,6 +1844,10 @@ function Console({
                       lang={language}
                       onError={setFailure}
                     />
+                  )}
+
+                  {activeSettings === "server" && (
+                    <ServerInfoSettings api={api} lang={language} onError={setFailure} />
                   )}
 
                   {activeSettings === "filterRules" && (
