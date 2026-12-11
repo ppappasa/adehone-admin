@@ -2245,6 +2245,21 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `npm --prefix console test`
 - Evidence: Exit 0 — 159 passed across the console suite (2026-12-11)
 
+### TEST-UI-027 — Settings Close from the Heading's X, and the Rail Has No Fold Button
+
+- State: covered
+- Purpose: regression protection
+- Source: issue #58, `docs/design-console.md` §2 and §7 item 8
+- Representative input: A UserAdmin opening the settings from `사용자`; the settings body scrolled down 40px and back to the top; another settings page opened while scrolled; the X pressed; the console on a narrow (`max-width: 1199px`) and a wide window
+- Observable expectation: The settings heading row holds the page title and the `설정 닫기` X with no description under the title; the row never shrinks (`shrink-0`) and only the body below scrolls (`overflow-auto`, `flex-1`) and is centred across the sheet (`mx-auto`); the line under the heading is transparent at the top, shows once the body has scrolled and hides again back at the top, and another page starts without it; the X returns to the screen the settings were opened from, with its menu; the rail has no button to fold or open it on either width, a narrow window still folds it to icons with the pending dot and no width handle
+- Level: unit
+- Execution group: Console tests
+- Boundary: Vitest jsdom checks structure, classes and scroll events, not real layout; the look (centring, transparent X and scrollbar track, scrollbar colour) is checked by eye on the test board
+- Test file: `console/src/App.test.tsx`, `console/src/ApprovalInbox.test.tsx`
+- Test node: `closes the settings with the X at the heading's right, which stays put while the body scrolls`, `folds the rail to icons on a narrow desktop, with no toggle to open or close it`, `shows the server's exact pending count, and a dot when the rail is collapsed`
+- Command: `npm --prefix console test`
+- Evidence: Exit 0 — 160 passed across the console suite (2026-12-11)
+
 ## 5. Manual Verification Exits
 
 Use only when automation is genuinely unavailable.

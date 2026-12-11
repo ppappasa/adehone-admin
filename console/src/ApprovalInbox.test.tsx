@@ -266,13 +266,22 @@ describe("Approval inbox navigation", () => {
 
   it("shows the server's exact pending count, and a dot when the rail is collapsed", async () => {
     const { client } = fakeApi({ pending: 73 });
-    render(<App client={client} initialAdmin={adminWith("USER_ADMIN")} />);
+    const view = render(<App client={client} initialAdmin={adminWith("USER_ADMIN")} />);
 
     // The ledger page is empty here: the badge must come from the count endpoint.
     expect((await screen.findByTestId("pending-badge")).textContent).toBe("73");
     expect(screen.getByRole("button", { name: "사용자 승인, 대기 73건" })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "사이드바 접기" }));
+    // A narrow desktop window folds the rail to icons.
+    view.unmount();
+    vi.stubGlobal("matchMedia", () => ({
+      matches: true,
+      media: "(max-width: 1199px)",
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    render(<App client={client} initialAdmin={adminWith("USER_ADMIN")} />);
+    await screen.findByTestId("pending-dot");
     expect(screen.queryByTestId("pending-badge")).toBeNull();
     expect(screen.getByTestId("pending-dot")).toBeTruthy();
     expect(screen.getByRole("button", { name: "사용자 승인, 대기 73건" })).toBeTruthy();
