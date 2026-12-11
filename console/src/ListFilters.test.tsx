@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { AdminApiClient, type AdminMeResponse } from "./lib/api-client";
 import { localDayBoundary, periodRange } from "./lib/datetime";
-import { json } from "./testing/json";
+import { json, signupsAsUserQueue } from "./testing/json";
 import { withSession } from "./testing/session";
 
 afterEach(() => {
@@ -34,7 +34,7 @@ async function open(menu?: string) {
     if (url.includes("/approvals/summary")) return json({ pendingUsers: 0, pendingSkills: 0 });
     return json({ items: [] });
   });
-  render(<App client={new AdminApiClient({ fetchImpl: withSession(fetchImpl) })} initialAdmin={ADMIN} />);
+  render(<App client={new AdminApiClient({ fetchImpl: withSession(signupsAsUserQueue(fetchImpl)) })} initialAdmin={ADMIN} />);
   if (menu) fireEvent.click(screen.getByRole("button", { name: menu }));
   await waitFor(() => expect(calls.length).toBeGreaterThan(0));
   return { calls };
@@ -113,7 +113,7 @@ describe("List toolbars", () => {
 
   it("filter skill requests by kind and period", async () => {
     const { calls } = await open("스킬 결재");
-    await waitFor(() => lastQuery(calls, "/admin/api/approvals/skills"));
+    await waitFor(() => lastQuery(calls, "/admin/api/approvals/skill-queue"));
     expectToolbarOrder(["구분", "기간"]);
     expect(filterButton("기간").textContent).toBe("기간:전체");
     pick("구분", "새 버전");

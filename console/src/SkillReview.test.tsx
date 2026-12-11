@@ -12,7 +12,7 @@ import {
   type ApprovalHistoryItemDto,
 } from "./lib/api-client";
 import { diffAgainstApproved } from "./lib/skill-diff";
-import { json } from "./testing/json";
+import { json, skillQueue } from "./testing/json";
 import { withSession } from "./testing/session";
 
 afterEach(() => {
@@ -134,6 +134,9 @@ function fakeApi(
     const method = init?.method ?? "GET";
     calls.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     if (url.includes("/approvals/summary")) return json({ pendingSkills: decided ? 0 : 4 });
+    if (url.startsWith("/admin/api/approvals/skill-queue")) {
+      return json(skillQueue(decided ? [] : [options.request ?? REQUEST]));
+    }
     if (url.startsWith("/admin/api/approvals/skills")) return json({ items: decided ? [] : [options.request ?? REQUEST] });
     if (url.includes("/files?")) {
       return json({
@@ -259,7 +262,7 @@ describe("Skill approval screen", () => {
     const { calls } = await openRequest(
       fakeApi({ decision: async () => json({ code: "version_conflict", message: "x" }, 409) })
     );
-    const lists = () => calls.filter((c) => c.url.startsWith("/admin/api/approvals/skills")).length;
+    const lists = () => calls.filter((c) => c.url.startsWith("/admin/api/approvals/skill-queue")).length;
     const approve = await approveButton();
     const before = lists();
     fireEvent.click(approve);
@@ -409,6 +412,7 @@ describe("Skill bulk approval", () => {
       const method = init?.method ?? "GET";
       calls.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
       if (url.includes("/approvals/summary")) return json({ pendingSkills: remaining.length });
+      if (url.startsWith("/admin/api/approvals/skill-queue")) return json(skillQueue(remaining));
       if (url.startsWith("/admin/api/approvals/skills")) return json({ items: remaining });
       if (method === "POST" && url === "/admin/api/skills/bulk-approve") {
         const response = await answer();

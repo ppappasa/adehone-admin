@@ -103,3 +103,119 @@ pub(crate) fn parse_choice<'a>(
         )),
     }
 }
+
+/// A search shared by the pending queues: name or login ID text and request time bounds, already
+/// validated, and the `(created_at, id)` cursor the page starts after.
+pub(crate) struct QueueSearch<'a> {
+    pub q_like: Option<String>,
+    pub from: Option<&'a str>,
+    pub to: Option<&'a str>,
+    pub cursor: (Option<String>, Option<String>),
+}
+
+impl<'a> QueueSearch<'a> {
+    pub(crate) fn parse(
+        q: Option<&str>,
+        from: Option<&'a str>,
+        to: Option<&'a str>,
+        cursor: Option<&str>,
+    ) -> Result<Self, ApiError> {
+        Ok(Self {
+            q_like: q
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| format!("%{}%", s.to_ascii_lowercase())),
+            from: parse_timestamp(from)?,
+            to: parse_timestamp(to)?,
+            cursor: decode_cursor(cursor)?,
+        })
+    }
+}
+
+/// One row of a queue with the `(created_at, id)` key it is ordered by.
+pub(crate) struct Keyed<T> {
+    pub created_at: String,
+    pub id: String,
+    pub item: T,
+}
+
+/// Up to `PAGE_SIZE + 1` rows of one queue past a cursor, newest first, and how many rows match
+/// the filters across all pages.
+pub(crate) struct KeyedPage<T> {
+    pub rows: Vec<Keyed<T>>,
+    pub total: u64,
+}
+
+/// Merges queues read past the same cursor into one page, newest first. Each queue holds up to
+/// `PAGE_SIZE + 1` rows, so the first `PAGE_SIZE + 1` of the merged rows are exactly the next ones
+/// across all queues, and the cursor of the last row kept continues every queue at once. IDs of
+/// different queues carry different prefixes, so `(created_at, id)` never ties between them.
+pub(crate) fn merge_pages<T>(pages: Vec<KeyedPage<T>>) -> (Vec<T>, Option<String>, u64) {
+    let total = pages.iter().map(|p| p.total).sum();
+    let mut rows: Vec<Keyed<T>> = pages.into_iter().flat_map(|p| p.rows).collect();
+    rows.sort_by(|a, b| (&b.created_at, &b.id).cmp(&(&a.created_at, &a.id)));
+    let has_more = rows.len() > PAGE_SIZE;
+    rows.truncate(PAGE_SIZE);
+    let next_cursor = rows
+        .last()
+        .filter(|_| has_more)
+        .map(|r| encode_cursor(&r.created_at, &r.id));
+    (
+        rows.into_iter().map(|r| r.item).collect(),
+        next_cursor,
+        total,
+    )
+}
+
+#[cfg(test)]
+mod merge_tests {
+    use super::*;
+
+    fn page(prefix: &str, times: &[&str], total: u64) -> KeyedPage<String> {
+        KeyedPage {
+            rows: times
+                .iter()
+                .enumerate()
+                .map(|(i, t)| Keyed {
+                    created_at: (*t).to_owned(),
+                    id: format!("{prefix}_{i}"),
+                    item: format!("{prefix}@{t}"),
+                })
+                .collect(),
+            total,
+        }
+    }
+
+    #[test]
+    fn merges_newest_first_and_sums_totals() {
+        let (items, next, total) = merge_pages(vec![
+            page("ver", &["2026-12-11T10:00:00Z", "2026-12-11T08:00:00Z"], 2),
+            page("sdr", &["2026-12-11T09:00:00Z"], 1),
+        ]);
+        assert_eq!(
+            items,
+            [
+                "ver@2026-12-11T10:00:00Z",
+                "sdr@2026-12-11T09:00:00Z",
+                "ver@2026-12-11T08:00:00Z"
+            ]
+        );
+        assert_eq!(next, None);
+        assert_eq!(total, 3);
+    }
+
+    #[test]
+    fn a_full_page_continues_after_its_last_row() {
+        let times: Vec<String> = (0..=PAGE_SIZE)
+            .map(|i| format!("2026-12-11T{:02}:{:02}:00Z", 23 - i / 60, 59 - i % 60))
+            .collect();
+        let refs: Vec<&str> = times.iter().map(String::as_str).collect();
+        let (items, next, _) = merge_pages(vec![
+            page("ver", &refs[..30], 30),
+            page("sdr", &refs[30..], 21),
+        ]);
+        assert_eq!(items.len(), PAGE_SIZE);
+        let last = &times[PAGE_SIZE - 1];
+        assert_eq!(next, Some(encode_cursor(last, "sdr_19")));
+    }
+}

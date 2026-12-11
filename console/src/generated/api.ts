@@ -80,6 +80,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/api/approvals/skill-queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lists everything waiting in the skill queue, newest first: share requests and, for those who
+         * @description decide them, deletion requests (issue #61). Deputy approvers get share requests only, as
+         *     deletion requests are not theirs to decide (ADR-0009, ADR-0018).
+         */
+        get: operations["admin_approvals_skill_queue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/api/approvals/skills": {
         parameters: {
             query?: never;
@@ -126,6 +147,27 @@ export interface paths {
         };
         /** Lists account deletion requests waiting for a decision, newest first. */
         get: operations["admin_user_deletions_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/approvals/user-queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lists everything waiting in the user queue, newest first: pending sign-ups and
+         * @description resubmissions and, for system administrators, account deletion requests (issue #61). Others
+         *     who decide sign-ups, user administrators and deputies, get sign-ups only (ADR-0027).
+         */
+        get: operations["admin_approvals_user_queue"];
         put?: never;
         post?: never;
         delete?: never;
@@ -443,6 +485,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/api/skills/deletion-requests/bulk-approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approves several deletion requests at once (ADR-0028): each exactly like a single approval,
+         * @description in its own transaction, with one outcome per item, so one stale row does not hold back the
+         *     others. The recent re-authentication is checked once, for the whole request.
+         */
+        post: operations["admin_skill_deletions_bulk_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/api/skills/summary": {
         parameters: {
             query?: never;
@@ -676,6 +739,28 @@ export interface paths {
         put?: never;
         /** Approves multiple pending users with per-item optimistic lock outcomes. */
         post: operations["admin_users_bulk_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/users/deletion-requests/bulk-approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approves several account deletion requests at once (ADR-0028): each exactly like a single
+         * @description approval that disposes of the owned skills and artifacts, in its own transaction, with one
+         *     outcome per item. A transfer needs the single approval. The recent re-authentication is
+         *     checked once, for the whole request; one's own account is refused per item.
+         */
+        post: operations["admin_user_deletions_bulk_approve"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1741,6 +1826,32 @@ export interface components {
              */
             versions: number;
         };
+        /** @description One deletion request to approve in a bulk decision, at the lock value the administrator saw. */
+        AdminSkillDeletionBulkApproveItemDto: {
+            requestId: string;
+            skillId: string;
+            /** Format: int64 */
+            version: number;
+        };
+        /**
+         * @description Approves several skill deletion requests at once (ADR-0028). Needs a recent password
+         *     re-authentication, checked once for the whole request.
+         */
+        AdminSkillDeletionBulkApproveRequest: {
+            /** @description At most 50 requests, one page of the queue. */
+            items: components["schemas"]["AdminSkillDeletionBulkApproveItemDto"][];
+        };
+        AdminSkillDeletionBulkApproveResponse: {
+            /** @description One outcome per requested item, in request order. */
+            results: components["schemas"]["AdminSkillDeletionBulkApproveResultItemDto"][];
+        };
+        AdminSkillDeletionBulkApproveResultItemDto: {
+            /** @description The error code the single approval would have answered with. */
+            errorCode?: string | null;
+            ok: boolean;
+            requestId: string;
+            skillId: string;
+        };
         /**
          * @description One deletion request waiting for a decision (ADR-0018). Deletion requests are not versions,
          *     so they have their own queue; the skill screen shows both under one list.
@@ -1819,6 +1930,23 @@ export interface components {
             ownerLoginId: string;
             /** Format: int64 */
             version: number;
+        };
+        /** @description One row of the merged skill queue: a share request or a deletion request. */
+        AdminSkillQueueEntryDto: {
+            deletionRequest?: components["schemas"]["AdminSkillDeletionRequestDto"] | null;
+            kind: components["schemas"]["ApiSkillQueueEntryKind"];
+            /** @description The row's request time, which orders the queue. */
+            requestedAt: string;
+            versionRequest?: components["schemas"]["AdminSkillReviewItemDto"] | null;
+        };
+        AdminSkillQueueListResponse: {
+            items: components["schemas"]["AdminSkillQueueEntryDto"][];
+            nextCursor?: string | null;
+            /**
+             * Format: int64
+             * @description Rows matching the filters across all pages, both kinds together.
+             */
+            total: number;
         };
         /** @description One share request waiting for a decision. */
         AdminSkillReviewItemDto: {
@@ -1967,6 +2095,33 @@ export interface components {
              */
             version: number;
         };
+        /** @description One account deletion request to approve in a bulk decision. */
+        AdminUserDeletionBulkApproveItemDto: {
+            requestId: string;
+            userId: string;
+            /** Format: int64 */
+            version: number;
+        };
+        /**
+         * @description Approves several account deletion requests at once (ADR-0028). Owned skills and artifacts
+         *     are disposed of; a transfer needs the single approval. Needs a recent password
+         *     re-authentication, checked once for the whole request.
+         */
+        AdminUserDeletionBulkApproveRequest: {
+            /** @description At most 50 requests, one page of the queue. */
+            items: components["schemas"]["AdminUserDeletionBulkApproveItemDto"][];
+        };
+        AdminUserDeletionBulkApproveResponse: {
+            /** @description One outcome per requested item, in request order. */
+            results: components["schemas"]["AdminUserDeletionBulkApproveResultItemDto"][];
+        };
+        AdminUserDeletionBulkApproveResultItemDto: {
+            /** @description The error code the single approval would have answered with. */
+            errorCode?: string | null;
+            ok: boolean;
+            requestId: string;
+            userId: string;
+        };
         /** @description An account deletion request waiting for a system administrator (ADR-0027). */
         AdminUserDeletionRequestDto: {
             department?: string | null;
@@ -2077,6 +2232,26 @@ export interface components {
              */
             total: number;
         };
+        /** @description One row of the merged user queue: a pending sign-up or an account deletion request. */
+        AdminUserQueueEntryDto: {
+            deletionRequest?: components["schemas"]["AdminUserDeletionRequestDto"] | null;
+            kind: components["schemas"]["ApiUserQueueEntryKind"];
+            /**
+             * @description The row's request time, which orders the queue: the sign-up time or the deletion request
+             *     time.
+             */
+            requestedAt: string;
+            user?: components["schemas"]["AdminUserListItemDto"] | null;
+        };
+        AdminUserQueueListResponse: {
+            items: components["schemas"]["AdminUserQueueEntryDto"][];
+            nextCursor?: string | null;
+            /**
+             * Format: int64
+             * @description Rows matching the filters across all pages, both kinds together.
+             */
+            total: number;
+        };
         /**
          * @description Account counts for the user screen's summary, over every account but deleted ones and
          *     independent of the list's filters and pages.
@@ -2165,6 +2340,11 @@ export interface components {
          * @enum {string}
          */
         ApiSecretScanRuleKind: "BUILTIN" | "CUSTOM";
+        /**
+         * @description What a row of the merged skill queue holds (issue #61).
+         * @enum {string}
+         */
+        ApiSkillQueueEntryKind: "VERSION" | "DELETION";
         /** @enum {string} */
         ApiSkillRequestKind: "NEW_SKILL" | "NEW_VERSION";
         /**
@@ -2180,6 +2360,11 @@ export interface components {
         ApiSkillVersionState: "ACTIVE" | "BLOCKED" | "NOT_FOUND";
         /** @enum {string} */
         ApiSkillVersionStatus: "PENDING" | "ACTIVE" | "REJECTED" | "WITHDRAWN" | "BLOCKED";
+        /**
+         * @description What a row of the merged user queue holds (issue #61).
+         * @enum {string}
+         */
+        ApiUserQueueEntryKind: "SIGNUP" | "DELETION";
         /** @enum {string} */
         ApiUserStatus: "PENDING" | "ACTIVE" | "REJECTED" | "REVOKED" | "DELETED";
         ApprovalHistoryDeleteRequest: {
@@ -3257,6 +3442,62 @@ export interface operations {
             };
         };
     };
+    admin_approvals_skill_queue: {
+        parameters: {
+            query?: {
+                /** @description Skill name or owner login ID contains this text */
+                q?: string | null;
+                /** @description Earliest request time, `YYYY-MM-DDTHH:MM:SSZ` */
+                from?: string | null;
+                /** @description Latest request time, `YYYY-MM-DDTHH:MM:SSZ` */
+                to?: string | null;
+                /** @description `nextCursor` of the previous page */
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pending share and deletion requests */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSkillQueueListResponse"];
+                };
+            };
+            /** @description Invalid cursor or time */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admin login required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin, SkillAdmin or a skill deputy */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     admin_approvals_skills: {
         parameters: {
             query?: {
@@ -3390,6 +3631,62 @@ export interface operations {
                 };
             };
             /** @description Requires SystemAdmin; deputies and user administrators are refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_approvals_user_queue: {
+        parameters: {
+            query?: {
+                /** @description Login ID or name contains this text, ignoring case */
+                q?: string | null;
+                /** @description Earliest request time (sign-up or deletion request), `YYYY-MM-DDTHH:MM:SSZ` */
+                from?: string | null;
+                /** @description Latest request time (sign-up or deletion request), `YYYY-MM-DDTHH:MM:SSZ` */
+                to?: string | null;
+                /** @description `nextCursor` of the previous page */
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pending sign-ups and account deletion requests */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserQueueListResponse"];
+                };
+            };
+            /** @description Invalid cursor or time */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admin login required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin, UserAdmin or a user deputy */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -4420,6 +4717,57 @@ export interface operations {
             };
         };
     };
+    admin_skill_deletions_bulk_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminSkillDeletionBulkApproveRequest"];
+            };
+        };
+        responses: {
+            /** @description Per-request approval outcomes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSkillDeletionBulkApproveResponse"];
+                };
+            };
+            /** @description More than 50 items */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admin login required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin or SkillAdmin (deputies are refused), CSRF failure, or recent re-authentication missing (`reauth_required`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     admin_skills_summary: {
         parameters: {
             query?: never;
@@ -5231,6 +5579,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BulkApproveResponse"];
+                };
+            };
+        };
+    };
+    admin_user_deletions_bulk_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminUserDeletionBulkApproveRequest"];
+            };
+        };
+        responses: {
+            /** @description Per-request approval outcomes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserDeletionBulkApproveResponse"];
+                };
+            };
+            /** @description More than 50 items */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admin login required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin (deputies are refused), CSRF failure, or recent re-authentication missing (`reauth_required`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };

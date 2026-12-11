@@ -11,14 +11,15 @@ import {
   ShieldCheck,
   UserCheck,
   Users,
+  UserX,
   X,
 } from "lucide-react";
 import {
   AdminApiClient,
   ApiClientError,
-  type BulkApproveResponse,
   type AdminMeResponse,
   type AdminPasswordResetResponse,
+  type AdminUserDeletionRequestDto,
   type AdminUserDetailResponse,
   type AdminUserListItemDto,
   type AdminUserSummaryResponse,
@@ -46,6 +47,7 @@ import { useIdleSignOut } from "./lib/idle-sign-out";
 import { isImeComposing } from "./lib/ime";
 import { ActionConfirmModal } from "./components/ActionConfirmModal";
 import { BusyButton } from "./components/BusyButton";
+import { WARN_CHIP } from "./components/chips";
 import { ContactRows } from "./components/ContactRows";
 import { DecisionFlow } from "./components/DecisionFlow";
 import { FilterMenu } from "./components/FilterMenu";
@@ -69,7 +71,7 @@ import { InspectorPane } from "./components/InspectorPane";
 import { SkillReviewPanel } from "./components/SkillReviewPanel";
 import { SkillsPanel } from "./components/SkillsPanel";
 import { TempPasswordDialog } from "./components/TempPasswordDialog";
-import { UserDeletionList } from "./components/UserDeletionList";
+import { UserDeletionDetail, UserDeletionList } from "./components/UserDeletionList";
 import { Timestamp } from "./components/Timestamp";
 import {
   AuditActionIcon,
@@ -108,6 +110,14 @@ const SUMMARY_POLL_MS = 60_000;
 
 /** The user approval queue's request kinds; `""` lists signups and resubmissions together. */
 type PendingKind = "" | "signup" | "resubmit" | "deletion";
+
+/**
+ * One row of the user queue. The "all" view lists account deletion requests among sign-ups,
+ * newest first (issue #61); the other kinds list sign-ups only.
+ */
+type PendingRow =
+  | { kind: "signup"; key: string; user: AdminUserListItemDto }
+  | { kind: "deletion"; key: string; request: AdminUserDeletionRequestDto };
 
 // Menu visibility only (docs/user-approval.md §9); the server enforces every permission.
 const NAV_ITEMS = [
@@ -232,7 +242,20 @@ function Console({
   const [failure, setFailure] = useState<Failure | null>(null);
 
   // Data state
-  const [pendingUsers, setPendingUsers] = useState<AdminUserListItemDto[]>([]);
+  const [pendingRows, setPendingRows] = useState<PendingRow[]>([]);
+  const pendingUsers = useMemo(
+    () => pendingRows.flatMap((row) => (row.kind === "signup" ? [row.user] : [])),
+    [pendingRows]
+  );
+  const [selectedPendingDeletion, setSelectedPendingDeletion] =
+    useState<AdminUserDeletionRequestDto | null>(null);
+  /** Account deletion request IDs ticked for bulk approval (ADR-0028). */
+  const [checkedPendingDeletions, setCheckedPendingDeletions] = useState<Set<string>>(new Set());
+  /** The password dialog a bulk approval with deletion requests opens first. */
+  const [bulkDeletionConfirm, setBulkDeletionConfirm] = useState(false);
+  /** The page the `폐기` view's own list loaded, and a token that makes it reload. */
+  const [pendingDeletionItems, setPendingDeletionItems] = useState<AdminUserDeletionRequestDto[]>([]);
+  const [pendingDeletionReload, setPendingDeletionReload] = useState(0);
   const pendingPager = useCursorPager();
   // Exact server count; the pending list itself is paginated.
   const [pendingCount, setPendingCount] = useState<number | null>(null);
@@ -454,40 +477,73 @@ function Console({
       if (pendingKind === "deletion") return;
       const seq = ++pendingSeq.current;
       const { from, to } = periodRange(pendingFilters.period);
-      const fetchPage = (cursor: string | undefined) =>
-        api.listUsers({
-          status: "PENDING",
-          kind: pendingKind || undefined,
-          q: pendingFilters.q || undefined,
-          from: localDayBoundary(from, "start"),
-          to: localDayBoundary(to, "end"),
-          cursor,
-        });
+      const bounds = {
+        q: pendingFilters.q || undefined,
+        from: localDayBoundary(from, "start"),
+        to: localDayBoundary(to, "end"),
+      };
+      // "All" reads the merged queue; the server leaves deletion requests out for anyone but a
+      // system administrator.
+      const fetchPage = async (cursor: string | undefined) => {
+        if (pendingKind === "") {
+          const res = await api.listUserQueue({ ...bounds, cursor });
+          const rows = res.items.flatMap((entry): PendingRow[] => {
+            if (entry.kind === "DELETION" && entry.deletionRequest)
+              return [{ kind: "deletion", key: entry.deletionRequest.id, request: entry.deletionRequest }];
+            if (entry.kind === "SIGNUP" && entry.user)
+              return [{ kind: "signup", key: entry.user.id, user: entry.user }];
+            return [];
+          });
+          return { ...res, items: rows };
+        }
+        const res = await api.listUsers({ ...bounds, status: "PENDING", kind: pendingKind, cursor });
+        return {
+          ...res,
+          items: res.items.map((user): PendingRow => ({ kind: "signup", key: user.id, user })),
+        };
+      };
       const res = await fetchPage(await pendingPager.cursorUpTo(index, fetchPage));
       if (seq !== pendingSeq.current) return;
       // A page emptied by decisions steps back to the one before.
       if (!pendingPager.loaded(index, res)) return loadPendingPage(background, index - 1);
-      const stillPending = (id: string) => res.items.some((u) => u.id === id);
-      setPendingUsers(res.items);
+      const stillPending = (id: string) =>
+        res.items.some((row) => row.kind === "signup" && row.key === id);
+      setPendingRows(res.items);
       setSelectedPendingIds((prev) =>
         background ? new Set([...prev].filter(stillPending)) : new Set()
       );
       setSelectedPendingDetail((prev) => (prev && stillPending(prev.id) ? prev : null));
+      setCheckedPendingDeletions((prev) => {
+        const listed = new Set(
+          res.items.flatMap((row) => (row.kind === "deletion" ? [row.key] : []))
+        );
+        return background ? new Set([...prev].filter((id) => listed.has(id))) : new Set();
+      });
+      setSelectedPendingDeletion((prev) =>
+        prev && res.items.some((row) => row.kind === "deletion" && row.key === prev.id)
+          ? prev
+          : null
+      );
     },
     [api, refreshSummary, pendingFilters, pendingKind, pendingPager.cursorUpTo, pendingPager.loaded]
   );
 
   // The rail count is polled; when it moves while the queue is open, the list follows it.
+  // The "all" view lists account deletion requests too, so their count moves it as well.
+  const pendingQueueCount =
+    pendingCount === null && pendingUserDeletionCount === null
+      ? null
+      : (pendingCount ?? 0) + (pendingUserDeletionCount ?? 0);
   const lastPendingCount = useRef<number | null>(null);
   useEffect(() => {
     const previous = lastPendingCount.current;
-    lastPendingCount.current = pendingCount;
-    if (tab !== "pending" || previous === null || pendingCount === null) return;
-    if (previous === pendingCount) return;
+    lastPendingCount.current = pendingQueueCount;
+    if (tab !== "pending" || previous === null || pendingQueueCount === null) return;
+    if (previous === pendingQueueCount) return;
     // A failed background reload leaves the list as it was, unannounced: the refresh button or
     // the next count change loads it again, and an ended session shows up through the poll.
     loadPending(true, pendingPager.page).catch(() => undefined);
-  }, [pendingCount, tab, loadPending]);
+  }, [pendingQueueCount, tab, loadPending]);
 
   /** Loads page `index` of the user list, and the summary, which ignores the list's filters. */
   const loadUsers = useCallback(
@@ -552,6 +608,15 @@ function Console({
     } catch (e) {
       fail(e, t.common.screenLoadFailed(t.rail.tabs[tab]));
     }
+  }
+
+  /** The queue's refresh button: starts over with nothing ticked and no detail open. */
+  async function refreshPendingQueue() {
+    setSelectedPendingIds(new Set());
+    setCheckedPendingDeletions(new Set());
+    setSelectedPendingDetail(null);
+    setSelectedPendingDeletion(null);
+    await refreshCurrentPage();
   }
 
   const reloadPendingPage = () => loadPending(false, pendingPager.page);
@@ -677,37 +742,104 @@ function Console({
     );
   }
 
-  function bulkRefusal(
-    results: BulkApproveResponse["results"],
-    chosen: AdminUserListItemDto[]
+  /** One failure notice naming the refused requests and why; nothing when all went through. */
+  function refusalNotice(
+    refused: { loginId: string; code: string }[],
+    total: number,
+    withDeletions: boolean
   ): Failure | null {
-    const refused = results.filter((r) => !r.ok);
     if (refused.length === 0) return null;
-    const title = t.pending.bulkRefused(refused.length, results.length);
-    const codes = new Set(refused.map((r) => r.errorCode ?? ""));
+    const title = withDeletions
+      ? t.pending.bulkRefusedAny(refused.length, total)
+      : t.pending.bulkRefused(refused.length, total);
+    const codes = new Set(refused.map((r) => r.code));
     const [code] = codes;
     const cause =
       codes.size === 1 && code
         ? describeFailure(new ApiClientError(400, { code, message: "" }), title, language).details
         : [t.pending.bulkMixedReason, t.pending.bulkAction];
-    const loginIds = refused.map((r) => chosen.find((u) => u.id === r.userId)?.loginId ?? r.userId);
-    return { title, details: [...cause.slice(0, 2), t.pending.bulkRefusedList(loginIds)] };
+    return {
+      title,
+      details: [...cause.slice(0, 2), t.pending.bulkRefusedList(refused.map((r) => r.loginId))],
+    };
   }
 
-  async function handleBulkApprove() {
-    const chosen = pendingUsers.filter((u) => selectedPendingIds.has(u.id));
-    if (chosen.length === 0) return;
+  function chosenPending() {
+    if (pendingKind === "deletion") {
+      return {
+        signups: [],
+        deletions: pendingDeletionItems.filter((d) => checkedPendingDeletions.has(d.id)),
+      };
+    }
+    return {
+      signups: pendingUsers.filter((u) => selectedPendingIds.has(u.id)),
+      deletions: pendingRows.flatMap((row) =>
+        row.kind === "deletion" && checkedPendingDeletions.has(row.key) ? [row.request] : []
+      ),
+    };
+  }
+
+  /** Account deletions are irreversible, so ticking one asks for the password first. */
+  function handleBulkApprove() {
+    const { signups, deletions } = chosenPending();
+    if (deletions.length > 0) {
+      setModalError(null);
+      setBulkDeletionConfirm(true);
+    } else if (signups.length > 0) {
+      void approveChosenPending();
+    }
+  }
+
+  async function confirmBulkWithDeletions(payload: { reauthPassword: string }) {
+    setSubmitting(true);
+    setModalError(null);
+    try {
+      await api.reauth(payload.reauthPassword);
+    } catch (e) {
+      setModalError(errorMessage(e, t.common.requestFailed, language));
+      return;
+    } finally {
+      setSubmitting(false);
+    }
+    setBulkDeletionConfirm(false);
+    await approveChosenPending();
+  }
+
+  async function approveChosenPending() {
+    const { signups, deletions } = chosenPending();
+    const total = signups.length + deletions.length;
+    if (total === 0) return;
     await run("bulk-approve", async () => {
+      const refused: { loginId: string; code: string }[] = [];
       try {
-        const res = await api.bulkApprove({
-          items: chosen.map((u) => ({ userId: u.id, version: u.version })),
-        });
-        await reload(reloadPendingPage);
-        const refusal = bulkRefusal(res.results, chosen);
-        if (refusal) setFailure(refusal);
+        if (signups.length > 0) {
+          const res = await api.bulkApprove({
+            items: signups.map((u) => ({ userId: u.id, version: u.version })),
+          });
+          for (const r of res.results.filter((r) => !r.ok)) {
+            const loginId = signups.find((u) => u.id === r.userId)?.loginId ?? r.userId;
+            refused.push({ loginId, code: r.errorCode ?? "" });
+          }
+        }
+        if (deletions.length > 0) {
+          const res = await api.bulkApproveUserDeletions({
+            items: deletions.map((d) => ({ userId: d.userId, requestId: d.id, version: d.version })),
+          });
+          for (const r of res.results.filter((r) => !r.ok)) {
+            const loginId = deletions.find((d) => d.id === r.requestId)?.loginId ?? r.userId;
+            refused.push({ loginId, code: r.errorCode ?? "" });
+          }
+        }
       } catch (e) {
-        fail(e, t.pending.bulkApproveFailed(chosen.length));
+        fail(e, t.pending.bulkApproveFailed(total));
+        setPendingDeletionReload((n) => n + 1);
+        await reload(reloadPendingPage);
+        return;
       }
+      setPendingDeletionReload((n) => n + 1);
+      await reload(reloadPendingPage);
+      const refusal = refusalNotice(refused, total, deletions.length > 0);
+      if (refusal) setFailure(refusal);
     });
   }
 
@@ -1080,18 +1212,19 @@ function Console({
                     {t.pending.subtitle}
                   </p>
                 </div>
-                {pendingKind !== "deletion" && (
                 <div className="flex items-center gap-2">
                   <BusyButton
                     {...whileRunning("bulk-approve")}
-                    onClick={() => void handleBulkApprove()}
+                    onClick={handleBulkApprove}
                     className="rounded-[var(--radius-md)] bg-[var(--accent-primary)] px-3.5 py-1.5 text-[12px] font-semibold text-[var(--accent-primary-fg)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
-                    disabled={selectedPendingIds.size === 0 || running !== null}
+                    disabled={
+                      selectedPendingIds.size + checkedPendingDeletions.size === 0 ||
+                      running !== null
+                    }
                   >
-                    {t.pending.bulkApprove(selectedPendingIds.size)}
+                    {t.pending.bulkApprove(selectedPendingIds.size + checkedPendingDeletions.size)}
                   </BusyButton>
                 </div>
-                )}
               </div>
 
               <ListToolbar>
@@ -1105,7 +1238,9 @@ function Console({
                   ).map((value) => ({ value, label: pendingKindLabel(value) }))}
                   onChange={(value) => {
                     setSelectedPendingIds(new Set());
+                    setCheckedPendingDeletions(new Set());
                     setSelectedPendingDetail(null);
+                    setSelectedPendingDeletion(null);
                     setPendingKind(value);
                   }}
                 />
@@ -1136,11 +1271,23 @@ function Console({
                   pendingCount={pendingUserDeletionCount}
                   onDecided={() => void refreshSummary()}
                   onError={setFailure}
+                  checked={checkedPendingDeletions}
+                  onCheckedChange={setCheckedPendingDeletions}
+                  onLoaded={(loaded) => {
+                    setPendingDeletionItems(loaded);
+                    setCheckedPendingDeletions(
+                      (prev) => new Set([...prev].filter((id) => loaded.some((d) => d.id === id)))
+                    );
+                  }}
+                  reloadToken={pendingDeletionReload}
                 />
               ) : (
               <ResizableSplit
-                open={selectedPendingDetail !== null}
-                onClose={() => setSelectedPendingDetail(null)}
+                open={selectedPendingDetail !== null || selectedPendingDeletion !== null}
+                onClose={() => {
+                  setSelectedPendingDetail(null);
+                  setSelectedPendingDeletion(null);
+                }}
                 closeLabel={t.common.closeDetail}
                 storageKey="console:inspector-width"
                 ariaLabel={t.pending.inspectorResizeLabel}
@@ -1162,7 +1309,7 @@ function Console({
                           </tr>
                         </thead>
                         <tbody>
-                          {pendingUsers.length === 0 ? (
+                          {pendingRows.length === 0 ? (
                             <tr>
                               <td
                                 colSpan={6}
@@ -1172,14 +1319,73 @@ function Console({
                               </td>
                             </tr>
                           ) : (
-                            pendingUsers.map((u) => {
+                            pendingRows.map((row) => {
+                              if (row.kind === "deletion") {
+                                const r = row.request;
+                                const open = selectedPendingDeletion?.id === r.id;
+                                const choose = () => {
+                                  setSelectedPendingDetail(null);
+                                  setSelectedPendingDeletion(r);
+                                };
+                                return (
+                                  <tr
+                                    key={`deletion:${r.id}`}
+                                    onClick={choose}
+                                    aria-selected={open}
+                                    className={`h-[44px] cursor-pointer border-b border-[var(--border-soft)] ${
+                                      open ? "ledger-row-selected" : "hover:bg-[var(--surface-hover)]"
+                                    }`}
+                                  >
+                                    <td
+                                      className="ledger-keep px-4 py-2.5"
+                                      onClick={(e) => e.stopPropagation()}
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        aria-label={t.pending.selectAria(r.loginId)}
+                                        checked={checkedPendingDeletions.has(r.id)}
+                                        onChange={(e) => {
+                                          const next = new Set(checkedPendingDeletions);
+                                          if (e.target.checked) next.add(r.id);
+                                          else next.delete(r.id);
+                                          setCheckedPendingDeletions(next);
+                                        }}
+                                      />
+                                    </td>
+                                    <td className="px-4 py-2.5 font-mono text-[12px] text-[var(--text-primary)]">
+                                      <span className="inline-flex items-center gap-1.5">
+                                        <UserX
+                                          className="h-3.5 w-3.5 shrink-0 text-[var(--status-danger)]"
+                                          strokeWidth={2.1}
+                                          aria-hidden="true"
+                                        />
+                                        <span>{r.loginId}</span>
+                                      </span>
+                                    </td>
+                                    <td className="whitespace-nowrap px-4 py-2.5">
+                                      <span className={WARN_CHIP}>{pendingKindLabel("deletion")}</span>
+                                    </td>
+                                    <td className="px-4 py-2.5 font-medium text-[var(--text-primary)]">
+                                      {r.name || "-"}
+                                    </td>
+                                    <td className="px-4 py-2.5 text-[var(--text-secondary)]">
+                                      {r.department ?? "-"}
+                                    </td>
+                                    <td className="tabular-nums px-4 py-2.5 text-[12px] text-[var(--text-muted)]">
+                                      <Timestamp value={r.requestedAt} />
+                                    </td>
+                                  </tr>
+                                );
+                              }
+                              const u = row.user;
                               const selected = selectedPendingDetail?.id === u.id;
                               return (
                                 <tr
                                   key={u.id}
-                                  onClick={() =>
-                                    openUserDetail(u.id, t.common.detailLoadFailed(u.loginId), setSelectedPendingDetail)
-                                  }
+                                  onClick={() => {
+                                    setSelectedPendingDeletion(null);
+                                    openUserDetail(u.id, t.common.detailLoadFailed(u.loginId), setSelectedPendingDetail);
+                                  }}
                                   className={`h-[44px] cursor-pointer border-b border-[var(--border-soft)] ${
                                     selected ? "ledger-row-selected" : "hover:bg-[var(--surface-hover)]"
                                   }`}
@@ -1232,13 +1438,25 @@ function Console({
                     <Pager
                       pager={pendingPager}
                       onPage={(index) => void pagePending(index)}
-                      onRefresh={refreshCurrentPage}
+                      onRefresh={refreshPendingQueue}
                       lang={language}
                     />
                   </div>
                 }
                 right={
-                  selectedPendingDetail ? (
+                  selectedPendingDeletion ? (
+                    <UserDeletionDetail
+                      key={selectedPendingDeletion.id}
+                      api={api}
+                      lang={language}
+                      item={selectedPendingDeletion}
+                      onClosed={async () => {
+                        setSelectedPendingDeletion(null);
+                        await loadPending(false, pendingPager.page);
+                      }}
+                      onError={setFailure}
+                    />
+                  ) : selectedPendingDetail ? (
                     <InspectorPane
                       header={
                         <div>
@@ -2081,6 +2299,39 @@ function Console({
         </main>
       </div>
 
+      {bulkDeletionConfirm && (
+        <ActionConfirmModal
+          title={t.pending.bulkDeletionTitle}
+          description={t.pending.bulkDeletionDesc(
+            checkedPendingDeletions.size,
+            selectedPendingIds.size
+          )}
+          confirmLabel={t.pending.bulkDeletionConfirm}
+          destructive
+          requireReauth
+          submitting={submitting}
+          errorMessage={modalError}
+          lang={language}
+          onCancel={() => setBulkDeletionConfirm(false)}
+          onConfirm={confirmBulkWithDeletions}
+        >
+          {(() => {
+            const owners = chosenPending().deletions.filter(
+              (d) => d.ownedSkillCount > 0 || d.ownedArtifactCount > 0
+            );
+            return owners.length > 0 ? (
+              <ul data-testid="bulk-owned" className="mt-3 space-y-1 text-[12px] text-[var(--text-secondary)]">
+                {owners.map((d) => (
+                  <li key={d.id}>
+                    <span className="font-mono">{d.loginId}</span>{" "}
+                    {t.pending.deletionOwned(d.ownedSkillCount, d.ownedArtifactCount)}
+                  </li>
+                ))}
+              </ul>
+            ) : null;
+          })()}
+        </ActionConfirmModal>
+      )}
       {modalAction && (
         <ActionConfirmModal
           title={

@@ -29,7 +29,10 @@ use crate::dto::*;
 use crate::error::ApiError;
 use crate::extract::ApiJson;
 use crate::handlers::notifications::{notify_tx, skill_ref};
-use crate::pagination::{decode_cursor, encode_cursor, parse_choice, parse_timestamp};
+use crate::pagination::{
+    decode_cursor, encode_cursor, merge_pages, parse_choice, parse_timestamp, Keyed, KeyedPage,
+    QueueSearch, PAGE_SIZE,
+};
 use crate::skill_review::{record_skill_deletion_tx, ReviewAction};
 use crate::state::AppState;
 use crate::SERVER_VERSION;
@@ -697,22 +700,51 @@ pub async fn admin_users_list(
     if !admin.manages(DelegateKind::User) && query.status.as_deref() != Some("PENDING") {
         return Err(deputy_pending_only());
     }
-    let now_unix = state.clock.now_unix();
-    let q_like = query
-        .q
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| format!("%{}%", s.to_ascii_lowercase()));
-    let from = parse_timestamp(query.from.as_deref())?;
-    let to = parse_timestamp(query.to.as_deref())?;
     let skill_access = parse_choice(
         query.skill_access.as_deref(),
         &["allowed", "blocked"],
         "skillAccess",
     )?;
     let kind = parse_choice(query.kind.as_deref(), &["signup", "resubmit"], "kind")?;
-    let (cursor_created_at, cursor_id) = decode_cursor(query.cursor.as_deref())?;
+    let search = QueueSearch::parse(
+        query.q.as_deref(),
+        query.from.as_deref(),
+        query.to.as_deref(),
+        query.cursor.as_deref(),
+    )?;
+    let filter = UserFilter {
+        status: query.status.as_deref(),
+        skill_access,
+        kind,
+    };
+    let page = list_users_page(&state, &search, &filter).await?;
+    let (items, next_cursor, total) = merge_pages(vec![page]);
+    Ok(Json(AdminUserListResponse {
+        items,
+        next_cursor,
+        total,
+    }))
+}
+
+/// The user list's filters beside the shared search.
+pub(crate) struct UserFilter<'a> {
+    /// One status; every status but `DELETED` when `None`.
+    pub status: Option<&'a str>,
+    /// `allowed` or `blocked` skill access.
+    pub skill_access: Option<&'a str>,
+    /// `signup` or `resubmit`.
+    pub kind: Option<&'a str>,
+}
+
+/// Users past the search's cursor, newest sign-up first, for the user list and the merged user
+/// queue (pending sign-ups).
+pub(crate) async fn list_users_page(
+    state: &AppState,
+    search: &QueueSearch<'_>,
+    filter: &UserFilter<'_>,
+) -> Result<KeyedPage<AdminUserListItemDto>, ApiError> {
+    let now_unix = state.clock.now_unix();
+    let (cursor_created_at, cursor_id) = &search.cursor;
     let filters = user_filters();
 
     #[allow(clippy::type_complexity)]
@@ -738,32 +770,32 @@ pub async fn admin_users_list(
            WHERE {filters}
              AND (?7 IS NULL OR created_at < ?7 OR (created_at = ?7 AND id < ?8))
            ORDER BY created_at DESC, id DESC
-           LIMIT 51"#
+           LIMIT ?9"#
     ))
-    .bind(&query.status)
-    .bind(&q_like)
-    .bind(from)
-    .bind(to)
-    .bind(skill_access)
-    .bind(kind)
-    .bind(&cursor_created_at)
-    .bind(&cursor_id)
+    .bind(filter.status)
+    .bind(&search.q_like)
+    .bind(search.from)
+    .bind(search.to)
+    .bind(filter.skill_access)
+    .bind(filter.kind)
+    .bind(cursor_created_at)
+    .bind(cursor_id)
+    .bind(PAGE_SIZE as i64 + 1)
     .fetch_all(&state.db)
     .await
     .map_err(|_| ApiError::internal("list users"))?;
     let (total,): (i64,) = sqlx::query_as(&format!("SELECT COUNT(*) FROM users WHERE {filters}"))
-        .bind(&query.status)
-        .bind(&q_like)
-        .bind(from)
-        .bind(to)
-        .bind(skill_access)
-        .bind(kind)
+        .bind(filter.status)
+        .bind(&search.q_like)
+        .bind(search.from)
+        .bind(search.to)
+        .bind(filter.skill_access)
+        .bind(filter.kind)
         .fetch_one(&state.db)
         .await
         .map_err(|_| ApiError::internal("count users"))?;
 
-    let has_more = rows.len() > 50;
-    let mut items = Vec::with_capacity(rows.len().min(50));
+    let mut keyed = Vec::with_capacity(rows.len());
     for (
         id,
         login_id,
@@ -776,7 +808,7 @@ pub async fn admin_users_list(
         created_at,
         skill_access_revoked_at,
         resubmitted,
-    ) in rows.into_iter().take(50)
+    ) in rows
     {
         let role_rows =
             sqlx::query_as::<_, (String,)>("SELECT role FROM admin_roles WHERE user_id = ?")
@@ -795,35 +827,31 @@ pub async fn admin_users_list(
             .map(|ts| ts > now_unix)
             .unwrap_or(false);
 
-        items.push(AdminUserListItemDto {
-            id,
-            login_id,
-            name: name.unwrap_or_default(),
-            department: dept,
-            status: UserStatus::from_db_str(&status_str)
-                .unwrap_or(UserStatus::Deleted)
-                .into(),
-            version,
-            locked,
-            skill_access: skill_access_revoked_at.is_none(),
-            roles,
-            last_login_at,
-            created_at,
-            resubmitted,
+        keyed.push(Keyed {
+            created_at: created_at.clone(),
+            id: id.clone(),
+            item: AdminUserListItemDto {
+                id,
+                login_id,
+                name: name.unwrap_or_default(),
+                department: dept,
+                status: UserStatus::from_db_str(&status_str)
+                    .unwrap_or(UserStatus::Deleted)
+                    .into(),
+                version,
+                locked,
+                skill_access: skill_access_revoked_at.is_none(),
+                roles,
+                last_login_at,
+                created_at,
+                resubmitted,
+            },
         });
     }
-
-    let next_cursor = if has_more {
-        items.last().map(|u| encode_cursor(&u.created_at, &u.id))
-    } else {
-        None
-    };
-
-    Ok(Json(AdminUserListResponse {
-        items,
-        next_cursor,
+    Ok(KeyedPage {
+        rows: keyed,
         total: total.max(0) as u64,
-    }))
+    })
 }
 
 /// Counts accounts for the user screen's summary, over every account but deleted ones.

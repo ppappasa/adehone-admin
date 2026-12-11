@@ -68,11 +68,12 @@ export class SkillClient {
 
   // ---- 탐색과 설치(4.4) -----------------------------------------------------
 
-  list({ q, sort, mine } = {}) {
+  list({ q, sort, mine, cursor } = {}) {
     const params = new URLSearchParams();
     if (q) params.set("q", q);
     if (sort) params.set("sort", sort);
     if (mine) params.set("mine", "true");
+    if (cursor) params.set("cursor", cursor);
     const query = params.toString();
     return this.client.authed("GET", `${SKILLS}${query ? `?${query}` : ""}`);
   }
@@ -122,6 +123,34 @@ export class SkillClient {
 
   withdrawDeletion(skillId, requestId) {
     return this.client.authed("DELETE", `${SKILLS}/${skillId}/deletion-requests/${requestId}`);
+  }
+
+  /**
+   * 폐기를 요청할 수 있는 스킬, 즉 loginId가 소유한 스킬만 모은다(ADR-0018: 소유자만 요청).
+   * `mine=true`는 버전을 올리기만 한 남의 스킬(기여)도 돌려주므로 소유자로 거른다. 다음 쪽이 있으면 이어서 읽는다.
+   * @returns {Promise<{res:object, owned:object[], contributed:number}>} 실패하면 res가 그 응답이다.
+   */
+  async ownedSkills(loginId, maxPages = 20) {
+    const items = [];
+    let cursor; let res;
+    for (let page = 0; page < maxPages; page++) {
+      res = await this.list({ mine: true, cursor });
+      if (res.status !== 200) return { res, owned: [], contributed: 0 };
+      items.push(...(res.json?.items ?? []));
+      cursor = res.json?.nextCursor;
+      if (!cursor) break;
+    }
+    const owned = items.filter((s) => s.owner?.loginId === loginId);
+    return { res, owned, contributed: items.length - owned.length };
+  }
+
+  /** 상세의 폐기 요청을 보고 대기 중이면 취소한다. 대기 중인 요청이 없으면 상세 응답에 그 사실을 담아 돌려준다. */
+  async withdrawPendingDeletion(skillId) {
+    const detail = await this.detail(skillId);
+    if (detail.status !== 200) return detail;
+    const request = detail.json?.deletionRequest;
+    if (request?.status !== "PENDING") return { ...detail, code: "no_pending_request", text: "대기 중인 폐기 요청이 없습니다" };
+    return this.withdrawDeletion(skillId, encodeURIComponent(request.id));
   }
 
   // ---- 알림(4.7) -------------------------------------------------------------

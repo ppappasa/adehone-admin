@@ -309,12 +309,28 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             get(approvals::admin_approvals_skills),
         )
         .route(
+            "/admin/api/approvals/skill-queue",
+            get(approvals::admin_approvals_skill_queue),
+        )
+        .route(
+            "/admin/api/approvals/user-queue",
+            get(approvals::admin_approvals_user_queue),
+        )
+        .route(
             "/admin/api/approvals/skill-deletions",
             get(admin_skill_deletions::admin_skill_deletions_list),
         )
         .route(
             "/admin/api/approvals/user-deletions",
             get(admin_user_deletions::admin_user_deletions_list),
+        )
+        .route(
+            "/admin/api/users/deletion-requests/bulk-approve",
+            post(admin_user_deletions::admin_user_deletions_bulk_approve),
+        )
+        .route(
+            "/admin/api/skills/deletion-requests/bulk-approve",
+            post(admin_skill_deletions::admin_skill_deletions_bulk_approve),
         )
         .route(
             "/admin/api/users/:id/deletion-requests/:request_id/approve",

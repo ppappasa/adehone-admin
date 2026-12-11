@@ -29,3 +29,4 @@
 | [0025](0025-skill-bulk-approval.md) | Allow bulk approval of skill share requests, as for signups | accepted | 2026-12-11 |
 | [0026](0026-signup-email-and-phone.md) | Require an email address and a phone number at signup, keep them encrypted with each submission, and show them only through an audited reveal | accepted | 2026-12-11 |
 | [0027](0027-user-account-deletion-request.md) | Let account holders request deletion of their own account, decided by a system administrator | accepted | 2026-12-11 |
+| [0028](0028-bulk-approval-of-deletion-requests.md) | Allow bulk approval of deletion requests after one password re-entry | accepted | 2026-12-11 |

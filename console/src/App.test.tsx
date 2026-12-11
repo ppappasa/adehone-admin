@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { ActionConfirmModal } from "./components/ActionConfirmModal";
 import { AdminApiClient, type AdminMeResponse } from "./lib/api-client";
-import { json } from "./testing/json";
+import { json, signupsAsUserQueue } from "./testing/json";
 import { withSession } from "./testing/session";
 
 afterEach(() => {
@@ -37,7 +37,7 @@ describe("Console security and Stage 1 UX invariants", () => {
         headers: { "Content-Type": "application/json" },
       })
     );
-    const client = new AdminApiClient({ fetchImpl: withSession(fetchMock) });
+    const client = new AdminApiClient({ fetchImpl: withSession(signupsAsUserQueue(fetchMock)) });
     client.setCsrfToken("csrf-secret-123");
 
     await client.request("POST", "/admin/api/users/u1/approve", { version: 1 });
@@ -157,7 +157,7 @@ describe("Console security and Stage 1 UX invariants", () => {
         });
     });
 
-    const client = new AdminApiClient({ fetchImpl: withSession(fetchMock) });
+    const client = new AdminApiClient({ fetchImpl: withSession(signupsAsUserQueue(fetchMock)) });
     client.setCsrfToken(mockAdmin.csrfToken);
 
     render(<App client={client} initialAdmin={mockAdmin} />);
@@ -217,7 +217,7 @@ describe("Console security and Stage 1 UX invariants", () => {
       if (url.endsWith("/admin/api/users/usr_p1")) return json(detail);
       return json({ items: [item], total: 1 });
     });
-    const client = new AdminApiClient({ fetchImpl: withSession(fetchMock) });
+    const client = new AdminApiClient({ fetchImpl: withSession(signupsAsUserQueue(fetchMock)) });
     client.setCsrfToken(mockAdmin.csrfToken);
 
     render(<App client={client} initialAdmin={mockAdmin} />);
@@ -284,7 +284,7 @@ describe("Console security and Stage 1 UX invariants", () => {
     const fetchMock = vi.fn<typeof fetch>(async () =>
       json({ items: [] })
     );
-    const client = new AdminApiClient({ fetchImpl: withSession(fetchMock) });
+    const client = new AdminApiClient({ fetchImpl: withSession(signupsAsUserQueue(fetchMock)) });
     client.setCsrfToken(mockAdmin.csrfToken);
 
     vi.stubGlobal("matchMedia", () => ({
@@ -315,7 +315,7 @@ describe("Console security and Stage 1 UX invariants", () => {
     const fetchMock = vi.fn<typeof fetch>(async () =>
       json({ items: [] })
     );
-    const client = new AdminApiClient({ fetchImpl: withSession(fetchMock) });
+    const client = new AdminApiClient({ fetchImpl: withSession(signupsAsUserQueue(fetchMock)) });
     client.setCsrfToken(mockAdmin.csrfToken);
     const innerWidth = window.innerWidth;
     // A 1280px window allows at most a quarter of it, 320px.
@@ -389,7 +389,7 @@ describe("Console security and Stage 1 UX invariants", () => {
         { status: 401, headers: { "Content-Type": "application/json" } }
       )
     );
-    const client = new AdminApiClient({ fetchImpl: withSession(fetchMock) });
+    const client = new AdminApiClient({ fetchImpl: withSession(signupsAsUserQueue(fetchMock)) });
 
     render(<App client={client} initialAdmin={null} />);
     fireEvent.change(screen.getByLabelText("아이디"), { target: { value: "admin" } });
@@ -419,7 +419,7 @@ describe("Console security and Stage 1 UX invariants", () => {
       }
       return json({ items: [] });
     });
-    const client = new AdminApiClient({ fetchImpl: withSession(fetchMock) });
+    const client = new AdminApiClient({ fetchImpl: withSession(signupsAsUserQueue(fetchMock)) });
     client.setCsrfToken(mockAdmin.csrfToken);
 
     render(<App client={client} initialAdmin={mockAdmin} />);
@@ -494,7 +494,7 @@ describe("Console security and Stage 1 UX invariants", () => {
 
   it("returns from the settings to the screen they were opened from, and shows others only the display page", async () => {
     const fetchMock = vi.fn<typeof fetch>(async () => json({ items: [], total: 0 }));
-    const client = new AdminApiClient({ fetchImpl: withSession(fetchMock) });
+    const client = new AdminApiClient({ fetchImpl: withSession(signupsAsUserQueue(fetchMock)) });
     render(
       <App client={client} initialAdmin={{ ...mockAdmin, roles: ["USER_ADMIN"] }} />
     );
@@ -523,7 +523,7 @@ describe("Console security and Stage 1 UX invariants", () => {
 
   it("closes the settings with the X at the heading's right, which stays put while the body scrolls", async () => {
     const fetchMock = vi.fn<typeof fetch>(async () => json({ items: [], total: 0 }));
-    const client = new AdminApiClient({ fetchImpl: withSession(fetchMock) });
+    const client = new AdminApiClient({ fetchImpl: withSession(signupsAsUserQueue(fetchMock)) });
     render(<App client={client} initialAdmin={{ ...mockAdmin, roles: ["USER_ADMIN"] }} />);
     fireEvent.click(screen.getByRole("button", { name: "사용자" }));
     expect(await screen.findByRole("heading", { name: "사용자", level: 1 })).toBeTruthy();
@@ -582,7 +582,7 @@ describe("Console security and Stage 1 UX invariants", () => {
     const fetchMock = vi.fn<typeof fetch>(async () =>
       json({ items: [] })
     );
-    const client = new AdminApiClient({ fetchImpl: withSession(fetchMock) });
+    const client = new AdminApiClient({ fetchImpl: withSession(signupsAsUserQueue(fetchMock)) });
     client.setCsrfToken(mockAdmin.csrfToken);
 
     const { container } = render(<App client={client} initialAdmin={mockAdmin} />);

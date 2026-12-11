@@ -419,6 +419,100 @@
         }
       }
     },
+    "/admin/api/approvals/skill-queue": {
+      "get": {
+        "tags": [
+          "admin-approvals"
+        ],
+        "summary": "Lists everything waiting in the skill queue, newest first: share requests and, for those who",
+        "description": "decide them, deletion requests (issue #61). Deputy approvers get share requests only, as\ndeletion requests are not theirs to decide (ADR-0009, ADR-0018).",
+        "operationId": "admin_approvals_skill_queue",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Skill name or owner login ID contains this text",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Earliest request time, `YYYY-MM-DDTHH:MM:SSZ`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Latest request time, `YYYY-MM-DDTHH:MM:SSZ`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`nextCursor` of the previous page",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Pending share and deletion requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSkillQueueListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid cursor or time",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin login required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin, SkillAdmin or a skill deputy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/api/approvals/skills": {
       "get": {
         "tags": [
@@ -636,6 +730,100 @@
           },
           "403": {
             "description": "Requires SystemAdmin; deputies and user administrators are refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/approvals/user-queue": {
+      "get": {
+        "tags": [
+          "admin-approvals"
+        ],
+        "summary": "Lists everything waiting in the user queue, newest first: pending sign-ups and",
+        "description": "resubmissions and, for system administrators, account deletion requests (issue #61). Others\nwho decide sign-ups, user administrators and deputies, get sign-ups only (ADR-0027).",
+        "operationId": "admin_approvals_user_queue",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Login ID or name contains this text, ignoring case",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Earliest request time (sign-up or deletion request), `YYYY-MM-DDTHH:MM:SSZ`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Latest request time (sign-up or deletion request), `YYYY-MM-DDTHH:MM:SSZ`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`nextCursor` of the previous page",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Pending sign-ups and account deletion requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserQueueListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid cursor or time",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin login required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin, UserAdmin or a user deputy",
             "content": {
               "application/json": {
                 "schema": {
@@ -1890,6 +2078,68 @@
         }
       }
     },
+    "/admin/api/skills/deletion-requests/bulk-approve": {
+      "post": {
+        "tags": [
+          "admin-skills"
+        ],
+        "summary": "Approves several deletion requests at once (ADR-0028): each exactly like a single approval,",
+        "description": "in its own transaction, with one outcome per item, so one stale row does not hold back the\nothers. The recent re-authentication is checked once, for the whole request.",
+        "operationId": "admin_skill_deletions_bulk_approve",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminSkillDeletionBulkApproveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Per-request approval outcomes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSkillDeletionBulkApproveResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "More than 50 items",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin login required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin or SkillAdmin (deputies are refused), CSRF failure, or recent re-authentication missing (`reauth_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/api/skills/summary": {
       "get": {
         "tags": [
@@ -3000,6 +3250,68 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/BulkApproveResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/users/deletion-requests/bulk-approve": {
+      "post": {
+        "tags": [
+          "admin-users"
+        ],
+        "summary": "Approves several account deletion requests at once (ADR-0028): each exactly like a single",
+        "description": "approval that disposes of the owned skills and artifacts, in its own transaction, with one\noutcome per item. A transfer needs the single approval. The recent re-authentication is\nchecked once, for the whole request; one's own account is refused per item.",
+        "operationId": "admin_user_deletions_bulk_approve",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminUserDeletionBulkApproveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Per-request approval outcomes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserDeletionBulkApproveResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "More than 50 items",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin login required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin (deputies are refused), CSRF failure, or recent re-authentication missing (`reauth_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -6484,6 +6796,82 @@
           }
         }
       },
+      "AdminSkillDeletionBulkApproveItemDto": {
+        "type": "object",
+        "description": "One deletion request to approve in a bulk decision, at the lock value the administrator saw.",
+        "required": [
+          "skillId",
+          "requestId",
+          "version"
+        ],
+        "properties": {
+          "requestId": {
+            "type": "string"
+          },
+          "skillId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AdminSkillDeletionBulkApproveRequest": {
+        "type": "object",
+        "description": "Approves several skill deletion requests at once (ADR-0028). Needs a recent password\nre-authentication, checked once for the whole request.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminSkillDeletionBulkApproveItemDto"
+            },
+            "description": "At most 50 requests, one page of the queue."
+          }
+        }
+      },
+      "AdminSkillDeletionBulkApproveResponse": {
+        "type": "object",
+        "required": [
+          "results"
+        ],
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminSkillDeletionBulkApproveResultItemDto"
+            },
+            "description": "One outcome per requested item, in request order."
+          }
+        }
+      },
+      "AdminSkillDeletionBulkApproveResultItemDto": {
+        "type": "object",
+        "required": [
+          "skillId",
+          "requestId",
+          "ok"
+        ],
+        "properties": {
+          "errorCode": {
+            "type": "string",
+            "description": "The error code the single approval would have answered with.",
+            "nullable": true
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "skillId": {
+            "type": "string"
+          }
+        }
+      },
       "AdminSkillDeletionRequestDto": {
         "type": "object",
         "description": "One deletion request waiting for a decision (ADR-0018). Deletion requests are not versions,\nso they have their own queue; the skill screen shows both under one list.",
@@ -6708,6 +7096,64 @@
           "version": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "AdminSkillQueueEntryDto": {
+        "type": "object",
+        "description": "One row of the merged skill queue: a share request or a deletion request.",
+        "required": [
+          "kind",
+          "requestedAt"
+        ],
+        "properties": {
+          "deletionRequest": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminSkillDeletionRequestDto"
+              }
+            ],
+            "nullable": true
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ApiSkillQueueEntryKind"
+          },
+          "requestedAt": {
+            "type": "string",
+            "description": "The row's request time, which orders the queue."
+          },
+          "versionRequest": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminSkillReviewItemDto"
+              }
+            ],
+            "nullable": true
+          }
+        }
+      },
+      "AdminSkillQueueListResponse": {
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminSkillQueueEntryDto"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Rows matching the filters across all pages, both kinds together.",
+            "minimum": 0
           }
         }
       },
@@ -7136,6 +7582,82 @@
           }
         }
       },
+      "AdminUserDeletionBulkApproveItemDto": {
+        "type": "object",
+        "description": "One account deletion request to approve in a bulk decision.",
+        "required": [
+          "userId",
+          "requestId",
+          "version"
+        ],
+        "properties": {
+          "requestId": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AdminUserDeletionBulkApproveRequest": {
+        "type": "object",
+        "description": "Approves several account deletion requests at once (ADR-0028). Owned skills and artifacts\nare disposed of; a transfer needs the single approval. Needs a recent password\nre-authentication, checked once for the whole request.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminUserDeletionBulkApproveItemDto"
+            },
+            "description": "At most 50 requests, one page of the queue."
+          }
+        }
+      },
+      "AdminUserDeletionBulkApproveResponse": {
+        "type": "object",
+        "required": [
+          "results"
+        ],
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminUserDeletionBulkApproveResultItemDto"
+            },
+            "description": "One outcome per requested item, in request order."
+          }
+        }
+      },
+      "AdminUserDeletionBulkApproveResultItemDto": {
+        "type": "object",
+        "required": [
+          "userId",
+          "requestId",
+          "ok"
+        ],
+        "properties": {
+          "errorCode": {
+            "type": "string",
+            "description": "The error code the single approval would have answered with.",
+            "nullable": true
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          }
+        }
+      },
       "AdminUserDeletionRequestDto": {
         "type": "object",
         "description": "An account deletion request waiting for a system administrator (ADR-0027).",
@@ -7439,6 +7961,64 @@
           }
         }
       },
+      "AdminUserQueueEntryDto": {
+        "type": "object",
+        "description": "One row of the merged user queue: a pending sign-up or an account deletion request.",
+        "required": [
+          "kind",
+          "requestedAt"
+        ],
+        "properties": {
+          "deletionRequest": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminUserDeletionRequestDto"
+              }
+            ],
+            "nullable": true
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ApiUserQueueEntryKind"
+          },
+          "requestedAt": {
+            "type": "string",
+            "description": "The row's request time, which orders the queue: the sign-up time or the deletion request\ntime."
+          },
+          "user": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminUserListItemDto"
+              }
+            ],
+            "nullable": true
+          }
+        }
+      },
+      "AdminUserQueueListResponse": {
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminUserQueueEntryDto"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Rows matching the filters across all pages, both kinds together.",
+            "minimum": 0
+          }
+        }
+      },
       "AdminUserSummaryResponse": {
         "type": "object",
         "description": "Account counts for the user screen's summary, over every account but deleted ones and\nindependent of the list's filters and pages.",
@@ -7604,6 +8184,14 @@
           "CUSTOM"
         ]
       },
+      "ApiSkillQueueEntryKind": {
+        "type": "string",
+        "description": "What a row of the merged skill queue holds (issue #61).",
+        "enum": [
+          "VERSION",
+          "DELETION"
+        ]
+      },
       "ApiSkillRequestKind": {
         "type": "string",
         "enum": [
@@ -7649,6 +8237,14 @@
           "REJECTED",
           "WITHDRAWN",
           "BLOCKED"
+        ]
+      },
+      "ApiUserQueueEntryKind": {
+        "type": "string",
+        "description": "What a row of the merged user queue holds (issue #61).",
+        "enum": [
+          "SIGNUP",
+          "DELETION"
         ]
       },
       "ApiUserStatus": {

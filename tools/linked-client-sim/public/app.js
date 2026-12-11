@@ -81,6 +81,7 @@ function render() {
   if (current.target.consoleUrl) add("콘솔", `${current.target.consoleUrl} (${current.target.adminLoginId})`, current.target.consoleUrl);
 
   renderDummy();
+  clearOwnedSkillsIfUserChanged();
 
   $("#change-form").hidden = c.phase !== "passwordChange";
   $("#login-form").hidden = c.phase === "passwordChange";
@@ -286,6 +287,60 @@ $("#deletion-form").addEventListener("submit", async (e) => {
   const f = new FormData(e.target);
   const r = await run("POST me/deletion-request", "deletion-request", { reason: f.get("reason") }, e.submitter);
   if (r?.status === 201) e.target.reset();
+});
+
+// ---- 스킬 폐기 요청(ADR-0018) -------------------------------------------------
+// 고를 수 있는 스킬은 로그인한 사용자가 소유한 것뿐이다. 서버가 준 이름은 textContent로만 그린다.
+let ownedFor = null; // 목록을 불러온 사용자. 사용자가 바뀌면 목록을 비운다.
+
+function fillOwnedSkills(items, contributedOnly) {
+  const select = $("#skill-select");
+  const keep = select.value;
+  const placeholder = text("option", items.length ? "스킬을 고르세요" : "소유한 스킬이 없습니다");
+  placeholder.value = "";
+  select.replaceChildren(placeholder, ...items.map((s) => {
+    const option = text("option", `${s.name}${s.latestVersionNumber ? ` · v${s.latestVersionNumber}` : " · 승인된 버전 없음"}`);
+    option.value = s.id;
+    return option;
+  }));
+  if (items.some((s) => s.id === keep)) select.value = keep;
+  $("#skills-note").textContent = `${ownedFor}이(가) 소유한 스킬 ${items.length}개${contributedOnly ? ` (버전만 올린 남의 스킬 ${contributedOnly}개는 뺐습니다)` : ""}`;
+}
+
+function clearOwnedSkillsIfUserChanged() {
+  if (ownedFor === null || ownedFor === current?.client.loginId) return;
+  ownedFor = null;
+  const placeholder = text("option", "먼저 내 스킬을 불러오세요"); placeholder.value = "";
+  $("#skill-select").replaceChildren(placeholder);
+  $("#skills-note").textContent = "사용자가 바뀌었습니다. 내 스킬을 다시 불러오세요.";
+}
+
+$("#skills-load").addEventListener("click", async (e) => {
+  const r = await run("GET skills?mine=true (소유한 스킬)", "skills-owned", {}, e.currentTarget);
+  if (r?.status !== 200 || typeof r.body !== "object") return;
+  ownedFor = current.client.loginId;
+  fillOwnedSkills(r.body.items, r.body.contributedOnly);
+});
+
+function chosenSkill() {
+  const skillId = $("#skill-select").value;
+  if (!skillId) showResult("스킬 폐기 요청", { status: 0, code: "sim_error", body: "먼저 내 스킬을 불러와 스킬을 고르세요" });
+  return skillId;
+}
+
+$("#skill-deletion-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const r = await run("POST skills/{id}/deletion-requests", "skill-deletion-request", { skillId: f.get("skillId"), reason: f.get("reason") }, e.submitter);
+  if (r?.status === 201) e.target.elements.reason.value = "";
+});
+$("#skill-deletion-get").addEventListener("click", (e) => {
+  const skillId = chosenSkill();
+  if (skillId) run("GET skills/{id} (deletionRequest)", "skill-deletion-get", { skillId }, e.currentTarget);
+});
+$("#skill-deletion-withdraw").addEventListener("click", (e) => {
+  const skillId = chosenSkill();
+  if (skillId) run("DELETE skills/{id}/deletion-requests/{requestId}", "skill-deletion-withdraw", { skillId }, e.currentTarget);
 });
 
 $("#pw-form").addEventListener("submit", async (e) => {
