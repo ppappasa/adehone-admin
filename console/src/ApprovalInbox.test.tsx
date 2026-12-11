@@ -253,8 +253,8 @@ describe("Approval inbox navigation", () => {
     render(<App client={client} initialAdmin={adminWith("SYSTEM_ADMIN")} />);
 
     expect(menuLabels()).toEqual([
-      "사용자 승인",
-      "스킬 승인",
+      "사용자 결재",
+      "스킬 결재",
       "스킬",
       "감사 로그",
       "사용자",
@@ -270,7 +270,7 @@ describe("Approval inbox navigation", () => {
 
     // The ledger page is empty here: the badge must come from the count endpoint.
     expect((await screen.findByTestId("pending-badge")).textContent).toBe("73");
-    expect(screen.getByRole("button", { name: "사용자 승인, 대기 73건" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "사용자 결재, 대기 73건" })).toBeTruthy();
 
     // A narrow desktop window folds the rail to icons.
     view.unmount();
@@ -284,7 +284,7 @@ describe("Approval inbox navigation", () => {
     await screen.findByTestId("pending-dot");
     expect(screen.queryByTestId("pending-badge")).toBeNull();
     expect(screen.getByTestId("pending-dot")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "사용자 승인, 대기 73건" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "사용자 결재, 대기 73건" })).toBeTruthy();
   });
 
   it("returns to sign-in when the count poll finds the session expired", async () => {
@@ -327,8 +327,8 @@ describe("Approval inbox navigation", () => {
   it("offers skill administrators the skill queue and history, never the user queue", () => {
     const { client } = fakeApi();
     render(<App client={client} initialAdmin={adminWith("SKILL_ADMIN")} />);
-    expect(menuLabels()).toEqual(["스킬 승인", "스킬", "처리 이력"]);
-    expect(screen.getByRole("heading", { name: "스킬 승인" })).toBeTruthy();
+    expect(menuLabels()).toEqual(["스킬 결재", "스킬", "처리 이력"]);
+    expect(screen.getByRole("heading", { name: "스킬 결재" })).toBeTruthy();
   });
 });
 

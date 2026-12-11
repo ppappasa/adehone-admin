@@ -112,7 +112,7 @@ describe("List toolbars", () => {
   });
 
   it("filter skill requests by kind and period", async () => {
-    const { calls } = await open("스킬 승인");
+    const { calls } = await open("스킬 결재");
     await waitFor(() => lastQuery(calls, "/admin/api/approvals/skills"));
     expectToolbarOrder(["구분", "기간"]);
     expect(filterButton("기간").textContent).toBe("기간:전체");

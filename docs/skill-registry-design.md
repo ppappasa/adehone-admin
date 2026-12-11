@@ -578,7 +578,7 @@ session/status (약 60초마다) 응답의 unreadNotifications ≥ 1 ─▶ 배�
 | `secret_scan_rules` (신규) | `id, name, kind('builtin','custom'), pattern, match_type('text','regex', S7 `0020`), case_insensitive(S7 `0020`), description, action('reject','warn','off'), allow_json, created_by, updated_by, created_at, updated_at, version`. 초기에는 내장 규칙만 시드한다. `rulesVersion`은 규칙 변경마다 올리는 카운터(`policies`)에 둔다 |
 | `skill_review_history` | `action`에 `DELETE_REQUESTED`, `DELETE_REQUEST_REJECTED`, `DELETE_REQUEST_WITHDRAWN`, `AUTO_REJECTED` 추가(기존 `DELETED`는 승인 시 그대로 쓴다). 자동 반려는 처리자가 없으므로 처리자 열이 비어도 되게 하고 콘솔에는 `시스템`으로 표시한다 |
 
-**감사 로그 행위(추가):** `skill.secret_scan_timeout`, `scan_rule.*`(5.13), `skill.policy_change`, `skill.delete_request`, `skill.delete_approve`, `skill.delete_reject`, `skill.delete_withdraw`, `skill.file_view`, `skill.version_auto_reject`, `notification.auto_delete`. 기존 `skill.download`는 집계와 같은 트랜잭션이 된다.
+**감사 로그 행위(추가):** `skill.secret_scan_timeout`, `scan_rule.*`(5.13), `skill.policy_change`, `skill.delete_request`, `skill.delete_approve`, `skill.delete_reject`, `skill.delete_withdraw`, `skill.file_view`, `skill.version_auto_reject`, `skill.version_bulk_approve`(ADR-0025), `notification.auto_delete`. 기존 `skill.download`는 집계와 같은 트랜잭션이 된다.
 
 - **이행(backfill):** `0014`가 기존 데이터를 채운다. 마이그레이션마다 업그레이드 시험을 둔다.
   - `version_number`: 이미 승인된(`ACTIVE`·`BLOCKED`) 버전에 스킬별로 `created_at`, `id` 순서로 1부터 번호를 매긴다. 반려·대기·취소 버전은 `NULL`로 둔다.
@@ -609,13 +609,13 @@ session/status (약 60초마다) 응답의 unreadNotifications ≥ 1 ─▶ 배�
 
 | 화면 | 변경 |
 |---|---|
-| 스킬 승인 | 요청 구분에 `폐기`를 더한다(`신규`·`새 버전`·`폐기`). 새 버전은 게시자가 소유자와 다르면 "소유자가 아닌 사용자의 버전"을 표시하고, 기준 버전이 최신 `ACTIVE`와 다르면 경고한다. 설명(`releaseNotes`)을 보여 준다. 폐기 요청은 사유를 보여 주고 승인·반려(사유 필수)한다. 대기 건수에 폐기 요청을 포함한다 |
+| 스킬 결재 | 요청 구분에 `폐기`를 더한다(`신규`·`새 버전`·`폐기`). 새 버전은 게시자가 소유자와 다르면 "소유자가 아닌 사용자의 버전"을 표시하고, 기준 버전이 최신 `ACTIVE`와 다르면 경고한다. 설명(`releaseNotes`)을 보여 준다. 폐기 요청은 사유를 보여 주고 승인·반려(사유 필수)한다. 대기 건수에 폐기 요청을 포함한다 |
 | 스킬 | 기여 정책, 통계(다운로드 수·순위), 버전별 게시자를 보여 준다 |
 | 처리 이력 | 처리 종류에 폐기 요청·반려·취소와 `자동 반려`를 추가한다. 자동 반려는 처리자가 `시스템`이며 사유에 규칙·파일·줄을 보여 준다(값은 없다) |
-| 스킬 승인 | 자동 반려된 건은 대기열에 없고 처리 이력에서 확인한다. 목록에 따로 안내 글을 두지 않는다(2026-12-10 사용자 결정) |
+| 스킬 결재 | 자동 반려된 건은 대기열에 없고 처리 이력에서 확인한다. 목록에 따로 안내 글을 두지 않는다(2026-12-10 사용자 결정) |
 | 설정 > 대리 승인 | 화면에 따로 안내 글을 두지 않는다(2026-12-10 사용자 결정). 대리 승인자가 폐기 요청을 처리할 수 없다는 규칙은 서버가 지킨다(`403`) |
 | 설정 > 필터 규칙 | S7. 규칙마다 `차단`·`경고`·`해제` 선택, 사용자 정의 규칙 추가·수정·삭제, 예외 편집, 추가·수정 창의 시험(5.13). `SKILL_ADMIN`은 조회만 |
-| 스킬 승인 | `경고`(`WARN`) 발견이 있는 대기 건에 경고 표시, 상세에 규칙·파일·줄(5.13) |
+| 스킬 결재 | `경고`(`WARN`) 발견이 있는 대기 건에 경고 표시, 상세에 규칙·파일·줄(5.13) |
 | 공유 링크 | S6에서 메뉴와 스킬 상세의 링크 영역을 없앴다(ADR-0022). 지난 링크 기록은 감사 로그에서 본다 |
 | 알림 보내기 | 후속(7장) |
 

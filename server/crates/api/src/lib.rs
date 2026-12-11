@@ -262,6 +262,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             post(admin_skills::admin_skill_version_unblock),
         )
         .route(
+            "/admin/api/skills/bulk-approve",
+            post(admin_skills::admin_skills_bulk_approve),
+        )
+        .route(
             "/admin/api/skills/:id/versions/:version_id/approve",
             post(admin_skills::admin_skill_version_approve),
         )

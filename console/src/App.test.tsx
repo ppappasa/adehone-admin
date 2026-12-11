@@ -101,6 +101,22 @@ describe("Console security and Stage 1 UX invariants", () => {
         });
         return new Response(null, { status: 200 });
       }
+      if (url === "/admin/api/users/usr_p1") {
+        return json({
+          id: "usr_p1",
+          loginId: "alice.kim",
+          name: "<script>alert(1)</script>",
+          department: "Engineering",
+          status: "PENDING",
+          version: 1,
+          locked: false,
+          skillAccess: true,
+          roles: [],
+          createdAt: "2026-12-01T00:00:00Z",
+          purpose: "",
+          activeSessions: [],
+        });
+      }
       return json({
           items: [
             {
@@ -127,7 +143,11 @@ describe("Console security and Stage 1 UX invariants", () => {
     // Untrusted name in table renders as inert text
     expect(await screen.findByText("<script>alert(1)</script>")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "승인" }));
+    // Decisions are made in the detail; the list has no per-row buttons.
+    expect(screen.queryByRole("button", { name: "승인" })).toBeNull();
+    expect(screen.queryByRole("columnheader", { name: "처리" })).toBeNull();
+    fireEvent.click(screen.getByText("alice.kim", { selector: "td span" }));
+    fireEvent.click(await screen.findByRole("button", { name: "승인 확정" }));
 
     // Before server resolves, confirmed notice MUST NOT appear
     expect(screen.queryByText(/승인했습니다/)).toBeNull();
@@ -347,7 +367,7 @@ describe("Console security and Stage 1 UX invariants", () => {
     render(<App client={client} initialAdmin={mockAdmin} />);
 
     // Default Korean UI
-    expect(screen.getByRole("heading", { name: "사용자 승인" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "사용자 결재" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "설정" }));
     // The settings replace the rail's menu, open on the display page, and title it with its name.
     expect(await screen.findByRole("heading", { name: "콘솔 표시", level: 1 })).toBeTruthy();

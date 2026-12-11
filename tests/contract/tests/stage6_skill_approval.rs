@@ -1156,6 +1156,154 @@ async fn test_apr_009_versions_without_history_keep_working() {
     assert_eq!(list.items[0].publisher_login_id, None);
 }
 
+const BULK_APPROVE: &str = "/admin/api/skills/bulk-approve";
+
+fn bulk_item(request: &Request, version: i64) -> AdminSkillBulkApproveItemDto {
+    AdminSkillBulkApproveItemDto {
+        skill_id: request.skill_id.clone(),
+        version_id: request.version_id.clone(),
+        version,
+    }
+}
+
+/// TEST-APR-010: bulk approval decides each version on its own, answers with one outcome per
+/// item in request order, and records each like a single approval under its own audit action.
+#[tokio::test]
+async fn test_apr_010_bulk_approval_outcomes_per_version() {
+    let w = world().await;
+    let ok_a = request_share(&w.server, &w.alice, "corp.bulk-a", None).await;
+    let ok_b = request_share(&w.server, &w.alice, "corp.bulk-b", None).await;
+    let stale = request_share(&w.server, &w.alice, "corp.bulk-stale", None).await;
+    let decided = request_share(&w.server, &w.alice, "corp.bulk-decided", None).await;
+    let inactive = request_share(&w.server, &w.bob, "corp.bulk-inactive", None).await;
+    let mut items = Vec::new();
+    for request in [&ok_a, &stale, &decided, &inactive, &ok_b] {
+        items.push(bulk_item(request, lock_of(&w.admin, request).await));
+    }
+    items[1].version += 7;
+    items.push(AdminSkillBulkApproveItemDto {
+        skill_id: ok_a.skill_id.clone(),
+        version_id: "ver_missing".into(),
+        version: 1,
+    });
+
+    // Only those who decide skill requests may use it, and one call holds one page at most.
+    let user_admin = role_session(&w.server, &w.admin, "bob.dev", BOB_PASSWORD, "USER_ADMIN").await;
+    refused(
+        user_admin
+            .post_json(
+                BULK_APPROVE,
+                &AdminSkillBulkApproveRequest {
+                    items: items.clone(),
+                },
+            )
+            .await,
+        StatusCode::FORBIDDEN,
+        "forbidden",
+    );
+    refused(
+        w.admin
+            .post_json(
+                BULK_APPROVE,
+                &AdminSkillBulkApproveRequest {
+                    items: vec![bulk_item(&ok_a, 1); 51],
+                },
+            )
+            .await,
+        StatusCode::BAD_REQUEST,
+        "validation_error",
+    );
+    assert_eq!(
+        audit_count(&w.server, "skill.version_bulk_approve").await,
+        0
+    );
+
+    reject(&w.server, &w.admin, &decided, "중복").await;
+    items[2].version += 1;
+    let bob_row = user_row(&w.admin, "bob.dev").await;
+    expect(
+        w.admin
+            .post_json(
+                &format!("/admin/api/users/{}/revoke", bob_row.id),
+                &transition(bob_row.version, Some("leave")),
+            )
+            .await,
+        StatusCode::OK,
+    );
+
+    w.server.clock.advance(1);
+    let res: AdminSkillBulkApproveResponse = expect(
+        w.admin
+            .post_json(
+                BULK_APPROVE,
+                &AdminSkillBulkApproveRequest {
+                    items: items.clone(),
+                },
+            )
+            .await,
+        StatusCode::OK,
+    )
+    .json();
+    let outcomes: Vec<_> = res
+        .results
+        .iter()
+        .map(|r| (r.version_id.as_str(), r.ok, r.error_code.as_deref()))
+        .collect();
+    assert_eq!(
+        outcomes,
+        vec![
+            (ok_a.version_id.as_str(), true, None),
+            (stale.version_id.as_str(), false, Some("version_conflict")),
+            (
+                decided.version_id.as_str(),
+                false,
+                Some("invalid_status_transition")
+            ),
+            (
+                inactive.version_id.as_str(),
+                false,
+                Some("owner_not_active")
+            ),
+            (ok_b.version_id.as_str(), true, None),
+            ("ver_missing", false, Some("not_found")),
+        ]
+    );
+
+    // Approved versions are shared; refused ones keep waiting, untouched.
+    for (request, status) in [
+        (&ok_a, ApiSkillVersionStatus::Active),
+        (&ok_b, ApiSkillVersionStatus::Active),
+        (&stale, ApiSkillVersionStatus::Pending),
+        (&decided, ApiSkillVersionStatus::Rejected),
+        (&inactive, ApiSkillVersionStatus::Pending),
+    ] {
+        let detail = console_detail(&w.admin, &request.skill_id).await;
+        assert_eq!(detail.versions[0].status, status, "{}", detail.skill.name);
+    }
+    expect(fetch(&w.alice, &ok_b).await, StatusCode::OK);
+    let flow = timeline(&w.admin, &ok_a.skill_id).await;
+    let steps: Vec<_> = flow
+        .entries
+        .iter()
+        .map(|e| (e.action, e.actor_login_id.as_deref()))
+        .collect();
+    assert_eq!(
+        steps,
+        vec![
+            (ApiApprovalAction::Requested, Some("alice.dev")),
+            (ApiApprovalAction::Approved, Some("sysadmin")),
+        ]
+    );
+    assert_eq!(
+        audit_count(&w.server, "skill.version_bulk_approve").await,
+        2
+    );
+    assert_eq!(audit_count(&w.server, "skill.version_approve").await, 0);
+    let queue: AdminSkillReviewListResponse =
+        expect(w.admin.get(QUEUE).await, StatusCode::OK).json();
+    assert_eq!(queue.total, 2);
+}
+
 /// TEST-RET-005: automatic deletion removes only rejected and withdrawn versions past the period,
 /// with their key, ciphertext and history; a skill left without versions frees its name.
 #[tokio::test]

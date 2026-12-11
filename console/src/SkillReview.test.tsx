@@ -391,6 +391,110 @@ function flow(...statuses: AdminSkillVersionDto["status"][]): ApprovalHistoryDet
   };
 }
 
+describe("Skill bulk approval", () => {
+  const SECOND: AdminSkillReviewItemDto = {
+    ...REQUEST,
+    skillId: "pkg_2",
+    skillName: "corp.second",
+    versionId: "ver_second",
+    version: 3,
+    requestKind: "NEW_SKILL",
+  };
+
+  function bulkApi(answer: () => Promise<Response>) {
+    const calls: Call[] = [];
+    let remaining = [REQUEST, SECOND];
+    const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      calls.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.includes("/approvals/summary")) return json({ pendingSkills: remaining.length });
+      if (url.startsWith("/admin/api/approvals/skills")) return json({ items: remaining });
+      if (method === "POST" && url === "/admin/api/skills/bulk-approve") {
+        const response = await answer();
+        if (response.ok) {
+          const body = (await response.clone().json()) as {
+            results: { versionId: string; ok: boolean }[];
+          };
+          const approved = new Set(body.results.filter((r) => r.ok).map((r) => r.versionId));
+          remaining = remaining.filter((item) => !approved.has(item.versionId));
+        }
+        return response;
+      }
+      return json({ items: [] });
+    });
+    return { calls, client: new AdminApiClient({ fetchImpl: withSession(fetchImpl) }) };
+  }
+
+  const bulkButton = () => screen.getByRole("button", { name: /^선택 승인/ }) as HTMLButtonElement;
+
+  it("approves the ticked requests together from the header, like signups", async () => {
+    let resolve: (r: Response) => void = () => {};
+    const { calls, client } = bulkApi(() => new Promise<Response>((r) => (resolve = r)));
+    render(<App client={client} initialAdmin={adminWith("SKILL_ADMIN")} />);
+    const tick = (await screen.findByRole("checkbox", { name: "corp.guard 선택" })) as HTMLInputElement;
+
+    expect(screen.getByRole("columnheader", { name: "선택" })).toBeTruthy();
+    expect(bulkButton().textContent).toBe("선택 승인 (0)");
+    expect(bulkButton().disabled).toBe(true);
+    fireEvent.click(tick);
+    fireEvent.click(screen.getByRole("checkbox", { name: "corp.second 선택" }));
+    expect(bulkButton().textContent).toBe("선택 승인 (2)");
+    // Ticking a row does not open its detail.
+    expect(calls.some((c) => c.url === "/admin/api/skills/pkg_1")).toBe(false);
+
+    fireEvent.click(bulkButton());
+    const busy = bulkButton();
+    expect(busy.disabled).toBe(true);
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({
+      items: [
+        { skillId: "pkg_1", versionId: "ver_new", version: 7 },
+        { skillId: "pkg_2", versionId: "ver_second", version: 3 },
+      ],
+    });
+    // Nothing leaves the list before the server answers.
+    expect(screen.getByRole("button", { name: "corp.guard" })).toBeTruthy();
+
+    resolve(
+      json({
+        results: [
+          { skillId: "pkg_1", versionId: "ver_new", ok: true },
+          { skillId: "pkg_2", versionId: "ver_second", ok: true },
+        ],
+      })
+    );
+    expect(await screen.findByText("대기 중인 공유 요청이 없습니다.")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(bulkButton().textContent).toBe("선택 승인 (0)");
+  });
+
+  it("names the refused requests and why, and keeps them waiting", async () => {
+    const { client } = bulkApi(async () =>
+      json({
+        results: [
+          { skillId: "pkg_1", versionId: "ver_new", ok: true },
+          { skillId: "pkg_2", versionId: "ver_second", ok: false, errorCode: "owner_not_active" },
+        ],
+      })
+    );
+    render(<App client={client} initialAdmin={adminWith("SKILL_ADMIN")} />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "corp.guard 선택" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "corp.second 선택" }));
+    fireEvent.click(bulkButton());
+
+    expect(await screen.findByText("공유 요청 2건 중 1건을 승인하지 못했습니다.")).toBeTruthy();
+    expect(screen.getByText(/게시자가 활성 상태가 아니어서 승인할 수 없습니다/)).toBeTruthy();
+    expect(screen.getByText("대상: corp.second")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "corp.guard" })).toBeNull());
+    // The refused request stays, still ticked for another try.
+    expect(
+      (screen.getByRole("checkbox", { name: "corp.second 선택" }) as HTMLInputElement).checked
+    ).toBe(true);
+    expect(bulkButton().textContent).toBe("선택 승인 (1)");
+  });
+});
+
 describe("Skill decision history", () => {
   async function openHistory(roles: ApiAdminRole[], target = flow("REJECTED")) {
     const calls: Call[] = [];

@@ -434,7 +434,7 @@ export function HistoryPanel({
 
   return (
     <section className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-start justify-between gap-4 border-b border-[var(--border-default)] px-6 py-4">
+      <div className="flex items-start justify-between gap-4 px-6 py-4">
         <div>
           <h1 className="text-[19px] font-bold leading-tight tracking-[-0.025em] text-[var(--text-primary)]">
             {t.history.title}

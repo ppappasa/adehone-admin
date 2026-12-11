@@ -278,6 +278,13 @@ button[aria-busy="true"]:disabled {
   text-overflow: clip;
 }
 
+/* An inline checkbox sits on the text baseline, a few pixels above the row's middle; as a block
+ * it follows the cell's vertical centering like the icons and text beside it. */
+.ledger-pane td > input[type="checkbox"] {
+  display: block;
+  margin: 0;
+}
+
 .ledger-pane td[colspan] {
   max-width: none;
   white-space: normal;

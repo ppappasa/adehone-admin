@@ -386,6 +386,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/api/skills/bulk-approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approves several pending versions with the `org` scope, each in its own transaction, and
+         * @description answers with one outcome per item, so one stale row does not hold back the others.
+         */
+        post: operations["admin_skills_bulk_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/api/skills/summary": {
         parameters: {
             query?: never;
@@ -1521,6 +1541,32 @@ export interface components {
              * @description Optimistic lock value of the version.
              */
             version: number;
+        };
+        /** @description One pending version to approve in a bulk approval. */
+        AdminSkillBulkApproveItemDto: {
+            skillId: string;
+            /**
+             * Format: int64
+             * @description Optimistic lock value of the version.
+             */
+            version: number;
+            versionId: string;
+        };
+        /** @description Approves several pending versions at once, each with the `org` scope. */
+        AdminSkillBulkApproveRequest: {
+            /** @description At most 50 versions, one page of the review queue. */
+            items: components["schemas"]["AdminSkillBulkApproveItemDto"][];
+        };
+        AdminSkillBulkApproveResponse: {
+            /** @description One outcome per requested item, in request order. */
+            results: components["schemas"]["AdminSkillBulkApproveResultItemDto"][];
+        };
+        AdminSkillBulkApproveResultItemDto: {
+            /** @description The error code the single approval would have answered with. */
+            errorCode?: string | null;
+            ok: boolean;
+            skillId: string;
+            versionId: string;
         };
         /**
          * @description Counts for the skill screen's summary over every skill that is not deleted, independent of
@@ -3917,6 +3963,57 @@ export interface operations {
                 };
             };
             /** @description Requires SystemAdmin or SkillAdmin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_skills_bulk_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminSkillBulkApproveRequest"];
+            };
+        };
+        responses: {
+            /** @description Per-version approval outcomes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSkillBulkApproveResponse"];
+                };
+            };
+            /** @description More than 50 items */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admin login required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden or CSRF failure */
             403: {
                 headers: {
                     [name: string]: unknown;
