@@ -15,6 +15,8 @@ export type AdminUserDeleteRequest = components["schemas"]["AdminUserDeleteReque
 export type AdminPasswordResetResponse = components["schemas"]["AdminPasswordResetResponse"];
 export type BulkApproveRequest = components["schemas"]["BulkApproveRequest"];
 export type BulkApproveResponse = components["schemas"]["BulkApproveResponse"];
+export type AdminSkillBulkApproveRequest = components["schemas"]["AdminSkillBulkApproveRequest"];
+export type AdminSkillBulkApproveResponse = components["schemas"]["AdminSkillBulkApproveResponse"];
 export type AdminSettingsDto = components["schemas"]["AdminSettingsDto"];
 export type AdminSettingsUpdateRequest = components["schemas"]["AdminSettingsUpdateRequest"];
 export type AdminSessionResponse = components["schemas"]["AdminSessionResponse"];
@@ -389,6 +391,17 @@ export class AdminApiClient {
       "POST",
       `/admin/api/skills/${encodeURIComponent(skillId)}/deletion-requests/${encodeURIComponent(requestId)}/reject`,
       { version, reason }
+    );
+  }
+
+  /** Approves each listed version with the `org` scope; the answer holds one outcome per item. */
+  async bulkApproveSkillVersions(
+    req: AdminSkillBulkApproveRequest
+  ): Promise<AdminSkillBulkApproveResponse> {
+    return this.request<AdminSkillBulkApproveResponse>(
+      "POST",
+      "/admin/api/skills/bulk-approve",
+      req
     );
   }
 

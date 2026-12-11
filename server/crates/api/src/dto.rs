@@ -1363,6 +1363,42 @@ pub struct AdminSkillApproveRequest {
     pub scope: Option<String>,
 }
 
+/// One pending version to approve in a bulk approval.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSkillBulkApproveItemDto {
+    pub skill_id: String,
+    pub version_id: String,
+    /// Optimistic lock value of the version.
+    pub version: i64,
+}
+
+/// Approves several pending versions at once, each with the `org` scope.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSkillBulkApproveRequest {
+    /// At most 50 versions, one page of the review queue.
+    pub items: Vec<AdminSkillBulkApproveItemDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSkillBulkApproveResultItemDto {
+    pub skill_id: String,
+    pub version_id: String,
+    pub ok: bool,
+    /// The error code the single approval would have answered with.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error_code: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSkillBulkApproveResponse {
+    /// One outcome per requested item, in request order.
+    pub results: Vec<AdminSkillBulkApproveResultItemDto>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ApiSkillRequestKind {

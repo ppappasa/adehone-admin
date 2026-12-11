@@ -462,6 +462,8 @@ enum Decision {
     /// Shares the version with the chosen scope.
     Approve {
         scope: ApiSkillScope,
+        /// Approved from the queue's bulk approval; audited as `skill.version_bulk_approve`.
+        bulk: bool,
     },
     Reject {
         reason: String,
@@ -478,6 +480,21 @@ async fn decide_version(
     version: i64,
     decision: Decision,
 ) -> Result<Json<AdminSkillDetailResponse>, ApiError> {
+    apply_decision(state, admin, skill_id, version_id, version, decision).await?;
+    let detail = load_skill_detail(state, skill_id).await?;
+    Ok(Json(detail))
+}
+
+/// Decides one pending version: the decision, its review step, notifications and the audit
+/// record commit together.
+async fn apply_decision(
+    state: &AppState,
+    admin: &AdminAuth,
+    skill_id: &str,
+    version_id: &str,
+    version: i64,
+    decision: Decision,
+) -> Result<(), ApiError> {
     let now_unix = state.clock.now_unix();
     let mut tx = state
         .db
@@ -523,7 +540,7 @@ async fn decide_version(
     }
 
     let (step, audit_action, scope, reason) = match &decision {
-        Decision::Approve { scope } => {
+        Decision::Approve { scope, bulk } => {
             if owner_status != "ACTIVE" {
                 return Err(ApiError::conflict(
                     "owner_not_active",
@@ -582,7 +599,11 @@ async fn decide_version(
                 .map_err(|_| ApiError::internal("set sharing scope"))?;
             (
                 ReviewAction::Approved,
-                "skill.version_approve",
+                if *bulk {
+                    "skill.version_bulk_approve"
+                } else {
+                    "skill.version_approve"
+                },
                 Some(scope),
                 None,
             )
@@ -648,9 +669,7 @@ async fn decide_version(
     tx.commit()
         .await
         .map_err(|_| ApiError::internal("commit skill decision"))?;
-
-    let detail = load_skill_detail(state, skill_id).await?;
-    Ok(Json(detail))
+    Ok(())
 }
 
 #[derive(Debug, Deserialize)]
@@ -1016,9 +1035,59 @@ pub async fn admin_skill_version_approve(
         &skill_id,
         &version_id,
         req.version,
-        Decision::Approve { scope },
+        Decision::Approve { scope, bulk: false },
     )
     .await
+}
+
+/// Approves several pending versions with the `org` scope, each in its own transaction, and
+/// answers with one outcome per item, so one stale row does not hold back the others.
+#[utoipa::path(
+    post,
+    path = "/admin/api/skills/bulk-approve",
+    tag = "admin-skills",
+    request_body = AdminSkillBulkApproveRequest,
+    responses(
+        (status = 200, description = "Per-version approval outcomes", body = AdminSkillBulkApproveResponse),
+        (status = 400, description = "More than 50 items", body = ErrorBody),
+        (status = 401, description = "Admin login required", body = ErrorBody),
+        (status = 403, description = "Forbidden or CSRF failure", body = ErrorBody)
+    )
+)]
+pub async fn admin_skills_bulk_approve(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+    Json(req): Json<AdminSkillBulkApproveRequest>,
+) -> Result<Json<AdminSkillBulkApproveResponse>, ApiError> {
+    admin.require_decider(DelegateKind::Skill)?;
+    if req.items.len() > PAGE_SIZE {
+        return Err(ApiError::bad_request(
+            "validation_error",
+            "At most 50 versions can be approved at once",
+        ));
+    }
+    let mut results = Vec::with_capacity(req.items.len());
+    for item in req.items {
+        let outcome = apply_decision(
+            &state,
+            &admin,
+            &item.skill_id,
+            &item.version_id,
+            item.version,
+            Decision::Approve {
+                scope: ApiSkillScope::Org,
+                bulk: true,
+            },
+        )
+        .await;
+        results.push(AdminSkillBulkApproveResultItemDto {
+            skill_id: item.skill_id,
+            version_id: item.version_id,
+            ok: outcome.is_ok(),
+            error_code: outcome.err().map(|e| e.body.code),
+        });
+    }
+    Ok(Json(AdminSkillBulkApproveResponse { results }))
 }
 
 /// Rejects a pending share request with a reason the owner can read.

@@ -82,7 +82,7 @@ API의 "스킬"은 번들 하나(스킬 1개 이상)다. `{id}`는 매니페스�
 **승인 규칙**
 - 승인은 **버전 단위**다. 새 버전이 대기 중이어도 이미 승인된 버전은 계속 배포한다.
 - 시스템 관리자와 스킬 관리자, 그리고 스킬 승인 대리자([user-approval.md](user-approval.md) 9장 "대리 승인")가 승인·반려한다. 관리자도 자신의 연계 버전에서 같은 절차로 게시하며, **게시자가 자기 버전을 승인할 수 있다.** 자동 승인이나 예외 절차는 두지 않는다.
-- 일괄 승인은 두지 않는다. 실행될 수 있는 코드이므로 한 건씩 확인한다.
+- 사용자 승인처럼 대기 중인 공유 요청을 골라 일괄 승인할 수 있다(`POST /admin/api/skills/bulk-approve`, 한 번에 50건까지). 건마다 단건 승인과 같은 검사·기록을 각자의 트랜잭션으로 거치고 건별 결과를 돌려준다([ADR-0025](adr/0025-skill-bulk-approval.md)).
 - 소유자가 아닌 사용자의 새 버전(기여 버전)도 같은 절차를 거친다. 소유자의 별도 승인은 없다.
 - 스킬당 대기 버전은 1개다. 대기 중에 새 버전을 예약하거나 확정하면 `409 skill_review_pending`이다. 폐기 요청이 대기 중이면 `409 skill_deletion_pending`이다.
 - 자동 반려된 버전은 대기 슬롯을 차지하지 않으므로 고쳐서 바로 다시 올릴 수 있다.
@@ -122,7 +122,7 @@ API의 "스킬"은 번들 하나(스킬 1개 이상)다. `{id}`는 매니페스�
 **기록**
 - 상태 변경, `skill_review_history`, 감사 로그는 같은 트랜잭션으로 저장한다. 이력은 추가만 하며, 보존 기간 삭제와 시스템 관리자의 이력 삭제만 예외다.
 - 이력의 `action`은 `REQUESTED`, `WITHDRAWN`, `APPROVED`, `REJECTED`, `AUTO_REJECTED`(시스템 자동 반려, 처리자 없음), `BLOCKED`, `UNBLOCKED`, `DELETED`(관리자 폐기, 폐기 요청 승인, 사용자 삭제의 자산 폐기), `DELETE_REQUESTED`, `DELETE_REQUEST_REJECTED`, `DELETE_REQUEST_WITHDRAWN`, `OWNER_DELETED`(소유자 직접 삭제를 없애기 전의 기록)다. 폐기와 폐기 요청은 버전이 아니라 스킬에 대한 기록이다. 처리 이력에는 게시자와 처리자를 모두 남긴다.
-- 감사 행위는 게시 요청 `skill.publish`(기존 이름 유지), `skill.version_approve`, `skill.version_reject`, `skill.version_withdraw`, `skill.version_auto_reject`, 폐기 요청의 `skill.delete_request`·`skill.delete_approve`·`skill.delete_reject`·`skill.delete_withdraw`, 관리자 폐기 `skill.admin_delete` 등이다. 전체 목록은 [skill-registry-design.md](skill-registry-design.md) 8장.
+- 감사 행위는 게시 요청 `skill.publish`(기존 이름 유지), `skill.version_approve`, 일괄 승인 `skill.version_bulk_approve`, `skill.version_reject`, `skill.version_withdraw`, `skill.version_auto_reject`, 폐기 요청의 `skill.delete_request`·`skill.delete_approve`·`skill.delete_reject`·`skill.delete_withdraw`, 관리자 폐기 `skill.admin_delete` 등이다. 전체 목록은 [skill-registry-design.md](skill-registry-design.md) 8장.
 - 결정마다 게시자·소유자에게 가는 알림도 같은 트랜잭션으로 쌓는다([skill-registry-design.md](skill-registry-design.md) 7장).
 - 스킬이 폐기되면(관리자 폐기, 폐기 요청 승인) 대기 버전은 `WITHDRAWN`이 되어 대기 목록에서 빠지고 폐기 기록이 남는다.
 - 반려·취소된 버전과 반려·취소된 폐기 요청의 데이터와 이력은 보존 기간(기본 90일) 뒤 자동 삭제한다. 자동 반려된 버전의 암호문은 반려할 때 바로 지운다. 자동 삭제 설정과 수동 이력 삭제 규칙은 [user-approval.md](user-approval.md) 9장 "보존 기간과 이력 삭제".

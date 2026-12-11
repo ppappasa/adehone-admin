@@ -93,6 +93,8 @@ describe("Failure banner", () => {
         return options.approve?.(url) ?? new Response(null, { status: 200 });
       }
       if (url.includes("/approvals/summary")) return json({ pendingUsers: 2 });
+      const detail = PENDING.find((u) => url === `/admin/api/users/${u.id}`);
+      if (detail) return json({ ...detail, purpose: "", activeSessions: [] });
       if (url.startsWith("/admin/api/users?") && decided && options.failReload) {
         return json({ code: "internal_error", message: "x" }, 500);
       }
@@ -102,7 +104,14 @@ describe("Failure banner", () => {
     return render(<App client={new AdminApiClient({ fetchImpl: withSession(fetchImpl) })} initialAdmin={ADMIN} />);
   }
 
-  const approveButtons = () => screen.findAllByRole("button", { name: "승인" });
+  /** Opens the signup's detail and approves it there; the list has no per-row decision. */
+  async function approveFromDetail(loginId: string) {
+    fireEvent.click(await screen.findByText(loginId, { selector: "td span" }));
+    await waitFor(() =>
+      expect(within(screen.getByTestId("inspector-header")).getAllByText(loginId).length).toBeGreaterThan(0)
+    );
+    fireEvent.click(screen.getByRole("button", { name: "승인 확정" }));
+  }
 
   it("heads the sheet with a title and details, stays until closed, and shows the newest", async () => {
     const { container } = open({
@@ -111,7 +120,7 @@ describe("Failure banner", () => {
           ? json({ code: "version_conflict", message: "x" }, 409)
           : json({ code: "forbidden", message: "x" }, 403),
     });
-    fireEvent.click((await approveButtons())[0]!);
+    await approveFromDetail("alice.kim");
     const alert = await screen.findByRole("alert");
     expect(container.querySelector("main")!.firstElementChild!.contains(alert)).toBe(true);
     expect(lines(alert)).toEqual([
@@ -123,10 +132,10 @@ describe("Failure banner", () => {
     // Choosing another row or screen does not take it away.
     fireEvent.click(screen.getByText("bob.lee", { selector: "td span" }));
     fireEvent.click(screen.getByRole("button", { name: "감사 로그" }));
-    fireEvent.click(screen.getByRole("button", { name: /^사용자 승인/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^사용자 결재/ }));
     expect(screen.getByRole("alert")).toBeTruthy();
 
-    fireEvent.click((await approveButtons())[1]!);
+    await approveFromDetail("bob.lee");
     await waitFor(() =>
       expect(lines(screen.getByRole("alert"))[0]).toBe("bob.lee 가입 신청을 승인하지 못했습니다.")
     );
@@ -138,7 +147,7 @@ describe("Failure banner", () => {
 
   it("says the change was applied when only the reload afterwards failed", async () => {
     open({ failReload: true });
-    fireEvent.click((await approveButtons())[0]!);
+    await approveFromDetail("alice.kim");
     expect(lines(await screen.findByRole("alert"))).toEqual([
       "처리한 뒤 화면을 다시 불러오지 못했습니다.",
       "요청한 변경은 서버에 적용되었습니다.",
@@ -159,7 +168,7 @@ describe("Failure banner", () => {
     });
     fireEvent.click(await screen.findByRole("checkbox", { name: "alice.kim 선택" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "bob.lee 선택" }));
-    fireEvent.click(screen.getByRole("button", { name: "선택 일괄 승인 (2)" }));
+    fireEvent.click(screen.getByRole("button", { name: "선택 승인 (2)" }));
     expect(lines(await screen.findByRole("alert"))).toEqual([
       "가입 신청 2건 중 1건을 승인하지 못했습니다.",
       "다른 곳에서 먼저 변경되어 처리하지 않았습니다.",

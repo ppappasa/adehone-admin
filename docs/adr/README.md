@@ -26,3 +26,4 @@
 | [0022](0022-remove-skill-share-links.md) | Remove skill share links | accepted | 2026-12-10 |
 | [0023](0023-configurable-admin-idle-timeout.md) | Let each account choose its console idle timeout, and sign out unused consoles on their own | accepted | 2026-12-10 |
 | [0024](0024-console-own-password-change.md) | Let every console account change its own password, ending its other sessions | accepted | 2026-12-11 |
+| [0025](0025-skill-bulk-approval.md) | Allow bulk approval of skill share requests, as for signups | accepted | 2026-12-11 |

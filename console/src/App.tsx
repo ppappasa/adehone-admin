@@ -1110,7 +1110,7 @@ function Console({
 
           {tab === "pending" && (
             <section className="flex min-h-0 flex-1 flex-col">
-              <div className="flex items-start justify-between gap-4 border-b border-[var(--border-default)] px-6 py-4">
+              <div className="flex items-start justify-between gap-4 px-6 py-4">
                 <div>
                   <h1 className="text-[19px] font-bold leading-tight tracking-[-0.025em] text-[var(--text-primary)]">
                     {t.pending.title}
@@ -1170,14 +1170,13 @@ function Console({
                             <th className="px-4 py-2">{t.pending.colName}</th>
                             <th className="px-4 py-2">{t.pending.colDepartment}</th>
                             <th className="px-4 py-2">{t.pending.colRequestedAt}</th>
-                            <th className="px-4 py-2">{t.pending.colAction}</th>
                           </tr>
                         </thead>
                         <tbody>
                           {pendingUsers.length === 0 ? (
                             <tr>
                               <td
-                                colSpan={6}
+                                colSpan={5}
                                 className="px-4 py-10 text-center text-[12.5px] text-[var(--text-muted)]"
                               >
                                 {t.pending.empty}
@@ -1230,31 +1229,6 @@ function Console({
                                   </td>
                                   <td className="tabular-nums px-4 py-2.5 text-[12px] text-[var(--text-muted)]">
                                     <Timestamp value={u.createdAt} />
-                                  </td>
-                                  <td
-                                    className="ledger-keep px-4 py-1.5"
-                                    onClick={(e) => e.stopPropagation()}
-                                  >
-                                    <div className="inline-flex gap-1.5">
-                                      <BusyButton
-                                        {...whileRunning(`approve:${u.id}`)}
-                                        onClick={() => void handleApprove(u)}
-                                        className="rounded-[var(--radius-sm)] bg-[var(--accent-primary)] px-2.5 py-1 text-[11.5px] font-semibold text-[var(--accent-primary-fg)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
-                                      >
-                                        {t.pending.approve}
-                                      </BusyButton>
-                                      <button
-                                        type="button"
-                                        disabled={running !== null}
-                                        onClick={() => {
-                                          setModalError(null);
-                                          setModalAction({ kind: "reject", user: u });
-                                        }}
-                                        className="rounded-[var(--radius-sm)] border border-[var(--status-danger)] bg-[var(--status-danger-soft)] px-2.5 py-1 text-[11.5px] font-semibold text-[var(--status-danger)] disabled:opacity-40"
-                                      >
-                                        {t.pending.reject}
-                                      </button>
-                                    </div>
                                   </td>
                                 </tr>
                               );
@@ -1393,7 +1367,7 @@ function Console({
 
           {tab === "users" && (
             <section className="flex min-h-0 flex-1 flex-col">
-              <div className="flex items-start justify-between gap-4 border-b border-[var(--border-default)] px-6 py-4">
+              <div className="flex items-start justify-between gap-4 px-6 py-4">
                 <div>
                   <h1 className="text-[19px] font-bold leading-tight tracking-[-0.025em] text-[var(--text-primary)]">
                     {t.users.title}
@@ -1407,7 +1381,7 @@ function Console({
               {/* Counts over every account but deleted ones, whatever the list below shows. */}
               <div
                 data-testid="user-summary"
-                className="grid grid-cols-4 divide-x divide-[var(--border-default)] border-b border-[var(--border-default)] bg-[var(--surface-subtle)]"
+                className="grid grid-cols-4 divide-x divide-[var(--border-default)] border-y border-[var(--border-default)] bg-[var(--surface-subtle)]"
               >
                 <div className="px-5 py-2.5">
                   <div className="text-[11.5px] text-[var(--text-muted)]">
@@ -1924,7 +1898,7 @@ function Console({
 
           {tab === "audit" && (
             <section className="flex min-h-0 flex-1 flex-col">
-              <div className="flex items-start justify-between gap-4 border-b border-[var(--border-default)] px-6 py-4">
+              <div className="flex items-start justify-between gap-4 px-6 py-4">
                 <div>
                   <h1 className="text-[19px] font-bold leading-tight tracking-[-0.025em] text-[var(--text-primary)]">
                     {t.audit.title}

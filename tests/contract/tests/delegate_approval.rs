@@ -436,13 +436,14 @@ const USER_DEPUTY: [&str; 7] = [
     "GET /admin/api/approvals/history/{target_type}/{target_id}",
 ];
 
-const SKILL_DEPUTY: [&str; 8] = [
+const SKILL_DEPUTY: [&str; 9] = [
     "GET /admin/api/approvals/summary",
     "GET /admin/api/approvals/skills",
     "GET /admin/api/skills/{id}",
     "GET /admin/api/skills/{id}/versions/{version_id}/files",
     "POST /admin/api/skills/{id}/versions/{version_id}/approve",
     "POST /admin/api/skills/{id}/versions/{version_id}/reject",
+    "POST /admin/api/skills/bulk-approve",
     "GET /admin/api/approvals/history",
     "GET /admin/api/approvals/history/{target_type}/{target_id}",
 ];

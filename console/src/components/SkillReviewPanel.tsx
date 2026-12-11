@@ -4,6 +4,7 @@ import {
   ApiClientError,
   type AdminApiClient,
   type AdminSkillDetailResponse,
+  type AdminSkillBulkApproveResponse,
   type AdminSkillFileContentResponse,
   type AdminSkillReviewItemDto,
   type AdminSkillVersionDto,
@@ -79,6 +80,9 @@ export function SkillReviewPanel({
   const [busy, setBusy] = useState(false);
   /** The version being approved, so that another request opened meanwhile shows no circle. */
   const [approving, setApproving] = useState<string | null>(null);
+  /** Version IDs ticked for bulk approval; a reload keeps only those still listed. */
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [bulkApproving, setBulkApproving] = useState(false);
   // Late responses for an earlier search or selection must not overwrite the current one.
   const listSeq = useRef(0);
   const detailSeq = useRef(0);
@@ -106,6 +110,10 @@ export function SkillReviewPanel({
         // A page emptied by decisions steps back to the one before.
         if (!pager.loaded(index, res)) return loadPage(index - 1, background);
         setItems(res.items);
+        setChecked((prev) => {
+          const listed = new Set(res.items.map((item) => item.versionId));
+          return new Set([...prev].filter((id) => listed.has(id)));
+        });
       } catch (e) {
         if (seq !== listSeq.current || background) return;
         onError(describeFailure(e, t.reviews.loadFailed, lang));
@@ -215,6 +223,54 @@ export function SkillReviewPanel({
       else onError(describeFailure(e, title, lang));
     } finally {
       setApproving(null);
+      setBusy(false);
+    }
+  }
+
+  function bulkRefusal(
+    results: AdminSkillBulkApproveResponse["results"],
+    chosen: AdminSkillReviewItemDto[]
+  ): Failure | null {
+    const refused = results.filter((r) => !r.ok);
+    if (refused.length === 0) return null;
+    const title = t.reviews.bulkRefused(refused.length, results.length);
+    const codes = new Set(refused.map((r) => r.errorCode ?? ""));
+    const [code] = codes;
+    const cause =
+      codes.size === 1 && code
+        ? describeFailure(new ApiClientError(400, { code, message: "" }), title, lang).details
+        : [t.reviews.bulkMixedReason, t.reviews.bulkAction];
+    const names = refused.map(
+      (r) => chosen.find((item) => item.versionId === r.versionId)?.skillName ?? r.versionId
+    );
+    return { title, details: [...cause.slice(0, 2), t.reviews.bulkRefusedList(names)] };
+  }
+
+  async function bulkApprove() {
+    const chosen = items.filter((item) => checked.has(item.versionId));
+    if (chosen.length === 0) return;
+    setBusy(true);
+    setBulkApproving(true);
+    try {
+      const res = await api.bulkApproveSkillVersions({
+        items: chosen.map((item) => ({
+          skillId: item.skillId,
+          versionId: item.versionId,
+          version: item.version,
+        })),
+      });
+      // The open request may have just been approved; its detail would be stale.
+      if (selected && res.results.some((r) => r.ok && r.versionId === selected.versionId)) {
+        clearSelection();
+      }
+      onDecided?.();
+      await loadList(pager.page);
+      const refusal = bulkRefusal(res.results, chosen);
+      if (refusal) onError(refusal);
+    } catch (e) {
+      onError(describeFailure(e, t.reviews.bulkApproveFailed(chosen.length), lang));
+    } finally {
+      setBulkApproving(false);
       setBusy(false);
     }
   }
@@ -495,7 +551,7 @@ export function SkillReviewPanel({
 
   return (
     <section className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-start justify-between gap-4 border-b border-[var(--border-default)] px-6 py-4">
+      <div className="flex items-start justify-between gap-4 px-6 py-4">
         <div>
           <h1 className="text-[19px] font-bold leading-tight tracking-[-0.025em] text-[var(--text-primary)]">
             {t.reviews.title}
@@ -504,6 +560,19 @@ export function SkillReviewPanel({
             {t.reviews.subtitle}
           </p>
         </div>
+        {kind !== "deletion" && (
+          <div className="flex items-center gap-2">
+            <BusyButton
+              busy={bulkApproving}
+              busyText={t.common.processing}
+              onClick={() => void bulkApprove()}
+              className="rounded-[var(--radius-md)] bg-[var(--accent-primary)] px-3.5 py-1.5 text-[12px] font-semibold text-[var(--accent-primary-fg)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
+              disabled={checked.size === 0 || busy}
+            >
+              {t.reviews.bulkApprove(checked.size)}
+            </BusyButton>
+          </div>
+        )}
       </div>
 
       <ListToolbar>
@@ -574,6 +643,9 @@ export function SkillReviewPanel({
                 <table className="w-full border-collapse text-left text-[12.5px]">
                   <thead className="sticky top-0 z-10 border-b border-[var(--border-default)] bg-[var(--surface-subtle)] text-[11.5px] font-semibold text-[var(--text-muted)]">
                     <tr className="h-[38px]">
+                      <th className="w-16 min-w-16 whitespace-nowrap px-4 py-2">
+                        {t.reviews.colSelect}
+                      </th>
                       <th className="px-4 py-2">{t.reviews.colName}</th>
                       <th className="px-4 py-2">{t.reviews.colPublisher}</th>
                       <th className="whitespace-nowrap px-4 py-2">{t.reviews.colKind}</th>
@@ -585,7 +657,7 @@ export function SkillReviewPanel({
                     {items.length === 0 ? (
                       <tr>
                         <td
-                          colSpan={5}
+                          colSpan={6}
                           className="px-4 py-10 text-center text-[12.5px] text-[var(--text-muted)]"
                         >
                           {t.reviews.empty}
@@ -603,6 +675,22 @@ export function SkillReviewPanel({
                               : "hover:bg-[var(--surface-hover)]"
                           }`}
                         >
+                          <td
+                            className="ledger-keep px-4 py-2.5"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <input
+                              type="checkbox"
+                              aria-label={t.reviews.selectAria(item.skillName)}
+                              checked={checked.has(item.versionId)}
+                              onChange={(e) => {
+                                const next = new Set(checked);
+                                if (e.target.checked) next.add(item.versionId);
+                                else next.delete(item.versionId);
+                                setChecked(next);
+                              }}
+                            />
+                          </td>
                           <td className="px-4 py-2.5">
                             <div className="flex items-center gap-2">
                               <Lock

@@ -1673,6 +1673,68 @@
         }
       }
     },
+    "/admin/api/skills/bulk-approve": {
+      "post": {
+        "tags": [
+          "admin-skills"
+        ],
+        "summary": "Approves several pending versions with the `org` scope, each in its own transaction, and",
+        "description": "answers with one outcome per item, so one stale row does not hold back the others.",
+        "operationId": "admin_skills_bulk_approve",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminSkillBulkApproveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Per-version approval outcomes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSkillBulkApproveResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "More than 50 items",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin login required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden or CSRF failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/api/skills/summary": {
       "get": {
         "tags": [
@@ -5751,6 +5813,83 @@
             "type": "integer",
             "format": "int64",
             "description": "Optimistic lock value of the version."
+          }
+        }
+      },
+      "AdminSkillBulkApproveItemDto": {
+        "type": "object",
+        "description": "One pending version to approve in a bulk approval.",
+        "required": [
+          "skillId",
+          "versionId",
+          "version"
+        ],
+        "properties": {
+          "skillId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Optimistic lock value of the version."
+          },
+          "versionId": {
+            "type": "string"
+          }
+        }
+      },
+      "AdminSkillBulkApproveRequest": {
+        "type": "object",
+        "description": "Approves several pending versions at once, each with the `org` scope.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminSkillBulkApproveItemDto"
+            },
+            "description": "At most 50 versions, one page of the review queue."
+          }
+        }
+      },
+      "AdminSkillBulkApproveResponse": {
+        "type": "object",
+        "required": [
+          "results"
+        ],
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminSkillBulkApproveResultItemDto"
+            },
+            "description": "One outcome per requested item, in request order."
+          }
+        }
+      },
+      "AdminSkillBulkApproveResultItemDto": {
+        "type": "object",
+        "required": [
+          "skillId",
+          "versionId",
+          "ok"
+        ],
+        "properties": {
+          "errorCode": {
+            "type": "string",
+            "description": "The error code the single approval would have answered with.",
+            "nullable": true
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "skillId": {
+            "type": "string"
+          },
+          "versionId": {
+            "type": "string"
           }
         }
       },

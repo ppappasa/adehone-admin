@@ -405,6 +405,14 @@ export interface ConsoleMessages {
     loadFailed: string;
     detailLoadFailed: string;
     approveFailed: (name: string) => string;
+    colSelect: string;
+    selectAria: (name: string) => string;
+    bulkApprove: (count: number) => string;
+    bulkRefused: (refused: number, total: number) => string;
+    bulkRefusedList: (names: string[]) => string;
+    bulkMixedReason: string;
+    bulkAction: string;
+    bulkApproveFailed: (count: number) => string;
     scanWarningBadge: (count: number) => string;
     scanWarningTitle: (count: number) => string;
     scanWarningHelp: string;
@@ -556,11 +564,8 @@ export interface ConsoleMessages {
     colName: string;
     colDepartment: string;
     colRequestedAt: string;
-    colAction: string;
     selectAria: (loginId: string) => string;
     empty: string;
-    approve: string;
-    reject: string;
     requestedAt: string;
     department: string;
     purposeLabel: string;
@@ -872,8 +877,8 @@ const KO_MESSAGES: ConsoleMessages = {
       operations: "운영",
     },
     tabs: {
-      pending: "사용자 승인",
-      reviews: "스킬 승인",
+      pending: "사용자 결재",
+      reviews: "스킬 결재",
       history: "처리 이력",
       users: "사용자",
       skills: "스킬",
@@ -958,9 +963,9 @@ const KO_MESSAGES: ConsoleMessages = {
     kindFilterLabel: "구분",
     periodLabel: "기간",
     periodAria: "기간 필터",
-    title: "스킬 승인",
+    title: "스킬 결재",
     subtitle: "게시자가 공유를 요청한 스킬 버전을 확인하고 승인하거나 반려합니다.",
-    inspectorResizeLabel: "스킬 승인 상세 패널 너비 조절",
+    inspectorResizeLabel: "스킬 결재 상세 패널 너비 조절",
     searchAria: "스킬 이름 또는 게시자 검색",
     searchPlaceholder: "스킬 이름 또는 게시자 아이디 검색",
     colName: "스킬",
@@ -1032,6 +1037,15 @@ const KO_MESSAGES: ConsoleMessages = {
     loadFailed: "대기 중인 공유 요청을 불러오지 못했습니다.",
     detailLoadFailed: "공유 요청 상세를 불러오지 못했습니다.",
     approveFailed: (name) => `${name} 공유 요청을 승인하지 못했습니다.`,
+    colSelect: "선택",
+    selectAria: (name) => `${name} 선택`,
+    bulkApprove: (count) => `선택 승인 (${count})`,
+    bulkRefused: (refused, total) => `공유 요청 ${total}건 중 ${refused}건을 승인하지 못했습니다.`,
+    bulkRefusedList: (names) =>
+      `대상: ${names.slice(0, 3).join(", ")}${names.length > 3 ? ` 외 ${names.length - 3}건` : ""}`,
+    bulkMixedReason: "요청마다 승인하지 못한 이유가 다릅니다.",
+    bulkAction: "목록을 확인한 뒤 다시 시도해 주세요.",
+    bulkApproveFailed: (count) => `선택한 공유 요청 ${count}건을 일괄 승인하지 못했습니다.`,
     scanWarningBadge: (count) => `경고 ${count}건`,
     scanWarningTitle: (count) => `비밀 정보로 보일 수 있는 내용 ${count}건`,
     scanWarningHelp:
@@ -1204,20 +1218,17 @@ const KO_MESSAGES: ConsoleMessages = {
     periodAria: "기간 필터",
     searchAria: "신청자 아이디 또는 이름 검색",
     searchPlaceholder: "아이디, 이름 검색",
-    title: "사용자 승인",
+    title: "사용자 결재",
     subtitle: "신규 가입 신청자의 신원과 사용 목적을 확인한 뒤 승인하거나 사유를 적어 반려합니다.",
-    bulkApprove: (count) => `선택 일괄 승인 (${count})`,
-    inspectorResizeLabel: "사용자 승인 상세 패널 너비 조절",
+    bulkApprove: (count) => `선택 승인 (${count})`,
+    inspectorResizeLabel: "사용자 결재 상세 패널 너비 조절",
     colSelect: "선택",
     colLoginId: "아이디",
     colName: "이름",
     colDepartment: "부서",
     colRequestedAt: "신청 시각",
-    colAction: "처리",
     selectAria: (loginId) => `${loginId} 선택`,
     empty: "승인 대기 중인 신청이 없습니다.",
-    approve: "승인",
-    reject: "반려",
     requestedAt: "신청 시각",
     department: "부서",
     purposeLabel: "사용 목적",
@@ -1342,7 +1353,7 @@ const KO_MESSAGES: ConsoleMessages = {
       `${deletedAt}에 삭제된 스킬입니다. 파일 열람과 변경을 할 수 없습니다.`,
     versionAria: (id) => `버전 ${id}`,
     pendingChip: "승인 대기",
-    pendingNotice: "결재함의 스킬 승인에서 처리합니다.",
+    pendingNotice: "결재함의 스킬 결재에서 처리합니다.",
     unapprovedChip: "미승인",
     rejectionReasonPrefix: (reason) => `반려 사유: ${reason}`,
     unblockVersion: "차단 해제",
@@ -1683,6 +1694,15 @@ const EN_MESSAGES: ConsoleMessages = {
     loadFailed: "Failed to load pending share requests.",
     detailLoadFailed: "Failed to load the share request.",
     approveFailed: (name) => `Could not approve the share request for ${name}.`,
+    colSelect: "Select",
+    selectAria: (name) => `Select ${name}`,
+    bulkApprove: (count) => `Approve Selected (${count})`,
+    bulkRefused: (refused, total) => `Could not approve ${refused} of ${total} share requests.`,
+    bulkRefusedList: (names) =>
+      `Affected: ${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""}`,
+    bulkMixedReason: "The requests were refused for different reasons.",
+    bulkAction: "Check the list and retry.",
+    bulkApproveFailed: (count) => `Could not bulk approve the ${count} selected share requests.`,
     scanWarningBadge: (count) => `${count} warning${count === 1 ? "" : "s"}`,
     scanWarningTitle: (count) => `${count} possible secret${count === 1 ? "" : "s"}`,
     scanWarningHelp:
@@ -1858,18 +1878,15 @@ const EN_MESSAGES: ConsoleMessages = {
     searchPlaceholder: "Search login ID or name",
     title: "User Approvals",
     subtitle: "Verify each applicant's identity and purpose before approving or rejecting with a reason.",
-    bulkApprove: (count) => `Bulk Approve Selected (${count})`,
+    bulkApprove: (count) => `Approve Selected (${count})`,
     inspectorResizeLabel: "Resize user approval detail panel",
     colSelect: "Select",
     colLoginId: "Login ID",
     colName: "Name",
     colDepartment: "Department",
     colRequestedAt: "Requested At",
-    colAction: "Actions",
     selectAria: (loginId) => `Select ${loginId}`,
     empty: "No pending signup requests.",
-    approve: "Approve",
-    reject: "Reject",
     requestedAt: "Requested At",
     department: "Department",
     purposeLabel: "Purpose",

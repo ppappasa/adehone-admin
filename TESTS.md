@@ -971,6 +971,21 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `cargo test -p adehone-contract-tests --test stage6_skill_approval`
 - Evidence: Exit 0 — passed (2026-12-03)
 
+### TEST-APR-010 — Bulk Approval of Skill Share Requests
+
+- State: covered
+- Purpose: critical path, rule protection
+- Source: `docs/content-sharing.md` §3, ADR-0025 (issue #55)
+- Representative input: One bulk call holding two approvable requests, a stale lock value, an already rejected request, a request whose publisher was revoked and an unknown version; 51 items; a `USER_ADMIN` session
+- Observable expectation: One outcome per item in request order (`version_conflict`, `invalid_status_transition`, `owner_not_active`, `not_found` for the refused ones); only the approvable versions become `ACTIVE` and are delivered, refused ones keep waiting; each approval has its history step and a `skill.version_bulk_approve` audit record; more than 50 items is `400 validation_error`; non-deciders get `403`
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
+- Test file: `tests/contract/tests/stage6_skill_approval.rs`
+- Test node: `test_apr_010_bulk_approval_outcomes_per_version`
+- Command: `cargo test -p adehone-contract-tests --test stage6_skill_approval`
+- Evidence: Exit 0 — passed (2026-12-11)
+
 ### TEST-MIG-001 — Upgrade Keeps Existing Skills and Pinned Shares
 
 - State: covered
@@ -1036,15 +1051,15 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - State: covered
 - Purpose: rule protection, specialized protection
 - Source: `docs/design-console.md` §6, §8
-- Representative input: Queue with a newer blocked version; hostile release notes and script; delayed and conflicting decisions; inactive publisher; stale request; skill history as SystemAdmin, SkillAdmin and Auditor
-- Observable expectation: Changes compare with the newest active version; content is inert and fetched on demand; no completion copy before confirmation; reason required to reject; roles see only permitted filters, links and deletion; skill managers see the chosen decision on the history screen and the flow in the skill detail, auditors keep the flow on the history screen
+- Representative input: Queue with a newer blocked version; hostile release notes and script; delayed and conflicting decisions; inactive publisher; stale request; two ticked requests approved in bulk, all accepted or one refused; skill history as SystemAdmin, SkillAdmin and Auditor
+- Observable expectation: Changes compare with the newest active version; content is inert and fetched on demand; no completion copy before confirmation; reason required to reject; the `선택` column and `선택 승인 (N)` header button work as on the signup screen, rows leave only after the server answers, and refused requests are named with the reason and stay ticked (ADR-0025); roles see only permitted filters, links and deletion; skill managers see the chosen decision on the history screen and the flow in the skill detail, auditors keep the flow on the history screen
 - Level: unit
 - Execution group: Consumer contract tests
 - Boundary: Vitest jsdom with a fake `fetch`. A manual headless Chrome pass against a debug build opened the queue, history, skill list and settings and approved and rejected one request each with no console errors (2026-12-03)
 - Test file: `console/src/SkillReview.test.tsx`
-- Test node: `Skill approval screen`, `Skill decision history`
+- Test node: `Skill approval screen`, `Skill bulk approval`, `Skill decision history`
 - Command: `npm --prefix console test`
-- Evidence: Exit 0 — passed (2026-12-03)
+- Evidence: Exit 0 — passed (2026-12-11)
 
 ### TEST-DEL-001 — Appointing and Releasing Deputies
 
@@ -1074,7 +1089,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test file: `tests/contract/tests/delegate_approval.rs`
 - Test node: `test_del_002_deputies_reach_only_their_operations`
 - Command: `cargo test -p adehone-contract-tests --test delegate_approval`
-- Evidence: Exit 0 — passed (2026-12-04)
+- Evidence: Exit 0 — passed (2026-12-11; skill deputies also reach `POST /admin/api/skills/bulk-approve`, ADR-0025)
 
 ### TEST-DEL-003 — User Deputy Decides Pending Signups Only
 
