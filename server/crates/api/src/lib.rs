@@ -160,6 +160,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             "/admin/api/auth/idle-timeout",
             put(admin::admin_auth_idle_timeout_update),
         )
+        .route(
+            "/admin/api/auth/password",
+            get(admin::admin_auth_password_status).post(admin::admin_auth_password_change),
+        )
         .route("/admin/api/users", get(admin::admin_users_list))
         .route("/admin/api/users/summary", get(admin::admin_users_summary))
         .route(

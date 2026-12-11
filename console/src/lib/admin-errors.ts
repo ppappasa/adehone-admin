@@ -105,6 +105,15 @@ function formatValidationError(
   if (rawMsg.includes("must not contain loginid")) {
     return "비밀번호에는 아이디를 포함할 수 없습니다.";
   }
+  if (rawMsg.includes("too common")) {
+    return "흔히 쓰이는 비밀번호는 쓸 수 없습니다.";
+  }
+  if (rawMsg.includes("between 10 and 128")) {
+    return "비밀번호는 10자 이상 128자 이하로 입력해 주세요.";
+  }
+  if (rawMsg.includes("must differ from current")) {
+    return "새 비밀번호는 현재 비밀번호와 달라야 합니다.";
+  }
   if (rawMsg.includes("empty") || rawMsg.includes("required")) {
     return fieldKo ? `${fieldKo} 항목을 입력해 주세요.` : "필수 입력 항목이 비어 있습니다.";
   }

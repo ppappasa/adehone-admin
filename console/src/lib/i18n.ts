@@ -748,7 +748,7 @@ export interface ConsoleMessages {
     navAriaLabel: string;
     /** Each settings menu item: its name in the rail and the title and description of its page. */
     sections: Record<
-      "display" | "policy" | "session" | "retention" | "delegates" | "filterRules",
+      "display" | "policy" | "session" | "password" | "retention" | "delegates" | "filterRules",
       { title: string; subtitle: string }
     >;
     languageLabel: string;
@@ -781,6 +781,17 @@ export interface ConsoleMessages {
     durationLabel: (minutes: number) => string;
     sessionIdleFailed: string;
     sessionLoadFailed: string;
+    passwordCurrentLabel: string;
+    passwordNewLabel: string;
+    passwordConfirmLabel: string;
+    passwordPolicyHelp: string;
+    passwordMismatch: string;
+    passwordSubmit: string;
+    passwordChangeFailed: string;
+    passwordCurrentWrong: string;
+    /** The eye button beside a password field, named after the field. */
+    passwordShow: (field: string) => string;
+    passwordHide: (field: string) => string;
   };
 }
 
@@ -1413,6 +1424,11 @@ const KO_MESSAGES: ConsoleMessages = {
         subtitle:
           "관리 콘솔을 사용하지 않는 상태가 얼마나 이어지면 자동으로 로그아웃할지 정합니다. 내 계정에만 적용되며, 이 계정으로 로그인한 모든 브라우저에 적용됩니다.",
       },
+      password: {
+        title: "비밀번호 변경",
+        subtitle:
+          "내 계정의 비밀번호를 바꿉니다. 앱 로그인에도 같은 비밀번호를 씁니다. 바꾸면 지금 쓰는 이 브라우저를 뺀 다른 콘솔 세션과 앱 세션은 모두 로그아웃됩니다.",
+      },
       retention: {
         title: "데이터 보존",
         subtitle: "처리가 끝난 신청과 요청의 기록을 자동으로 삭제할지와 보존 기간을 정합니다.",
@@ -1456,6 +1472,17 @@ const KO_MESSAGES: ConsoleMessages = {
     durationLabel: koDuration,
     sessionIdleFailed: "세션 만료 시간을 바꾸지 못했습니다.",
     sessionLoadFailed: "세션 만료 시간을 불러오지 못했습니다.",
+    passwordCurrentLabel: "현재 비밀번호",
+    passwordNewLabel: "새 비밀번호",
+    passwordConfirmLabel: "새 비밀번호 확인",
+    passwordPolicyHelp:
+      "10자 이상 128자 이하로 입력합니다. 아이디가 들어간 비밀번호와 흔히 쓰이는 비밀번호는 쓸 수 없습니다.",
+    passwordMismatch: "새 비밀번호와 확인이 일치하지 않습니다.",
+    passwordSubmit: "비밀번호 변경",
+    passwordChangeFailed: "비밀번호를 바꾸지 못했습니다.",
+    passwordCurrentWrong: "현재 비밀번호가 올바르지 않습니다. 다시 입력해 주세요.",
+    passwordShow: (field) => `${field} 보기`,
+    passwordHide: (field) => `${field} 숨기기`,
   },
 };
 
@@ -2073,6 +2100,11 @@ const EN_MESSAGES: ConsoleMessages = {
         subtitle:
           "Choose how long the admin console may go unused before it signs out on its own. Applies to your account only, in every browser it is signed in to.",
       },
+      password: {
+        title: "Change Password",
+        subtitle:
+          "Change your account's password. The app sign-in uses the same password. Changing it signs out every other console session and every app session, keeping only this browser.",
+      },
       retention: {
         title: "Data Retention",
         subtitle: "Decide whether records of finished requests are deleted automatically, and after how long.",
@@ -2116,6 +2148,17 @@ const EN_MESSAGES: ConsoleMessages = {
     durationLabel: enDuration,
     sessionIdleFailed: "Could not change the session timeout.",
     sessionLoadFailed: "Could not load the session timeout.",
+    passwordCurrentLabel: "Current password",
+    passwordNewLabel: "New password",
+    passwordConfirmLabel: "Confirm new password",
+    passwordPolicyHelp:
+      "Use 10 to 128 characters. Passwords containing your login ID and common passwords are not allowed.",
+    passwordMismatch: "The new password and its confirmation do not match.",
+    passwordSubmit: "Change password",
+    passwordChangeFailed: "Could not change the password.",
+    passwordCurrentWrong: "The current password is incorrect. Enter it again.",
+    passwordShow: (field) => `Show ${field.toLowerCase()}`,
+    passwordHide: (field) => `Hide ${field.toLowerCase()}`,
   },
 };
 

@@ -934,10 +934,11 @@ pub async fn v1_auth_password(
         r#"UPDATE users
            SET password_hash = ?, must_change_password = 0, temp_password_expires_at = NULL,
                failed_count = 0, locked_until = NULL,
-               last_login_at = ?, version = version + 1
+               last_login_at = ?, password_changed_at = ?, version = version + 1
            WHERE id = ?"#,
     )
     .bind(&new_hash)
+    .bind(&now_iso)
     .bind(&now_iso)
     .bind(&user_id)
     .execute(&mut *tx)
@@ -946,7 +947,7 @@ pub async fn v1_auth_password(
 
     // Revoke all previous app sessions on password change.
     sqlx::query(
-        "UPDATE app_sessions SET revoked_at = ?, revoke_reason = 'password_changed' WHERE user_id = ? AND revoked_at IS NULL",
+        "UPDATE app_sessions SET revoked_at = ?, revoke_reason = 'password_changed', grace_response_enc = NULL WHERE user_id = ? AND revoked_at IS NULL",
     )
     .bind(&now_str)
     .bind(&user_id)

@@ -390,7 +390,7 @@ describe("Settings > Filter rules", () => {
       within(menu)
         .getAllByRole("button")
         .map((b) => b.textContent)
-    ).toEqual(["콘솔 표시", "로그인 세션", "필터 규칙"]);
+    ).toEqual(["콘솔 표시", "로그인 세션", "비밀번호 변경", "필터 규칙"]);
     // No note says so; the disabled controls show it.
     expect(screen.queryByText(/조회만 할 수 있습니다/)).toBeNull();
     for (const radio of within(row("aws_access_key_id")).getAllByRole("radio")) {

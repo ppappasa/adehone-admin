@@ -199,7 +199,7 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | 사용자 목록 | 상태·이름 검색, 최근 접속 |
 | 사용자 상세 | 정보 변경, 승인 철회(사유 필수), 재승인, 삭제, 비밀번호 초기화, 잠금 해제, 세션 강제 종료, 상태 이력, 소유 스킬 |
 | 관리자 | 역할 부여·회수 |
-| 설정 | 가입 항목, 약관, 비밀번호 정책, 가입 접수 중지, 자동 삭제 여부와 보존 기간, 대리 승인자 지정 |
+| 설정 | 가입 항목, 약관, 비밀번호 정책, 가입 접수 중지, 자동 삭제 여부와 보존 기간, 대리 승인자 지정, 내 비밀번호 변경(모든 콘솔 계정) |
 | 감사 로그 | 행위자·대상·기간 검색 (내보내기는 이후 단계, [architecture.md](architecture.md) 8장) |
 
 ### 처리 이력
@@ -388,6 +388,8 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | GET `/auth/session` | 현재 세션의 유휴 만료 시간(`idleMinutes`)과 남은 초(`remainingSeconds`). 조회는 사용으로 보지 않아 세션을 연장하지 않는다. 대리자를 포함한 모든 콘솔 세션 |
 | POST `/auth/session/extend` | 유휴 만료 타이머를 다시 시작하고 같은 응답을 돌려준다. 콘솔이 다른 요청 없이 화면을 쓰는 동안(입력·스크롤 등) 1분에 최대 한 번 보낸다. CSRF 필요 |
 | PUT `/auth/idle-timeout` | 내 계정의 유휴 만료 시간 변경 `{idleMinutes}`(15·30·60·180·360). 이 세션은 새 시간으로 다시 시작하고, 같은 계정의 다른 세션은 넘는 만큼 줄인다. 응답은 `/auth/session`과 같다. 모든 콘솔 계정, CSRF 필요 |
+| GET `/auth/password` | 내 계정의 비밀번호를 계정 주인이 마지막으로 바꾼 시각 `{changedAt}`(콘솔·앱 어느 쪽에서 바꿨든, 바꾼 적 없으면 `null`). 관리자의 비밀번호 초기화는 포함하지 않는다. 콘솔 화면에는 보이지 않는다. 모든 콘솔 계정 |
+| POST `/auth/password` | 내 계정의 비밀번호 변경 `{currentPassword, newPassword}`. 앱 로그인과 같은 비밀번호이며 같은 정책(10~128자, 아이디 포함 금지, 흔한 비밀번호 차단, 현재와 같은 값 금지)을 적용한다. 이 세션은 유지하고 같은 계정의 다른 콘솔 세션과 모든 앱 세션을 끝낸다. 현재 비밀번호가 틀리면 `401 invalid_credentials`이며 `/auth/reauth`처럼 로그인 실패 횟수에 넣지 않는다. 감사 `admin.password_change`(끝낸 세션 수). 응답은 `GET`과 같다. 모든 콘솔 계정, CSRF 필요 ([ADR-0024](adr/0024-console-own-password-change.md)) |
 | GET `/users?status=&q=&from=&to=&skillAccess=&cursor=` | 사용자 목록. 상태를 지정하지 않으면 삭제된 계정은 빼고, `from`·`to`는 가입 시각, `skillAccess`는 `allowed`·`blocked`. 응답의 `total`은 조건에 맞는 전체 건수 |
 | GET `/users/summary` | 사용자 화면 요약: `total`(삭제 제외 전체, 승인 대기·반려 포함), `active`(사용 승인, 잠김 포함), `revoked`(승인 철회), `locked`(사용 승인 중 지금 로그인 실패로 잠긴 수). 목록의 필터·페이지와 무관. 시스템 관리자·사용자 관리자 |
 | GET `/users/{id}` | 상세, 상태 이력, 세션, 스킬 사용 권한, 가장 최근 약관 동의(`termsVersion`, 동의한 본문 `termsText`, `termsAgreedAt`. 가입한 적 없는 계정은 없고, 본문 사본이 없는 이전 동의는 `termsText`가 없음) |

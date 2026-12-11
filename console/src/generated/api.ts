@@ -185,6 +185,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/api/auth/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reports when the signed-in account last changed its own password, from the console or the app. */
+        get: operations["admin_auth_password_status"];
+        put?: never;
+        /**
+         * Changes the signed-in account's own password (issue #45). The password is the account's one
+         * @description password, so it also applies to the app. This console session stays; the account's other
+         *     console sessions and all its app sessions end. A wrong current password is answered like
+         *     `reauth`: it is not counted toward the app's login lock, which the console login does not use.
+         */
+        post: operations["admin_auth_password_change"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/api/auth/reauth": {
         parameters: {
             query?: never;
@@ -1405,9 +1428,26 @@ export interface components {
             name: string;
             roles: components["schemas"]["ApiAdminRole"][];
         };
+        /** @description The signed-in account changing its own password from the console. */
+        AdminPasswordChangeRequest: {
+            currentPassword: string;
+            /**
+             * @description 10–128 characters, without the login ID, not a common password. The console compares the
+             *     confirmation on screen and never sends it.
+             */
+            newPassword: string;
+        };
         AdminPasswordResetResponse: {
             expiresAt: string;
             temporaryPassword: string;
+        };
+        /** @description When the signed-in account last changed its own password. */
+        AdminPasswordStatusResponse: {
+            /**
+             * @description `YYYY-MM-DDTHH:MM:SSZ` of the latest change through the console or the app; `null` if the
+             *     account holder never changed it. A password reset by an administrator does not count.
+             */
+            changedAt?: string | null;
         };
         AdminReauthRequest: {
             password: string;
@@ -3102,6 +3142,86 @@ export interface operations {
             };
             /** @description Not authenticated */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_auth_password_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description When the account holder last changed the password */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminPasswordStatusResponse"];
+                };
+            };
+            /** @description Admin session missing or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_auth_password_change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminPasswordChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description Password changed; other sessions ended */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminPasswordStatusResponse"];
+                };
+            };
+            /** @description Password policy violation or unchanged password */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Wrong current password (`invalid_credentials`), or admin session missing or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing or invalid CSRF token */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

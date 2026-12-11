@@ -295,6 +295,36 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `cargo test -p adehone-contract-tests --test admin_session_timeout`
 - Evidence: Exit 0 — passed (2026-12-10)
 
+### TEST-AUTH-019 — Console Account Changes Its Own Password
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #45, [ADR-0024](docs/adr/0024-console-own-password-change.md) decisions 1, 2, 4, 5, `docs/user-approval.md` §9 (admin API)
+- Representative input: A SystemAdmin signed in; `POST /admin/api/auth/password` without the CSRF token, without a console session and with an app token; six wrong current passwords; the same password, one too short, one containing the login ID, a common one, 129 characters, a missing `newPassword`; then a valid change 90 seconds later; old and new passwords on the console and app sign-ins
+- Observable expectation: `403 csrf_invalid`, `401 unauthorized` and `401` for the app token; wrong current passwords get `401 invalid_credentials` and leave `failed_count` at 0; policy refusals get `400 validation_error` (or `422`); after all refusals `version`, `password_changed_at`, the audit log and the session are untouched and `GET` answers `changedAt: null`; the change answers `changedAt` at the server time, bumps `version` once, writes one `admin.password_change` with `{endedConsoleSessions, endedAppSessions}` and no password in any audit record; the old password then fails on both sign-ins and the new one works on both
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers with `ManualClock`
+- Test file: `tests/contract/tests/admin_password_change.rs`
+- Test node: `test_auth_019_console_account_changes_its_own_password`
+- Command: `cargo test -p adehone-contract-tests --test admin_password_change`
+- Evidence: Exit 0 — passed (2026-12-11)
+
+### TEST-AUTH-020 — Console Password Change Ends the Account's Other Sessions
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: [ADR-0024](docs/adr/0024-console-own-password-change.md) decisions 3–4
+- Representative input: One account signed in to two consoles and two app sessions, another account signed in to the console and the app; the first account changes its password in one console; the other account then changes its password in the app; then a SystemAdmin resets the other account's password
+- Observable expectation: The console that changed it keeps working, state changes included; the account's other console session gets `401 unauthorized` and both app sessions `401`, revoked as `password_changed`; the other account's sessions keep working; the app change shows as that account's `changedAt` from `GET /admin/api/auth/password`; the reset leaves `password_changed_at` as it was
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers with `ManualClock`
+- Test file: `tests/contract/tests/admin_password_change.rs`
+- Test node: `test_auth_020_console_password_change_ends_the_accounts_other_sessions`
+- Command: `cargo test -p adehone-contract-tests --test admin_password_change`
+- Evidence: Exit 0 — passed (2026-12-11)
+
 ### TEST-AUTH-007 — App Token vs Admin Cookie/CSRF Isolation
 
 - State: covered
@@ -2199,6 +2229,21 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test node: `InspectorPane`, `shows the department in the pending list, and the department and agreed terms in its detail`, `pins the status and name above the scrolling detail and the decision below it`
 - Command: `npm --prefix console test`
 - Evidence: Exit 0 — 154 passed across the console suite (2026-12-11)
+
+### TEST-UI-026 — Console Password Change Setting
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #45, [ADR-0024](docs/adr/0024-console-own-password-change.md), `docs/design-console.md` §7 (settings)
+- Representative input: Each role and a deputy opening the settings; an Auditor filling `설정 > 비밀번호 변경` with a mismatched and then a matching confirmation and pressing the button; each field's eye button pressed twice, then all three shown and the change confirmed; a deputy pressing Enter; a wrong current password; a common new password
+- Observable expectation: Every account sees `비밀번호 변경` after `로그인 세션`; the page has no last-change line and does not ask for it, only three password fields, the current one empty with `autocomplete="off"`, read-only until focused and marked for password managers to skip, the new ones `new-password` and the policy under the new one; each eye button (`현재 비밀번호 보기` and so on, `aria-pressed`) shows only its own field as plain text and hides it again (`… 숨기기`) without sending anything, and a confirmed change hides all three; the button stays off until all three are filled and match, and a mismatch shows `새 비밀번호와 확인이 일치하지 않습니다.`; it sends only `POST /admin/api/auth/password {currentPassword, newPassword}`, then empties the fields, with no success words, no time and the console still signed in, and the current field is read-only again; a wrong current password shows `비밀번호를 바꾸지 못했습니다.` with `현재 비밀번호가 올바르지 않습니다.` (not the sign-in wording), keeps the typed values and stays signed in; a policy refusal says `흔히 쓰이는 비밀번호는 쓸 수 없습니다.`
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: Vitest jsdom with a fake `fetch`
+- Test file: `console/src/PasswordChange.test.tsx`, `console/src/SessionTimeout.test.tsx`, `console/src/App.test.tsx`
+- Test node: `Password change setting`, `is offered to every console account, deputies included`
+- Command: `npm --prefix console test`
+- Evidence: Exit 0 — 159 passed across the console suite (2026-12-11)
 
 ## 5. Manual Verification Exits
 
