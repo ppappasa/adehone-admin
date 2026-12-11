@@ -12,6 +12,7 @@ use serde_json::json;
 use crate::auth_extractors::{record_audit_tx, SkillAuth};
 use crate::dto::*;
 use crate::error::ApiError;
+use crate::extract::ApiJson;
 use crate::skill_review::{
     has_approved_version, record_deletion_request_review_tx, ReviewAction, ReviewEntry,
 };
@@ -62,7 +63,7 @@ pub async fn v1_skill_deletion_request_create(
     State(state): State<Arc<AppState>>,
     auth: SkillAuth,
     Path(skill_id): Path<String>,
-    Json(body): Json<SkillDeletionRequestCreate>,
+    ApiJson(body): ApiJson<SkillDeletionRequestCreate>,
 ) -> Result<(StatusCode, Json<SkillDeletionRequestResponse>), ApiError> {
     let reason = validate_mandatory_reason(Some(&body.reason))?;
     let now_unix = state.clock.now_unix();

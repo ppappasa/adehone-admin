@@ -31,6 +31,7 @@ Rust was chosen for `adehone-admin`, which means auth, session, CSRF, RBAC, cryp
   - Enforce 24h expiration (`temp_password_expires_at`) on admin-reset temporary passwords.
   - `password_change_required` issues a short-lived one-time `changeToken`; it can call `POST /v1/adehone/auth/password` and nothing else.
 - **Zero secret logging**: Never write passwords, temp passwords, access/refresh tokens, CSRF tokens, change tokens, content keys, or private keys to logs, error messages, or `audit_logs`.
+- **Personal contact data (ADR-0026)**: Email and phone live only in `contact_sealed` (`api/src/contact.rs`: per-value AES-256-GCM key wrapped by the master key, row-bound AAD). Never write them to logs, error messages or `audit_logs`; admin responses carry `emailMasked`/`phoneMasked`, and full values come only from the `.../contact` reveal endpoints, which audit `user.contact_view` in the same transaction. Handler bodies use `ApiJson` (no input echo); API responses are `Cache-Control: no-store`.
 
 ## 2. Sessions & Tokens
 

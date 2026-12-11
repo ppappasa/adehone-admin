@@ -63,6 +63,28 @@ describe("Console security and Stage 1 UX invariants", () => {
     }
   });
 
+  it("keeps the reauth password empty and read-only until focused, so the browser cannot fill it", () => {
+    render(
+      <ActionConfirmModal
+        title="사용자 영구 삭제"
+        description="삭제 확인"
+        confirmLabel="영구 삭제"
+        destructive
+        requireReauth
+        submitting={false}
+        onCancel={() => {}}
+        onConfirm={vi.fn()}
+      />
+    );
+    const password = screen.getByLabelText("관리자 비밀번호 재확인 (필수)") as HTMLInputElement;
+    expect(password.value).toBe("");
+    expect(password.readOnly).toBe(true);
+    expect(password.getAttribute("autocomplete")).toBe("off");
+    expect(password.hasAttribute("data-1p-ignore")).toBe(true);
+    fireEvent.focus(password);
+    expect(password.readOnly).toBe(false);
+  });
+
   it("disables submit until mandatory reason and reauth password are provided", () => {
     const onConfirm = vi.fn();
     render(
@@ -177,6 +199,8 @@ describe("Console security and Stage 1 UX invariants", () => {
     const detail = {
       ...item,
       purpose: "Internal tooling",
+      emailMasked: "j***@corp.example.com",
+      phoneMasked: "***-****-5678",
       mustChangePassword: false,
       failedCount: 0,
       termsVersion: "2026-12-v1",
@@ -187,6 +211,9 @@ describe("Console security and Stage 1 UX invariants", () => {
     };
     const fetchMock = vi.fn<typeof fetch>(async (input) => {
       const url = String(input);
+      if (url.endsWith("/admin/api/users/usr_p1/contact")) {
+        return json({ email: "jane.doe@corp.example.com", phone: "010-1234-5678" });
+      }
       if (url.endsWith("/admin/api/users/usr_p1")) return json(detail);
       return json({ items: [item], total: 1 });
     });
@@ -223,6 +250,25 @@ describe("Console security and Stage 1 UX invariants", () => {
     // The version uses the same font as the other values.
     expect(version.className).not.toContain("font-mono");
     expect(screen.getAllByText("백엔드개발팀")).toHaveLength(2);
+    // The contact details sit between the department and the purpose, masked until the audited
+    // reveal, as plain text (ADR-0026).
+    const email = screen.getByTestId("pending-email");
+    expect(email.textContent).toBe("j***@corp.example.com");
+    expect(email.previousElementSibling?.textContent).toBe("이메일");
+    expect(screen.getByTestId("pending-phone").textContent).toBe("***-****-5678");
+    expect(
+      email.compareDocumentPosition(purpose) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.getByText("보면 감사 로그에 기록됩니다")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "연락처 보기" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("pending-email").textContent).toBe("jane.doe@corp.example.com")
+    );
+    expect(screen.getByTestId("pending-phone").textContent).toBe("010-1234-5678");
+    const revealCall = fetchMock.mock.calls.find(([u]) => String(u).endsWith("/usr_p1/contact"));
+    expect(revealCall?.[1]?.method).toBe("POST");
+    fireEvent.click(screen.getByRole("button", { name: "가리기" }));
+    expect(screen.getByTestId("pending-email").textContent).toBe("j***@corp.example.com");
     expect(screen.queryByText("v1")).toBeNull();
 
     // The status and name stay at the top and the decision at the bottom; the facts scroll between.
@@ -322,6 +368,18 @@ describe("Console security and Stage 1 UX invariants", () => {
       window.localStorage.removeItem("console:rail-width");
       vi.unstubAllGlobals();
     }
+  });
+
+  it("keeps the sign-in password empty and read-only until focused, so the browser cannot fill it", () => {
+    const client = new AdminApiClient({ fetchImpl: withSession(vi.fn<typeof fetch>()) });
+    render(<App client={client} initialAdmin={null} />);
+    const password = screen.getByLabelText("비밀번호") as HTMLInputElement;
+    expect(password.value).toBe("");
+    expect(password.readOnly).toBe(true);
+    expect(password.getAttribute("autocomplete")).toBe("off");
+    expect(password.hasAttribute("data-1p-ignore")).toBe(true);
+    fireEvent.focus(password);
+    expect(password.readOnly).toBe(false);
   });
 
   it("translates API error messages into Korean by default on login failure", async () => {

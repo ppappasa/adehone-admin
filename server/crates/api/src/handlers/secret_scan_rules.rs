@@ -19,6 +19,7 @@ use sqlx::{FromRow, Sqlite, Transaction};
 use crate::auth_extractors::{record_audit_tx, AdminAuth};
 use crate::dto::*;
 use crate::error::ApiError;
+use crate::extract::ApiJson;
 use crate::secret_scan::{
     compile_pattern, load_rules_version, test_sample, AllowList, MAX_ALLOW_CHARS,
     MAX_ALLOW_ENTRIES, MAX_DESCRIPTION_CHARS, MAX_NAME_CHARS, MAX_PATTERN_CHARS, MAX_RULES,
@@ -273,7 +274,7 @@ pub async fn admin_secret_scan_rules_list(
 pub async fn admin_secret_scan_rule_create(
     State(state): State<Arc<AppState>>,
     admin: AdminAuth,
-    Json(req): Json<SecretScanRuleCreateRequest>,
+    ApiJson(req): ApiJson<SecretScanRuleCreateRequest>,
 ) -> Result<(StatusCode, Json<SecretScanRuleDto>), ApiError> {
     admin.require_role(&[AdminRole::SystemAdmin])?;
     let now_unix = state.clock.now_unix();
@@ -372,7 +373,7 @@ pub async fn admin_secret_scan_rule_update(
     State(state): State<Arc<AppState>>,
     admin: AdminAuth,
     Path(id): Path<String>,
-    Json(req): Json<SecretScanRuleUpdateRequest>,
+    ApiJson(req): ApiJson<SecretScanRuleUpdateRequest>,
 ) -> Result<Json<SecretScanRuleDto>, ApiError> {
     admin.require_role(&[AdminRole::SystemAdmin])?;
     let now_unix = state.clock.now_unix();
@@ -560,7 +561,7 @@ pub async fn admin_secret_scan_rule_delete(
     State(state): State<Arc<AppState>>,
     admin: AdminAuth,
     Path(id): Path<String>,
-    Json(req): Json<SecretScanRuleDeleteRequest>,
+    ApiJson(req): ApiJson<SecretScanRuleDeleteRequest>,
 ) -> Result<StatusCode, ApiError> {
     admin.require_role(&[AdminRole::SystemAdmin])?;
     let now_unix = state.clock.now_unix();
@@ -629,7 +630,7 @@ pub async fn admin_secret_scan_rule_delete(
 pub async fn admin_secret_scan_test(
     State(_state): State<Arc<AppState>>,
     admin: AdminAuth,
-    Json(req): Json<SecretScanTestRequest>,
+    ApiJson(req): ApiJson<SecretScanTestRequest>,
 ) -> Result<Json<SecretScanTestResponse>, ApiError> {
     admin.require_role(&READERS)?;
     if req.sample.len() > MAX_TEST_SAMPLE_BYTES {

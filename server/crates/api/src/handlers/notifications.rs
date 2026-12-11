@@ -17,6 +17,7 @@ use sqlx::{Sqlite, Transaction};
 use crate::auth_extractors::AppAuth;
 use crate::dto::*;
 use crate::error::ApiError;
+use crate::extract::ApiJson;
 use crate::pagination::{decode_cursor, encode_cursor, PAGE_SIZE};
 use crate::state::AppState;
 
@@ -131,7 +132,7 @@ pub async fn v1_notifications_list(
 pub async fn v1_notifications_read(
     State(state): State<Arc<AppState>>,
     auth: AppAuth,
-    Json(body): Json<NotificationsReadRequest>,
+    ApiJson(body): ApiJson<NotificationsReadRequest>,
 ) -> Result<StatusCode, ApiError> {
     let now = format_unix_utc(state.clock.now_unix());
     match (body.ids, body.all) {

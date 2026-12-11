@@ -203,6 +203,10 @@ export interface ConsoleMessages {
     copy: string;
     cancel: string;
     processing: string;
+    contactReveal: string;
+    contactHide: string;
+    contactRevealNote: string;
+    contactRevealFailed: string;
     query: string;
     loadMore: string;
     pagerAria: string;
@@ -300,6 +304,8 @@ export interface ConsoleMessages {
     reasonLabel: string;
     nameLabel: string;
     purposeLabel: string;
+    emailLabel: string;
+    phoneLabel: string;
     submittedAtLabel: string;
     applicationTitle: (kind: string) => string;
     applicationMissing: string;
@@ -569,6 +575,8 @@ export interface ConsoleMessages {
     requestedAt: string;
     department: string;
     purposeLabel: string;
+    emailLabel: string;
+    phoneLabel: string;
     approveConfirm: string;
     rejectReasonBtn: string;
     approveFailed: (loginId: string) => string;
@@ -606,6 +614,8 @@ export interface ConsoleMessages {
     deptLabel: string;
     sessionsLabel: string;
     purposeLabel: string;
+    emailLabel: string;
+    phoneLabel: string;
     reinstate: string;
     reinstateFailed: (loginId: string) => string;
     resetPassword: string;
@@ -827,6 +837,10 @@ const KO_MESSAGES: ConsoleMessages = {
     copy: "복사",
     cancel: "취소",
     processing: "처리 중...",
+    contactReveal: "연락처 보기",
+    contactHide: "가리기",
+    contactRevealNote: "보면 감사 로그에 기록됩니다",
+    contactRevealFailed: "연락처를 불러오지 못했습니다",
     query: "조회",
     loadMore: "더 보기",
     pagerAria: "목록 페이지",
@@ -921,6 +935,8 @@ const KO_MESSAGES: ConsoleMessages = {
     reasonLabel: "사유",
     nameLabel: "이름",
     purposeLabel: "사용 목적",
+    emailLabel: "이메일",
+    phoneLabel: "전화번호",
     submittedAtLabel: "신청 시각",
     applicationTitle: (kind) => `${kind} 내용`,
     applicationMissing: "기록 기능을 도입하기 전의 신청이라 신청 내용이 남아 있지 않습니다.",
@@ -1232,6 +1248,8 @@ const KO_MESSAGES: ConsoleMessages = {
     requestedAt: "신청 시각",
     department: "부서",
     purposeLabel: "사용 목적",
+    emailLabel: "이메일",
+    phoneLabel: "전화번호",
     approveConfirm: "승인 확정",
     rejectReasonBtn: "반려 사유 입력",
     approveFailed: (loginId) => `${loginId} 가입 신청을 승인하지 못했습니다.`,
@@ -1270,6 +1288,8 @@ const KO_MESSAGES: ConsoleMessages = {
     deptLabel: "부서",
     sessionsLabel: "활성 세션",
     purposeLabel: "사용 목적",
+    emailLabel: "이메일",
+    phoneLabel: "전화번호",
     reinstate: "재승인",
     reinstateFailed: (loginId) => `${loginId} 계정을 재승인하지 못했습니다.`,
     resetPassword: "비밀번호 초기화",
@@ -1483,6 +1503,10 @@ const EN_MESSAGES: ConsoleMessages = {
     copy: "Copy",
     cancel: "Cancel",
     processing: "Processing...",
+    contactReveal: "Show contact",
+    contactHide: "Hide",
+    contactRevealNote: "Viewing is recorded in the audit log",
+    contactRevealFailed: "Could not load the contact details",
     query: "Search",
     loadMore: "Load more",
     pagerAria: "List pages",
@@ -1577,6 +1601,8 @@ const EN_MESSAGES: ConsoleMessages = {
     reasonLabel: "Reason",
     nameLabel: "Name",
     purposeLabel: "Purpose",
+    emailLabel: "Email",
+    phoneLabel: "Phone",
     submittedAtLabel: "Submitted",
     applicationTitle: (kind) => `${kind}: submitted details`,
     applicationMissing: "This request predates submission records, so its details are not kept.",
@@ -1890,6 +1916,8 @@ const EN_MESSAGES: ConsoleMessages = {
     requestedAt: "Requested At",
     department: "Department",
     purposeLabel: "Purpose",
+    emailLabel: "Email",
+    phoneLabel: "Phone",
     approveConfirm: "Confirm Approval",
     rejectReasonBtn: "Enter Rejection Reason",
     approveFailed: (loginId) => `Could not approve the signup of ${loginId}.`,
@@ -1928,6 +1956,8 @@ const EN_MESSAGES: ConsoleMessages = {
     deptLabel: "Department",
     sessionsLabel: "Active Sessions",
     purposeLabel: "Purpose",
+    emailLabel: "Email",
+    phoneLabel: "Phone",
     reinstate: "Reinstate",
     reinstateFailed: (loginId) => `Could not reinstate ${loginId}.`,
     resetPassword: "Reset Password",

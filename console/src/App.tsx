@@ -48,6 +48,7 @@ import { useIdleSignOut } from "./lib/idle-sign-out";
 import { isImeComposing } from "./lib/ime";
 import { ActionConfirmModal } from "./components/ActionConfirmModal";
 import { BusyButton } from "./components/BusyButton";
+import { ContactRows } from "./components/ContactRows";
 import { DecisionFlow } from "./components/DecisionFlow";
 import { FilterMenu } from "./components/FilterMenu";
 import { Pager, useCursorPager } from "./components/Pager";
@@ -203,6 +204,12 @@ function Console({
   const [checkingSession, setCheckingSession] = useState(initialAdmin === undefined);
   const [loginId, setLoginId] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
+  /**
+   * The sign-in password stays read-only until it is focused, so the browser does not fill a saved
+   * password before the administrator types (browsers ignore `autocomplete="off"` on password
+   * fields but never fill a read-only one when the page opens), as on 설정 > 비밀번호 변경.
+   */
+  const [loginPasswordArmed, setLoginPasswordArmed] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loggingIn, setLoggingIn] = useState(false);
 
@@ -823,7 +830,13 @@ function Console({
               <input
                 id="admin-login-password"
                 type="password"
-                autoComplete="current-password"
+                autoComplete="off"
+                readOnly={!loginPasswordArmed}
+                onFocus={() => setLoginPasswordArmed(true)}
+                data-1p-ignore
+                data-lpignore="true"
+                data-bwignore
+                data-form-type="other"
                 value={loginPassword}
                 onChange={(e) => setLoginPassword(e.target.value)}
                 onKeyDown={(e) => {
@@ -1299,6 +1312,17 @@ function Console({
                           <dd className="break-words text-[var(--text-primary)]">
                             {selectedPendingDetail.department ?? "-"}
                           </dd>
+                          {/* Masked until the audited reveal (ADR-0026). */}
+                          <ContactRows
+                            key={`${selectedPendingDetail.id}:${selectedPendingDetail.version}`}
+                            emailMasked={selectedPendingDetail.emailMasked}
+                            phoneMasked={selectedPendingDetail.phoneMasked}
+                            reveal={() => api.revealUserContact(selectedPendingDetail.id)}
+                            lang={language}
+                            onError={setFailure}
+                            labelClassName="text-[var(--text-muted)]"
+                            testIdPrefix="pending"
+                          />
                           {/* A long purpose wraps within the value column, left-aligned under its first line. */}
                           <dt className="text-[var(--text-muted)]">{t.pending.purposeLabel}</dt>
                           <dd
@@ -1674,6 +1698,17 @@ function Console({
                           <dd className="text-[var(--text-primary)]">
                             {selectedUser.department ?? "-"}
                           </dd>
+                          {/* Masked until the audited reveal (ADR-0026). */}
+                          <ContactRows
+                            key={`${selectedUser.id}:${selectedUser.version}`}
+                            emailMasked={selectedUser.emailMasked}
+                            phoneMasked={selectedUser.phoneMasked}
+                            reveal={() => api.revealUserContact(selectedUser.id)}
+                            lang={language}
+                            onError={setFailure}
+                            labelClassName="text-[var(--text-muted)]"
+                            testIdPrefix="user"
+                          />
                           {/* A long purpose wraps within the value column, left-aligned under its first line. */}
                           <dt className="text-[var(--text-muted)]">{t.users.purposeLabel}</dt>
                           <dd

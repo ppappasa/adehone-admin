@@ -54,6 +54,7 @@ use crate::error::ErrorBody;
         crate::handlers::admin::admin_users_list,
         crate::handlers::admin::admin_users_summary,
         crate::handlers::admin::admin_user_detail,
+        crate::handlers::admin::admin_user_contact_reveal,
         crate::handlers::admin::admin_user_update,
         crate::handlers::admin::admin_user_approve,
         crate::handlers::admin::admin_user_reject,
@@ -97,6 +98,7 @@ use crate::error::ErrorBody;
         crate::handlers::admin_skill_deletions::admin_skill_deletions_list,
         crate::handlers::approvals::admin_approvals_history,
         crate::handlers::approvals::admin_approvals_history_detail,
+        crate::handlers::approvals::admin_application_contact_reveal,
         crate::handlers::approvals::admin_approvals_history_delete
     ),
     components(schemas(
@@ -111,6 +113,7 @@ use crate::error::ErrorBody;
         ApprovalHistoryListResponse,
         ApprovalHistoryEntryDto,
         SignupApplicationDto,
+        ContactRevealResponse,
         ApprovalHistoryDetailResponse,
         ApprovalUserTargetDto,
         ApprovalSkillTargetDto,

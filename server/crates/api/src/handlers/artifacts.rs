@@ -28,6 +28,7 @@ use sqlx::{Sqlite, SqlitePool, Transaction};
 use crate::auth_extractors::{record_audit_tx, AppAuth};
 use crate::dto::*;
 use crate::error::ApiError;
+use crate::extract::ApiJson;
 use crate::idempotency::{
     claim_idempotency_tx, complete_idempotency_tx, extract_idempotency_key, hash_json_payload,
     lookup_idempotency, Claim, IDEMPOTENCY_TTL_SECONDS,
@@ -256,7 +257,7 @@ pub async fn v1_artifact_create(
     State(state): State<Arc<AppState>>,
     auth: AppAuth,
     headers: HeaderMap,
-    Json(req): Json<ArtifactCreateRequest>,
+    ApiJson(req): ApiJson<ArtifactCreateRequest>,
 ) -> Result<(StatusCode, Json<ArtifactMetadataDto>), ApiError> {
     let route = "POST /v1/adehone/artifacts";
     let idem_key = extract_idempotency_key(&headers);
@@ -443,7 +444,7 @@ pub async fn v1_artifact_update(
     State(state): State<Arc<AppState>>,
     auth: AppAuth,
     Path(id): Path<String>,
-    Json(req): Json<ArtifactUpdateRequest>,
+    ApiJson(req): ApiJson<ArtifactUpdateRequest>,
 ) -> Result<Json<ArtifactMetadataDto>, ApiError> {
     let input = validate_input(
         &req.content,

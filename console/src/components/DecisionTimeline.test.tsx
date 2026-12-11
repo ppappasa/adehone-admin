@@ -23,6 +23,51 @@ const entries: DecisionTimelineProps["entries"] = [
 ];
 
 describe("DecisionTimeline", () => {
+  it("names who decided as name(loginId) without a label", () => {
+    render(
+      <DecisionTimeline
+        targetType="user"
+        entries={[
+          {
+            id: "ush_1",
+            action: "REQUESTED",
+            actorLoginId: "jane.doe",
+            actorName: "제인",
+            createdAt: "2026-12-09T01:00:00Z",
+          },
+          {
+            id: "ush_2",
+            action: "REJECTED",
+            actorLoginId: "sysadmin",
+            actorName: "System Admin",
+            createdAt: "2026-12-09T02:00:00Z",
+          },
+          { id: "ush_3", action: "APPROVED", actorLoginId: "old.admin", createdAt: "2026-12-09T03:00:00Z" },
+          { id: "ush_4", action: "REVOKED", createdAt: "2026-12-09T04:00:00Z" },
+        ]}
+      />
+    );
+    const actors = screen.getAllByTestId("timeline-actor").map((a) => a.textContent);
+    expect(actors).toEqual(["제인(jane.doe)", "System Admin(sysadmin)", "old.admin", "삭제된 사용자"]);
+    expect(screen.queryByText(/처리자/)).toBeNull();
+    // The name reads as text, the login ID in the ID font.
+    const [, admin] = screen.getAllByTestId("timeline-actor");
+    expect(admin!.querySelector(".font-mono")?.textContent).toBe("(sysadmin)");
+  });
+
+  it("draws the stub of the line above only when earlier steps are folded away", () => {
+    const { container, rerender } = render(<DecisionTimeline entries={entries.slice(-1)} />);
+    expect(screen.queryByTestId("timeline-continues")).toBeNull();
+    rerender(<DecisionTimeline entries={entries.slice(-1)} continuesAbove />);
+    const stub = screen.getByTestId("timeline-continues");
+    expect(stub.getAttribute("aria-hidden")).toBe("true");
+    // It sits on the first step, in the same column as the dot and the full line.
+    expect(stub.closest("li")).toBe(container.querySelector("li"));
+    expect(stub.className).toContain("left-[5px]");
+    rerender(<DecisionTimeline entries={entries} continuesAbove />);
+    expect(screen.getAllByTestId("timeline-continues")).toHaveLength(1);
+  });
+
   it("names the system as the actor of an automatic rejection, never a deleted account", () => {
     render(<DecisionTimeline entries={entries} targetType="skill" />);
     expect(screen.getByText("자동 반려")).toBeTruthy();

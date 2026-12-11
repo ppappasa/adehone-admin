@@ -134,6 +134,8 @@ async fn test_key_001_restart_preserves_encrypted_data_identity_and_reservations
                 password: "AnotherStrongPass!26".into(),
                 name: "Someone Else".into(),
                 department: Some("Engineering".into()),
+                email: "applicant@example.com".into(),
+                phone: "010-1234-5678".into(),
                 purpose: "Trying to reuse a deleted login id".into(),
                 terms_version: form.terms_version,
             },

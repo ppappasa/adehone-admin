@@ -78,6 +78,8 @@ const KO_FIELD_LABELS: Record<string, string> = {
   ownerLoginId: "새 소유자 아이디",
   expiresAt: "종료일",
   department: "부서",
+  email: "이메일",
+  phone: "전화번호",
   maxPendingSignups: "최대 가입 대기 수",
   termsVersion: "약관 버전",
   termsText: "약관 문구",

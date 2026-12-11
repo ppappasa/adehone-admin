@@ -13,8 +13,10 @@ use serde_json::{json, Value};
 use sqlx::{FromRow, Sqlite, Transaction};
 
 use crate::auth_extractors::{record_audit_tx, AdminAuth, PassiveAdminAuth};
+use crate::contact;
 use crate::dto::*;
 use crate::error::ApiError;
+use crate::extract::ApiJson;
 use crate::pagination::{decode_cursor, encode_cursor, parse_choice, parse_timestamp, PAGE_SIZE};
 use crate::retention::{purge_signup_tx, purge_skill_tx, purge_skill_version_tx, remove_blobs};
 use crate::skill_review::{
@@ -102,6 +104,7 @@ const USER_HISTORY_SOURCE: &str = r#"
            CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.name END AS target_name,
            NULL AS publisher_login_id,
            CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.login_id END AS actor_login_id,
+           CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.name END AS actor_name,
            0 AS src, h.rowid AS seq
     FROM user_status_history h
     JOIN users u ON u.id = h.user_id
@@ -114,6 +117,7 @@ const USER_HISTORY_SOURCE: &str = r#"
            CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.name END AS target_name,
            NULL AS publisher_login_id,
            CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.login_id END AS actor_login_id,
+           CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.name END AS actor_name,
            1 AS src, h.rowid AS seq
     FROM user_skill_access_history h
     JOIN users u ON u.id = h.user_id
@@ -130,6 +134,7 @@ const SKILL_HISTORY_SOURCE: &str = r#"
            s.name AS target_name,
            CASE WHEN p.status = 'DELETED' THEN NULL ELSE p.login_id END AS publisher_login_id,
            CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.login_id END AS actor_login_id,
+           CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.name END AS actor_name,
            0 AS src, h.rowid AS seq
     FROM skill_review_history h
     JOIN skills s ON s.id = h.skill_id
@@ -154,6 +159,7 @@ struct HistoryRow {
     target_name: Option<String>,
     publisher_login_id: Option<String>,
     actor_login_id: Option<String>,
+    actor_name: Option<String>,
 }
 
 impl HistoryRow {
@@ -175,6 +181,7 @@ impl HistoryRow {
             publisher_login_id: self.publisher_login_id,
             actor_id: self.actor_id,
             actor_login_id: self.actor_login_id,
+            actor_name: self.actor_name,
             reason: self.reason,
             created_at: self.created_at,
         })
@@ -187,6 +194,7 @@ impl HistoryRow {
             version_id: self.version_id,
             actor_id: self.actor_id,
             actor_login_id: self.actor_login_id,
+            actor_name: self.actor_name,
             reason: self.reason,
             created_at: self.created_at,
             application: None,
@@ -640,6 +648,69 @@ pub async fn admin_approvals_history_detail(
     .map(Json)
 }
 
+/// Returns the full email and phone number of one signup submission, recording the view in the
+/// audit log in the same transaction (ADR-0026). Readable by whoever may read user history.
+#[utoipa::path(
+    post,
+    path = "/admin/api/approvals/history/user/{user_id}/applications/{request_id}/contact",
+    tag = "admin-approvals",
+    params(
+        ("user_id" = String, Path, description = "User ID"),
+        ("request_id" = String, Path, description = "ID of the signup or resubmission step")
+    ),
+    responses(
+        (status = 200, description = "Contact details (`Cache-Control: no-store`), view audited as `user.contact_view`", body = ContactRevealResponse),
+        (status = 403, description = "Caller's roles cannot read user history", body = ErrorBody),
+        (status = 404, description = "Unknown submission", body = ErrorBody)
+    )
+)]
+pub async fn admin_application_contact_reveal(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+    Path((user_id, request_id)): Path<(String, String)>,
+) -> Result<Json<ContactRevealResponse>, ApiError> {
+    Target::User.require_readable_by(&admin)?;
+    let now_unix = state.clock.now_unix();
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("begin contact view tx"))?;
+    let row: Option<(Option<String>,)> = sqlx::query_as(
+        "SELECT contact_sealed FROM signup_applications WHERE history_id = ? AND user_id = ?",
+    )
+    .bind(&request_id)
+    .bind(&user_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("load submission contact"))?;
+    let Some((sealed,)) = row else {
+        return Err(ApiError::not_found());
+    };
+    let revealed = contact::open(
+        &state,
+        &contact::application_aad(&request_id),
+        sealed.as_deref(),
+    )?
+    .unwrap_or_default();
+    record_audit_tx(
+        &mut tx,
+        now_unix,
+        Some(&admin.user_id),
+        "user.contact_view",
+        "user",
+        Some(&user_id),
+        None,
+        "SUCCESS",
+        Some(&json!({ "source": "application", "requestId": request_id })),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("commit contact view"))?;
+    Ok(Json(super::admin::reveal_response(&revealed)))
+}
+
 async fn user_history_detail(
     state: &AppState,
     target_id: String,
@@ -685,8 +756,19 @@ async fn attach_applications(
     user_id: &str,
     entries: &mut [ApprovalHistoryEntryDto],
 ) -> Result<(), ApiError> {
-    let rows = sqlx::query_as::<_, (String, String, Option<String>, String, String)>(
-        r#"SELECT history_id, name, department, purpose, created_at
+    #[allow(clippy::type_complexity)]
+    let rows = sqlx::query_as::<
+        _,
+        (
+            String,
+            String,
+            Option<String>,
+            Option<String>,
+            String,
+            String,
+        ),
+    >(
+        r#"SELECT history_id, name, department, contact_sealed, purpose, created_at
            FROM signup_applications
            WHERE user_id = ?"#,
     )
@@ -696,19 +778,29 @@ async fn attach_applications(
     .map_err(|_| ApiError::internal("load signup applications"))?;
     let mut submitted: std::collections::HashMap<String, SignupApplicationDto> = rows
         .into_iter()
-        .map(|(request_id, name, department, purpose, submitted_at)| {
-            (
-                request_id.clone(),
-                SignupApplicationDto {
-                    request_id,
-                    name,
-                    department,
-                    purpose,
-                    submitted_at,
-                },
-            )
-        })
-        .collect();
+        .map(
+            |(request_id, name, department, sealed, purpose, submitted_at)| {
+                // Hidden here; the full values need the audited reveal (ADR-0026).
+                let (email_masked, phone_masked) = contact::open_masked(
+                    state,
+                    &contact::application_aad(&request_id),
+                    sealed.as_deref(),
+                )?;
+                Ok((
+                    request_id.clone(),
+                    SignupApplicationDto {
+                        request_id,
+                        name,
+                        department,
+                        email_masked,
+                        phone_masked,
+                        purpose,
+                        submitted_at,
+                    },
+                ))
+            },
+        )
+        .collect::<Result<_, ApiError>>()?;
 
     let mut latest: Option<SignupApplicationDto> = None;
     for entry in entries.iter_mut() {
@@ -815,7 +907,7 @@ pub async fn admin_approvals_history_delete(
     State(state): State<Arc<AppState>>,
     admin: AdminAuth,
     Path((target_type, target_id)): Path<(String, String)>,
-    Json(req): Json<ApprovalHistoryDeleteRequest>,
+    ApiJson(req): ApiJson<ApprovalHistoryDeleteRequest>,
 ) -> Result<StatusCode, ApiError> {
     let target = Target::parse(&target_type).ok_or_else(ApiError::not_found)?;
     admin.require_role(&[AdminRole::SystemAdmin])?;

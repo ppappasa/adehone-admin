@@ -97,7 +97,13 @@ export function DecisionFlow({
             data-testid="decision-flow-scroll"
             className={expanded ? "max-h-[320px] overflow-y-auto pr-1" : undefined}
           >
-            <DecisionTimeline entries={shown} targetType={targetType} lang={lang} />
+            <DecisionTimeline
+              entries={shown}
+              targetType={targetType}
+              lang={lang}
+              continuesAbove={!expanded && total > 1}
+              showApplications={false}
+            />
           </div>
         )}
       </div>

@@ -95,7 +95,7 @@
 
 ### 삭제
 - 사용자가 소유한 스킬·아티팩트의 처리(이관 또는 폐기)를 먼저 선택해야 한다.
-- 세션을 폐기하고 이름·부서·연락처·사용 목적·비밀번호 해시와 신청할 때마다 남긴 신청 내용(`signup_applications`)을 지운다. 내부 `user_id`는 감사 추적용으로 남기며 재사용하지 않는다.
+- 세션을 폐기하고 이름·부서·연락처(이메일·전화번호)·사용 목적·비밀번호 해시와 신청할 때마다 남긴 신청 내용(`signup_applications`)을 지운다. 내부 `user_id`는 감사 추적용으로 남기며 재사용하지 않는다.
 - 같은 아이디로 다른 사람이 가입해 과거 이력과 섞이지 않도록 아이디 해시(HMAC)를 남겨 재사용을 막는다.
 
 ## 5. 가입 정보
@@ -106,6 +106,8 @@
 | 비밀번호 | O | 10~128자, 아이디 포함 금지, 흔한 비밀번호 목록 차단 |
 | 비밀번호 확인 | O | **화면에서만** 비교하고 서버로 보내지 않는다 |
 | 부서 | 선택 | 사용자가 직접 적는다. 앞뒤 공백 제외 최대 100자. 승인 판단용 정보일 뿐이며 그룹 지정은 관리자가 서버에서 한다([ADR-0015](adr/0015-signup-department-free-text.md)) |
+| 이메일 | O | 앞뒤 공백 제외 최대 254자, `로컬@도메인.최상위` 형식(공백 없음, `@` 하나). 적은 그대로 저장하며 계정 간 중복을 허용한다([ADR-0026](adr/0026-signup-email-and-phone.md)) |
+| 전화번호 | O | 숫자·하이픈·공백·괄호와 맨 앞 `+`, 숫자 7~15자리, 최대 30자. 국제 형식 포함, 적은 그대로 저장([ADR-0026](adr/0026-signup-email-and-phone.md)) |
 | 사용 목적 | O | 10~500자 |
 | 이름 | O [추가 제안] | 아이디만으로는 관리자가 신청자를 확인하기 어렵다 |
 | 개인정보 수집 동의 | O [추가 제안] | 동의한 약관 버전과 시각 저장. 문구와 보존 기간은 고객사 법무 확인 |
@@ -117,8 +119,8 @@
 | 메서드 · 경로 | 인증 | 요청 | 성공 |
 |---|---|---|---|
 | GET `/v1/adehone/signup-settings` | - | - | `{signupEnabled, termsVersion, termsText}` |
-| POST `/v1/adehone/signups` | 멱등키 | `{loginId, password, name, department?, purpose, termsVersion}` | 202 `{status:"PENDING"}` |
-| POST `/v1/adehone/signups/resubmit` | 아이디·비밀번호 | `{loginId, currentPassword, newPassword?, name, department?, purpose, termsVersion}` (반려 상태만 가능) | 202 `{status:"PENDING"}` |
+| POST `/v1/adehone/signups` | 멱등키 | `{loginId, password, name, department?, email, phone, purpose, termsVersion}` | 202 `{status:"PENDING"}` |
+| POST `/v1/adehone/signups/resubmit` | 아이디·비밀번호 | `{loginId, currentPassword, newPassword?, name, department?, email, phone, purpose, termsVersion}` (반려 상태만 가능) | 202 `{status:"PENDING"}` |
 | POST `/v1/adehone/auth/login` | - | `{loginId, password}` | 200 `{session}` |
 | POST `/v1/adehone/auth/password` | Bearer 또는 일회용 `changeToken` | `{currentPassword, newPassword}` | 200 `{session}`, 다른 세션 폐기 |
 | POST `/v1/adehone/session/status` | Bearer | - | 200 `{status:"ACTIVE", nextCheckSeconds}` |
@@ -204,7 +206,7 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 
 ### 처리 이력
 
-목록은 **처리 1건이 1행**이며 최신 순이다. 열은 `종류`(사용자·스킬, 각 메뉴의 아이콘과 글자), `처리`(상태 아이콘과 글자), `대상`(사용자는 `아이디 (이름)`, 삭제된 사용자는 `삭제된 사용자`, 스킬은 번들 이름), `처리 시각` 순이다. 처리자, 사유, 스킬 게시자는 상세 패널에서 본다. 행을 선택하면 우측 상세 패널에 선택한 처리의 내용을 보여 준다. 대상의 전체 흐름은 사용자·스킬 상세 패널에서 본다([ADR-0016](adr/0016-signup-submissions-in-decision-history.md)).
+목록은 **처리 1건이 1행**이며 최신 순이다. 열은 `종류`(사용자·스킬, 각 메뉴의 아이콘과 글자), `처리`(상태 아이콘과 글자), `대상`(사용자는 처리자와 같은 `이름(아이디)`, 이름이 없으면 아이디만, 삭제된 사용자는 `삭제된 사용자`, 스킬은 번들 이름), `처리 시각` 순이다. 처리자, 사유, 스킬 게시자는 상세 패널에서 본다. 행을 선택하면 우측 상세 패널에 선택한 처리의 내용을 보여 준다. 대상의 전체 흐름은 사용자·스킬 상세 패널에서 본다([ADR-0016](adr/0016-signup-submissions-in-decision-history.md)).
 
 | 대상 | 목록에 표시하는 처리 | 상세 흐름에만 표시 | 원본 |
 |---|---|---|---|
@@ -217,9 +219,9 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 - 비밀번호 초기화, 잠금 해제, 세션 종료, 소유자 변경은 승인 처리가 아니므로 감사 로그에만 남긴다.
 - 목록 위 도구 줄 맨 앞에 `대상: 전체`, `처리: 전체` 필터 버튼을 둔다. 버튼을 누르면 아래로 값 목록이 열리고(처리 종류는 상태 아이콘과 함께), 하나를 고르면 닫히며 버튼에 고른 값이 나온다. 초기값은 둘 다 `전체`이다. 대상 필터는 두 대상을 모두 읽을 수 있는 역할에만 보인다.
 - 그 옆의 `기간` 필터는 `최근 30일`로 시작한다. 빠른 선택(전체, 오늘, 최근 7일·30일·90일, 오늘 포함)은 누르면 바로 적용된다. `직접 지정`은 시작일·종료일을 넣고 `적용`을 눌러야 조회하며, 한쪽만 넣을 수 있고 시작일이 종료일보다 늦으면 적용할 수 없다. 빠른 선택은 조회할 때마다 오늘 기준으로 다시 계산한다. 날짜는 관리자 PC의 하루(00:00~23:59:59)를 UTC로 바꿔 보낸다. 대상·기간 검색도 제공한다. 필터는 서버에서 적용하고 `(시각, ID)` 복합 커서로 나눠 받는다.
-- 상세 패널에서는 승인·반려 같은 처리를 하지 않는다. 변경 동작은 아래의 이력 삭제(시스템 관리자)뿐이다. 아이디, 이름(스킬은 번들 이름과 버전), 부서, 현재 상태와 선택한 처리의 종류·시각·처리자·사유를 보여 준다. 해당 대상을 관리할 권한이 있으면 사용자·스킬 화면으로 이동하는 링크를 둔다. 연락처와 세션은 보여 주지 않는다.
-- **신청 내용** ([ADR-0016](adr/0016-signup-submissions-in-decision-history.md)): 가입 신청과 재신청마다 보낸 이름·부서·사용 목적을 그 단계의 ID로 `signup_applications`에 남긴다. 승인·반려를 선택하면 그 처리가 판단한 신청의 내용(가입 신청 또는 재신청, 신청 시각, 이름, 부서, 사용 목적)을 함께 보여 준다. 재신청해도 앞선 반려가 판단한 신청 내용은 그대로 남는다. 처리 이력을 읽을 수 있는 사람(감사자, 사용자 승인 대리자 포함)은 모두 볼 수 있다. 마이그레이션 0012 이전의 신청은 계정마다 마지막 신청만 남아 있고, 그 이전 신청에는 "신청 내용이 남아 있지 않습니다"라고 표시한다.
-- **흐름의 위치**: 사용자 상세에서는 `가입 목적` 바로 아래, `관리자 역할` 위에 `처리 흐름`을 두고 작업 버튼은 그 아래에 둔다. 스킬 상세에서는 패널 맨 아래에 둔다. 펼친 흐름 안의 신청 내용은 상세 패널과 같은 바탕색에 외곽선만 둘러 구분한다. 마지막 처리 1건만 보이고, `전체 보기 (N건)`으로 펼치면 오래된 순으로 모두 보이며 최대 높이(`320px`)를 넘으면 그 안에서 세로로 스크롤한다. 처리 이력 화면에는 대상 화면을 열 수 없는 사람(감사자, 대리자)과 삭제된 대상에 한해 흐름을 계속 보여 준다.
+- 상세 패널에서는 승인·반려 같은 처리를 하지 않는다. 변경 동작은 아래의 이력 삭제(시스템 관리자)뿐이다. 아이디, 이름(스킬은 번들 이름과 버전), 부서, 현재 상태와 선택한 처리의 종류·시각·처리자(`이름(아이디)`, 흐름과 같은 규칙)·사유를 보여 준다. 해당 대상을 관리할 권한이 있으면 사용자·스킬 화면으로 이동하는 링크를 둔다. 계정의 현재 연락처와 세션은 보여 주지 않는다(신청 내용 사본의 연락처는 아래).
+- **신청 내용** ([ADR-0016](adr/0016-signup-submissions-in-decision-history.md)): 가입 신청과 재신청마다 보낸 이름·부서·이메일·전화번호·사용 목적을 그 단계의 ID로 `signup_applications`에 남긴다. 승인·반려를 선택하면 그 처리가 판단한 신청의 내용(가입 신청 또는 재신청, 신청 시각, 이름, 부서, 이메일, 전화번호, 사용 목적)을 함께 보여 준다. 이메일·전화번호는 가린 값으로 보여 주고, `연락처 보기`를 누르면 서버가 감사 로그(`user.contact_view`)를 남긴 뒤 전체 값을 준다. 마이그레이션 0023 이전의 신청에는 없어 `-`로 표시한다([ADR-0026](adr/0026-signup-email-and-phone.md)). 재신청해도 앞선 반려가 판단한 신청 내용은 그대로 남는다. 처리 이력을 읽을 수 있는 사람(감사자, 사용자 승인 대리자 포함)은 모두 볼 수 있다. 마이그레이션 0012 이전의 신청은 계정마다 마지막 신청만 남아 있고, 그 이전 신청에는 "신청 내용이 남아 있지 않습니다"라고 표시한다.
+- **흐름의 위치**: 사용자 상세에서는 `가입 목적` 바로 아래, `관리자 역할` 위에 `처리 흐름`을 두고 작업 버튼은 그 아래에 둔다. 스킬 상세에서는 패널 맨 아래에 둔다. 흐름의 각 단계에는 처리 결과, 시각, 처리한 사람, 사유를 적는다. 처리한 사람은 `처리자` 같은 제목 없이 `이름(아이디)`로 적는다(이름이 없으면 아이디만, 자동 반려는 `시스템`, 삭제된 계정은 `삭제된 사용자`). 사용자·스킬 상세의 흐름은 처리 단계만 보여 주고 신청 내용은 넣지 않는다. 상세 위쪽에 현재 값이 있고, 단계마다 넣으면 흐름이 너무 길어지기 때문이다. 신청 내용은 처리 이력 화면에서 본다. 처리 이력 화면의 흐름 안 신청 내용은 상세 패널과 같은 바탕색에 외곽선만 둘러 구분한다. 마지막 처리 1건만 보이고, 그 앞에 처리가 더 있으면 점 위로 세로선의 일부를 같은 색으로 짧게 그려 위에 내용이 있음을 알린다. `전체 보기 (N건)`으로 펼치면 오래된 순으로 모두 보이며 최대 높이(`320px`)를 넘으면 그 안에서 세로로 스크롤한다. 처리 이력 화면에는 대상 화면을 열 수 없는 사람(감사자, 대리자)과 삭제된 대상에 한해 흐름을 계속 보여 준다.
 - 이력 삭제 확인 창에는 함께 삭제되는 처리 이력 건수를 적는다. 흐름이 이 화면에 없어도 무엇이 지워지는지 알 수 있게 하기 위해서다.
 - 삭제된 사용자는 개인정보가 지워졌으므로 `삭제된 사용자`로 표시한다.
 
@@ -392,8 +394,9 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | POST `/auth/password` | 내 계정의 비밀번호 변경 `{currentPassword, newPassword}`. 앱 로그인과 같은 비밀번호이며 같은 정책(10~128자, 아이디 포함 금지, 흔한 비밀번호 차단, 현재와 같은 값 금지)을 적용한다. 이 세션은 유지하고 같은 계정의 다른 콘솔 세션과 모든 앱 세션을 끝낸다. 현재 비밀번호가 틀리면 `401 invalid_credentials`이며 `/auth/reauth`처럼 로그인 실패 횟수에 넣지 않는다. 감사 `admin.password_change`(끝낸 세션 수). 응답은 `GET`과 같다. 모든 콘솔 계정, CSRF 필요 ([ADR-0024](adr/0024-console-own-password-change.md)) |
 | GET `/users?status=&q=&from=&to=&skillAccess=&cursor=` | 사용자 목록. 상태를 지정하지 않으면 삭제된 계정은 빼고, `from`·`to`는 가입 시각, `skillAccess`는 `allowed`·`blocked`. 응답의 `total`은 조건에 맞는 전체 건수 |
 | GET `/users/summary` | 사용자 화면 요약: `total`(삭제 제외 전체, 승인 대기·반려 포함), `active`(사용 승인, 잠김 포함), `revoked`(승인 철회), `locked`(사용 승인 중 지금 로그인 실패로 잠긴 수). 목록의 필터·페이지와 무관. 시스템 관리자·사용자 관리자 |
-| GET `/users/{id}` | 상세, 상태 이력, 세션, 스킬 사용 권한, 가장 최근 약관 동의(`termsVersion`, 동의한 본문 `termsText`, `termsAgreedAt`. 가입한 적 없는 계정은 없고, 본문 사본이 없는 이전 동의는 `termsText`가 없음) |
-| PATCH `/users/{id}` | 이름·부서(글자) 변경. 부서를 빈 값으로 보내면 지운다 |
+| GET `/users/{id}` | 상세, 상태 이력, 세션, 스킬 사용 권한, 가장 최근 약관 동의(`termsVersion`, 동의한 본문 `termsText`, `termsAgreedAt`. 가입한 적 없는 계정은 없고, 본문 사본이 없는 이전 동의는 `termsText`가 없음). 이메일·전화번호는 가린 값(`emailMasked` `j***@corp.example.com`, `phoneMasked` `***-****-5678`)만 담는다 |
+| POST `/users/{id}/contact` | 이메일·전화번호 전체 값 `{email, phone}`. 같은 트랜잭션에서 감사 `user.contact_view`(`{source:"account"}`, 값은 남기지 않음). 상세를 읽을 수 있는 사람(시스템·사용자 관리자, 사용자 승인 대리자는 승인 대기만), CSRF 필요 ([ADR-0026](adr/0026-signup-email-and-phone.md)) |
+| PATCH `/users/{id}` | 이름·부서(글자)·이메일·전화번호 변경. 부서를 빈 값으로 보내면 지운다. 이메일·전화번호는 가입과 같은 규칙이며 지울 수 없다(빈 값은 `400`). 콘솔에는 아직 변경 화면이 없다 |
 | POST `/users/{id}/approve` · `/reject` · `/revoke` · `/reinstate` | 상태 전이 |
 | POST `/users/bulk-approve` | 일괄 승인 (`items:[{userId, version}]`, 건별 결과 반환) |
 | DELETE `/users/{id}` | 삭제(자산 이관 대상 또는 폐기 선택 포함) |
@@ -422,7 +425,8 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | POST `/skills/bulk-approve` | 일괄 승인 (`items:[{skillId, versionId, version}]`, 50건까지, 범위 `org`, 건별 결과 반환, 감사 `skill.version_bulk_approve`. [ADR-0025](adr/0025-skill-bulk-approval.md)) |
 | POST `/skills/{id}/versions/{versionId}/reject` | 반려 `{version, reason}` |
 | GET `/approvals/history?targetType=&action=&q=&from=&to=&cursor=` | 처리 이력 목록. `targetType`은 `user`, `skill` |
-| GET `/approvals/history/{targetType}/{targetId}` | 대상 하나의 전체 흐름. 공통 필드에 `user` 또는 `skill` 정보를 담는다 |
+| GET `/approvals/history/{targetType}/{targetId}` | 대상 하나의 전체 흐름. 공통 필드에 `user` 또는 `skill` 정보를 담는다. 신청 내용의 이메일·전화번호는 가린 값만 담는다 |
+| POST `/approvals/history/user/{userId}/applications/{requestId}/contact` | 신청 내용 하나의 이메일·전화번호 전체 값. 감사 `user.contact_view`(`{source:"application", requestId}`). 사용자 처리 이력을 읽을 수 있는 사람(감사자, 사용자 승인 대리자 포함), CSRF 필요 |
 | DELETE `/approvals/history/{targetType}/{targetId}` | 대상의 처리 이력 삭제 `{version, reason}`(사유 1~500자). 시스템 관리자, 재확인 필요. `version`은 상세 응답의 값 |
 | GET·PUT `/settings` | 정책. `autoDeleteEnabled`(기본 `true`), `retentionDays`(기본 `90`, 1~3650) 포함. PUT은 모든 필드가 필요하다 |
 | GET `/audit-logs?actor=&target=&outcome=&q=&from=&to=&cursor=` | 감사 로그. `outcome`은 `success`(성공) 또는 `other`(성공 외), `q`는 행위자 아이디 또는 대상 ID. 시각 조건은 `YYYY-MM-DDTHH:MM:SSZ` 형식만 받는다 |
@@ -454,10 +458,10 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 
 | 테이블 | 주요 컬럼 |
 |---|---|
-| `users` | id, login_id(유일), password_hash, name, department?, purpose, status, version, must_change_password, temp_password_expires_at, failed_count, locked_until, approved_by, approved_at, last_login_at, created_at, deleted_at, skill_access_revoked_at?, skill_access_revoked_reason? |
+| `users` | id, login_id(유일), password_hash, name, department?, contact_sealed?(이메일·전화번호를 함께 암호화한 값, [ADR-0026](adr/0026-signup-email-and-phone.md)), purpose, status, version, must_change_password, temp_password_expires_at, failed_count, locked_until, approved_by, approved_at, last_login_at, created_at, deleted_at, skill_access_revoked_at?, skill_access_revoked_reason? |
 | `user_status_history` | user_id, from, to, reason, actor_id, at (추가만 가능. 보존 기간 삭제와 이력 삭제만 예외) |
 | `user_skill_access_history` | user_id, action(`SKILL_ACCESS_REVOKED`·`SKILL_ACCESS_GRANTED`), reason, actor_id, at (추가만 가능. 이력 삭제와 가입 신청 삭제만 예외) |
-| `signup_applications` | history_id(가입 신청·재신청 단계의 `user_status_history.id`), user_id, name, department?, purpose, created_at (추가만 가능. 이력 삭제, 가입 신청 삭제, 계정 삭제 때 지운다. [ADR-0016](adr/0016-signup-submissions-in-decision-history.md)) |
+| `signup_applications` | history_id(가입 신청·재신청 단계의 `user_status_history.id`), user_id, name, department?, contact_sealed?(그 신청의 이메일·전화번호, 암호화), purpose, created_at (추가만 가능. 이력 삭제, 가입 신청 삭제, 계정 삭제 때 지운다. [ADR-0016](adr/0016-signup-submissions-in-decision-history.md)) |
 | `user_consents` | user_id, terms_version, terms_text?(동의한 약관 본문 사본. 사본 보관 전 기록은 동의 버전이 그때의 현재 버전일 때만 채움), agreed_at |
 | `admin_roles` | user_id, role, granted_by, granted_at |
 | `approval_delegates` | id, user_id, kind(`user`·`skill`), expires_at?, granted_by, granted_at. 사용자·종류마다 하나 |
@@ -479,7 +483,10 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | 대량 가입 신청 | IP별 제한(미구현), 대기 건수 상한, 가입 접수 중지 |
 | 신청 내용을 이용한 관리자 XSS | 콘솔은 일반 텍스트로만 출력, CSP 적용 |
 | 토큰 탈취 | 액세스 10분, refresh 회전, 재사용 감지 시 해당 family 폐기. 저장은 해시만 |
-| 감사 로그의 비밀 노출 | 비밀번호·토큰·임시 비밀번호는 기록 금지 |
+| 감사 로그의 비밀 노출 | 비밀번호·토큰·임시 비밀번호는 기록 금지. 이메일·전화번호도 값은 남기지 않고 변경·열람 사실만 남긴다 |
+| 연락처(이메일·전화번호) 유출 | 값마다 새 키로 AES-256-GCM 암호화해 저장하고 키는 마스터 키로 감싼다. 행 ID를 연관 데이터로 묶어 다른 행으로 옮기면 열리지 않는다. 콘솔 응답에는 가린 값만 담고, 전체 값은 열람 API로만 주며 열람마다 감사 로그를 남긴다([ADR-0026](adr/0026-signup-email-and-phone.md)) |
+| 응답의 캐시 저장 | 모든 `/admin/api/*`, `/v1/adehone/*` 응답에 `Cache-Control: no-store` |
+| 오류 응답의 입력값 노출 | 읽을 수 없는 본문도 `{code, message}`로 답하고 보낸 값을 되풀이하지 않는다 |
 | 서버 위장 | TLS 인증서 검증 |
 | 장기 보관 | 반려·미처리 신청과 반려·취소된 스킬 버전은 기본 90일 뒤 삭제(설정에서 끄거나 기간 변경, 9장) |
 | 문제 사용자의 스킬 반출 | 스킬 사용 권한을 꺼 새 요청을 거부, 내려받기마다 감사 로그. 이미 받은 평문은 회수할 수 없음([ADR-0011](adr/0011-plaintext-delivery-and-skill-access-permission.md)) |
