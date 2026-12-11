@@ -18,6 +18,7 @@ export type BulkApproveResponse = components["schemas"]["BulkApproveResponse"];
 export type AdminSettingsDto = components["schemas"]["AdminSettingsDto"];
 export type AdminSettingsUpdateRequest = components["schemas"]["AdminSettingsUpdateRequest"];
 export type AdminSessionResponse = components["schemas"]["AdminSessionResponse"];
+export type AdminPasswordStatusResponse = components["schemas"]["AdminPasswordStatusResponse"];
 export type AuditLogListResponse = components["schemas"]["AuditLogListResponse"];
 export type AdminSystemStatusResponse = components["schemas"]["AdminSystemStatusResponse"];
 export type AdminSkillSummaryDto = components["schemas"]["AdminSkillSummaryDto"];
@@ -164,6 +165,17 @@ export class AdminApiClient {
   async updateIdleTimeout(idleMinutes: number): Promise<AdminSessionResponse> {
     return this.request<AdminSessionResponse>("PUT", "/admin/api/auth/idle-timeout", {
       idleMinutes,
+    });
+  }
+
+  /** Changes this account's own password; the account's other sessions end, this one stays. */
+  async changePassword(
+    currentPassword: string,
+    newPassword: string
+  ): Promise<AdminPasswordStatusResponse> {
+    return this.request<AdminPasswordStatusResponse>("POST", "/admin/api/auth/password", {
+      currentPassword,
+      newPassword,
     });
   }
 

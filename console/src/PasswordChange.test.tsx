@@ -1,0 +1,227 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { App } from "./App";
+import { AdminApiClient, type AdminMeResponse, type ApiAdminRole } from "./lib/api-client";
+import { json } from "./testing/json";
+import { withSession } from "./testing/session";
+
+afterEach(() => {
+  cleanup();
+  window.localStorage.clear();
+});
+
+function signedIn(
+  roles: ApiAdminRole[],
+  delegations: AdminMeResponse["delegations"] = []
+): AdminMeResponse {
+  return {
+    id: "usr_admin",
+    loginId: "console.admin",
+    name: "Console Admin",
+    roles,
+    delegations,
+    csrfToken: "t",
+  };
+}
+
+
+interface Call {
+  method: string;
+  url: string;
+  body?: Record<string, unknown>;
+}
+
+/** A server whose password endpoint answers with `refuse` when given, else records the change. */
+function fakeServer(options: { me?: AdminMeResponse; refuse?: [number, string, string] } = {}) {
+  const calls: Call[] = [];
+  const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
+    const url = String(input);
+    const method = init?.method ?? "GET";
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    calls.push({ method, url, body });
+    if (url === "/admin/api/auth/me") return json(options.me ?? signedIn(["SYSTEM_ADMIN"]));
+    if (url === "/admin/api/auth/password") {
+      if (method === "POST") {
+        if (options.refuse) {
+          const [status, code, message] = options.refuse;
+          return json({ code, message }, status);
+        }
+        return json({ changedAt: "2026-12-11T05:03:00Z" });
+      }
+      return json({ code: "not_found", message: "Not found" }, 404);
+    }
+    if (url.startsWith("/admin/api/approvals/summary")) {
+      return json({ pendingUsers: 0, pendingSkills: 0, pendingSkillDeletions: 0 });
+    }
+    return json({ items: [] });
+  });
+  const client = new AdminApiClient({ fetchImpl: withSession(fetchImpl) });
+  client.setCsrfToken("t");
+  return { client, calls, posts: () => calls.filter((c) => c.method === "POST") };
+}
+
+async function openPasswordSettings() {
+  fireEvent.click(screen.getByRole("button", { name: "설정" }));
+  fireEvent.click(
+    within(await screen.findByRole("navigation", { name: "설정 메뉴" })).getByRole("button", {
+      name: "비밀번호 변경",
+    })
+  );
+  await screen.findByRole("heading", { name: "비밀번호 변경", level: 1 });
+}
+
+const field = (name: string) => screen.getByLabelText(name) as HTMLInputElement;
+/** The form's button; the settings menu item has the same name. */
+const submitButton = () =>
+  screen
+    .getAllByRole("button", { name: "비밀번호 변경" })
+    .find((b) => !b.closest("nav")) as HTMLButtonElement;
+
+function fill(current: string, next: string, confirm: string) {
+  // The current password field opens for typing only once focused.
+  fireEvent.focus(field("현재 비밀번호"));
+  fireEvent.change(field("현재 비밀번호"), { target: { value: current } });
+  fireEvent.change(field("새 비밀번호"), { target: { value: next } });
+  fireEvent.change(field("새 비밀번호 확인"), { target: { value: confirm } });
+}
+
+describe("Password change setting", () => {
+  it("changes the account's own password without showing when it last changed", async () => {
+    const api = fakeServer({ me: signedIn(["AUDITOR"]) });
+    render(<App client={api.client} initialAdmin={signedIn(["AUDITOR"])} />);
+    await openPasswordSettings();
+
+    // No last-change line: the page does not ask for it.
+    expect(screen.queryByText("마지막 변경")).toBeNull();
+    expect(screen.queryByText("변경한 적 없음")).toBeNull();
+    expect(api.calls.some((c) => c.url === "/admin/api/auth/password")).toBe(false);
+    for (const name of ["현재 비밀번호", "새 비밀번호", "새 비밀번호 확인"]) {
+      expect(field(name).type).toBe("password");
+    }
+    // The browser must not fill in the password saved at sign-in: autocomplete off, read-only
+    // until focused, and marked for password managers to skip.
+    const current = field("현재 비밀번호");
+    expect(current.value).toBe("");
+    expect(current.autocomplete).toBe("off");
+    expect(current.readOnly).toBe(true);
+    for (const attr of ["data-1p-ignore", "data-lpignore", "data-bwignore"]) {
+      expect(current.hasAttribute(attr)).toBe(true);
+    }
+    fireEvent.focus(current);
+    expect(field("현재 비밀번호").readOnly).toBe(false);
+    expect(field("새 비밀번호").autocomplete).toBe("new-password");
+    expect(
+      screen.getByText(
+        "10자 이상 128자 이하로 입력합니다. 아이디가 들어간 비밀번호와 흔히 쓰이는 비밀번호는 쓸 수 없습니다."
+      )
+    ).toBeTruthy();
+    expect(submitButton().disabled).toBe(true);
+
+    // The confirmation is compared on screen only.
+    fill("Old-Harbor-Lantern-1", "Fresh-Harbor-Lantern-9", "Fresh-Harbor-Lantern-8");
+    expect(screen.getByText("새 비밀번호와 확인이 일치하지 않습니다.")).toBeTruthy();
+    expect(submitButton().disabled).toBe(true);
+    fireEvent.change(field("새 비밀번호 확인"), { target: { value: "Fresh-Harbor-Lantern-9" } });
+    expect(screen.queryByText("새 비밀번호와 확인이 일치하지 않습니다.")).toBeNull();
+    expect(submitButton().disabled).toBe(false);
+
+    fireEvent.click(submitButton());
+
+    await waitFor(() => expect(field("현재 비밀번호").value).toBe(""));
+    expect(api.posts()).toEqual([
+      {
+        method: "POST",
+        url: "/admin/api/auth/password",
+        body: { currentPassword: "Old-Harbor-Lantern-1", newPassword: "Fresh-Harbor-Lantern-9" },
+      },
+    ]);
+    // No success words and no time (ADR-0010, ADR-0024): the fields empty once confirmed.
+    for (const name of ["현재 비밀번호", "새 비밀번호", "새 비밀번호 확인"]) {
+      expect(field(name).value).toBe("");
+    }
+    expect(screen.queryByText(/변경했습니다/)).toBeNull();
+    expect(screen.queryByText("마지막 변경")).toBeNull();
+    expect(screen.queryByRole("time")).toBeNull();
+    // Read-only again until the next focus.
+    expect(field("현재 비밀번호").readOnly).toBe(true);
+    expect(submitButton().disabled).toBe(true);
+    // Still signed in to the console.
+    expect(screen.queryByRole("button", { name: "로그인" })).toBeNull();
+  });
+
+  it("shows and hides each password with its own eye button", async () => {
+    const api = fakeServer();
+    render(<App client={api.client} initialAdmin={signedIn(["SYSTEM_ADMIN"])} />);
+    await openPasswordSettings();
+    fill("Old-Harbor-Lantern-1", "Fresh-Harbor-Lantern-9", "Fresh-Harbor-Lantern-9");
+
+    const fields = ["현재 비밀번호", "새 비밀번호", "새 비밀번호 확인"];
+    for (const name of fields) {
+      const show = screen.getByRole("button", { name: `${name} 보기` });
+      expect(show.getAttribute("aria-pressed")).toBe("false");
+      expect(show.getAttribute("type")).toBe("button");
+      fireEvent.click(show);
+
+      // Only this field turns to plain text; the value stays.
+      expect(field(name).type).toBe("text");
+      for (const other of fields.filter((f) => f !== name)) {
+        expect(field(other).type).toBe("password");
+      }
+      const hide = screen.getByRole("button", { name: `${name} 숨기기` });
+      expect(hide.getAttribute("aria-pressed")).toBe("true");
+      fireEvent.click(hide);
+      expect(field(name).type).toBe("password");
+      expect(screen.getByRole("button", { name: `${name} 보기` })).toBeTruthy();
+    }
+    // Pressing an eye sends nothing.
+    expect(api.posts()).toEqual([]);
+
+    // A confirmed change hides every field again.
+    for (const name of fields) fireEvent.click(screen.getByRole("button", { name: `${name} 보기` }));
+    fireEvent.click(submitButton());
+    await waitFor(() => expect(field("현재 비밀번호").value).toBe(""));
+    for (const name of fields) expect(field(name).type).toBe("password");
+  });
+
+  it("is open to deputies, and Enter sends the form", async () => {
+    const deputy = signedIn([], ["skill"]);
+    const api = fakeServer({ me: deputy });
+    render(<App client={api.client} initialAdmin={deputy} />);
+    await openPasswordSettings();
+
+    fill("Old-Harbor-Lantern-1", "Fresh-Harbor-Lantern-9", "Fresh-Harbor-Lantern-9");
+    fireEvent.keyDown(field("새 비밀번호 확인"), { key: "Enter" });
+
+    await waitFor(() => expect(api.posts()).toHaveLength(1));
+  });
+
+  it("says the current password was wrong and keeps what was typed", async () => {
+    const api = fakeServer({
+      refuse: [401, "invalid_credentials", "Current password is incorrect"],
+    });
+    render(<App client={api.client} initialAdmin={signedIn(["SYSTEM_ADMIN"])} />);
+    await openPasswordSettings();
+    fill("Wrong-Current-Pass-1", "Fresh-Harbor-Lantern-9", "Fresh-Harbor-Lantern-9");
+    fireEvent.click(submitButton());
+
+    expect(await screen.findByText("비밀번호를 바꾸지 못했습니다.")).toBeTruthy();
+    expect(screen.getByText("현재 비밀번호가 올바르지 않습니다.")).toBeTruthy();
+    expect(screen.queryByText("아이디 또는 비밀번호가 올바르지 않습니다.")).toBeNull();
+    expect(field("새 비밀번호").value).toBe("Fresh-Harbor-Lantern-9");
+    // A refused change is not a lost session.
+    expect(screen.queryByRole("button", { name: "로그인" })).toBeNull();
+  });
+
+  it("explains a password the policy refuses", async () => {
+    const api = fakeServer({
+      refuse: [400, "validation_error", "Invalid password: password is too common"],
+    });
+    render(<App client={api.client} initialAdmin={signedIn(["USER_ADMIN"])} />);
+    await openPasswordSettings();
+    fill("Old-Harbor-Lantern-1", "password1234", "password1234");
+    fireEvent.click(submitButton());
+
+    expect(await screen.findByText("비밀번호를 바꾸지 못했습니다.")).toBeTruthy();
+    expect(screen.getByText("흔히 쓰이는 비밀번호는 쓸 수 없습니다.")).toBeTruthy();
+  });
+});

@@ -684,6 +684,25 @@ pub struct AdminIdleTimeoutUpdateRequest {
     pub idle_minutes: u32,
 }
 
+/// The signed-in account changing its own password from the console.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminPasswordChangeRequest {
+    pub current_password: String,
+    /// 10–128 characters, without the login ID, not a common password. The console compares the
+    /// confirmation on screen and never sends it.
+    pub new_password: String,
+}
+
+/// When the signed-in account last changed its own password.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminPasswordStatusResponse {
+    /// `YYYY-MM-DDTHH:MM:SSZ` of the latest change through the console or the app; `null` if the
+    /// account holder never changed it. A password reset by an administrator does not count.
+    pub changed_at: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminUserListItemDto {

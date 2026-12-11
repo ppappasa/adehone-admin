@@ -762,6 +762,97 @@
         }
       }
     },
+    "/admin/api/auth/password": {
+      "get": {
+        "tags": [
+          "admin-auth"
+        ],
+        "summary": "Reports when the signed-in account last changed its own password, from the console or the app.",
+        "operationId": "admin_auth_password_status",
+        "responses": {
+          "200": {
+            "description": "When the account holder last changed the password",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminPasswordStatusResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin session missing or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "admin-auth"
+        ],
+        "summary": "Changes the signed-in account's own password (issue #45). The password is the account's one",
+        "description": "password, so it also applies to the app. This console session stays; the account's other\nconsole sessions and all its app sessions end. A wrong current password is answered like\n`reauth`: it is not counted toward the app's login lock, which the console login does not use.",
+        "operationId": "admin_auth_password_change",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminPasswordChangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Password changed; other sessions ended",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminPasswordStatusResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Password policy violation or unchanged password",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Wrong current password (`invalid_credentials`), or admin session missing or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing or invalid CSRF token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/api/auth/reauth": {
       "post": {
         "tags": [
@@ -5444,6 +5535,23 @@
           }
         }
       },
+      "AdminPasswordChangeRequest": {
+        "type": "object",
+        "description": "The signed-in account changing its own password from the console.",
+        "required": [
+          "currentPassword",
+          "newPassword"
+        ],
+        "properties": {
+          "currentPassword": {
+            "type": "string"
+          },
+          "newPassword": {
+            "type": "string",
+            "description": "10–128 characters, without the login ID, not a common password. The console compares the\nconfirmation on screen and never sends it."
+          }
+        }
+      },
       "AdminPasswordResetResponse": {
         "type": "object",
         "required": [
@@ -5456,6 +5564,17 @@
           },
           "temporaryPassword": {
             "type": "string"
+          }
+        }
+      },
+      "AdminPasswordStatusResponse": {
+        "type": "object",
+        "description": "When the signed-in account last changed its own password.",
+        "properties": {
+          "changedAt": {
+            "type": "string",
+            "description": "`YYYY-MM-DDTHH:MM:SSZ` of the latest change through the console or the app; `null` if the\naccount holder never changed it. A password reset by an administrator does not count.",
+            "nullable": true
           }
         }
       },

@@ -7,7 +7,8 @@ use adehone_crypto::{
 };
 use adehone_domain::{
     check_admin_target_mutation, format_unix_utc, validate_department, validate_mandatory_reason,
-    validate_name, validate_status_transition, AdminRole, DelegateKind, DomainError, UserStatus,
+    validate_name, validate_password, validate_status_transition, AdminRole, DelegateKind,
+    DomainError, UserStatus,
 };
 use axum::extract::{Path, Query, State};
 use axum::http::header::{HeaderValue, SET_COOKIE};
@@ -482,6 +483,155 @@ pub async fn admin_auth_idle_timeout_update(
     Ok(Json(AdminSessionResponse {
         idle_minutes: req.idle_minutes,
         remaining_seconds: latest_expiry - now_unix,
+    }))
+}
+
+/// Reports when the signed-in account last changed its own password, from the console or the app.
+#[utoipa::path(
+    get,
+    path = "/admin/api/auth/password",
+    tag = "admin-auth",
+    responses(
+        (status = 200, description = "When the account holder last changed the password", body = AdminPasswordStatusResponse),
+        (status = 401, description = "Admin session missing or expired", body = ErrorBody)
+    )
+)]
+pub async fn admin_auth_password_status(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+) -> Result<Json<AdminPasswordStatusResponse>, ApiError> {
+    let (changed_at,): (Option<String>,) =
+        sqlx::query_as("SELECT password_changed_at FROM users WHERE id = ?")
+            .bind(&admin.user_id)
+            .fetch_one(&state.db)
+            .await
+            .map_err(|_| ApiError::internal("password status lookup"))?;
+    Ok(Json(AdminPasswordStatusResponse { changed_at }))
+}
+
+/// Changes the signed-in account's own password (issue #45). The password is the account's one
+/// password, so it also applies to the app. This console session stays; the account's other
+/// console sessions and all its app sessions end. A wrong current password is answered like
+/// `reauth`: it is not counted toward the app's login lock, which the console login does not use.
+#[utoipa::path(
+    post,
+    path = "/admin/api/auth/password",
+    tag = "admin-auth",
+    request_body = AdminPasswordChangeRequest,
+    responses(
+        (status = 200, description = "Password changed; other sessions ended", body = AdminPasswordStatusResponse),
+        (status = 400, description = "Password policy violation or unchanged password", body = ErrorBody),
+        (status = 401, description = "Wrong current password (`invalid_credentials`), or admin session missing or expired", body = ErrorBody),
+        (status = 403, description = "Missing or invalid CSRF token", body = ErrorBody)
+    )
+)]
+pub async fn admin_auth_password_change(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+    Json(req): Json<AdminPasswordChangeRequest>,
+) -> Result<Json<AdminPasswordStatusResponse>, ApiError> {
+    let (pw_hash_opt,): (Option<String>,) =
+        sqlx::query_as("SELECT password_hash FROM users WHERE id = ?")
+            .bind(&admin.user_id)
+            .fetch_one(&state.db)
+            .await
+            .map_err(|_| ApiError::internal("password change user lookup"))?;
+    let hash_ref = pw_hash_opt
+        .as_deref()
+        .unwrap_or(state.dummy_password_hash.as_str());
+    if !verify_password(&req.current_password, hash_ref) {
+        return Err(ApiError::unauthorized(
+            "invalid_credentials",
+            "Current password is incorrect",
+        ));
+    }
+    let Some(old_hash) = pw_hash_opt else {
+        return Err(ApiError::unauthorized(
+            "invalid_credentials",
+            "Current password is incorrect",
+        ));
+    };
+    if req.current_password == req.new_password {
+        return Err(ApiError::bad_request(
+            "validation_error",
+            "New password must differ from current password",
+        )
+        .with_details(json!({ "field": "newPassword" })));
+    }
+    validate_password(&req.new_password, &admin.login_id)?;
+    let new_hash =
+        hash_password(&req.new_password).map_err(|_| ApiError::internal("hash new password"))?;
+
+    let now_unix = state.clock.now_unix();
+    let now_iso = format_unix_utc(now_unix);
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("begin password change tx"))?;
+
+    // Only over the password that was just verified: a change that landed in between wins, and
+    // this one is refused as if the current password were wrong.
+    let changed = sqlx::query(
+        r#"UPDATE users
+           SET password_hash = ?, password_changed_at = ?, must_change_password = 0,
+               temp_password_expires_at = NULL, failed_count = 0, locked_until = NULL,
+               version = version + 1
+           WHERE id = ? AND password_hash = ?"#,
+    )
+    .bind(&new_hash)
+    .bind(&now_iso)
+    .bind(&admin.user_id)
+    .bind(&old_hash)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("update password"))?;
+    if changed.rows_affected() == 0 {
+        return Err(ApiError::unauthorized(
+            "invalid_credentials",
+            "Current password is incorrect",
+        ));
+    }
+
+    let console_sessions = sqlx::query("DELETE FROM admin_sessions WHERE user_id = ? AND id != ?")
+        .bind(&admin.user_id)
+        .bind(&admin.session_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("end other console sessions"))?
+        .rows_affected();
+    let app_sessions = sqlx::query(
+        "UPDATE app_sessions SET revoked_at = ?, revoke_reason = 'password_changed', \
+         grace_response_enc = NULL WHERE user_id = ? AND revoked_at IS NULL",
+    )
+    .bind(now_unix.to_string())
+    .bind(&admin.user_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("revoke app sessions"))?
+    .rows_affected();
+
+    record_audit_tx(
+        &mut tx,
+        now_unix,
+        Some(&admin.user_id),
+        "admin.password_change",
+        "user",
+        Some(&admin.user_id),
+        None,
+        "SUCCESS",
+        Some(&json!({
+            "endedConsoleSessions": console_sessions,
+            "endedAppSessions": app_sessions,
+        })),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("commit password change"))?;
+
+    Ok(Json(AdminPasswordStatusResponse {
+        changed_at: Some(now_iso),
     }))
 }
 
@@ -1525,6 +1675,7 @@ pub async fn admin_user_delete(
                status = 'DELETED',
                must_change_password = 0,
                temp_password_expires_at = NULL,
+               password_changed_at = NULL,
                deleted_at = ?,
                version = version + 1
            WHERE id = ? AND version = ?"#,

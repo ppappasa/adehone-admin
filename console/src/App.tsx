@@ -65,6 +65,7 @@ import { ResizeHandle } from "./components/ResizeHandle";
 import { useResizableWidth } from "./components/useResizableWidth";
 import { PolicySettings } from "./components/PolicySettings";
 import { SessionSettings } from "./components/SessionSettings";
+import { PasswordSettings } from "./components/PasswordSettings";
 import { InspectorPane } from "./components/InspectorPane";
 import { SkillReviewPanel } from "./components/SkillReviewPanel";
 import { SkillsPanel } from "./components/SkillsPanel";
@@ -265,10 +266,10 @@ function Console({
   // are the system administrator's. Filter rules are changed by the system administrator and read
   // by the skill administrator.
   const settingsSections: readonly SettingsSection[] = isSystemAdmin
-    ? ["display", "session", "policy", "retention", "delegates", "filterRules"]
+    ? ["display", "session", "password", "policy", "retention", "delegates", "filterRules"]
     : admin?.roles.includes("SKILL_ADMIN")
-      ? ["display", "session", "filterRules"]
-      : ["display", "session"];
+      ? ["display", "session", "password", "filterRules"]
+      : ["display", "session", "password"];
   const activeSettings = settingsSections.includes(settingsSection) ? settingsSection : "display";
   const holds = (roles: readonly ApiAdminRole[]) =>
     admin?.roles.some((r) => roles.includes(r)) ?? false;
@@ -1869,6 +1870,10 @@ function Console({
                       onError={setFailure}
                       onChanged={sessionChanged}
                     />
+                  )}
+
+                  {activeSettings === "password" && (
+                    <PasswordSettings api={api} lang={language} onError={setFailure} />
                   )}
 
                   {(activeSettings === "policy" || activeSettings === "retention") && (

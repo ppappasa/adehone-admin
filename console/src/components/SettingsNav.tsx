@@ -1,6 +1,7 @@
 import {
   Archive,
   ArrowLeft,
+  KeyRound,
   Monitor,
   ScrollText,
   ShieldCheck,
@@ -14,6 +15,7 @@ export type SettingsSection =
   | "display"
   | "policy"
   | "session"
+  | "password"
   | "retention"
   | "delegates"
   | "filterRules";
@@ -22,6 +24,7 @@ export const SETTINGS_SECTION_ICONS: Record<SettingsSection, LucideIcon> = {
   display: Monitor,
   policy: ScrollText,
   session: Timer,
+  password: KeyRound,
   retention: Archive,
   delegates: UserCog,
   filterRules: ShieldCheck,
