@@ -44,7 +44,9 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Filter rules (secret scan rule management), `WARN` warnings, allow-lists, rule test and scan time budget (design 5.13, ADR-0021) | contract, integration, unit | rule protection, specialized protection | Provider contract tests, Default server tests, Consumer contract tests | SQLite tempdir, jsdom | `tests/contract/tests/secret_scan_rules.rs`, `server/crates/storage/tests/upgrade_secret_scan_rule_match_type.rs`, `console/src/FilterRules.test.tsx` | required |
 | Console deletion requests in the skill approval screen | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillDeletion.test.tsx` | required |
 | Account deletion requests (ADR-0027): holder request, read and withdrawal, system-administrator-only queue and decision, transfer or disposal on approval, history steps, retention, signup kind filter | integration, contract | rule protection, critical path, specialized protection | Provider contract tests | SQLite + blob tempdir, manual clock | `tests/contract/tests/user_deletion.rs` | required |
+| Merged approval queues (issue #61): the skill and user queues' "all" view lists deletion requests with share requests and sign-ups, newest first, only to those who decide them, and pages across both kinds; deletion requests are approved in bulk after one re-authentication (ADR-0028) | integration, contract, unit | rule protection, specialized protection | Provider contract tests, Default server tests | SQLite + blob tempdir, manual clock | `tests/contract/tests/approval_queue.rs`, `server/crates/api/src/pagination.rs` (`merge_tests`) | required |
 | Console account deletion requests and request kinds in the user approval screen | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/UserDeletion.test.tsx` | required |
+| Console "all" view of both approval screens with deletion requests among the other requests, and their bulk approval behind a password dialog (issue #61, ADR-0028) | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/UserDeletion.test.tsx`, `console/src/SkillDeletion.test.tsx` | required |
 | Stage 3: Console skill screens | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillGovernance.test.tsx` | required |
 | Server keys: persistence across restart, fail-closed loading, CLI `init` | unit, integration, E2E | critical path, specialized protection, regression protection | Default server tests, Provider contract tests | SQLite + key file tempdir | `server/crates/api/src/keystore_tests.rs`, `tests/contract/tests/key_persistence.rs`, `server/crates/api/tests/cli.rs` | required |
 | Stage 4: Artifact CRUD, revision binding, encrypted delivery | integration, contract | critical path, rule protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage4_artifacts.rs`, `server/crates/domain/src/lib.rs` | required |
@@ -1167,7 +1169,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test file: `tests/contract/tests/delegate_approval.rs`
 - Test node: `test_del_002_deputies_reach_only_their_operations`
 - Command: `cargo test -p adehone-contract-tests --test delegate_approval`
-- Evidence: Exit 0 — passed (2026-12-11; skill deputies also reach `POST /admin/api/skills/bulk-approve`, ADR-0025; user deputies also reach the two contact reveal endpoints, ADR-0026)
+- Evidence: Exit 0 — passed (2026-12-11; skill deputies also reach `POST /admin/api/skills/bulk-approve`, ADR-0025; user deputies also reach the two contact reveal endpoints, ADR-0026; user deputies reach `GET /admin/api/approvals/user-queue` and skill deputies `GET /admin/api/approvals/skill-queue`, which leave deletion requests out for them, issue #61)
 
 ### TEST-DEL-003 — User Deputy Decides Pending Signups Only
 
@@ -1369,15 +1371,15 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - State: covered
 - Purpose: critical path, rule protection
 - Source: `docs/skill-registry-design.md` §4, §10, §12.1 (items 1, 2, 4, 5, 6, 8–15, 17, 18), §12.2 (items 2, 5, 9), §12.3
-- Representative input: Registration with a lost finalize response; another user browsing before and after approval; file listing and reading, two downloads by one user and one by the owner; a contribution to an `owner_only` then `open` skill; a bundle with a fake Slack token, then a fixed one; installed versions checked after a new version, a block and an administrator deletion; a deletion request refused, re-requested, withdrawn and approved; skill access switched off
-- Observable expectation: Unapproved versions stay hidden from everyone but the publisher; one version per `Idempotency-Key`; the client verifies the archive hash and the manifest ids before keeping a receipt; statistics count installers, not repeats or the owner; contributions are hidden from the owner until approved and then notify both; secrets are rejected by the system without the value in the response or the notice; the status check reports `updateAvailable`, `BLOCKED` and `DELETED`; deletion requests keep the skill usable but block new versions and notify the owner of each decision; the owner's direct delete is `405`; notifications, the badge and marking read work with skill access off
+- Representative input: Registration with a lost finalize response; another user browsing before and after approval; file listing and reading, two downloads by one user and one by the owner; a contribution to an `owner_only` then `open` skill; a bundle with a fake Slack token, then a fixed one; installed versions checked after a new version, a block and an administrator deletion; a deletion request refused, re-requested, withdrawn and approved; skill access switched off; the 스킬 tab's owned-skill list read across pages with a contributor's skill in it, and its withdraw with a pending, rejected or missing request
+- Observable expectation: Unapproved versions stay hidden from everyone but the publisher; one version per `Idempotency-Key`; the client verifies the archive hash and the manifest ids before keeping a receipt; statistics count installers, not repeats or the owner; contributions are hidden from the owner until approved and then notify both; secrets are rejected by the system without the value in the response or the notice; the status check reports `updateAvailable`, `BLOCKED` and `DELETED`; deletion requests keep the skill usable but block new versions and notify the owner of each decision; the owner's direct delete is `405`; the 스킬 tab offers only skills the logged-in user owns and withdraws only a `PENDING` request; notifications, the badge and marking read work with skill access off
 - Level: E2E, unit
 - Execution group: Linked-client simulator
 - Boundary: The shipped `adehone-admin` binary on a temp directory, driven over real HTTP by `LinkedClient` and `SkillClient`; administrator steps through the admin API. Installs are verified in memory and never written to disk (install location is undecided, §14 Q6), so §12.2 items 3, 4 and 6 are covered only up to the receipt (unit test for refusing a bad hash or manifest). Atomicity on failure (§12.1 item 7) is left to the contract tests. Scenario R06 found the newest-version ordering bug fixed under `TEST-SKL-006`
 - Test file: `tools/linked-client-sim/src/skill-scenarios.mjs`, `tools/linked-client-sim/test/skill-client.test.mjs`
 - Test node: `R01`–`R08`; all in `skill-client.test.mjs`
 - Command: `node tools/linked-client-sim/bin/sim.mjs scenarios --only R01,R02,R03,R04,R05,R06,R07,R08`; `npm --prefix tools/linked-client-sim test`
-- Evidence: Exit 0 — full run 22 passed, 2 known defects, 0 failed, three runs in a row; 25 unit tests passed (2026-12-10). After the K1/K2 fixes the full run is 24 passed, 0 known defects
+- Evidence: Exit 0 — full run 22 passed, 2 known defects, 0 failed, three runs in a row; 25 unit tests passed (2026-12-10). After the K1/K2 fixes the full run is 24 passed, 0 known defects. With the 스킬 tab's deletion request (#61): R01–R08 and T01 passed, 29 unit tests passed, and the tab's actions checked by hand on a temp server (owner sees 2 skills, contributor 0 with `contributedOnly` 1; non-owner `403 not_skill_owner`, blank reason `400`, request `201`, repeat `409 deletion_request_pending`, withdraw `204`, second withdraw `no_pending_request`) (2026-12-11)
 
 ### TEST-SKILL-006 — Skill Access Permission Gates Every Skill Route
 
@@ -2577,6 +2579,96 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test node: `tells signups from resubmissions and filters by kind`; `shows the request as inert text with what the account owns`; `asks for the password before approving, then reloads only after the server confirms`; `transfers owned content only once a recipient is chosen`; `requires a reason to reject`; `reloads and explains when the request was already decided`; `offers no deletion filter to a user administrator, who cannot decide deletions`
 - Command: `npm --prefix console test`
 - Evidence: Exit 0 — 180 passed across the console suite (2026-12-11)
+
+### TEST-QUE-001 — The Skill Queue Merges Share and Deletion Requests
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #61, `docs/skill-registry-design.md` §5.8, `docs/user-approval.md` §9 관리 API (`/approvals/skill-queue`), ADR-0009, ADR-0018
+- Representative input: An approved skill whose owner asks for deletion and another user's pending version; the system administrator's list, a search by skill name and by owner, a `from` bound, a bad cursor; a skill deputy's list; an app token
+- Observable expectation: Rows come newest first, each carrying exactly the payload its `kind` names with its request time; search and period narrow both kinds and the total; a bad cursor is `400 validation_error`; the deputy gets share requests only with `total` 1; an app token is `401`
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
+- Test file: `tests/contract/tests/approval_queue.rs`
+- Test node: `test_que_001_skill_queue_merges_share_and_deletion_requests`
+- Command: `cargo test -p adehone-contract-tests --test approval_queue`
+- Evidence: Exit 0 — 3 passed; full workspace `cargo test --workspace --no-fail-fast` passed (2026-12-11)
+
+### TEST-QUE-002 — The User Queue Merges Sign-ups and Account Deletion Requests
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #61, `docs/user-approval.md` §9 관리 API (`/approvals/user-queue`), ADR-0009, ADR-0027
+- Representative input: A new sign-up and an account deletion request; the system administrator's list and a search; a user deputy's list; the user deputy asking for the skill queue
+- Observable expectation: Rows come newest first with the payload their `kind` names (a sign-up's time is its sign-up time); search narrows the total; the user deputy gets sign-ups only and is refused the skill queue with `403 forbidden`
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
+- Test file: `tests/contract/tests/approval_queue.rs`
+- Test node: `test_que_002_user_queue_merges_signups_and_account_deletion_requests`
+- Command: `cargo test -p adehone-contract-tests --test approval_queue`
+- Evidence: Exit 0 — 3 passed (2026-12-11)
+
+### TEST-QUE-003 — Paging a Merged Queue Serves Every Row Once, Newest First
+
+- State: covered
+- Purpose: rule protection, regression protection
+- Source: issue #61; keyset cursors over `(created_at, id)` (`server/crates/api/src/pagination.rs`)
+- Representative input: 60 pending sign-ups and 60 account deletion requests seeded with shared timestamps and IDs whose order differs from insertion order; unit cases for a merge within one page and a full page split across two queues
+- Observable expectation: Following `nextCursor` serves all 120 rows exactly once in non-increasing time order with `total` 120 on every page; the merged page keeps 50 rows and its cursor continues after the last row kept
+- Level: integration, contract, unit
+- Execution group: Provider contract tests, Default server tests
+- Boundary: Real handlers over HTTP with rows inserted into SQLite; pure function for the unit cases
+- Test file: `tests/contract/tests/approval_queue.rs`, `server/crates/api/src/pagination.rs`
+- Test node: `test_que_003_merged_paging_serves_every_row_once`; `merge_tests::merges_newest_first_and_sums_totals`, `merge_tests::a_full_page_continues_after_its_last_row`
+- Command: `cargo test -p adehone-contract-tests --test approval_queue`; `cargo test -p adehone-api --lib merge_tests`
+- Evidence: Exit 0 — 3 contract and 2 unit tests passed (2026-12-11)
+
+### TEST-UI-035 — The "All" View of Both Approval Screens Lists and Bulk-Approves Deletion Requests
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #61, ADR-0028, `docs/design-console.md` (사용자 결재, 스킬 결재)
+- Representative input: A system administrator's user approval screen and a skill administrator's skill approval screen on `구분: 전체`, each with deletion requests whose reason is hostile markup; single approval held until the fake server answers; two ticked skill deletions, one refused with `version_conflict`; a ticked account deletion that owns content, ticked with a signup; a wrong password
+- Observable expectation: The default `구분` is `전체`, read from the merged queue; the deletion row shows a `폐기` chip, comes in time order and has a checkbox; selecting it opens the deletion detail with the reason as inert text, and a single approval re-authenticates and claims nothing before the server answers. `선택 승인 (N)` with a deletion opens a dialog that says it cannot be undone, lists accounts with owned content and their counts, and sends nothing before the password; then it re-authenticates, sends the signups or share requests and the deletions to their bulk endpoints with each row's lock value, and names a refused request in one notice. A wrong password keeps the dialog open and approves nothing. The pager's refresh clears every tick and the open detail and reloads the list. The `폐기` view has the same checkbox column, button and dialog
+- Level: component
+- Execution group: Console tests
+- Boundary: Vitest jsdom with a fake `fetch`; older fakes answer the merged user queue from their sign-up list (`signupsAsUserQueue`)
+- Test file: `console/src/UserDeletion.test.tsx`, `console/src/SkillDeletion.test.tsx`
+- Test node: `refresh clears every tick and the open detail, then reloads the list` (both files); `approves ticked requests in bulk from the 폐기 view after the password (ADR-0028)` (both files); `refresh in the 폐기 view clears the ticks and the open detail`; `lists deletion requests among signups under 전체 and decides them there (issue #61)`; `approves a ticked deletion with signups after the password, naming what is disposed of (ADR-0028)`; `keeps a wrong password in the dialog and approves nothing`; `lists deletion requests among share requests under 전체 and decides them there (issue #61)`; `approves ticked deletion requests in bulk only after the password, naming refused ones (ADR-0028)`
+- Command: `npm --prefix console test`
+- Evidence: Exit 0 — 190 passed across the console suite; `check:csp` OK (2026-12-11)
+
+### TEST-QUE-004 — Skill Deletion Requests Are Approved in Bulk After One Re-authentication
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: ADR-0028, ADR-0018, ADR-0009
+- Representative input: Three skills with pending deletion requests; a bulk request with two current items, one with a stale lock value and one unknown request, sent without a recent re-authentication, by a skill deputy, with 51 items, then after re-authentication
+- Observable expectation: Without re-authentication `403 reauth_required` and nothing changes; the deputy gets `403 forbidden`; 51 items is `400 validation_error`; then one outcome per item in order: the two current items are approved (skills deleted, two `skill.delete_bulk_approve` audit rows, two `skill.deletion_approved` notifications), the stale one is refused with its code and stays in the queue, the unknown one is `not_found`
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock (moved past the 5-minute re-authentication window)
+- Test file: `tests/contract/tests/approval_queue.rs`
+- Test node: `test_que_004_skill_deletions_are_approved_in_bulk`
+- Command: `cargo test -p adehone-contract-tests --test approval_queue`
+- Evidence: Exit 0 — 5 passed; full workspace 186 passed (2026-12-11)
+
+### TEST-QUE-005 — Account Deletion Requests Are Approved in Bulk, Disposing of Owned Content
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: ADR-0028, ADR-0027, ADR-0009
+- Representative input: Account deletion requests from an account owning a skill, another account and the system administrator's own account; sent without a recent re-authentication, by a user deputy, then after re-authentication
+- Observable expectation: Without re-authentication `403 reauth_required`; the deputy gets `403 forbidden`; then both other accounts are `DELETED`, the owned skill is deleted, two `user.delete_bulk_approve` audit rows record `assetDisposition: dispose`, and the administrator's own request is refused with `self_action_forbidden` and stays in the queue
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
+- Test file: `tests/contract/tests/approval_queue.rs`
+- Test node: `test_que_005_account_deletions_are_approved_in_bulk`
+- Command: `cargo test -p adehone-contract-tests --test approval_queue`
+- Evidence: Exit 0 — 5 passed (2026-12-11)
 
 ## 5. Manual Verification Exits
 

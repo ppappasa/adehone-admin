@@ -24,7 +24,7 @@ use crate::extract::ApiJson;
 use crate::handlers::admin::{delete_user_tx, remove_disposed_blobs, UserDeletion};
 use crate::handlers::notifications::notify_tx;
 use crate::handlers::user_deletion::closed_request;
-use crate::pagination::{decode_cursor, encode_cursor, parse_timestamp, PAGE_SIZE};
+use crate::pagination::{merge_pages, Keyed, KeyedPage, QueueSearch, PAGE_SIZE};
 use crate::state::AppState;
 
 fn require_system_admin(admin: &AdminAuth) -> Result<(), ApiError> {
@@ -83,17 +83,34 @@ pub async fn admin_user_deletions_list(
     Query(query): Query<UserDeletionQueueQuery>,
 ) -> Result<Json<AdminUserDeletionRequestListResponse>, ApiError> {
     require_system_admin(&admin)?;
-    let q_like = query
-        .q
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| format!("%{}%", s.to_ascii_lowercase()));
-    let from = parse_timestamp(query.from.as_deref())?;
-    let to = parse_timestamp(query.to.as_deref())?;
-    let (cursor_created_at, cursor_id) = decode_cursor(query.cursor.as_deref())?;
+    let search = QueueSearch::parse(
+        query.q.as_deref(),
+        query.from.as_deref(),
+        query.to.as_deref(),
+        query.cursor.as_deref(),
+    )?;
+    let page = pending_user_deletions(&state, &search).await?;
+    let (items, next_cursor, total) = merge_pages(vec![page]);
+    Ok(Json(AdminUserDeletionRequestListResponse {
+        items,
+        next_cursor,
+        total,
+    }))
+}
 
-    let mut rows = sqlx::query_as::<_, QueueRow>(&format!(
+/// Whether the caller may list and decide account deletion requests: system administrators only.
+pub(crate) fn decides_user_deletions(admin: &AdminAuth) -> bool {
+    require_system_admin(admin).is_ok()
+}
+
+/// Account deletion requests waiting for a decision past the search's cursor, newest first, for
+/// the deletion queue and the merged user queue. The caller checks the role.
+pub(crate) async fn pending_user_deletions(
+    state: &AppState,
+    search: &QueueSearch<'_>,
+) -> Result<KeyedPage<AdminUserDeletionRequestDto>, ApiError> {
+    let (cursor_created_at, cursor_id) = &search.cursor;
+    let rows = sqlx::query_as::<_, QueueRow>(&format!(
         r#"SELECT r.id, r.version, r.user_id, u.login_id, u.name, u.department,
                   u.status AS user_status, r.reason,
                   (SELECT COUNT(*) FROM skills s
@@ -108,11 +125,11 @@ pub async fn admin_user_deletions_list(
            ORDER BY r.created_at DESC, r.id DESC
            LIMIT ?6"#
     ))
-    .bind(&q_like)
-    .bind(from)
-    .bind(to)
-    .bind(&cursor_created_at)
-    .bind(&cursor_id)
+    .bind(&search.q_like)
+    .bind(search.from)
+    .bind(search.to)
+    .bind(cursor_created_at)
+    .bind(cursor_id)
     .bind(PAGE_SIZE as i64 + 1)
     .fetch_all(&state.db)
     .await
@@ -123,20 +140,14 @@ pub async fn admin_user_deletions_list(
            JOIN users u ON u.id = r.user_id
            WHERE {QUEUE_FILTERS}"#
     ))
-    .bind(&q_like)
-    .bind(from)
-    .bind(to)
+    .bind(&search.q_like)
+    .bind(search.from)
+    .bind(search.to)
     .fetch_one(&state.db)
     .await
     .map_err(|_| ApiError::internal("count user deletion requests"))?;
 
-    let has_more = rows.len() > PAGE_SIZE;
-    rows.truncate(PAGE_SIZE);
-    let next_cursor = rows
-        .last()
-        .filter(|_| has_more)
-        .map(|r| encode_cursor(&r.created_at, &r.id));
-    let mut items = Vec::with_capacity(rows.len());
+    let mut keyed = Vec::with_capacity(rows.len());
     for row in rows {
         let roles =
             sqlx::query_as::<_, (String,)>("SELECT role FROM admin_roles WHERE user_id = ?")
@@ -147,29 +158,31 @@ pub async fn admin_user_deletions_list(
                 .into_iter()
                 .filter_map(|(r,)| AdminRole::from_db_str(&r).map(ApiAdminRole::from))
                 .collect();
-        items.push(AdminUserDeletionRequestDto {
-            id: row.id,
-            version: row.version,
-            user_id: row.user_id,
-            login_id: row.login_id,
-            name: row.name.unwrap_or_default(),
-            department: row.department,
-            user_status: UserStatus::from_db_str(&row.user_status)
-                .unwrap_or(UserStatus::Deleted)
-                .into(),
-            roles,
-            reason: row.reason,
-            owned_skill_count: row.owned_skill_count.max(0) as u64,
-            owned_artifact_count: row.owned_artifact_count.max(0) as u64,
-            requested_at: row.created_at,
+        keyed.push(Keyed {
+            created_at: row.created_at.clone(),
+            id: row.id.clone(),
+            item: AdminUserDeletionRequestDto {
+                id: row.id,
+                version: row.version,
+                user_id: row.user_id,
+                login_id: row.login_id,
+                name: row.name.unwrap_or_default(),
+                department: row.department,
+                user_status: UserStatus::from_db_str(&row.user_status)
+                    .unwrap_or(UserStatus::Deleted)
+                    .into(),
+                roles,
+                reason: row.reason,
+                owned_skill_count: row.owned_skill_count.max(0) as u64,
+                owned_artifact_count: row.owned_artifact_count.max(0) as u64,
+                requested_at: row.created_at,
+            },
         });
     }
-
-    Ok(Json(AdminUserDeletionRequestListResponse {
-        items,
-        next_cursor,
+    Ok(KeyedPage {
+        rows: keyed,
         total: total.max(0) as u64,
-    }))
+    })
 }
 
 /// Locks the account, checks that the request is still pending at the version the administrator
@@ -269,7 +282,93 @@ pub async fn admin_user_deletion_approve(
         None | Some("") => None,
         Some(_) => Some(validate_mandatory_reason(req.reason.as_deref())?),
     };
+    approve_one(
+        &state,
+        &admin,
+        (&user_id, &request_id),
+        req.version,
+        UserDeletion {
+            reason: reason.as_deref(),
+            asset_disposition: req.asset_disposition,
+            transfer_to_user_id: req.transfer_to_user_id.as_deref(),
+        },
+        false,
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
 
+/// Approves several account deletion requests at once (ADR-0028): each exactly like a single
+/// approval that disposes of the owned skills and artifacts, in its own transaction, with one
+/// outcome per item. A transfer needs the single approval. The recent re-authentication is
+/// checked once, for the whole request; one's own account is refused per item.
+#[utoipa::path(
+    post,
+    path = "/admin/api/users/deletion-requests/bulk-approve",
+    tag = "admin-users",
+    request_body = AdminUserDeletionBulkApproveRequest,
+    responses(
+        (status = 200, description = "Per-request approval outcomes", body = AdminUserDeletionBulkApproveResponse),
+        (status = 400, description = "More than 50 items", body = ErrorBody),
+        (status = 401, description = "Admin login required", body = ErrorBody),
+        (status = 403, description = "Requires SystemAdmin (deputies are refused), CSRF failure, or recent re-authentication missing (`reauth_required`)", body = ErrorBody)
+    )
+)]
+pub async fn admin_user_deletions_bulk_approve(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+    ApiJson(req): ApiJson<AdminUserDeletionBulkApproveRequest>,
+) -> Result<Json<AdminUserDeletionBulkApproveResponse>, ApiError> {
+    require_system_admin(&admin)?;
+    admin.require_recent_reauth(state.clock.now_unix())?;
+    if req.items.len() > PAGE_SIZE {
+        return Err(ApiError::bad_request(
+            "validation_error",
+            "At most 50 deletion requests can be approved at once",
+        ));
+    }
+    let mut results = Vec::with_capacity(req.items.len());
+    for item in req.items {
+        let outcome = approve_one(
+            &state,
+            &admin,
+            (&item.user_id, &item.request_id),
+            item.version,
+            UserDeletion {
+                reason: None,
+                asset_disposition: AssetDisposition::Dispose,
+                transfer_to_user_id: None,
+            },
+            true,
+        )
+        .await;
+        results.push(AdminUserDeletionBulkApproveResultItemDto {
+            user_id: item.user_id,
+            request_id: item.request_id,
+            ok: outcome.is_ok(),
+            error_code: outcome.err().map(|e| e.body.code),
+        });
+    }
+    Ok(Json(AdminUserDeletionBulkApproveResponse { results }))
+}
+
+/// Approves one account deletion request and deletes the account, in one transaction with its
+/// `DELETED` step and audit record (`user.delete_approve`, or `user.delete_bulk_approve` in a
+/// bulk decision). The caller checks the role and the re-authentication.
+async fn approve_one(
+    state: &AppState,
+    admin: &AdminAuth,
+    (user_id, request_id): (&str, &str),
+    version: i64,
+    deletion: UserDeletion<'_>,
+    bulk: bool,
+) -> Result<(), ApiError> {
+    let now_unix = state.clock.now_unix();
+    let (reason, asset_disposition, transfer_to_user_id) = (
+        deletion.reason.map(str::to_owned),
+        deletion.asset_disposition,
+        deletion.transfer_to_user_id.map(str::to_owned),
+    );
     let mut tx = state
         .db
         .begin()
@@ -278,48 +377,40 @@ pub async fn admin_user_deletion_approve(
     close_request_tx(
         &mut tx,
         now_unix,
-        &admin,
-        (&user_id, &request_id),
-        req.version,
+        admin,
+        (user_id, request_id),
+        version,
         ("APPROVED", reason.as_deref()),
     )
     .await?;
-    let disposed_blobs = delete_user_tx(
-        &mut tx,
-        &state,
-        &admin,
-        now_unix,
-        &user_id,
-        None,
-        UserDeletion {
-            reason: reason.as_deref(),
-            asset_disposition: req.asset_disposition,
-            transfer_to_user_id: req.transfer_to_user_id.as_deref(),
-        },
-    )
-    .await?;
+    let disposed_blobs =
+        delete_user_tx(&mut tx, state, admin, now_unix, user_id, None, deletion).await?;
     record_audit_tx(
         &mut tx,
         now_unix,
         Some(&admin.user_id),
-        "user.delete_approve",
+        if bulk {
+            "user.delete_bulk_approve"
+        } else {
+            "user.delete_approve"
+        },
         "user",
-        Some(&user_id),
+        Some(user_id),
         None,
         "SUCCESS",
         Some(&json!({
             "requestId": request_id,
             "reason": reason,
-            "assetDisposition": req.asset_disposition,
-            "transferToUserId": req.transfer_to_user_id,
+            "assetDisposition": asset_disposition,
+            "transferToUserId": transfer_to_user_id,
         })),
     )
     .await?;
     tx.commit()
         .await
         .map_err(|_| ApiError::internal("commit user deletion approve"))?;
-    remove_disposed_blobs(&state, disposed_blobs).await;
-    Ok(StatusCode::NO_CONTENT)
+    remove_disposed_blobs(state, disposed_blobs).await;
+    Ok(())
 }
 
 /// Rejects an account deletion request with a reason the account holder can read; the account

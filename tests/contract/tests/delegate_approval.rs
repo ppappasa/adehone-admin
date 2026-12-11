@@ -429,8 +429,9 @@ fn set(operations: &[&str]) -> BTreeSet<String> {
 }
 
 /// A user-approval deputy also reveals contact details, audited, of what it may read (ADR-0026).
-const USER_DEPUTY: [&str; 9] = [
+const USER_DEPUTY: [&str; 10] = [
     "GET /admin/api/approvals/summary",
+    "GET /admin/api/approvals/user-queue",
     "GET /admin/api/users/{id}",
     "POST /admin/api/users/{id}/contact",
     "POST /admin/api/approvals/history/user/{user_id}/applications/{request_id}/contact",
@@ -441,9 +442,10 @@ const USER_DEPUTY: [&str; 9] = [
     "GET /admin/api/approvals/history/{target_type}/{target_id}",
 ];
 
-const SKILL_DEPUTY: [&str; 9] = [
+const SKILL_DEPUTY: [&str; 10] = [
     "GET /admin/api/approvals/summary",
     "GET /admin/api/approvals/skills",
+    "GET /admin/api/approvals/skill-queue",
     "GET /admin/api/skills/{id}",
     "GET /admin/api/skills/{id}/versions/{version_id}/files",
     "POST /admin/api/skills/{id}/versions/{version_id}/approve",

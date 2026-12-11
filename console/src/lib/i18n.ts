@@ -349,6 +349,8 @@ export interface ConsoleMessages {
     colScripts: string;
     colRequestedAt: string;
     empty: string;
+    /** The "all" view, which lists deletion requests too. */
+    emptyAll: string;
     scriptsBadge: string;
     publisherLabel: string;
     kindLabel: string;
@@ -413,6 +415,11 @@ export interface ConsoleMessages {
     bulkMixedReason: string;
     bulkAction: string;
     bulkApproveFailed: (count: number) => string;
+    /** Bulk approval that includes deletion requests (ADR-0028). */
+    bulkDeletionTitle: string;
+    bulkDeletionDesc: (deletions: number, others: number) => string;
+    bulkDeletionConfirm: string;
+    bulkRefusedAny: (refused: number, total: number) => string;
     scanWarningBadge: (count: number) => string;
     scanWarningTitle: (count: number) => string;
     scanWarningHelp: string;
@@ -579,6 +586,11 @@ export interface ConsoleMessages {
     bulkMixedReason: string;
     bulkAction: string;
     bulkApproveFailed: (count: number) => string;
+    /** Bulk approval that includes deletion requests (ADR-0028). */
+    bulkDeletionTitle: string;
+    bulkDeletionDesc: (deletions: number, others: number) => string;
+    bulkDeletionConfirm: string;
+    bulkRefusedAny: (refused: number, total: number) => string;
     rejectModalTitle: string;
     rejectModalDesc: (loginId: string) => string;
     rejectModalConfirm: string;
@@ -1023,6 +1035,7 @@ const KO_MESSAGES: ConsoleMessages = {
     colScripts: "실행 파일",
     colRequestedAt: "요청 시각",
     empty: "대기 중인 공유 요청이 없습니다.",
+    emptyAll: "대기 중인 요청이 없습니다.",
     scriptsBadge: "스크립트 포함",
     publisherLabel: "게시자",
     kindLabel: "요청 구분",
@@ -1095,6 +1108,12 @@ const KO_MESSAGES: ConsoleMessages = {
     bulkMixedReason: "요청마다 승인하지 못한 이유가 다릅니다.",
     bulkAction: "목록을 확인한 뒤 다시 시도해 주세요.",
     bulkApproveFailed: (count) => `선택한 공유 요청 ${count}건을 일괄 승인하지 못했습니다.`,
+    bulkDeletionTitle: "폐기 요청 포함 선택 승인",
+    bulkDeletionDesc: (deletions, others) =>
+      `폐기 요청 ${deletions}건을 승인하면 해당 스킬이 바로 폐기되며 되돌릴 수 없습니다.` +
+      (others > 0 ? ` 공유 요청 ${others}건도 함께 승인합니다.` : ""),
+    bulkDeletionConfirm: "선택 승인 확정",
+    bulkRefusedAny: (refused, total) => `선택한 요청 ${total}건 중 ${refused}건을 승인하지 못했습니다.`,
     scanWarningBadge: (count) => `경고 ${count}건`,
     scanWarningTitle: (count) => `비밀 정보로 보일 수 있는 내용 ${count}건`,
     scanWarningHelp:
@@ -1293,6 +1312,13 @@ const KO_MESSAGES: ConsoleMessages = {
     bulkMixedReason: "신청마다 승인하지 못한 이유가 다릅니다.",
     bulkAction: "목록을 확인한 뒤 다시 시도해 주세요.",
     bulkApproveFailed: (count) => `선택한 가입 신청 ${count}건을 일괄 승인하지 못했습니다.`,
+    bulkDeletionTitle: "폐기 신청 포함 선택 승인",
+    bulkDeletionDesc: (deletions, others) =>
+      `계정 폐기 신청 ${deletions}건을 승인하면 계정이 바로 삭제되며 되돌릴 수 없습니다. ` +
+      "소유한 스킬·아티팩트는 모두 함께 폐기됩니다. 다른 사용자에게 이관하려면 한 건씩 승인하세요." +
+      (others > 0 ? ` 가입 신청 ${others}건도 함께 승인합니다.` : ""),
+    bulkDeletionConfirm: "선택 승인 확정",
+    bulkRefusedAny: (refused, total) => `선택한 신청 ${total}건 중 ${refused}건을 승인하지 못했습니다.`,
     rejectModalTitle: "가입 신청 반려",
     rejectModalDesc: (loginId) => `${loginId} 신청을 반려합니다.`,
     rejectModalConfirm: "반려 확정",
@@ -1727,6 +1753,7 @@ const EN_MESSAGES: ConsoleMessages = {
     colScripts: "Executables",
     colRequestedAt: "Requested At",
     empty: "No share requests are waiting.",
+    emptyAll: "No requests are waiting.",
     scriptsBadge: "Has scripts",
     publisherLabel: "Publisher",
     kindLabel: "Request",
@@ -1800,6 +1827,12 @@ const EN_MESSAGES: ConsoleMessages = {
     bulkMixedReason: "The requests were refused for different reasons.",
     bulkAction: "Check the list and retry.",
     bulkApproveFailed: (count) => `Could not bulk approve the ${count} selected share requests.`,
+    bulkDeletionTitle: "Approve Selected, Including Deletions",
+    bulkDeletionDesc: (deletions, others) =>
+      `Approving ${deletions} deletion request(s) deletes those skills at once. This cannot be undone.` +
+      (others > 0 ? ` ${others} share request(s) are approved as well.` : ""),
+    bulkDeletionConfirm: "Confirm Approval",
+    bulkRefusedAny: (refused, total) => `Could not approve ${refused} of the ${total} selected requests.`,
     scanWarningBadge: (count) => `${count} warning${count === 1 ? "" : "s"}`,
     scanWarningTitle: (count) => `${count} possible secret${count === 1 ? "" : "s"}`,
     scanWarningHelp:
@@ -1999,6 +2032,13 @@ const EN_MESSAGES: ConsoleMessages = {
     bulkMixedReason: "The signups were refused for different reasons.",
     bulkAction: "Check the list and retry.",
     bulkApproveFailed: (count) => `Could not bulk approve the ${count} selected signups.`,
+    bulkDeletionTitle: "Approve Selected, Including Deletions",
+    bulkDeletionDesc: (deletions, others) =>
+      `Approving ${deletions} account deletion request(s) deletes those accounts at once. This cannot be undone. ` +
+      "Owned skills and artifacts are deleted with them; to transfer them, approve one request at a time." +
+      (others > 0 ? ` ${others} signup(s) are approved as well.` : ""),
+    bulkDeletionConfirm: "Confirm Approval",
+    bulkRefusedAny: (refused, total) => `Could not approve ${refused} of the ${total} selected requests.`,
     rejectModalTitle: "Reject Signup Request",
     rejectModalDesc: (loginId) => `Reject signup request from ${loginId}.`,
     rejectModalConfirm: "Confirm Rejection",

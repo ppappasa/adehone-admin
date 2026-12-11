@@ -17,7 +17,13 @@ use crate::contact;
 use crate::dto::*;
 use crate::error::ApiError;
 use crate::extract::ApiJson;
-use crate::pagination::{decode_cursor, encode_cursor, parse_choice, parse_timestamp, PAGE_SIZE};
+use crate::handlers::admin::{list_users_page, UserFilter};
+use crate::handlers::admin_skill_deletions::{decides_skill_deletions, pending_skill_deletions};
+use crate::handlers::admin_user_deletions::{decides_user_deletions, pending_user_deletions};
+use crate::pagination::{
+    decode_cursor, encode_cursor, merge_pages, parse_choice, parse_timestamp, Keyed, KeyedPage,
+    QueueSearch, PAGE_SIZE,
+};
 use crate::retention::{purge_signup_tx, purge_skill_tx, purge_skill_version_tx, remove_blobs};
 use crate::skill_review::{
     has_approved_version, has_pending_deletion_request, has_pending_version,
@@ -435,13 +441,173 @@ pub async fn admin_approvals_skills(
     Query(query): Query<SkillQueueQuery>,
 ) -> Result<Json<AdminSkillReviewListResponse>, ApiError> {
     admin.require_decider(DelegateKind::Skill)?;
-    let q_like = non_empty(query.q.as_deref()).map(|s| format!("%{}%", s.to_ascii_lowercase()));
     let kind = parse_choice(query.kind.as_deref(), &["new_skill", "new_version"], "kind")?;
-    let from = parse_timestamp(query.from.as_deref())?;
-    let to = parse_timestamp(query.to.as_deref())?;
-    let (cursor_created_at, cursor_id) = decode_cursor(query.cursor.as_deref())?;
+    let search = QueueSearch::parse(
+        query.q.as_deref(),
+        query.from.as_deref(),
+        query.to.as_deref(),
+        query.cursor.as_deref(),
+    )?;
+    let page = pending_skill_versions(&state, &search, kind).await?;
+    let (items, next_cursor, total) = merge_pages(vec![page]);
+    Ok(Json(AdminSkillReviewListResponse {
+        items,
+        next_cursor,
+        total,
+    }))
+}
 
-    let mut rows = sqlx::query_as::<_, ReviewRow>(&format!(
+#[derive(Debug, Deserialize)]
+pub struct QueueQuery {
+    pub q: Option<String>,
+    /// Earliest and latest request time, `YYYY-MM-DDTHH:MM:SSZ`.
+    pub from: Option<String>,
+    pub to: Option<String>,
+    pub cursor: Option<String>,
+}
+
+impl QueueQuery {
+    fn search(&self) -> Result<QueueSearch<'_>, ApiError> {
+        QueueSearch::parse(
+            self.q.as_deref(),
+            self.from.as_deref(),
+            self.to.as_deref(),
+            self.cursor.as_deref(),
+        )
+    }
+}
+
+/// Lists everything waiting in the skill queue, newest first: share requests and, for those who
+/// decide them, deletion requests (issue #61). Deputy approvers get share requests only, as
+/// deletion requests are not theirs to decide (ADR-0009, ADR-0018).
+#[utoipa::path(
+    get,
+    path = "/admin/api/approvals/skill-queue",
+    tag = "admin-approvals",
+    params(
+        ("q" = Option<String>, Query, description = "Skill name or owner login ID contains this text"),
+        ("from" = Option<String>, Query, description = "Earliest request time, `YYYY-MM-DDTHH:MM:SSZ`"),
+        ("to" = Option<String>, Query, description = "Latest request time, `YYYY-MM-DDTHH:MM:SSZ`"),
+        ("cursor" = Option<String>, Query, description = "`nextCursor` of the previous page")
+    ),
+    responses(
+        (status = 200, description = "Pending share and deletion requests", body = AdminSkillQueueListResponse),
+        (status = 400, description = "Invalid cursor or time", body = ErrorBody),
+        (status = 401, description = "Admin login required", body = ErrorBody),
+        (status = 403, description = "Requires SystemAdmin, SkillAdmin or a skill deputy", body = ErrorBody)
+    )
+)]
+pub async fn admin_approvals_skill_queue(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+    Query(query): Query<QueueQuery>,
+) -> Result<Json<AdminSkillQueueListResponse>, ApiError> {
+    admin.require_decider(DelegateKind::Skill)?;
+    let search = query.search()?;
+    let versions = pending_skill_versions(&state, &search, None).await?;
+    let mut pages = vec![map_page(versions, |item| AdminSkillQueueEntryDto {
+        kind: ApiSkillQueueEntryKind::Version,
+        requested_at: item.requested_at.clone(),
+        version_request: Some(item),
+        deletion_request: None,
+    })];
+    if decides_skill_deletions(&admin) {
+        let deletions = pending_skill_deletions(&state, &search).await?;
+        pages.push(map_page(deletions, |item| AdminSkillQueueEntryDto {
+            kind: ApiSkillQueueEntryKind::Deletion,
+            requested_at: item.requested_at.clone(),
+            version_request: None,
+            deletion_request: Some(item),
+        }));
+    }
+    let (items, next_cursor, total) = merge_pages(pages);
+    Ok(Json(AdminSkillQueueListResponse {
+        items,
+        next_cursor,
+        total,
+    }))
+}
+
+/// Lists everything waiting in the user queue, newest first: pending sign-ups and
+/// resubmissions and, for system administrators, account deletion requests (issue #61). Others
+/// who decide sign-ups, user administrators and deputies, get sign-ups only (ADR-0027).
+#[utoipa::path(
+    get,
+    path = "/admin/api/approvals/user-queue",
+    tag = "admin-approvals",
+    params(
+        ("q" = Option<String>, Query, description = "Login ID or name contains this text, ignoring case"),
+        ("from" = Option<String>, Query, description = "Earliest request time (sign-up or deletion request), `YYYY-MM-DDTHH:MM:SSZ`"),
+        ("to" = Option<String>, Query, description = "Latest request time (sign-up or deletion request), `YYYY-MM-DDTHH:MM:SSZ`"),
+        ("cursor" = Option<String>, Query, description = "`nextCursor` of the previous page")
+    ),
+    responses(
+        (status = 200, description = "Pending sign-ups and account deletion requests", body = AdminUserQueueListResponse),
+        (status = 400, description = "Invalid cursor or time", body = ErrorBody),
+        (status = 401, description = "Admin login required", body = ErrorBody),
+        (status = 403, description = "Requires SystemAdmin, UserAdmin or a user deputy", body = ErrorBody)
+    )
+)]
+pub async fn admin_approvals_user_queue(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+    Query(query): Query<QueueQuery>,
+) -> Result<Json<AdminUserQueueListResponse>, ApiError> {
+    admin.require_decider(DelegateKind::User)?;
+    let search = query.search()?;
+    let filter = UserFilter {
+        status: Some("PENDING"),
+        skill_access: None,
+        kind: None,
+    };
+    let signups = list_users_page(&state, &search, &filter).await?;
+    let mut pages = vec![map_page(signups, |user| AdminUserQueueEntryDto {
+        kind: ApiUserQueueEntryKind::Signup,
+        requested_at: user.created_at.clone(),
+        user: Some(user),
+        deletion_request: None,
+    })];
+    if decides_user_deletions(&admin) {
+        let deletions = pending_user_deletions(&state, &search).await?;
+        pages.push(map_page(deletions, |item| AdminUserQueueEntryDto {
+            kind: ApiUserQueueEntryKind::Deletion,
+            requested_at: item.requested_at.clone(),
+            user: None,
+            deletion_request: Some(item),
+        }));
+    }
+    let (items, next_cursor, total) = merge_pages(pages);
+    Ok(Json(AdminUserQueueListResponse {
+        items,
+        next_cursor,
+        total,
+    }))
+}
+
+fn map_page<T, U>(page: KeyedPage<T>, f: impl Fn(T) -> U) -> KeyedPage<U> {
+    KeyedPage {
+        rows: page
+            .rows
+            .into_iter()
+            .map(|r| Keyed {
+                created_at: r.created_at,
+                id: r.id,
+                item: f(r.item),
+            })
+            .collect(),
+        total: page.total,
+    }
+}
+
+/// Share requests waiting for a decision past the search's cursor, newest first, for the version
+/// queue and the merged skill queue.
+pub(crate) async fn pending_skill_versions(
+    state: &AppState,
+    search: &QueueSearch<'_>,
+    kind: Option<&str>,
+) -> Result<KeyedPage<AdminSkillReviewItemDto>, ApiError> {
+    let (cursor_created_at, cursor_id) = &search.cursor;
+    let rows = sqlx::query_as::<_, ReviewRow>(&format!(
         r#"SELECT s.id AS skill_id, s.name AS skill_name, v.id AS version_id, v.version,
                   s.owner_id, u.login_id AS owner_login_id, COALESCE(u.name, '') AS owner_name,
                   u.status AS owner_status,
@@ -469,12 +635,12 @@ pub async fn admin_approvals_skills(
            ORDER BY v.created_at DESC, v.id DESC
            LIMIT ?7"#
     ))
-    .bind(&q_like)
+    .bind(&search.q_like)
     .bind(kind)
-    .bind(from)
-    .bind(to)
-    .bind(&cursor_created_at)
-    .bind(&cursor_id)
+    .bind(search.from)
+    .bind(search.to)
+    .bind(cursor_created_at)
+    .bind(cursor_id)
     .bind(PAGE_SIZE as i64 + 1)
     .fetch_all(&state.db)
     .await
@@ -486,30 +652,29 @@ pub async fn admin_approvals_skills(
            JOIN users u ON u.id = s.owner_id
            WHERE {QUEUE_FILTERS}"#
     ))
-    .bind(&q_like)
+    .bind(&search.q_like)
     .bind(kind)
-    .bind(from)
-    .bind(to)
+    .bind(search.from)
+    .bind(search.to)
     .fetch_one(&state.db)
     .await
     .map_err(|_| ApiError::internal("count pending skills"))?;
 
-    let has_more = rows.len() > PAGE_SIZE;
-    rows.truncate(PAGE_SIZE);
-    let next_cursor = rows
-        .last()
-        .filter(|_| has_more)
-        .map(|r| encode_cursor(&r.created_at, &r.version_id));
-    let items = rows
+    let rows = rows
         .into_iter()
-        .map(ReviewRow::into_item)
+        .map(|row| {
+            let (created_at, id) = (row.created_at.clone(), row.version_id.clone());
+            row.into_item().map(|item| Keyed {
+                created_at,
+                id,
+                item,
+            })
+        })
         .collect::<Result<Vec<_>, _>>()?;
-
-    Ok(Json(AdminSkillReviewListResponse {
-        items,
-        next_cursor,
+    Ok(KeyedPage {
+        rows,
         total: total.max(0) as u64,
-    }))
+    })
 }
 
 /// Lists administrator decisions, newest first.

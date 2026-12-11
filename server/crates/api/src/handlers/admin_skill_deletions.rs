@@ -21,7 +21,7 @@ use crate::error::ApiError;
 use crate::extract::ApiJson;
 use crate::handlers::notifications::notify_tx;
 use crate::handlers::skill_deletion::closed_request;
-use crate::pagination::{decode_cursor, encode_cursor, parse_timestamp, PAGE_SIZE};
+use crate::pagination::{merge_pages, Keyed, KeyedPage, QueueSearch, PAGE_SIZE};
 use crate::skill_catalog::{empty_stats, load_stats};
 use crate::skill_review::{
     delete_skill_tx, record_deletion_request_review_tx, ReviewAction, ReviewEntry,
@@ -87,17 +87,34 @@ pub async fn admin_skill_deletions_list(
     Query(query): Query<DeletionQueueQuery>,
 ) -> Result<Json<AdminSkillDeletionRequestListResponse>, ApiError> {
     require_skill_admin(&admin)?;
-    let q_like = query
-        .q
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| format!("%{}%", s.to_ascii_lowercase()));
-    let from = parse_timestamp(query.from.as_deref())?;
-    let to = parse_timestamp(query.to.as_deref())?;
-    let (cursor_created_at, cursor_id) = decode_cursor(query.cursor.as_deref())?;
+    let search = QueueSearch::parse(
+        query.q.as_deref(),
+        query.from.as_deref(),
+        query.to.as_deref(),
+        query.cursor.as_deref(),
+    )?;
+    let page = pending_skill_deletions(&state, &search).await?;
+    let (items, next_cursor, total) = merge_pages(vec![page]);
+    Ok(Json(AdminSkillDeletionRequestListResponse {
+        items,
+        next_cursor,
+        total,
+    }))
+}
 
-    let mut rows = sqlx::query_as::<_, DeletionRow>(&format!(
+/// Whether the caller may list and decide deletion requests; deputies may not.
+pub(crate) fn decides_skill_deletions(admin: &AdminAuth) -> bool {
+    require_skill_admin(admin).is_ok()
+}
+
+/// Deletion requests waiting for a decision past the search's cursor, newest first, for the
+/// deletion queue and the merged skill queue. The caller checks the role.
+pub(crate) async fn pending_skill_deletions(
+    state: &AppState,
+    search: &QueueSearch<'_>,
+) -> Result<KeyedPage<AdminSkillDeletionRequestDto>, ApiError> {
+    let (cursor_created_at, cursor_id) = &search.cursor;
+    let rows = sqlx::query_as::<_, DeletionRow>(&format!(
         r#"SELECT r.id, r.skill_id, s.name AS skill_name, r.version,
                   s.owner_id, u.login_id AS owner_login_id, COALESCE(u.name, '') AS owner_name,
                   u.status AS owner_status,
@@ -119,11 +136,11 @@ pub async fn admin_skill_deletions_list(
            ORDER BY r.created_at DESC, r.id DESC
            LIMIT ?6"#
     ))
-    .bind(&q_like)
-    .bind(from)
-    .bind(to)
-    .bind(&cursor_created_at)
-    .bind(&cursor_id)
+    .bind(&search.q_like)
+    .bind(search.from)
+    .bind(search.to)
+    .bind(cursor_created_at)
+    .bind(cursor_id)
     .bind(PAGE_SIZE as i64 + 1)
     .fetch_all(&state.db)
     .await
@@ -135,47 +152,43 @@ pub async fn admin_skill_deletions_list(
            JOIN users u ON u.id = s.owner_id
            WHERE {QUEUE_FILTERS}"#
     ))
-    .bind(&q_like)
-    .bind(from)
-    .bind(to)
+    .bind(&search.q_like)
+    .bind(search.from)
+    .bind(search.to)
     .fetch_one(&state.db)
     .await
     .map_err(|_| ApiError::internal("count deletion requests"))?;
 
-    let has_more = rows.len() > PAGE_SIZE;
-    rows.truncate(PAGE_SIZE);
-    let next_cursor = rows
-        .last()
-        .filter(|_| has_more)
-        .map(|r| encode_cursor(&r.created_at, &r.id));
     let mut stats = load_stats(&state.db, state.clock.now_unix()).await?;
-    let items = rows
+    let rows = rows
         .into_iter()
-        .map(|row| AdminSkillDeletionRequestDto {
-            stats: stats.remove(&row.skill_id).unwrap_or_else(empty_stats),
-            owner_status: UserStatus::from_db_str(&row.owner_status)
-                .unwrap_or(UserStatus::Deleted)
-                .into(),
-            latest_version_number: row.latest_version_number.map(|n| n.max(0) as u32),
-            id: row.id,
-            skill_id: row.skill_id,
-            skill_name: row.skill_name,
-            version: row.version,
-            owner_id: row.owner_id,
-            owner_login_id: row.owner_login_id,
-            owner_name: row.owner_name,
-            requested_by_login_id: row.requested_by_login_id,
-            reason: row.reason,
-            has_pending_version: row.has_pending_version,
-            requested_at: row.created_at,
+        .map(|row| Keyed {
+            created_at: row.created_at.clone(),
+            id: row.id.clone(),
+            item: AdminSkillDeletionRequestDto {
+                stats: stats.remove(&row.skill_id).unwrap_or_else(empty_stats),
+                owner_status: UserStatus::from_db_str(&row.owner_status)
+                    .unwrap_or(UserStatus::Deleted)
+                    .into(),
+                latest_version_number: row.latest_version_number.map(|n| n.max(0) as u32),
+                id: row.id,
+                skill_id: row.skill_id,
+                skill_name: row.skill_name,
+                version: row.version,
+                owner_id: row.owner_id,
+                owner_login_id: row.owner_login_id,
+                owner_name: row.owner_name,
+                requested_by_login_id: row.requested_by_login_id,
+                reason: row.reason,
+                has_pending_version: row.has_pending_version,
+                requested_at: row.created_at,
+            },
         })
         .collect();
-
-    Ok(Json(AdminSkillDeletionRequestListResponse {
-        items,
-        next_cursor,
+    Ok(KeyedPage {
+        rows,
         total: total.max(0) as u64,
-    }))
+    })
 }
 
 struct Decision {
@@ -291,7 +304,79 @@ pub async fn admin_skill_deletion_approve(
         None | Some("") => None,
         Some(_) => Some(validate_mandatory_reason(req.reason.as_deref())?),
     };
+    approve_one(
+        &state,
+        &admin,
+        (&skill_id, &request_id),
+        req.version,
+        reason,
+        false,
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
 
+/// Approves several deletion requests at once (ADR-0028): each exactly like a single approval,
+/// in its own transaction, with one outcome per item, so one stale row does not hold back the
+/// others. The recent re-authentication is checked once, for the whole request.
+#[utoipa::path(
+    post,
+    path = "/admin/api/skills/deletion-requests/bulk-approve",
+    tag = "admin-skills",
+    request_body = AdminSkillDeletionBulkApproveRequest,
+    responses(
+        (status = 200, description = "Per-request approval outcomes", body = AdminSkillDeletionBulkApproveResponse),
+        (status = 400, description = "More than 50 items", body = ErrorBody),
+        (status = 401, description = "Admin login required", body = ErrorBody),
+        (status = 403, description = "Requires SystemAdmin or SkillAdmin (deputies are refused), CSRF failure, or recent re-authentication missing (`reauth_required`)", body = ErrorBody)
+    )
+)]
+pub async fn admin_skill_deletions_bulk_approve(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+    ApiJson(req): ApiJson<AdminSkillDeletionBulkApproveRequest>,
+) -> Result<Json<AdminSkillDeletionBulkApproveResponse>, ApiError> {
+    require_skill_admin(&admin)?;
+    admin.require_recent_reauth(state.clock.now_unix())?;
+    if req.items.len() > PAGE_SIZE {
+        return Err(ApiError::bad_request(
+            "validation_error",
+            "At most 50 deletion requests can be approved at once",
+        ));
+    }
+    let mut results = Vec::with_capacity(req.items.len());
+    for item in req.items {
+        let outcome = approve_one(
+            &state,
+            &admin,
+            (&item.skill_id, &item.request_id),
+            item.version,
+            None,
+            true,
+        )
+        .await;
+        results.push(AdminSkillDeletionBulkApproveResultItemDto {
+            skill_id: item.skill_id,
+            request_id: item.request_id,
+            ok: outcome.is_ok(),
+            error_code: outcome.err().map(|e| e.body.code),
+        });
+    }
+    Ok(Json(AdminSkillDeletionBulkApproveResponse { results }))
+}
+
+/// Approves one deletion request and deletes the skill, in one transaction with its history,
+/// audit record (`skill.delete_approve`, or `skill.delete_bulk_approve` in a bulk decision) and
+/// the owner's notification. The caller checks the role and the re-authentication.
+async fn approve_one(
+    state: &AppState,
+    admin: &AdminAuth,
+    (skill_id, request_id): (&str, &str),
+    version: i64,
+    reason: Option<String>,
+    bulk: bool,
+) -> Result<(), ApiError> {
+    let now_unix = state.clock.now_unix();
     let mut tx = state
         .db
         .begin()
@@ -300,16 +385,16 @@ pub async fn admin_skill_deletion_approve(
     let decision = close_request_tx(
         &mut tx,
         now_unix,
-        &admin,
-        (&skill_id, &request_id),
-        req.version,
+        admin,
+        (skill_id, request_id),
+        version,
         ("APPROVED", reason.as_deref()),
     )
     .await?;
     let withdrawn = delete_skill_tx(
         &mut tx,
         now_unix,
-        &skill_id,
+        skill_id,
         &admin.user_id,
         reason.as_deref(),
     )
@@ -318,9 +403,13 @@ pub async fn admin_skill_deletion_approve(
         &mut tx,
         now_unix,
         Some(&admin.user_id),
-        "skill.delete_approve",
+        if bulk {
+            "skill.delete_bulk_approve"
+        } else {
+            "skill.delete_approve"
+        },
         "skill",
-        Some(&skill_id),
+        Some(skill_id),
         None,
         "SUCCESS",
         Some(&json!({
@@ -341,7 +430,7 @@ pub async fn admin_skill_deletion_approve(
         &format!("{} 스킬이 폐기되었습니다.", decision.skill_name),
         Some(&NotificationRefDto {
             ref_type: "skill".to_owned(),
-            skill_id: Some(skill_id.clone()),
+            skill_id: Some(skill_id.to_owned()),
             version_id: None,
         }),
     )
@@ -349,7 +438,7 @@ pub async fn admin_skill_deletion_approve(
     tx.commit()
         .await
         .map_err(|_| ApiError::internal("commit deletion approve"))?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
 }
 
 /// Rejects a deletion request with a reason the owner can read; the skill stays. The status

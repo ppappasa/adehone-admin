@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { describeFailure, explainFailure } from "./lib/admin-errors";
 import { AdminApiClient, ApiClientError, type AdminMeResponse } from "./lib/api-client";
-import { json } from "./testing/json";
+import { json, signupsAsUserQueue } from "./testing/json";
 import { withSession } from "./testing/session";
 
 afterEach(() => {
@@ -101,7 +101,7 @@ describe("Failure banner", () => {
       if (url.startsWith("/admin/api/users?")) return json({ items: PENDING });
       return json({ items: [] });
     });
-    return render(<App client={new AdminApiClient({ fetchImpl: withSession(fetchImpl) })} initialAdmin={ADMIN} />);
+    return render(<App client={new AdminApiClient({ fetchImpl: withSession(signupsAsUserQueue(fetchImpl)) })} initialAdmin={ADMIN} />);
   }
 
   /** Opens the signup's detail and approves it there; the list has no per-row decision. */
@@ -195,7 +195,7 @@ describe("Temporary password dialog", () => {
       }
       return json({ items: [] });
     });
-    render(<App client={new AdminApiClient({ fetchImpl: withSession(fetchImpl) })} initialAdmin={ADMIN} />);
+    render(<App client={new AdminApiClient({ fetchImpl: withSession(signupsAsUserQueue(fetchImpl)) })} initialAdmin={ADMIN} />);
     fireEvent.click(screen.getByRole("button", { name: "사용자" }));
     fireEvent.click(await screen.findByText("alice.kim", { selector: "td span" }));
     fireEvent.click(await screen.findByRole("button", { name: "비밀번호 초기화" }));

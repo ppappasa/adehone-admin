@@ -123,6 +123,7 @@ function setup(
     if (url.startsWith("/admin/api/skills/pkg_1")) return json(shown);
     if (url.startsWith("/admin/api/skills")) return json({ items: [summary] });
     if (url.startsWith("/admin/api/approvals/summary")) return json({ pendingSkills: 0 });
+    if (url.startsWith("/admin/api/approvals/skill-queue")) return json({ items: [] });
     if (url.startsWith("/admin/api/approvals/skills")) return json({ items: [] });
     return json({ code: "forbidden", message: "Insufficient admin role" }, 403);
   });
@@ -219,7 +220,7 @@ describe("Stage 3 console skill governance", () => {
       "스킬",
       "처리 이력",
     ]);
-    expect(calls.every((c) => /^\/admin\/api\/(skills|approvals\/(skills|summary))/.test(c.url))).toBe(
+    expect(calls.every((c) => /^\/admin\/api\/(skills|approvals\/(skills|skill-queue|summary))/.test(c.url))).toBe(
       true
     );
   });

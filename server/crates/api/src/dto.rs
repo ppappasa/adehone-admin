@@ -1476,6 +1476,79 @@ pub struct AdminSkillBulkApproveResponse {
     pub results: Vec<AdminSkillBulkApproveResultItemDto>,
 }
 
+/// One deletion request to approve in a bulk decision, at the lock value the administrator saw.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSkillDeletionBulkApproveItemDto {
+    pub skill_id: String,
+    pub request_id: String,
+    pub version: i64,
+}
+
+/// Approves several skill deletion requests at once (ADR-0028). Needs a recent password
+/// re-authentication, checked once for the whole request.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSkillDeletionBulkApproveRequest {
+    /// At most 50 requests, one page of the queue.
+    pub items: Vec<AdminSkillDeletionBulkApproveItemDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSkillDeletionBulkApproveResultItemDto {
+    pub skill_id: String,
+    pub request_id: String,
+    pub ok: bool,
+    /// The error code the single approval would have answered with.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error_code: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSkillDeletionBulkApproveResponse {
+    /// One outcome per requested item, in request order.
+    pub results: Vec<AdminSkillDeletionBulkApproveResultItemDto>,
+}
+
+/// One account deletion request to approve in a bulk decision.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserDeletionBulkApproveItemDto {
+    pub user_id: String,
+    pub request_id: String,
+    pub version: i64,
+}
+
+/// Approves several account deletion requests at once (ADR-0028). Owned skills and artifacts
+/// are disposed of; a transfer needs the single approval. Needs a recent password
+/// re-authentication, checked once for the whole request.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserDeletionBulkApproveRequest {
+    /// At most 50 requests, one page of the queue.
+    pub items: Vec<AdminUserDeletionBulkApproveItemDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserDeletionBulkApproveResultItemDto {
+    pub user_id: String,
+    pub request_id: String,
+    pub ok: bool,
+    /// The error code the single approval would have answered with.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error_code: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserDeletionBulkApproveResponse {
+    /// One outcome per requested item, in request order.
+    pub results: Vec<AdminUserDeletionBulkApproveResultItemDto>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ApiSkillRequestKind {
@@ -1608,6 +1681,73 @@ pub struct AdminUserDeletionRequestListResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_cursor: Option<String>,
     /// Rows matching the filters across all pages.
+    pub total: u64,
+}
+
+/// What a row of the merged skill queue holds (issue #61).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ApiSkillQueueEntryKind {
+    /// A version waiting for share approval; `versionRequest` is set.
+    Version,
+    /// A skill deletion request (ADR-0018); `deletionRequest` is set.
+    Deletion,
+}
+
+/// One row of the merged skill queue: a share request or a deletion request.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSkillQueueEntryDto {
+    pub kind: ApiSkillQueueEntryKind,
+    /// The row's request time, which orders the queue.
+    pub requested_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version_request: Option<AdminSkillReviewItemDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deletion_request: Option<AdminSkillDeletionRequestDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSkillQueueListResponse {
+    pub items: Vec<AdminSkillQueueEntryDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+    /// Rows matching the filters across all pages, both kinds together.
+    pub total: u64,
+}
+
+/// What a row of the merged user queue holds (issue #61).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ApiUserQueueEntryKind {
+    /// A pending sign-up or resubmission; `user` is set.
+    Signup,
+    /// An account deletion request (ADR-0027); `deletionRequest` is set.
+    Deletion,
+}
+
+/// One row of the merged user queue: a pending sign-up or an account deletion request.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserQueueEntryDto {
+    pub kind: ApiUserQueueEntryKind,
+    /// The row's request time, which orders the queue: the sign-up time or the deletion request
+    /// time.
+    pub requested_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user: Option<AdminUserListItemDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deletion_request: Option<AdminUserDeletionRequestDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserQueueListResponse {
+    pub items: Vec<AdminUserQueueEntryDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+    /// Rows matching the filters across all pages, both kinds together.
     pub total: u64,
 }
 

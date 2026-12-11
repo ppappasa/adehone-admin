@@ -208,8 +208,8 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 
 | 화면 | 기능 |
 |---|---|
-| 사용자 결재 | 요청 구분 필터(`가입 신청`·`재신청`·`폐기`, 목록에 `구분` 열). 가입 신청·재신청: 신청 정보 열람, 승인, 반려(사유 필수), 일괄 승인. 폐기 신청(시스템 관리자만): 사유·계정 상태·관리자 역할·소유 스킬·아티팩트 수 열람, 승인(소유물 이관·폐기 선택, 비밀번호 재확인), 반려(사유 필수). 대기 건수 표시(폐기 신청 포함) ([ADR-0027](adr/0027-user-account-deletion-request.md)) |
-| 스킬 결재 | 요청 구분 필터(`신규`·`새 버전`·`폐기`). 공유 요청: 열람, 소유자가 아닌 사용자의 버전(기여) 표시와 기준 버전이 최신 `ACTIVE`가 아닐 때의 경고, 설명(`releaseNotes`), 파일·스크립트 확인, 가장 최근 `ACTIVE` 버전 대비 추가·변경·삭제 파일, 공유 범위 선택, 승인, 일괄 승인, 반려(사유 필수). 폐기 요청: 사유 열람, 승인(비밀번호 재확인), 반려(사유 필수). 대기 건수 표시(폐기 요청 포함). 자동 반려된 버전은 대기열에 오르지 않고 처리 이력에서 본다. `경고` 필터 규칙에 걸린 요청은 목록에 `경고 N건`, 상세에 규칙·파일·줄을 보여 준다([skill-registry-design.md](skill-registry-design.md) 5.13, 9.2) |
+| 사용자 결재 | 요청 구분 필터(`가입 신청`·`재신청`·`폐기`, 목록에 `구분` 열). 기본값 `전체`는 폐기 신청도 함께 최신 순으로 보여 준다(시스템 관리자, 이슈 #61). 가입 신청·재신청: 신청 정보 열람, 승인, 반려(사유 필수), 일괄 승인. 폐기 신청(시스템 관리자만): 사유·계정 상태·관리자 역할·소유 스킬·아티팩트 수 열람, 승인(소유물 이관·폐기 선택, 비밀번호 재확인), 반려(사유 필수). 대기 건수 표시(폐기 신청 포함) ([ADR-0027](adr/0027-user-account-deletion-request.md)) |
+| 스킬 결재 | 요청 구분 필터(`신규`·`새 버전`·`폐기`). 기본값 `전체`는 폐기 요청도 함께 최신 순으로 보여 준다(시스템 관리자·스킬 관리자, 이슈 #61). 공유 요청: 열람, 소유자가 아닌 사용자의 버전(기여) 표시와 기준 버전이 최신 `ACTIVE`가 아닐 때의 경고, 설명(`releaseNotes`), 파일·스크립트 확인, 가장 최근 `ACTIVE` 버전 대비 추가·변경·삭제 파일, 공유 범위 선택, 승인, 일괄 승인, 반려(사유 필수). 폐기 요청: 사유 열람, 승인(비밀번호 재확인), 반려(사유 필수). 대기 건수 표시(폐기 요청 포함). 자동 반려된 버전은 대기열에 오르지 않고 처리 이력에서 본다. `경고` 필터 규칙에 걸린 요청은 목록에 `경고 N건`, 상세에 규칙·파일·줄을 보여 준다([skill-registry-design.md](skill-registry-design.md) 5.13, 9.2) |
 | 설정 > 필터 규칙 | 스킬 확정 때 비밀 정보 검사 규칙. 규칙마다 `차단`·`경고`·`해제`, 사용자 정의 규칙(글자 그대로·정규식) 추가·수정·삭제(추가·수정 창에서 패턴 시험), 규칙별 예외 편집. 변경은 시스템 관리자(사유·비밀번호 재확인), 스킬 관리자는 조회만([skill-registry-design.md](skill-registry-design.md) 5.13) |
 | 설정 > 서버 정보 | 서버 버전, 활성 마스터 키 `kid`, 저장소 엔진 조회(시스템 관리자·감사자). 레일 상단 서버 상태 카드는 없앴다(이슈 #64) |
 | 처리 이력 | 사용자·스킬의 처리 내역 최신 순 목록, 대상·처리 종류 필터, 상세 흐름, 이력 삭제(시스템 관리자) |
@@ -439,10 +439,14 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | GET `/approvals/skills?q=&kind=&from=&to=&cursor=` | 대기 중인 스킬 공유 요청(최신 순). `q`는 번들 이름 또는 소유자 아이디, `kind`는 `new_skill`·`new_version`, `from`·`to`는 요청 시각. 항목에 게시자, 기여 여부(`isContribution`), 기준 버전과 최신 승인 버전(`baseOutdated`), 설명이 있다 |
 | GET `/approvals/skill-deletions?q=&from=&to=&cursor=` | 대기 중인 폐기 요청(최신 순). `q`는 번들 이름 또는 소유자 아이디. 시스템 관리자·스킬 관리자 |
 | GET `/approvals/user-deletions?q=&from=&to=&cursor=` | 대기 중인 계정 폐기 신청(최신 순). `q`는 아이디 또는 이름. 항목마다 사유, 계정 상태, 관리자 역할, 소유 스킬·아티팩트 수. 시스템 관리자만 |
+| GET `/approvals/skill-queue?q=&from=&to=&cursor=` | 스킬 결재 `구분: 전체`(이슈 #61): 공유 요청과 폐기 요청을 요청 시각 최신 순으로 합친 목록. 항목은 `kind`(`VERSION`·`DELETION`), `requestedAt`, 그리고 `versionRequest`(`/approvals/skills` 항목) 또는 `deletionRequest`(`/approvals/skill-deletions` 항목) 하나. `total`은 두 종류의 합. 폐기 요청은 시스템 관리자·스킬 관리자에게만 들어가고, 스킬 대리 승인자는 공유 요청만 받는다 |
+| GET `/approvals/user-queue?q=&from=&to=&cursor=` | 사용자 결재 `구분: 전체`(이슈 #61): 가입 신청·재신청과 계정 폐기 신청을 최신 순으로 합친 목록. 항목은 `kind`(`SIGNUP`·`DELETION`), `requestedAt`(가입 신청은 가입 시각), 그리고 `user`(`/users` 항목) 또는 `deletionRequest`(`/approvals/user-deletions` 항목) 하나. 계정 폐기 신청은 시스템 관리자에게만 들어가고, 사용자 관리자와 사용자 대리 승인자는 가입 신청만 받는다 |
 | POST `/skills/{id}/deletion-requests/{requestId}/approve` | 폐기 요청 승인 `{version, reason?}`. 재확인 필요. 스킬을 폐기한다(관리자 직접 폐기와 같은 처리) |
 | POST `/skills/{id}/deletion-requests/{requestId}/reject` | 폐기 요청 반려 `{version, reason}` |
 | POST `/skills/{id}/versions/{versionId}/approve` | 승인 `{version, scope?}`. `scope`는 현재 `org`(범위 지정 없음, 기본값)만 허용 |
 | POST `/skills/bulk-approve` | 일괄 승인 (`items:[{skillId, versionId, version}]`, 50건까지, 범위 `org`, 건별 결과 반환, 감사 `skill.version_bulk_approve`. [ADR-0025](adr/0025-skill-bulk-approval.md)) |
+| POST `/skills/deletion-requests/bulk-approve` | 스킬 폐기 요청 일괄 승인 (`items:[{skillId, requestId, version}]`, 50건까지, 최근 재확인 필요, 건별 결과 `{skillId, requestId, ok, errorCode?}`, 감사 `skill.delete_bulk_approve`). 시스템 관리자·스킬 관리자. [ADR-0028](adr/0028-bulk-approval-of-deletion-requests.md) |
+| POST `/users/deletion-requests/bulk-approve` | 계정 폐기 신청 일괄 승인 (`items:[{userId, requestId, version}]`, 50건까지, 최근 재확인 필요, 소유 스킬·아티팩트는 함께 폐기, 본인 계정은 건별 `self_action_forbidden`, 감사 `user.delete_bulk_approve`). 시스템 관리자만. [ADR-0028](adr/0028-bulk-approval-of-deletion-requests.md) |
 | POST `/skills/{id}/versions/{versionId}/reject` | 반려 `{version, reason}` |
 | GET `/approvals/history?targetType=&action=&q=&from=&to=&cursor=` | 처리 이력 목록. `targetType`은 `user`, `skill` |
 | GET `/approvals/history/{targetType}/{targetId}` | 대상 하나의 전체 흐름. 공통 필드에 `user` 또는 `skill` 정보를 담는다. 신청 내용의 이메일·전화번호는 가린 값만 담는다 |

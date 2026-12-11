@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Eye, Lock, ShieldAlert, Terminal } from "lucide-react";
+import { Eye, Lock, ShieldAlert, Terminal, Trash2 } from "lucide-react";
 import {
   ApiClientError,
   type AdminApiClient,
   type AdminSkillDetailResponse,
-  type AdminSkillBulkApproveResponse,
+  type AdminSkillDeletionRequestDto,
   type AdminSkillFileContentResponse,
   type AdminSkillReviewItemDto,
   type AdminSkillVersionDto,
@@ -28,7 +28,7 @@ import { FilterMenu } from "./FilterMenu";
 import { Pager, useCursorPager } from "./Pager";
 import { PeriodFilter } from "./PeriodFilter";
 import { ListToolbar, ToolbarSearch } from "./ToolbarSearch";
-import { SkillDeletionList } from "./SkillDeletionList";
+import { SkillDeletionDetail, SkillDeletionList } from "./SkillDeletionList";
 import { SkillVersionStatusInline } from "./StatusIndicator";
 import { Timestamp } from "./Timestamp";
 
@@ -50,6 +50,14 @@ interface Review {
   target: AdminSkillVersionDto;
 }
 
+/**
+ * One row of the queue. The "all" view lists deletion requests among share requests, newest
+ * first (issue #61); the other kinds list share requests only.
+ */
+type QueueRow =
+  | { kind: "version"; key: string; item: AdminSkillReviewItemDto }
+  | { kind: "deletion"; key: string; item: AdminSkillDeletionRequestDto };
+
 /** The row on screen is stale: somebody decided, withdrew, or deleted the request. */
 function isStale(error: unknown): error is ApiClientError {
   return error instanceof ApiClientError && (error.status === 409 || error.status === 404);
@@ -70,9 +78,13 @@ export function SkillReviewPanel({
   const [kind, setKind] = useState<"" | "new_skill" | "new_version" | "deletion">("");
   // A waiting request must not drop out of the default view, so the queue opens on all time.
   const [period, setPeriod] = useState<Period>(ALL_TIME);
-  const [items, setItems] = useState<AdminSkillReviewItemDto[]>([]);
+  const [rows, setRows] = useState<QueueRow[]>([]);
+  const items = rows.flatMap((row) => (row.kind === "version" ? [row.item] : []));
   const pager = useCursorPager();
   const [selected, setSelected] = useState<AdminSkillReviewItemDto | null>(null);
+  const [selectedDeletion, setSelectedDeletion] = useState<AdminSkillDeletionRequestDto | null>(
+    null
+  );
   const [review, setReview] = useState<Review | null>(null);
   const [file, setFile] = useState<AdminSkillFileContentResponse | null>(null);
   const [rejecting, setRejecting] = useState<Review | null>(null);
@@ -82,6 +94,13 @@ export function SkillReviewPanel({
   const [approving, setApproving] = useState<string | null>(null);
   /** Version IDs ticked for bulk approval; a reload keeps only those still listed. */
   const [checked, setChecked] = useState<Set<string>>(new Set());
+  /** Deletion request IDs ticked for bulk approval (ADR-0028). */
+  const [checkedDeletions, setCheckedDeletions] = useState<Set<string>>(new Set());
+  /** The password dialog a bulk approval with deletion requests opens first. */
+  const [bulkConfirm, setBulkConfirm] = useState(false);
+  /** The page the `폐기` view's own list loaded, and a token that makes it reload. */
+  const [deletionItems, setDeletionItems] = useState<AdminSkillDeletionRequestDto[]>([]);
+  const [deletionReload, setDeletionReload] = useState(0);
   const [bulkApproving, setBulkApproving] = useState(false);
   // Late responses for an earlier search or selection must not overwrite the current one.
   const listSeq = useRef(0);
@@ -97,23 +116,54 @@ export function SkillReviewPanel({
       if (kind === "deletion") return;
       try {
         const { from, to } = periodRange(period);
-        const fetchPage = (cursor: string | undefined) =>
-          api.listSkillReviews({
-            q: query || undefined,
-            kind: kind || undefined,
-            from: localDayBoundary(from, "start"),
-            to: localDayBoundary(to, "end"),
-            cursor,
-          });
+        const bounds = {
+          q: query || undefined,
+          from: localDayBoundary(from, "start"),
+          to: localDayBoundary(to, "end"),
+        };
+        // "All" reads the merged queue; the server leaves deletion requests out for deputies.
+        const fetchPage = async (cursor: string | undefined) => {
+          if (kind === "") {
+            const res = await api.listSkillQueue({ ...bounds, cursor });
+            const merged = res.items.flatMap((entry): QueueRow[] => {
+              if (entry.kind === "DELETION" && entry.deletionRequest)
+                return [{ kind: "deletion", key: entry.deletionRequest.id, item: entry.deletionRequest }];
+              if (entry.kind === "VERSION" && entry.versionRequest)
+                return [{ kind: "version", key: entry.versionRequest.versionId, item: entry.versionRequest }];
+              return [];
+            });
+            return { ...res, items: merged };
+          }
+          const res = await api.listSkillReviews({ ...bounds, kind, cursor });
+          return {
+            ...res,
+            items: res.items.map(
+              (item): QueueRow => ({ kind: "version", key: item.versionId, item })
+            ),
+          };
+        };
         const res = await fetchPage(await pager.cursorUpTo(index, fetchPage));
         if (seq !== listSeq.current) return;
         // A page emptied by decisions steps back to the one before.
         if (!pager.loaded(index, res)) return loadPage(index - 1, background);
-        setItems(res.items);
+        setRows(res.items);
         setChecked((prev) => {
-          const listed = new Set(res.items.map((item) => item.versionId));
+          const listed = new Set(
+            res.items.flatMap((row) => (row.kind === "version" ? [row.item.versionId] : []))
+          );
           return new Set([...prev].filter((id) => listed.has(id)));
         });
+        setCheckedDeletions((prev) => {
+          const listed = new Set(
+            res.items.flatMap((row) => (row.kind === "deletion" ? [row.key] : []))
+          );
+          return new Set([...prev].filter((id) => listed.has(id)));
+        });
+        setSelectedDeletion((current) =>
+          current && res.items.some((row) => row.kind === "deletion" && row.key === current.id)
+            ? current
+            : null
+        );
       } catch (e) {
         if (seq !== listSeq.current || background) return;
         onError(describeFailure(e, t.reviews.loadFailed, lang));
@@ -144,6 +194,19 @@ export function SkillReviewPanel({
     closeFile();
     setSelected(null);
     setReview(null);
+    setSelectedDeletion(null);
+  }
+
+  function selectDeletion(item: AdminSkillDeletionRequestDto) {
+    clearSelection();
+    setSelectedDeletion(item);
+  }
+
+  /** The open deletion request was decided, or found already decided. */
+  async function closeDeletion() {
+    setSelectedDeletion(null);
+    onDecided?.();
+    await loadList(pager.page);
   }
 
   async function loadReview(item: AdminSkillReviewItemDto) {
@@ -171,6 +234,7 @@ export function SkillReviewPanel({
 
   function select(item: AdminSkillReviewItemDto) {
     closeFile();
+    setSelectedDeletion(null);
     setSelected(item);
     setReview(null);
     void loadReview(item);
@@ -227,48 +291,122 @@ export function SkillReviewPanel({
     }
   }
 
-  function bulkRefusal(
-    results: AdminSkillBulkApproveResponse["results"],
-    chosen: AdminSkillReviewItemDto[]
+  /** One failure notice naming the refused requests and why; nothing when all went through. */
+  function refusalNotice(
+    refused: { name: string; code: string }[],
+    total: number,
+    withDeletions: boolean
   ): Failure | null {
-    const refused = results.filter((r) => !r.ok);
     if (refused.length === 0) return null;
-    const title = t.reviews.bulkRefused(refused.length, results.length);
-    const codes = new Set(refused.map((r) => r.errorCode ?? ""));
+    const title = withDeletions
+      ? t.reviews.bulkRefusedAny(refused.length, total)
+      : t.reviews.bulkRefused(refused.length, total);
+    const codes = new Set(refused.map((r) => r.code));
     const [code] = codes;
     const cause =
       codes.size === 1 && code
         ? describeFailure(new ApiClientError(400, { code, message: "" }), title, lang).details
         : [t.reviews.bulkMixedReason, t.reviews.bulkAction];
-    const names = refused.map(
-      (r) => chosen.find((item) => item.versionId === r.versionId)?.skillName ?? r.versionId
-    );
-    return { title, details: [...cause.slice(0, 2), t.reviews.bulkRefusedList(names)] };
+    return {
+      title,
+      details: [...cause.slice(0, 2), t.reviews.bulkRefusedList(refused.map((r) => r.name))],
+    };
   }
 
-  async function bulkApprove() {
-    const chosen = items.filter((item) => checked.has(item.versionId));
-    if (chosen.length === 0) return;
+  function chosenRequests() {
+    if (kind === "deletion") {
+      return {
+        versions: [],
+        deletions: deletionItems.filter((item) => checkedDeletions.has(item.id)),
+      };
+    }
+    return {
+      versions: items.filter((item) => checked.has(item.versionId)),
+      deletions: rows.flatMap((row) =>
+        row.kind === "deletion" && checkedDeletions.has(row.key) ? [row.item] : []
+      ),
+    };
+  }
+
+  /** Deletion requests are irreversible, so ticking one asks for the password first. */
+  function bulkApprove() {
+    const { versions, deletions } = chosenRequests();
+    if (deletions.length > 0) {
+      setModalError(null);
+      setBulkConfirm(true);
+    } else if (versions.length > 0) {
+      void approveChosen();
+    }
+  }
+
+  async function confirmBulkWithDeletions(payload: { reauthPassword: string }) {
+    setBusy(true);
+    setModalError(null);
+    try {
+      await api.reauth(payload.reauthPassword);
+    } catch (e) {
+      setModalError(errorMessage(e, t.common.requestFailed, lang));
+      setBusy(false);
+      return;
+    }
+    setBulkConfirm(false);
+    await approveChosen();
+  }
+
+  async function approveChosen() {
+    const { versions, deletions } = chosenRequests();
+    const total = versions.length + deletions.length;
+    if (total === 0) return;
     setBusy(true);
     setBulkApproving(true);
+    const refused: { name: string; code: string }[] = [];
     try {
-      const res = await api.bulkApproveSkillVersions({
-        items: chosen.map((item) => ({
-          skillId: item.skillId,
-          versionId: item.versionId,
-          version: item.version,
-        })),
-      });
-      // The open request may have just been approved; its detail would be stale.
-      if (selected && res.results.some((r) => r.ok && r.versionId === selected.versionId)) {
-        clearSelection();
+      if (versions.length > 0) {
+        const res = await api.bulkApproveSkillVersions({
+          items: versions.map((item) => ({
+            skillId: item.skillId,
+            versionId: item.versionId,
+            version: item.version,
+          })),
+        });
+        // The open request may have just been approved; its detail would be stale.
+        if (selected && res.results.some((r) => r.ok && r.versionId === selected.versionId)) {
+          clearSelection();
+        }
+        for (const r of res.results.filter((r) => !r.ok)) {
+          const name = versions.find((item) => item.versionId === r.versionId)?.skillName;
+          refused.push({ name: name ?? r.versionId, code: r.errorCode ?? "" });
+        }
+      }
+      if (deletions.length > 0) {
+        const res = await api.bulkApproveSkillDeletions({
+          items: deletions.map((item) => ({
+            skillId: item.skillId,
+            requestId: item.id,
+            version: item.version,
+          })),
+        });
+        if (
+          selectedDeletion &&
+          res.results.some((r) => r.ok && r.requestId === selectedDeletion.id)
+        ) {
+          setSelectedDeletion(null);
+        }
+        for (const r of res.results.filter((r) => !r.ok)) {
+          const name = deletions.find((item) => item.id === r.requestId)?.skillName;
+          refused.push({ name: name ?? r.requestId, code: r.errorCode ?? "" });
+        }
       }
       onDecided?.();
+      setDeletionReload((n) => n + 1);
       await loadList(pager.page);
-      const refusal = bulkRefusal(res.results, chosen);
+      const refusal = refusalNotice(refused, total, deletions.length > 0);
       if (refusal) onError(refusal);
     } catch (e) {
-      onError(describeFailure(e, t.reviews.bulkApproveFailed(chosen.length), lang));
+      onError(describeFailure(e, t.reviews.bulkApproveFailed(total), lang));
+      onDecided?.();
+      setDeletionReload((n) => n + 1);
+      await loadList(pager.page);
     } finally {
       setBulkApproving(false);
       setBusy(false);
@@ -560,19 +698,17 @@ export function SkillReviewPanel({
             {t.reviews.subtitle}
           </p>
         </div>
-        {kind !== "deletion" && (
           <div className="flex items-center gap-2">
             <BusyButton
               busy={bulkApproving}
               busyText={t.common.processing}
-              onClick={() => void bulkApprove()}
+              onClick={bulkApprove}
               className="rounded-[var(--radius-md)] bg-[var(--accent-primary)] px-3.5 py-1.5 text-[12px] font-semibold text-[var(--accent-primary-fg)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
-              disabled={checked.size === 0 || busy}
+              disabled={checked.size + checkedDeletions.size === 0 || busy}
             >
-              {t.reviews.bulkApprove(checked.size)}
+              {t.reviews.bulkApprove(checked.size + checkedDeletions.size)}
             </BusyButton>
           </div>
-        )}
       </div>
 
       <ListToolbar>
@@ -594,6 +730,8 @@ export function SkillReviewPanel({
           }))}
           onChange={(value) => {
             clearSelection();
+            setChecked(new Set());
+            setCheckedDeletions(new Set());
             setKind(value);
           }}
         />
@@ -624,10 +762,19 @@ export function SkillReviewPanel({
           pendingCount={pendingCount}
           onDecided={onDecided}
           onError={onError}
+          checked={checkedDeletions}
+          onCheckedChange={setCheckedDeletions}
+          onLoaded={(loaded) => {
+            setDeletionItems(loaded);
+            setCheckedDeletions(
+              (prev) => new Set([...prev].filter((id) => loaded.some((item) => item.id === id)))
+            );
+          }}
+          reloadToken={deletionReload}
         />
       ) : (
         <ResizableSplit
-          open={selected !== null}
+          open={selected !== null || selectedDeletion !== null}
           onClose={clearSelection}
           closeLabel={t.common.closeDetail}
           storageKey="console:skills-inspector-width"
@@ -654,17 +801,81 @@ export function SkillReviewPanel({
                     </tr>
                   </thead>
                   <tbody>
-                    {items.length === 0 ? (
+                    {rows.length === 0 ? (
                       <tr>
                         <td
                           colSpan={6}
                           className="px-4 py-10 text-center text-[12.5px] text-[var(--text-muted)]"
                         >
-                          {t.reviews.empty}
+                          {kind === "" && deletionsEnabled ? t.reviews.emptyAll : t.reviews.empty}
                         </td>
                       </tr>
                     ) : (
-                      items.map((item) => (
+                      rows.map((row) => {
+                        if (row.kind === "deletion") {
+                          const item = row.item;
+                          const open = selectedDeletion?.id === item.id;
+                          return (
+                            <tr
+                              key={`deletion:${item.id}`}
+                              onClick={() => selectDeletion(item)}
+                              aria-selected={open}
+                              className={`h-[44px] cursor-pointer border-b border-[var(--border-soft)] ${
+                                open ? "ledger-row-selected" : "hover:bg-[var(--surface-hover)]"
+                              }`}
+                            >
+                              <td
+                                className="ledger-keep px-4 py-2.5"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <input
+                                  type="checkbox"
+                                  aria-label={t.reviews.selectAria(item.skillName)}
+                                  checked={checkedDeletions.has(item.id)}
+                                  onChange={(e) => {
+                                    const next = new Set(checkedDeletions);
+                                    if (e.target.checked) next.add(item.id);
+                                    else next.delete(item.id);
+                                    setCheckedDeletions(next);
+                                  }}
+                                />
+                              </td>
+                              <td className="px-4 py-2.5">
+                                <div className="flex items-center gap-2">
+                                  <Trash2
+                                    className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]"
+                                    strokeWidth={2.1}
+                                    aria-hidden="true"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      selectDeletion(item);
+                                    }}
+                                    className="cursor-pointer whitespace-nowrap text-left font-mono text-[12.5px] font-medium text-[var(--text-primary)]"
+                                  >
+                                    {item.skillName}
+                                  </button>
+                                </div>
+                              </td>
+                              <td className="whitespace-nowrap px-4 py-2.5 font-mono text-[12px] text-[var(--text-secondary)]">
+                                {item.requestedByLoginId ?? item.ownerLoginId}
+                              </td>
+                              <td className="whitespace-nowrap px-4 py-2.5">
+                                <span className={WARN_CHIP}>{t.reviews.kindDeletion}</span>
+                              </td>
+                              <td className="px-4 py-2.5">
+                                <span className="text-[var(--text-muted)]">-</span>
+                              </td>
+                              <td className="tabular-nums whitespace-nowrap px-4 py-2.5 text-[12px] text-[var(--text-muted)]">
+                                <Timestamp value={item.requestedAt} />
+                              </td>
+                            </tr>
+                          );
+                        }
+                        const item = row.item;
+                        return (
                         <tr
                           key={item.versionId}
                           onClick={() => select(item)}
@@ -743,7 +954,8 @@ export function SkillReviewPanel({
                             <Timestamp value={item.requestedAt} />
                           </td>
                         </tr>
-                      ))
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
@@ -752,7 +964,10 @@ export function SkillReviewPanel({
                 pager={pager}
                 onPage={(index) => void loadList(index)}
                 onRefresh={() => {
+                  // Starts over with nothing ticked and no detail open.
                   clearSelection();
+                  setChecked(new Set());
+                  setCheckedDeletions(new Set());
                   onDecided?.();
                   return loadList(pager.page);
                 }}
@@ -761,7 +976,16 @@ export function SkillReviewPanel({
             </div>
           }
           right={
-            review ? (
+            selectedDeletion ? (
+              <SkillDeletionDetail
+                key={selectedDeletion.id}
+                api={api}
+                lang={lang}
+                item={selectedDeletion}
+                onClosed={closeDeletion}
+                onError={onError}
+              />
+            ) : review ? (
               renderReview(review)
             ) : (
               <InspectorPane>
@@ -772,6 +996,20 @@ export function SkillReviewPanel({
         />
       )}
 
+      {bulkConfirm && (
+        <ActionConfirmModal
+          title={t.reviews.bulkDeletionTitle}
+          description={t.reviews.bulkDeletionDesc(checkedDeletions.size, checked.size)}
+          confirmLabel={t.reviews.bulkDeletionConfirm}
+          destructive
+          requireReauth
+          submitting={busy}
+          errorMessage={modalError}
+          lang={lang}
+          onCancel={() => setBulkConfirm(false)}
+          onConfirm={confirmBulkWithDeletions}
+        />
+      )}
       {rejecting && (
         <ActionConfirmModal
           title={t.reviews.rejectTitle}

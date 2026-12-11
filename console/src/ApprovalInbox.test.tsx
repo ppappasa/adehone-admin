@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { AdminApiClient, type AdminMeResponse, type ApiAdminRole } from "./lib/api-client";
 import { localDayBoundary, periodRange } from "./lib/datetime";
-import { json } from "./testing/json";
+import { json, skillQueue, signupsAsUserQueue } from "./testing/json";
 import { withSession } from "./testing/session";
 
 beforeEach(() => {
@@ -236,7 +236,7 @@ function fakeApi(
     }
     return json({ items: [] });
   });
-  return { calls, client: new AdminApiClient({ fetchImpl: withSession(fetchImpl) }) };
+  return { calls, client: new AdminApiClient({ fetchImpl: withSession(signupsAsUserQueue(fetchImpl)) }) };
 }
 
 /** Opens a history filter (`처리`, `대상`) and picks one value from its menu. */
@@ -832,7 +832,7 @@ describe("Open queues follow the polled count (issue #13)", () => {
       }
       return json({ items: [] });
     });
-    return { state, calls, client: new AdminApiClient({ fetchImpl: withSession(fetchImpl) }) };
+    return { state, calls, client: new AdminApiClient({ fetchImpl: withSession(signupsAsUserQueue(fetchImpl)) }) };
   }
 
   const listLoads = (calls: string[]) =>
@@ -892,11 +892,12 @@ describe("Open queues follow the polled count (issue #13)", () => {
     const fetchImpl = vi.fn<typeof fetch>(async (input) => {
       const url = String(input);
       if (url.includes("/approvals/summary")) return json({ pendingSkills: items.length });
+      if (url.startsWith("/admin/api/approvals/skill-queue")) return json(skillQueue(items));
       if (url.startsWith("/admin/api/approvals/skills")) return json({ items });
       return json({ items: [] });
     });
     render(
-      <App client={new AdminApiClient({ fetchImpl: withSession(fetchImpl) })} initialAdmin={adminWith("SKILL_ADMIN")} />
+      <App client={new AdminApiClient({ fetchImpl: withSession(signupsAsUserQueue(fetchImpl)) })} initialAdmin={adminWith("SKILL_ADMIN")} />
     );
     await screen.findByRole("button", { name: "corp.guard" });
 

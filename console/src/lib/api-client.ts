@@ -34,6 +34,14 @@ export type AdminSkillDeletionRequestDto = components["schemas"]["AdminSkillDele
 export type AdminSkillDeletionRequestListResponse =
   components["schemas"]["AdminSkillDeletionRequestListResponse"];
 export type AdminUserDeletionRequestDto = components["schemas"]["AdminUserDeletionRequestDto"];
+export type AdminSkillDeletionBulkApproveResponse =
+  components["schemas"]["AdminSkillDeletionBulkApproveResponse"];
+export type AdminUserDeletionBulkApproveResponse =
+  components["schemas"]["AdminUserDeletionBulkApproveResponse"];
+export type AdminSkillQueueEntryDto = components["schemas"]["AdminSkillQueueEntryDto"];
+export type AdminSkillQueueListResponse = components["schemas"]["AdminSkillQueueListResponse"];
+export type AdminUserQueueEntryDto = components["schemas"]["AdminUserQueueEntryDto"];
+export type AdminUserQueueListResponse = components["schemas"]["AdminUserQueueListResponse"];
 export type AdminUserDeletionRequestListResponse =
   components["schemas"]["AdminUserDeletionRequestListResponse"];
 export type AdminUserDeletionApproveRequest =
@@ -84,6 +92,17 @@ export interface ApiClientOptions {
 /**
  * Same-origin cookie + CSRF admin console client consuming OpenAPI-generated types.
  */
+/** The query string of a pending queue: search text, request time bounds and cursor. */
+function queueQuery(params: { q?: string; from?: string; to?: string; cursor?: string }): string {
+  const qs = new URLSearchParams();
+  if (params.q) qs.set("q", params.q);
+  if (params.from) qs.set("from", params.from);
+  if (params.to) qs.set("to", params.to);
+  if (params.cursor) qs.set("cursor", params.cursor);
+  const text = qs.toString();
+  return text ? `?${text}` : "";
+}
+
 export class AdminApiClient {
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
@@ -422,6 +441,26 @@ export class AdminApiClient {
   }
 
   /** Account deletion requests waiting for a system administrator (ADR-0027). */
+  /** The skill queue's "all" view: share and deletion requests, newest first (issue #61). */
+  async listSkillQueue(
+    params: { q?: string; from?: string; to?: string; cursor?: string } = {}
+  ): Promise<AdminSkillQueueListResponse> {
+    return this.request<AdminSkillQueueListResponse>(
+      "GET",
+      `/admin/api/approvals/skill-queue${queueQuery(params)}`
+    );
+  }
+
+  /** The user queue's "all" view: sign-ups and account deletion requests, newest first. */
+  async listUserQueue(
+    params: { q?: string; from?: string; to?: string; cursor?: string } = {}
+  ): Promise<AdminUserQueueListResponse> {
+    return this.request<AdminUserQueueListResponse>(
+      "GET",
+      `/admin/api/approvals/user-queue${queueQuery(params)}`
+    );
+  }
+
   async listUserDeletionRequests(
     params: { q?: string; from?: string; to?: string; cursor?: string } = {}
   ): Promise<AdminUserDeletionRequestListResponse> {
@@ -464,6 +503,31 @@ export class AdminApiClient {
   }
 
   /** Approves each listed version with the `org` scope; the answer holds one outcome per item. */
+  /** Approves several skill deletion requests; needs a recent reauth (ADR-0028). */
+  async bulkApproveSkillDeletions(req: {
+    items: { skillId: string; requestId: string; version: number }[];
+  }): Promise<AdminSkillDeletionBulkApproveResponse> {
+    return this.request<AdminSkillDeletionBulkApproveResponse>(
+      "POST",
+      "/admin/api/skills/deletion-requests/bulk-approve",
+      req
+    );
+  }
+
+  /**
+   * Approves several account deletion requests, disposing of owned content; needs a recent
+   * reauth (ADR-0028).
+   */
+  async bulkApproveUserDeletions(req: {
+    items: { userId: string; requestId: string; version: number }[];
+  }): Promise<AdminUserDeletionBulkApproveResponse> {
+    return this.request<AdminUserDeletionBulkApproveResponse>(
+      "POST",
+      "/admin/api/users/deletion-requests/bulk-approve",
+      req
+    );
+  }
+
   async bulkApproveSkillVersions(
     req: AdminSkillBulkApproveRequest
   ): Promise<AdminSkillBulkApproveResponse> {

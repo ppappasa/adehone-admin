@@ -23,6 +23,7 @@
       <button role="tab" data-tab="signup" aria-selected="true">가입</button>
       <button role="tab" data-tab="login">로그인</button>
       <button role="tab" data-tab="session">세션</button>
+      <button role="tab" data-tab="skills">스킬</button>
       <button role="tab" data-tab="faults">장애·시계</button>
       <button role="tab" data-tab="raw">원시 요청</button>
       <button role="tab" data-tab="dummy">더미 데이터</button>
@@ -111,6 +112,23 @@
         <label class="check">간격(초) <input id="loop-interval" type="number" min="1" max="3600" class="narrow"></label>
         <button id="loop-apply">적용</button>
       </div>
+    </div>
+
+    <div class="tabpane" data-pane="skills" hidden>
+      <form id="skill-deletion-form" autocomplete="off">
+        <h3>스킬 폐기 요청</h3>
+        <p class="hint">로그인한 사용자가 <strong>소유한</strong> 스킬만 폐기를 요청할 수 있습니다. 관리자(시스템·스킬 관리자)가 승인하면 스킬이 폐기됩니다. 승인 전까지 스킬은 그대로 쓰이고 새 버전만 올릴 수 없으며, 대기 중인 요청은 취소할 수 있습니다.</p>
+        <div class="row wrap"><button type="button" id="skills-load">내 스킬 불러오기</button></div>
+        <p class="hint" id="skills-note">로그인한 뒤 내 스킬을 불러오세요.</p>
+        <label>스킬 <select name="skillId" id="skill-select" required><option value="">먼저 내 스킬을 불러오세요</option></select></label>
+        <label>사유 <input name="reason" maxlength="500" placeholder="예: 더 이상 유지하지 않습니다" required></label>
+        <div class="row wrap">
+          <button type="submit">폐기 요청</button>
+          <button type="button" id="skill-deletion-get">요청 조회</button>
+          <button type="button" id="skill-deletion-withdraw" class="danger">요청 취소</button>
+        </div>
+        <p class="hint">요청은 콘솔 <strong>스킬 결재</strong>의 <code>구분: 폐기</code>에 나타납니다. 소유자가 아닌 스킬의 <code>403 not_skill_owner</code>는 원시 요청 탭에서 <code>POST /v1/adehone/skills/{id}/deletion-requests</code>로 확인합니다.</p>
+      </form>
     </div>
 
     <div class="tabpane" data-pane="faults" hidden>

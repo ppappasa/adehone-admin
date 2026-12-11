@@ -4,6 +4,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { LinkedClient } from "./client.mjs";
+import { SkillClient } from "./skill-client.mjs";
 import { Transport, TraceLog, newFaults } from "./transport.mjs";
 import { maskDeep } from "./util.mjs";
 import { TOOL_DIR } from "./admin-server.mjs";
@@ -40,6 +41,7 @@ export async function startSimServer({ origin, port = 18090, statusIntervalSec, 
   let clockOffsetMs = 0;
   const transport = new Transport({ origin, trace, faults, who: "client" });
   const client = new LinkedClient({ transport, clock: () => Date.now() + clockOffsetMs });
+  const skills = new SkillClient(client);
   const loop = { enabled: true, intervalSec: statusIntervalSec ?? null, lastAt: Date.now() };
   let statusRunning = false;
   // 더미 데이터는 이 도구가 띄운 임시 관리자 서버(up)에만 넣는다. 이미 떠 있는 서버에 연결한 sim에서는 쓰지 않는다.
@@ -68,6 +70,16 @@ export async function startSimServer({ origin, port = 18090, statusIntervalSec, 
     "deletion-get": () => client.deletionRequest(),
     "deletion-request": (b) => client.requestDeletion(String(b.reason ?? "")),
     "deletion-withdraw": () => client.withdrawDeletion(),
+    // 스킬 폐기 요청(ADR-0018): 화면은 로그인한 사용자가 소유한 스킬만 고르게 한다. 남의 스킬은 원시 요청으로 403을 확인한다.
+    "skills-owned": async () => {
+      const { res, owned, contributed } = await skills.ownedSkills(client.state.loginId);
+      if (res.status !== 200) return res;
+      const items = owned.map((s) => ({ id: s.id, name: s.name, latestVersionNumber: s.latestVersionNumber ?? null, visibility: s.visibility }));
+      return { status: 200, code: "owned_skills", json: { items, contributedOnly: contributed } };
+    },
+    "skill-deletion-get": (b) => skills.detail(skillIdOf(b)),
+    "skill-deletion-request": (b) => skills.requestDeletion(skillIdOf(b), String(b.reason ?? "")),
+    "skill-deletion-withdraw": (b) => skills.withdrawPendingDeletion(skillIdOf(b)),
     refresh: async () => { const r = await client.refresh(); return r.res ?? { status: r.ok ? 200 : 0, code: r.outcome, json: null, text: r.outcome }; },
     logout: () => client.logout(),
     reset: async () => { client.reset(); return { status: 200, code: "reset", json: null, text: "클라이언트를 초기화했습니다" }; },
@@ -179,6 +191,12 @@ export async function startSimServer({ origin, port = 18090, statusIntervalSec, 
     url: `http://127.0.0.1:${port}/`, client, faults, trace,
     stop: () => new Promise((resolve) => { clearInterval(timer); server.closeAllConnections?.(); server.close(() => resolve()); }),
   };
+}
+
+/** 화면이 보낸 스킬 ID. 경로에 그대로 들어가므로 ID 모양만 받는다. */
+function skillIdOf(b) {
+  if (typeof b.skillId !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(b.skillId)) throw new HttpError(400, "스킬을 고르세요");
+  return b.skillId;
 }
 
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }

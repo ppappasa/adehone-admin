@@ -8,7 +8,7 @@ import {
   type AdminUserListItemDto,
   type ApiAdminRole,
 } from "./lib/api-client";
-import { json } from "./testing/json";
+import { json, userQueue } from "./testing/json";
 import { withSession } from "./testing/session";
 
 afterEach(() => {
@@ -69,6 +69,7 @@ function fakeApi(
     summary?: object;
     request?: AdminUserDeletionRequestDto;
     decision?: (url: string) => Response | Promise<Response>;
+    reauthFails?: boolean;
   } = {}
 ) {
   const calls: Call[] = [];
@@ -82,14 +83,33 @@ function fakeApi(
       return json(options.summary ?? { pendingUsers: 2, pendingUserDeletions: decided ? 0 : 1 });
     }
     if (url.startsWith("/admin/api/approvals/user-deletions")) {
+      // Decided in bulk or one by one, the request leaves the queue.
       return json({ items: decided ? [] : [request], total: decided ? 0 : 1 });
+    }
+    if (url.startsWith("/admin/api/approvals/user-queue")) {
+      const signups = [pendingUser("carol.new", false), pendingUser("dave.again", true)];
+      return json(userQueue(signups, decided ? [] : [request]));
     }
     if (url.startsWith("/admin/api/users?status=PENDING")) {
       const items = [pendingUser("carol.new", false), pendingUser("dave.again", true)];
       return json({ items, total: items.length });
     }
     if (url.startsWith("/admin/api/users?status=ACTIVE")) return json({ items: [BOB], total: 1 });
-    if (url === "/admin/api/auth/reauth") return new Response(null, { status: 204 });
+    if (url === "/admin/api/auth/reauth") {
+      return options.reauthFails
+        ? json({ code: "invalid_credentials", message: "x" }, 401)
+        : new Response(null, { status: 204 });
+    }
+    if (url === "/admin/api/users/bulk-approve") {
+      const items = (JSON.parse(String(init?.body)) as { items: { userId: string }[] }).items;
+      return json({ results: items.map((i) => ({ userId: i.userId, ok: true })) });
+    }
+    if (url === "/admin/api/users/deletion-requests/bulk-approve") {
+      decided = true;
+      const items = (JSON.parse(String(init?.body)) as { items: { userId: string; requestId: string }[] })
+        .items;
+      return json({ results: items.map((i) => ({ ...i, ok: true })) });
+    }
     if (method === "POST") {
       const response = await (options.decision?.(url) ?? new Response(null, { status: 204 }));
       if (response.ok) decided = true;
@@ -114,6 +134,111 @@ async function openDeletion(api = fakeApi()) {
 }
 
 describe("Account deletion requests in the user approval screen", () => {
+  it("refresh clears every tick and the open detail, then reloads the list", async () => {
+    const api = fakeApi();
+    render(<App client={api.client} initialAdmin={adminWith("SYSTEM_ADMIN")} />);
+    fireEvent.click(await screen.findByText("alice.dev"));
+    expect(await screen.findByTestId("deletion-reason")).toBeTruthy();
+    fireEvent.click(screen.getByRole("checkbox", { name: "alice.dev 선택" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "carol.new 선택" }));
+    expect(screen.getByRole("button", { name: "선택 승인 (2)" })).toBeTruthy();
+    const loads = () => api.calls.filter((c) => c.url.startsWith("/admin/api/approvals/user-queue")).length;
+    const before = loads();
+
+    fireEvent.click(screen.getByRole("button", { name: "새로고침" }));
+    await waitFor(() => expect(loads()).toBe(before + 1));
+    expect(screen.queryByTestId("deletion-reason")).toBeNull();
+    for (const name of ["alice.dev 선택", "carol.new 선택", "dave.again 선택"]) {
+      expect((screen.getByRole("checkbox", { name }) as HTMLInputElement).checked).toBe(false);
+    }
+    expect((screen.getByRole("button", { name: "선택 승인 (0)" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("approves a ticked deletion with signups after the password, naming what is disposed of (ADR-0028)", async () => {
+    const api = fakeApi({ request: { ...REQUEST, ownedSkillCount: 2, ownedArtifactCount: 1 } });
+    render(<App client={api.client} initialAdmin={adminWith("SYSTEM_ADMIN")} />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "alice.dev 선택" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "carol.new 선택" }));
+    fireEvent.click(screen.getByRole("button", { name: "선택 승인 (2)" }));
+
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText(/계정 폐기 신청 1건을 승인하면 .*되돌릴 수 없습니다/)).toBeTruthy();
+    expect(within(dialog).getByText(/가입 신청 1건도 함께 승인합니다/)).toBeTruthy();
+    expect(within(dialog).getByTestId("bulk-owned").textContent).toBe("alice.dev 스킬 2개, 아티팩트 1개");
+    expect(api.calls.some((c) => c.method === "POST")).toBe(false);
+    fireEvent.change(within(dialog).getByLabelText(/비밀번호/), { target: { value: "pw-1234" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "선택 승인 확정" }));
+
+    await waitFor(() =>
+      expect(api.calls.some((c) => c.url === "/admin/api/users/deletion-requests/bulk-approve")).toBe(true)
+    );
+    const posts = api.calls.filter((c) => c.method === "POST");
+    expect(posts.map((c) => c.url)).toEqual([
+      "/admin/api/auth/reauth",
+      "/admin/api/users/bulk-approve",
+      "/admin/api/users/deletion-requests/bulk-approve",
+    ]);
+    expect(posts[1].body).toEqual({ items: [{ userId: "usr_carol.new", version: 1 }] });
+    expect(posts[2].body).toEqual({ items: [{ userId: "usr_alice", requestId: "udr_1", version: 2 }] });
+    await waitFor(() => expect(screen.queryByRole("row", { name: /alice\.dev/ })).toBeNull());
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps a wrong password in the dialog and approves nothing", async () => {
+    const api = fakeApi({ reauthFails: true });
+    render(<App client={api.client} initialAdmin={adminWith("SYSTEM_ADMIN")} />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "alice.dev 선택" }));
+    fireEvent.click(screen.getByRole("button", { name: "선택 승인 (1)" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText(/비밀번호/), { target: { value: "wrong" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "선택 승인 확정" }));
+    await waitFor(() => expect(api.calls.some((c) => c.url === "/admin/api/auth/reauth")).toBe(true));
+    await waitFor(() =>
+      expect((within(dialog).getByRole("button", { name: "선택 승인 확정" }) as HTMLButtonElement).disabled).toBe(
+        false
+      )
+    );
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    expect(api.calls.some((c) => c.url.includes("bulk-approve"))).toBe(false);
+  });
+
+  it("lists deletion requests among signups under 전체 and decides them there (issue #61)", async () => {
+    let resolve: (r: Response) => void = () => {};
+    const api = fakeApi({ decision: () => new Promise<Response>((r) => (resolve = r)) });
+    const { container } = render(<App client={api.client} initialAdmin={adminWith("SYSTEM_ADMIN")} />);
+    expect(screen.getByRole("button", { name: /^구분:/ }).textContent).toBe("구분:전체");
+    const alice = await screen.findByText("alice.dev");
+    const row = alice.closest("tr")!;
+    expect(within(row).getByText("폐기")).toBeTruthy();
+    // Newest first: the deletion request (12/02) before the signups (12/01).
+    const order = screen.getAllByRole("row").slice(1).map((r) => r.textContent);
+    expect(order[0]).toContain("alice.dev");
+    expect(order.slice(1).join()).toContain("carol.new");
+    // Deletion requests can be ticked for bulk approval too (ADR-0028).
+    expect(within(row).getByRole("checkbox", { name: "alice.dev 선택" })).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: "carol.new 선택" })).toBeTruthy();
+
+    fireEvent.click(alice);
+    expect((await screen.findByTestId("deletion-reason")).textContent).toBe(HOSTILE);
+    expect(container.querySelector("img")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "폐기 승인" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText(/비밀번호/), { target: { value: "pw-1234" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "폐기 확정" }));
+    await waitFor(() => expect(api.calls.some((c) => c.url.endsWith("/approve"))).toBe(true));
+    expect(api.calls.find((c) => c.url.endsWith("/approve"))?.url).toBe(
+      "/admin/api/users/usr_alice/deletion-requests/udr_1/approve"
+    );
+    // The row stays until the server confirms.
+    expect(screen.getByRole("row", { name: /alice\.dev/ })).toBeTruthy();
+
+    resolve(new Response(null, { status: 204 }));
+    await waitFor(() => expect(screen.queryByRole("row", { name: /alice\.dev/ })).toBeNull());
+    expect(screen.getByText("carol.new")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+
   it("tells signups from resubmissions and filters by kind", async () => {
     const api = fakeApi();
     render(<App client={api.client} initialAdmin={adminWith("SYSTEM_ADMIN")} />);
@@ -141,8 +266,31 @@ describe("Account deletion requests in the user approval screen", () => {
     expect(container.querySelector("img")).toBeNull();
     expect(screen.getByTestId("deletion-owned").textContent).toBe("스킬 2개, 아티팩트 1개");
     expect(screen.getByText(/관리자 역할이 있는 계정입니다/)).toBeTruthy();
-    // Bulk approval is for signups only.
-    expect(screen.queryByRole("button", { name: /선택 승인/ })).toBeNull();
+    // Deletion requests can be ticked here too (ADR-0028); nothing is ticked yet.
+    expect((screen.getByRole("button", { name: "선택 승인 (0)" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("approves ticked requests in bulk from the 폐기 view after the password (ADR-0028)", async () => {
+    const api = fakeApi({ request: { ...REQUEST, ownedArtifactCount: 3 } });
+    render(<App client={api.client} initialAdmin={adminWith("SYSTEM_ADMIN")} />);
+    await waitFor(() => expect(screen.getByTestId("pending-badge").textContent).toBe("3"));
+    pick("구분", "폐기");
+    fireEvent.click(await screen.findByRole("checkbox", { name: "alice.dev 선택" }));
+    fireEvent.click(screen.getByRole("button", { name: "선택 승인 (1)" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByTestId("bulk-owned").textContent).toBe("alice.dev 스킬 0개, 아티팩트 3개");
+    expect(within(dialog).queryByText(/가입 신청 .*건도 함께/)).toBeNull();
+    fireEvent.change(within(dialog).getByLabelText(/비밀번호/), { target: { value: "pw-1234" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "선택 승인 확정" }));
+
+    expect(await screen.findByText("대기 중인 폐기 신청이 없습니다.")).toBeTruthy();
+    const posts = api.calls.filter((c) => c.method === "POST");
+    expect(posts.map((c) => c.url)).toEqual([
+      "/admin/api/auth/reauth",
+      "/admin/api/users/deletion-requests/bulk-approve",
+    ]);
+    expect(posts[1].body).toEqual({ items: [{ userId: "usr_alice", requestId: "udr_1", version: 2 }] });
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("asks for the password before approving, then reloads only after the server confirms", async () => {
