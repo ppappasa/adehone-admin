@@ -21,6 +21,7 @@ use serde_json::json;
 use crate::auth_extractors::{record_audit_tx, SkillAuth};
 use crate::dto::*;
 use crate::error::ApiError;
+use crate::extract::ApiJson;
 use crate::state::AppState;
 
 const MAX_STATUS_ITEMS: usize = 200;
@@ -274,7 +275,7 @@ pub async fn v1_skill_version_file_content(
 pub async fn v1_skills_status(
     State(state): State<Arc<AppState>>,
     _auth: SkillAuth,
-    Json(body): Json<SkillStatusRequest>,
+    ApiJson(body): ApiJson<SkillStatusRequest>,
 ) -> Result<Json<SkillStatusResponse>, ApiError> {
     if body.items.len() > MAX_STATUS_ITEMS {
         return Err(ApiError::new(

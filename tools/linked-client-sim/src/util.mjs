@@ -6,14 +6,31 @@ const SECRET_KEYS = new Set([
   "accessToken", "refreshToken", "changeToken", "csrfToken", "signatureB64",
 ]);
 
-/** 로그와 화면에 내보내기 전에 비밀값을 가리고 긴 문자열을 줄인다. 원본은 바꾸지 않는다. */
+// 개인정보(ADR-0026): 서버 콘솔과 같은 규칙으로 일부만 남긴다. 요청 로그와 실행 기록에 그대로 남기지 않는다.
+export function maskEmail(email) {
+  const at = email.indexOf("@");
+  return at < 0 ? "***" : `${[...email.slice(0, at)].slice(0, 1).join("")}***${email.slice(at)}`;
+}
+
+export function maskPhone(phone) {
+  const digits = (phone.match(/\d/g) ?? []).length;
+  let seen = 0;
+  return phone.replace(/\d/g, (d) => (++seen + 4 <= digits ? "*" : d));
+}
+
+const PERSONAL_KEYS = { email: maskEmail, phone: maskPhone };
+
+/** 로그와 화면에 내보내기 전에 비밀값과 연락처를 가리고 긴 문자열을 줄인다. 원본은 바꾸지 않는다. */
 export function maskDeep(value, depth = 0) {
   if (depth > 6) return "…";
   if (Array.isArray(value)) return value.slice(0, 50).map((v) => maskDeep(v, depth + 1));
   if (value && typeof value === "object") {
     const out = {};
     for (const [k, v] of Object.entries(value)) {
-      out[k] = SECRET_KEYS.has(k) && typeof v === "string" ? "***" : maskDeep(v, depth + 1);
+      if (typeof v === "string" && SECRET_KEYS.has(k)) out[k] = "***";
+      // 형식 오류 시험처럼 숫자로 보낸 값도 가린다.
+      else if ((typeof v === "string" || typeof v === "number") && PERSONAL_KEYS[k]) out[k] = PERSONAL_KEYS[k](String(v));
+      else out[k] = maskDeep(v, depth + 1);
     }
     return out;
   }

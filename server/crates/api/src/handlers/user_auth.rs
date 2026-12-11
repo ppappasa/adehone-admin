@@ -5,8 +5,8 @@ use adehone_crypto::{
     hash_token, hmac_login_id, verify_password, WrappedKey,
 };
 use adehone_domain::{
-    format_unix_utc, normalize_and_validate_login_id, validate_department, validate_name,
-    validate_password, validate_purpose, UserStatus,
+    format_unix_utc, normalize_and_validate_login_id, validate_department, validate_email,
+    validate_name, validate_password, validate_phone, validate_purpose, UserStatus,
 };
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
@@ -19,8 +19,10 @@ use sha2::{Digest, Sha256};
 use sqlx::{Sqlite, Transaction};
 
 use crate::auth_extractors::{extract_bearer_token, load_settings, record_audit_tx, AppAuth};
+use crate::contact::{self, Contact};
 use crate::dto::*;
 use crate::error::ApiError;
+use crate::extract::ApiJson;
 use crate::state::AppState;
 
 const ACCESS_TOKEN_TTL_SECONDS: i64 = 10 * 60; // 10 minutes
@@ -30,27 +32,62 @@ const LOCKOUT_MAX_FAILURES: i64 = 5;
 const LOCKOUT_DURATION_SECONDS: i64 = 15 * 60; // 15 minutes
 const REVOKED_TOKEN_RETENTION_SECONDS: i64 = 30 * 24 * 60 * 60; // 30 days
 
+/// The applicant's details from a signup or resubmission, after validation.
+struct SignupProfile {
+    name: String,
+    department: Option<String>,
+    contact: Contact,
+    purpose: String,
+}
+
+impl SignupProfile {
+    /// Validates the fields in the order the client lays them out.
+    fn validate(
+        name: &str,
+        department: Option<&str>,
+        email: &str,
+        phone: &str,
+        purpose: &str,
+    ) -> Result<Self, ApiError> {
+        Ok(Self {
+            name: validate_name(name)?,
+            department: validate_department(department)?,
+            contact: Contact {
+                email: Some(validate_email(email)?),
+                phone: Some(validate_phone(phone)?),
+            },
+            purpose: validate_purpose(purpose)?,
+        })
+    }
+}
+
 /// Keeps what the applicant submitted with this request step, because a later resubmission
-/// overwrites the values on `users` (ADR-0016).
+/// overwrites the values on `users` (ADR-0016). The contact details are sealed for this copy
+/// (ADR-0026).
 async fn insert_signup_application_tx(
+    state: &AppState,
     tx: &mut Transaction<'_, Sqlite>,
     history_id: &str,
     user_id: &str,
-    name: &str,
-    department: Option<&str>,
-    purpose: &str,
+    profile: &SignupProfile,
     created_at: &str,
 ) -> Result<(), ApiError> {
+    let sealed = contact::seal(
+        state,
+        &contact::application_aad(history_id),
+        &profile.contact,
+    )?;
     sqlx::query(
         r#"INSERT INTO signup_applications
-           (history_id, user_id, name, department, purpose, created_at)
-           VALUES (?, ?, ?, ?, ?, ?)"#,
+           (history_id, user_id, name, department, contact_sealed, purpose, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)"#,
     )
     .bind(history_id)
     .bind(user_id)
-    .bind(name)
-    .bind(department)
-    .bind(purpose)
+    .bind(&profile.name)
+    .bind(&profile.department)
+    .bind(&sealed)
+    .bind(&profile.purpose)
     .bind(created_at)
     .execute(&mut **tx)
     .await
@@ -163,7 +200,7 @@ pub async fn v1_signup_settings(
 pub async fn v1_signups(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
-    Json(req): Json<SignupRequest>,
+    ApiJson(req): ApiJson<SignupRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
     let now_unix = state.clock.now_unix();
     let idempotency_key = headers
@@ -216,9 +253,13 @@ pub async fn v1_signups(
 
     let normalized_login = normalize_and_validate_login_id(&req.login_id)?;
     validate_password(&req.password, &normalized_login)?;
-    let valid_name = validate_name(&req.name)?;
-    let valid_purpose = validate_purpose(&req.purpose)?;
-    let valid_department = validate_department(req.department.as_deref())?;
+    let profile = SignupProfile::validate(
+        &req.name,
+        req.department.as_deref(),
+        &req.email,
+        &req.phone,
+        &req.purpose,
+    )?;
     if req.terms_version != settings.terms_version {
         return Err(ApiError::bad_request(
             "terms_version_mismatch",
@@ -276,16 +317,21 @@ pub async fn v1_signups(
 
     let insert_res = sqlx::query(
         r#"INSERT INTO users
-           (id, login_id, password_hash, name, department, purpose, status, version,
-            must_change_password, failed_count, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, 'PENDING', 1, 0, 0, ?)"#,
+           (id, login_id, password_hash, name, department, contact_sealed, purpose, status,
+            version, must_change_password, failed_count, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING', 1, 0, 0, ?)"#,
     )
     .bind(&user_id)
     .bind(&normalized_login)
     .bind(&pw_hash)
-    .bind(&valid_name)
-    .bind(&valid_department)
-    .bind(&valid_purpose)
+    .bind(&profile.name)
+    .bind(&profile.department)
+    .bind(contact::seal(
+        &state,
+        &contact::user_aad(&user_id),
+        &profile.contact,
+    )?)
+    .bind(&profile.purpose)
     .bind(&now_iso)
     .execute(&mut *tx)
     .await;
@@ -327,16 +373,7 @@ pub async fn v1_signups(
     .execute(&mut *tx)
     .await
     .map_err(|_| ApiError::internal("insert status history"))?;
-    insert_signup_application_tx(
-        &mut tx,
-        &hist_id,
-        &user_id,
-        &valid_name,
-        valid_department.as_deref(),
-        &valid_purpose,
-        &now_iso,
-    )
-    .await?;
+    insert_signup_application_tx(&state, &mut tx, &hist_id, &user_id, &profile, &now_iso).await?;
 
     record_audit_tx(
         &mut tx,
@@ -394,7 +431,7 @@ pub async fn v1_signups(
 )]
 pub async fn v1_signups_resubmit(
     State(state): State<Arc<AppState>>,
-    Json(req): Json<SignupResubmitRequest>,
+    ApiJson(req): ApiJson<SignupResubmitRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
     let now_unix = state.clock.now_unix();
     let normalized_login = req.login_id.trim().to_ascii_lowercase();
@@ -444,9 +481,13 @@ pub async fn v1_signups_resubmit(
     }
 
     let settings = load_settings(&state.db).await?;
-    let valid_name = validate_name(&req.name)?;
-    let valid_purpose = validate_purpose(&req.purpose)?;
-    let valid_department = validate_department(req.department.as_deref())?;
+    let profile = SignupProfile::validate(
+        &req.name,
+        req.department.as_deref(),
+        &req.email,
+        &req.phone,
+        &req.purpose,
+    )?;
     if req.terms_version != settings.terms_version {
         return Err(ApiError::bad_request(
             "terms_version_mismatch",
@@ -473,6 +514,7 @@ pub async fn v1_signups_resubmit(
            SET password_hash = COALESCE(?, password_hash),
                name = ?,
                department = ?,
+               contact_sealed = ?,
                purpose = ?,
                status = 'PENDING',
                rejection_reason = NULL,
@@ -482,9 +524,14 @@ pub async fn v1_signups_resubmit(
            WHERE id = ? AND status = 'REJECTED'"#,
     )
     .bind(&new_hash)
-    .bind(&valid_name)
-    .bind(&valid_department)
-    .bind(&valid_purpose)
+    .bind(&profile.name)
+    .bind(&profile.department)
+    .bind(contact::seal(
+        &state,
+        &contact::user_aad(&user_id),
+        &profile.contact,
+    )?)
+    .bind(&profile.purpose)
     .bind(&user_id)
     .execute(&mut *tx)
     .await
@@ -523,16 +570,7 @@ pub async fn v1_signups_resubmit(
     .execute(&mut *tx)
     .await
     .map_err(|_| ApiError::internal("insert resubmit history"))?;
-    insert_signup_application_tx(
-        &mut tx,
-        &hist_id,
-        &user_id,
-        &valid_name,
-        valid_department.as_deref(),
-        &valid_purpose,
-        &now_iso,
-    )
-    .await?;
+    insert_signup_application_tx(&state, &mut tx, &hist_id, &user_id, &profile, &now_iso).await?;
 
     record_audit_tx(
         &mut tx,
@@ -574,7 +612,7 @@ pub async fn v1_signups_resubmit(
 )]
 pub async fn v1_auth_login(
     State(state): State<Arc<AppState>>,
-    Json(req): Json<LoginRequest>,
+    ApiJson(req): ApiJson<LoginRequest>,
 ) -> Result<Json<AuthLoginResponse>, ApiError> {
     let now_unix = state.clock.now_unix();
     let normalized_login = req.login_id.trim().to_ascii_lowercase();
@@ -779,7 +817,7 @@ pub async fn v1_auth_login(
 pub async fn v1_auth_password(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
-    Json(req): Json<PasswordChangeRequest>,
+    ApiJson(req): ApiJson<PasswordChangeRequest>,
 ) -> Result<Json<AuthLoginResponse>, ApiError> {
     let token = extract_bearer_token(&headers)
         .ok_or_else(|| ApiError::unauthorized("unauthorized", "Missing Bearer token"))?;
@@ -1060,18 +1098,23 @@ pub async fn v1_me(
     State(state): State<Arc<AppState>>,
     auth: AppAuth,
 ) -> Result<Json<UserMeResponse>, ApiError> {
-    let (approved_at,): (Option<String>,) =
-        sqlx::query_as("SELECT approved_at FROM users WHERE id = ?")
+    let (approved_at, sealed): (Option<String>, Option<String>) =
+        sqlx::query_as("SELECT approved_at, contact_sealed FROM users WHERE id = ?")
             .bind(&auth.user_id)
             .fetch_one(&state.db)
             .await
             .map_err(|_| ApiError::internal("me lookup"))?;
+    // The account holder reads their own details in full, without an audit entry (ADR-0026).
+    let own = contact::open(&state, &contact::user_aad(&auth.user_id), sealed.as_deref())?
+        .unwrap_or_default();
 
     Ok(Json(UserMeResponse {
         id: auth.user_id,
         login_id: auth.login_id,
         name: auth.name,
         department: auth.department,
+        email: own.email.clone(),
+        phone: own.phone.clone(),
         status: ApiUserStatus::Active,
         approved_at,
         skill_access: auth.skill_access,
@@ -1095,7 +1138,7 @@ pub async fn v1_me(
 )]
 pub async fn v1_auth_refresh(
     State(state): State<Arc<AppState>>,
-    Json(req): Json<RefreshRequest>,
+    ApiJson(req): ApiJson<RefreshRequest>,
 ) -> Result<Json<RefreshResponse>, ApiError> {
     let token_hash = hash_token(&req.refresh_token);
     let now_unix = state.clock.now_unix();
@@ -1332,7 +1375,7 @@ fn decrypt_grace_session(state: &AppState, aad: &[u8], raw: &str) -> Result<Sess
 pub async fn v1_auth_logout(
     State(state): State<Arc<AppState>>,
     auth: AppAuth,
-    Json(_req): Json<RefreshRequest>,
+    ApiJson(_req): ApiJson<RefreshRequest>,
 ) -> Result<StatusCode, ApiError> {
     let now_unix = state.clock.now_unix();
     let mut tx = state

@@ -95,6 +95,13 @@ pub struct SignupRequest {
     /// Informational only; administrators group users on the server (ADR-0015).
     #[serde(default)]
     pub department: Option<String>,
+    /// Email address. Required; at most 254 characters, stored as written after trimming, and
+    /// not required to be unique (ADR-0026).
+    pub email: String,
+    /// Phone number. Required; digits, hyphens, spaces and parentheses with an optional leading
+    /// `+`, holding 7 to 15 digits, at most 30 characters, stored as written after trimming
+    /// (ADR-0026).
+    pub phone: String,
     pub purpose: String,
     pub terms_version: String,
 }
@@ -111,6 +118,13 @@ pub struct SignupResubmitRequest {
     /// Informational only; administrators group users on the server (ADR-0015).
     #[serde(default)]
     pub department: Option<String>,
+    /// Email address. Required; at most 254 characters, stored as written after trimming, and
+    /// not required to be unique (ADR-0026).
+    pub email: String,
+    /// Phone number. Required; digits, hyphens, spaces and parentheses with an optional leading
+    /// `+`, holding 7 to 15 digits, at most 30 characters, stored as written after trimming
+    /// (ADR-0026).
+    pub phone: String,
     pub purpose: String,
     pub terms_version: String,
 }
@@ -144,6 +158,12 @@ pub struct UserMeResponse {
     pub name: String,
     #[serde(default)]
     pub department: Option<String>,
+    /// Absent for accounts made before email was collected, or by `bootstrap-admin` (ADR-0026).
+    #[serde(default)]
+    pub email: Option<String>,
+    /// Absent for accounts made before the phone number was collected, or by `bootstrap-admin`.
+    #[serde(default)]
+    pub phone: Option<String>,
     pub status: ApiUserStatus,
     #[serde(default)]
     pub approved_at: Option<String>,
@@ -776,6 +796,14 @@ pub struct AdminUserDetailResponse {
     pub name: String,
     #[serde(default)]
     pub department: Option<String>,
+    /// The email address hidden for display (`j***@corp.example.com`). The full value comes only
+    /// from the audited `POST /admin/api/users/{id}/contact` (ADR-0026). Absent for accounts made
+    /// before email was collected, or by `bootstrap-admin`.
+    #[serde(default)]
+    pub email_masked: Option<String>,
+    /// The phone number hidden for display (`***-****-5678`); see `emailMasked`.
+    #[serde(default)]
+    pub phone_masked: Option<String>,
     pub purpose: String,
     pub status: ApiUserStatus,
     pub version: i64,
@@ -823,6 +851,12 @@ pub struct AdminUserUpdateRequest {
     /// New department text. An empty or blank value clears it; leave it out to keep it.
     #[serde(default)]
     pub department: Option<String>,
+    /// New email address, under the signup rule. It cannot be cleared; leave it out to keep it.
+    #[serde(default)]
+    pub email: Option<String>,
+    /// New phone number, under the signup rule. It cannot be cleared; leave it out to keep it.
+    #[serde(default)]
+    pub phone: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -1644,6 +1678,10 @@ pub struct ApprovalHistoryItemDto {
     pub actor_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub actor_login_id: Option<String>,
+    /// The actor's display name, shown as `name(loginId)`; absent like `actorLoginId` once the
+    /// actor's account is deleted, and for automatic decisions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actor_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     pub created_at: String,
@@ -1671,6 +1709,10 @@ pub struct ApprovalHistoryEntryDto {
     pub actor_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub actor_login_id: Option<String>,
+    /// The actor's display name, shown as `name(loginId)` in the flow. Absent like `actorLoginId`
+    /// once the actor's account is deleted, and for automatic decisions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actor_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     pub created_at: String,
@@ -1690,12 +1732,33 @@ pub struct SignupApplicationDto {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub department: Option<String>,
+    /// The submitted email hidden for display. The full value comes only from the audited
+    /// `POST .../applications/{requestId}/contact` (ADR-0026). Absent for submissions recorded
+    /// before email was collected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email_masked: Option<String>,
+    /// The submitted phone number hidden for display; see `emailMasked`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phone_masked: Option<String>,
     pub purpose: String,
     pub submitted_at: String,
 }
 
-/// A target's whole flow, oldest first. Auditors and deputies may read it, so it omits contact
-/// details and sessions; signup submissions are included on purpose (ADR-0016).
+/// Full contact details, returned by the audited reveal endpoints only (ADR-0026). Responses
+/// carry `Cache-Control: no-store` like every API response.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ContactRevealResponse {
+    #[serde(default)]
+    pub email: Option<String>,
+    #[serde(default)]
+    pub phone: Option<String>,
+}
+
+/// A target's whole flow, oldest first. Auditors and deputies may read it, so the target omits
+/// the account's current contact details and sessions; signup submissions are included on purpose,
+/// with the email and phone number they carried hidden until an audited reveal (ADR-0016,
+/// ADR-0026).
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ApprovalHistoryDetailResponse {

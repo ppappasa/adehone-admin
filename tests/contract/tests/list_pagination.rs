@@ -175,6 +175,8 @@ async fn test_list_001_app_skill_catalog_serves_every_row_once() {
                 password: "AliceStrongPass!99".into(),
                 name: "Alice Kim".into(),
                 department: Some("Engineering".into()),
+                email: "applicant@example.com".into(),
+                phone: "010-1234-5678".into(),
                 purpose: "Catalog pagination verification".into(),
                 terms_version: form.terms_version.clone(),
             },

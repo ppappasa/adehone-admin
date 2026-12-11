@@ -13,7 +13,10 @@ test("메뉴는 콘솔 메뉴 네 개와 스킬 승인 화면용 세 개이고, 
   const signup = await seeder.generate("signup");
   assert.ok(signup.draft.loginId.startsWith(DUMMY_PREFIX));
   assert.ok(signup.draft.rejectReason, "사용자 승인은 반려 사유도 미리 만든다");
-  assert.deepEqual(signup.preview.map((r) => r.label), ["아이디", "비밀번호", "이름", "부서", "사용 목적", "반려 사유"]);
+  assert.deepEqual(signup.preview.map((r) => r.label), ["아이디", "비밀번호", "이름", "부서", "이메일", "전화번호", "사용 목적", "반려 사유"]);
+  // 연락처는 필수이고 서버 규칙(ADR-0026)을 지키는 값이다.
+  assert.equal(signup.draft.email, `${signup.draft.loginId}@example.com`);
+  assert.match(signup.draft.phone, /^010-\d{4}-\d{4}$/);
   const user = await seeder.generate("user");
   assert.equal(user.draft.rejectReason, undefined);
 });

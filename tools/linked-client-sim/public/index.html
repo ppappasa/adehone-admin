@@ -41,6 +41,9 @@
         <label>비밀번호 확인 <input name="password2" type="password" required></label>
         <label>이름 <input name="name" required></label>
         <label>부서(선택) <input name="department" maxlength="100" placeholder="예: 프론트엔드개발팀"></label>
+        <label>이메일 <input name="email" inputmode="email" maxlength="254" required value="sim.user@example.com"></label>
+        <label>전화번호 <input name="phone" inputmode="tel" maxlength="30" required value="010-1234-5678"></label>
+        <p class="hint">형식은 서버가 검사합니다. 잘못된 값을 넣어 <code>validation_error</code>(<code>details.field</code>)를 확인할 수 있습니다.</p>
         <label>사용 목적 <textarea name="purpose" rows="3" required>프로젝트 개발에 사용합니다</textarea></label>
         <div class="terms"><p id="terms-text"></p><label class="check"><input type="checkbox" name="terms"> 위 내용에 동의합니다 (<span id="terms-version"></span>)</label></div>
         <div class="row"><button type="submit" class="primary">가입 신청</button><button type="button" id="reload-form">가입 설정 다시 불러오기</button></div>
@@ -51,7 +54,8 @@
     <div class="tabpane" data-pane="login" hidden>
       <form id="login-form" autocomplete="off">
         <label>아이디 <input name="loginId" required></label>
-        <label>비밀번호 <input name="password" type="password" required></label>
+        <!-- 브라우저가 저장된 비밀번호를 미리 채우지 않게 한다(autocomplete="off"는 비밀번호 칸에서 무시된다). -->
+        <label>비밀번호 <input name="password" type="password" autocomplete="new-password" required></label>
         <label class="check showpw"><input type="checkbox" id="login-show"> 비밀번호 보이기</label>
         <div class="row"><button type="submit" class="primary">로그인</button></div>
       </form>
@@ -69,6 +73,8 @@
         <label>새 비밀번호(바꿀 때만) <input name="newPassword" type="password"></label>
         <label>이름 <input name="name" required></label>
         <label>부서(선택) <input name="department" maxlength="100" placeholder="예: 프론트엔드개발팀"></label>
+        <label>이메일 <input name="email" inputmode="email" maxlength="254" required></label>
+        <label>전화번호 <input name="phone" inputmode="tel" maxlength="30" required></label>
         <label>사용 목적 <textarea name="purpose" rows="3" required></textarea></label>
         <div class="row"><button type="submit" class="primary">재신청</button></div>
       </form>

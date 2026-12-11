@@ -35,6 +35,7 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Stage 2: Skill upload, encrypted storage, plaintext delivery | integration, contract | critical path, rule protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage2_skill_sharing.rs` | required |
 | Skill access permission, download audit, upgrade of existing users, switches in decision history (ADR-0011, ADR-0014) | integration, contract | rule protection, critical path, regression protection | Provider contract tests, Default server tests | SQLite + blob tempdir | `tests/contract/tests/skill_access.rs`, `server/crates/storage/tests/upgrade_skill_access.rs`, `server/crates/storage/tests/upgrade_skill_access_history.rs` | required |
 | Signup settings, free-text department, removal of managed departments and `extra`, `users` rebuild with foreign keys checked (ADR-0015) | integration, contract | rule protection, regression protection | Provider contract tests, Default server tests | SQLite tempdir | `tests/contract/tests/signup_department.rs`, `server/crates/storage/tests/upgrade_signup_department_text.rs` | required |
+| Required signup email and phone, encrypted at rest, masked with an audited reveal, kept with each submission, wiped on deletion; no-store API responses and non-echoing body errors (ADR-0026) | unit, integration, contract | rule protection, specialized protection, regression protection | Default server tests, Provider contract tests, Consumer contract tests | SQLite tempdir, jsdom | `server/crates/domain/src/lib.rs`, `tests/contract/tests/signup_contact.rs`, `tests/contract/tests/api_hardening.rs`, `server/crates/storage/tests/upgrade_signup_contact.rs`, `console/src/SkillAccess.test.tsx` | required |
 | Console skill access switch and list badge | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillAccess.test.tsx` | required |
 | Stage 3: Admin console skill inspection, version blocking | integration, contract | rule protection, critical path, specialized protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage3_skill_governance.rs` | required |
 | Skill deletion by request and approval (ADR-0018): owner request and withdrawal, administrator decision, owner direct deletion removed | integration, contract | rule protection, critical path, specialized protection | Provider contract tests, Default server tests | SQLite + blob tempdir | `tests/contract/tests/skill_deletion.rs`, `server/crates/storage/tests/upgrade_skill_deletion_requests.rs` | required |
@@ -65,7 +66,7 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 
 | Interface or message boundary | Single contract source | Contract validation | Consumer evidence | Provider evidence | Integration evidence | Assessment |
 |---|---|---|---|---|---|---|
-| Linked-edition HTTP API (`/v1/adehone/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `tests/contract/` test client (`cargo test -p adehone-contract-tests`, exit 0, 2026-12-08) | `tests/contract/tests/stage1_user_approval.rs` + `stage2_skill_sharing.rs` + `stage3_skill_governance.rs` + `stage4_artifacts.rs` + `skill_access.rs` + `signup_department.rs` + `contract_suite.rs` (exit 0) | Stage 1–4 full flows covered | in progress |
+| Linked-edition HTTP API (`/v1/adehone/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `tests/contract/` test client (`cargo test -p adehone-contract-tests`, exit 0, 2026-12-08) | `tests/contract/tests/stage1_user_approval.rs` + `stage2_skill_sharing.rs` + `stage3_skill_governance.rs` + `stage4_artifacts.rs` + `skill_access.rs` + `signup_department.rs` + `signup_contact.rs` + `contract_suite.rs` (exit 0) | Stage 1–4 full flows covered | in progress |
 | Admin console HTTP API (`/admin/api/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `npm --prefix console run generate:api-types && typecheck && test` (exit 0, 118 passed, 2026-12-08) | `stage1_user_approval.rs` + `stage3_skill_governance.rs` + `skill_access.rs` + `stage6_approval_inbox.rs` + `stage6_retention.rs` + `stage6_skill_approval.rs` + `delegate_approval.rs` + `list_pagination.rs` (exit 0) | Stage 1, Stage 3 skill/link, Stage 6 summary/queue/decision/history, and deputy endpoints covered | covered |
 | Orca skill bundle v1 archive contract | `contract/fixtures/skill-package/expected.json` (`contract/generate-fixtures.mjs`) | `node contract/generate-fixtures.mjs` (exit 0, 13 fixtures) | Node.js fixture generator + Rust test client builder | `cargo test -p adehone-skill-package` (exit 0, 33 passed) | `stage2_skill_sharing.rs` live upload-finalize E2E (exit 0) | covered |
 
@@ -114,6 +115,36 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Provider command and evidence: `cargo test -p adehone-contract-tests && cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` — exit 0 (3 passed)
 - Integration command and evidence: Live `127.0.0.1:0` HTTP server verified via `adehone-contract-tests` (`TestServer`/`TestClient`)
 - Unverified boundaries: Future linked desktop edition client (not yet implemented)
+
+### TEST-API-002 — API Responses Are Never Cached
+
+- State: covered
+- Purpose: specialized protection
+- Source: [ADR-0026](docs/adr/0026-signup-email-and-phone.md) decision 9, `docs/client-integration-auth.md` §2, `docs/user-approval.md` §11
+- Representative input: Admin sign-in, user detail, contact reveal, user list, signup settings, an unauthenticated `/me`, a failed app login and an unknown admin path; the console page
+- Observable expectation: Every API response, errors included, carries `Cache-Control: no-store`; the console page does not
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real router over HTTP
+- Test file: `tests/contract/tests/api_hardening.rs`
+- Test node: `test_api_002_api_responses_are_never_cached`
+- Command: `cargo test -p adehone-contract-tests --test api_hardening`
+- Evidence: Exit 0 — passed (2026-12-11)
+
+### TEST-API-003 — Unreadable Bodies Get Unified Errors That Never Echo Input
+
+- State: covered
+- Purpose: specialized protection, regression protection
+- Source: [ADR-0026](docs/adr/0026-signup-email-and-phone.md) decision 10, `docs/client-integration-auth.md` §2 and §10 item 5
+- Representative input: Signups with broken JSON holding a phone number, a phone sent as a number, missing fields, and a `text/plain` body; broken JSON on the admin sign-in
+- Observable expectation: `400 malformed_json`, `422 invalid_body`, `415 unsupported_media_type` as `{code, message}`; no response contains the phone number, login ID, email or field name that was sent
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real router over HTTP; every handler body uses the same `ApiJson` extractor
+- Test file: `tests/contract/tests/api_hardening.rs`
+- Test node: `test_api_003_body_errors_are_unified_and_never_echo_input`
+- Command: `cargo test -p adehone-contract-tests --test api_hardening`
+- Evidence: Exit 0 — passed (2026-12-11)
 
 ### TEST-AUTH-001 — Unapproved Accounts Never Receive Tokens
 
@@ -414,6 +445,51 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test node: `test_auth_013_user_detail_carries_latest_terms_agreement`
 - Command: `cargo test -p adehone-contract-tests --test signup_department`
 - Evidence: Exit 0 — passed (2026-12-08)
+
+### TEST-AUTH-021 — Signup Requires an Email Address and a Phone Number
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/adr/0026-signup-email-and-phone.md` decisions 1–4, `docs/client-integration-auth.md` §5.2–5.3, §7.4, `docs/user-approval.md` §5; issue #42
+- Representative input: Signups without `email` or `phone`, with blanks, and with `jane.doe`, `jane@corp`, `jane doe@corp.com`, `123456`, `010.1234.5678` and 16 digits; a padded valid signup and a second account with the same email; a resubmission without `email`, one with a 4-digit phone, and a valid one with new values; approval and `GET /me`
+- Observable expectation: Missing fields answer `422 invalid_body`, blank or malformed ones `400 validation_error` with `details.field` `email` or `phone` and without the submitted value, and none of them stores an account; values are kept trimmed as written; the same email is accepted twice; the user detail carries only `emailMasked`/`phoneMasked` and the reveal returns the full values; the resubmission must carry both and replaces them; each submission copy in the decision history keeps what it carried (masked, revealed per copy); `/me` returns the latest values in full
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real signup, resubmit, admin user, decision history, reveal and `/me` handlers on SQLite. The format and mask rules themselves are unit-tested in `adehone-domain` (`signup_email_rules`, `signup_phone_rules`, `contact_masks_keep_only_a_hint`)
+- Test file: `tests/contract/tests/signup_contact.rs`, `server/crates/domain/src/lib.rs`
+- Test node: `test_auth_021_signup_requires_email_and_phone`; `tests::signup_email_rules`, `tests::signup_phone_rules`, `tests::contact_masks_keep_only_a_hint`
+- Command: `cargo test -p adehone-contract-tests --test signup_contact`; `cargo test -p adehone-domain --lib`
+- Evidence: Exit 0 — passed (2026-12-11)
+
+### TEST-AUTH-022 — Administrators Edit Contact Details, Deletion Wipes Them
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: `docs/adr/0026-signup-email-and-phone.md` decisions 4–6, `docs/user-approval.md` §4 (삭제), §9 (`PATCH /users/{id}`)
+- Representative input: The bootstrap administrator; a signup; `PATCH` with a padded email and a new phone, with only a name, with `""`, `new@`, `" "` and `12`; `PATCH` giving the bootstrap administrator an email; deletion of the signed-up account
+- Observable expectation: The bootstrap administrator has neither value; a change is stored trimmed and a change to one keeps the other (checked through the reveal); an omitted field keeps the value; blank or malformed values answer `400 validation_error` naming the field (they cannot be cleared); an account without values can be given one; after deletion `contact_sealed` is empty, the submission copies are gone and the reveal answers `404`
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real admin user handlers over HTTP; the deleted row and copies are read from the database
+- Test file: `tests/contract/tests/signup_contact.rs`
+- Test node: `test_auth_022_admin_edits_contact_and_deletion_wipes_it`
+- Command: `cargo test -p adehone-contract-tests --test signup_contact`
+- Evidence: Exit 0 — passed (2026-12-11)
+
+### TEST-AUTH-023 — Contact Details Are Encrypted, Masked, and Revealed Only With an Audit Entry
+
+- State: covered
+- Purpose: specialized protection, rule protection
+- Source: [ADR-0026](docs/adr/0026-signup-email-and-phone.md) decisions 7–8, `docs/user-approval.md` §9 (`POST /users/{id}/contact`, `POST /approvals/history/user/.../contact`), §11
+- Representative input: Two signups; the stored `contact_sealed` values; user detail, user list and decision history responses; reveals of an account and of a submission by the system administrator; a submission under another account and an unknown account; an Auditor and a SkillAdmin; a session without CSRF token; a sealed value copied to another account's row
+- Observable expectation: No stored value contains the email, the phone or their last digits; detail, list and history responses carry no full value; each successful reveal writes exactly one `user.contact_view` with the viewer, the account and `{source}`/`requestId` and no value anywhere in `audit_logs`; a mismatched submission or unknown account answers `404` without an audit entry; the auditor may reveal submissions but not accounts (`403`), the skill administrator neither, the session without CSRF gets `403`; the moved sealed value does not open (`500 internal_error`, no plaintext)
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP; stored values and audit rows read from SQLite. User-approval deputies are covered by `TEST-DEL-002`
+- Test file: `tests/contract/tests/signup_contact.rs`
+- Test node: `test_auth_023_contact_is_encrypted_masked_and_reveal_is_audited`
+- Command: `cargo test -p adehone-contract-tests --test signup_contact`
+- Evidence: Exit 0 — passed (2026-12-11)
 
 ### TEST-CRYPTO-001 — Envelope Encryption, AAD Binding & Key Wrapping
 
@@ -752,7 +828,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: specialized protection, rule protection
 - Source: `docs/user-approval.md` §9, `docs/adr/0016-signup-submissions-in-decision-history.md`
 - Representative input: Signup, rejection, resubmission with a different purpose and approval, read by an Auditor; SkillAdmin; unknown target and type; permanent deletion of the target
-- Observable expectation: Steps in order; each request step carries its own submission (name, department, purpose, time) and the decision after it carries the same one, so the rejection keeps the first purpose and the approval the second; the serialized response has no contact or session fields; deleted accounts expose no login ID, name, department or submission, including where they were the actor
+- Observable expectation: Steps in order; each request step carries its own submission (name, department, email, phone, purpose, time) and the decision after it carries the same one, so the rejection keeps the first purpose and the approval the second; the serialized target has no contact or session fields and the submission only the submitted fields, with email and phone masked (`emailMasked`, `phoneMasked`, ADR-0026); deleted accounts expose no login ID, name, department or submission, including where they were the actor
 - Level: integration, contract
 - Execution group: Provider contract tests
 - Boundary: Real handlers over HTTP, exact serialized key set
@@ -767,7 +843,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: rule protection, specialized protection
 - Source: `docs/design-console.md` §3, §8; `docs/architecture.md` §4.6
 - Representative input: Each admin role; server count of 73 with an empty list page; collapsed rail; count poll returning `401`; hostile reason text; Enter during Korean composition; load more; a poll that finds a new user or skill request while that queue is open, an unchanged count, and a failed list reload (issue #13); the `스킬 사용 차단` filter and an account flow holding a skill access block and allow (issue #14)
-- Observable expectation: Role-limited menu with `처리 이력` last in the `운영` group; badge shows the server count (dot when collapsed); expiry returns to sign-in; auditors get no counts or account links but keep the flow on the history screen with the chosen decision marked; system administrators see the chosen decision and the submission it decided (or a note when it predates recording) instead of the flow, and a deleted account's flow; reasons and submissions render as text; an open user or skill queue reloads when the polled count changes, keeping checked rows that are still pending, does not reload while the count is unchanged, and a failed background reload keeps the list without a failure notice; skill access switches are filtered by `action=SKILL_ACCESS_REVOKED` and shown in the timeline after the approval with their reason and danger/ok colors; the ledger columns are kind (user or skill, icon and words), decision, target (`loginId (name)`, `삭제된 사용자`, or the skill name) and time, leaving actor, reason and publisher to the detail; the user list's status filter uses the same button before the search and reloads on a choice; the target and decision filters are toolbar buttons (`대상: 전체`, `처리: 전체`) that open a menu of values with the current one checked, move with arrow keys, close on choice, Escape or a click elsewhere, and show the chosen value
+- Observable expectation: Role-limited menu with `처리 이력` last in the `운영` group; badge shows the server count (dot when collapsed); expiry returns to sign-in; auditors get no counts or account links but keep the flow on the history screen with the chosen decision marked; system administrators see the chosen decision and the submission it decided (or a note when it predates recording) instead of the flow, and a deleted account's flow; reasons and submissions render as text; an open user or skill queue reloads when the polled count changes, keeping checked rows that are still pending, does not reload while the count is unchanged, and a failed background reload keeps the list without a failure notice; skill access switches are filtered by `action=SKILL_ACCESS_REVOKED` and shown in the timeline after the approval with their reason and danger/ok colors; the ledger columns are kind (user or skill, icon and words), decision, target (`name(loginId)` like the actor, `삭제된 사용자`, or the skill name) and time, leaving actor, reason and publisher to the detail; the user list's status filter uses the same button before the search and reloads on a choice; the target and decision filters are toolbar buttons (`대상: 전체`, `처리: 전체`) that open a menu of values with the current one checked, move with arrow keys, close on choice, Escape or a click elsewhere, and show the chosen value
 - Level: unit
 - Execution group: Consumer contract tests
 - Boundary: Vitest jsdom with a fake `fetch`. A manual headless Chrome pass against a locally built binary (1440 px, 1120 px, dark 1280 px) showed no console errors, 44 px rows, and no page overflow (2026-12-03); it is not automated
@@ -1089,7 +1165,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test file: `tests/contract/tests/delegate_approval.rs`
 - Test node: `test_del_002_deputies_reach_only_their_operations`
 - Command: `cargo test -p adehone-contract-tests --test delegate_approval`
-- Evidence: Exit 0 — passed (2026-12-11; skill deputies also reach `POST /admin/api/skills/bulk-approve`, ADR-0025)
+- Evidence: Exit 0 — passed (2026-12-11; skill deputies also reach `POST /admin/api/skills/bulk-approve`, ADR-0025; user deputies also reach the two contact reveal endpoints, ADR-0026)
 
 ### TEST-DEL-003 — User Deputy Decides Pending Signups Only
 
@@ -1209,7 +1285,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test file: `tools/linked-client-sim/src/scenarios.mjs`
 - Test node: `S01`–`S07`, `S10`–`S15`
 - Command: `node tools/linked-client-sim/bin/sim.mjs scenarios`
-- Evidence: Exit 0 — 13 scenarios passed, 2 known defects (2026-12-08)
+- Evidence: Exit 0 — 13 scenarios passed, 2 known defects (2026-12-08). Rerun 2026-12-11 with email and phone in every signup and resubmission and S12 checking their `422 invalid_body` and `validation_error` and the unified `400 malformed_json`/`415 unsupported_media_type`: all 24 scenarios of the run passed, no known defects
 
 ### TEST-SIM-002 — Fixed Server Defects Stay Fixed Over Real HTTP
 
@@ -1231,15 +1307,15 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - State: covered
 - Purpose: rule protection
 - Source: `docs/client-integration-auth.md` §2
-- Representative input: Request bodies holding passwords and tokens
-- Observable expectation: Tokens and passwords never reach the trace
+- Representative input: Request bodies holding passwords and tokens; bodies and nested responses holding `email` and `phone`, including a phone sent as a number
+- Observable expectation: Tokens and passwords never reach the trace; email and phone reach it only masked like the console (`j***@corp.example.com`, `***-****-5678`); the original object is unchanged
 - Level: unit
 - Execution group: Linked-client simulator
 - Boundary: Pure functions, no server
 - Test file: `tools/linked-client-sim/test/mask.test.mjs`
 - Test node: all (`node:test`)
 - Command: `npm --prefix tools/linked-client-sim test`
-- Evidence: Exit 0 — passed (2026-12-07)
+- Evidence: Exit 0 — passed (2026-12-07); contact masking added, 27 passed across the simulator suite (2026-12-11)
 
 ### TEST-SIM-004 — Request Detail Text and Signup Password Generator Units
 
@@ -1250,7 +1326,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Observable expectation: The detail view splits one log entry into a request (line, headers, body) and a response (status, headers, body) without mixing them; every header name and JSON key is English; a lost response is marked as never received by the client; every generated password satisfies the server's length range and never contains the login ID
 - Level: unit
 - Execution group: Linked-client simulator
-- Boundary: Pure functions shared with the browser page, no server. The screen itself was checked in headless Chrome against a temp server: weak password rejected with `400` in manual mode, auto-filled password accepted, the same visible password prefilled on the login tab, and login `200` after approval
+- Boundary: Pure functions shared with the browser page, no server. The screen itself was checked in headless Chrome against a temp server: weak password rejected with `400` in manual mode, auto-filled password accepted, the same visible password prefilled on the login tab, and login `200` after approval. Since 2026-12-11 the login tab gets only the login ID after signup; the password field starts empty and opts out of browser autofill, and the generated value stays on the signup tab to type in
 - Test file: `tools/linked-client-sim/test/format.test.mjs`, `tools/linked-client-sim/test/password.test.mjs`
 - Test node: all (`node:test`)
 - Command: `npm --prefix tools/linked-client-sim test`
@@ -1277,14 +1353,14 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: specialized protection
 - Source: `tools/linked-client-sim/README.md` (손으로 시험하기 6)
 - Representative input: For each menu (사용자 승인 pending and rejected, 스킬 승인, 사용자, 스킬, 기여 버전, 자동 반려, 폐기 요청) generate then send on a temp server; generating skill, contribution, auto-reject or deletion-request data without the data each needs (an approved dummy user or skill, a second dummy user, a skill with no pending version or deletion request); generating user data with a stub admin API that must not be called; a generated bundle
-- Observable expectation: Generation calls nothing that changes the server and returns the full preview (including file contents and the reject reason); sending creates exactly one item whose name, department, owner and script presence match the preview; a contribution is queued as one with its publisher and base version, an auto-reject is `REJECTED` with its finding and absent from the queue, a deletion request is queued with its reason; each menu's description names the menus to fill first, and missing prerequisites are refused with the menu to use first; the fake secret matches a built-in rule; the bundle carries the reserved ids and name with entries in order; the dummy password meets the password rules
+- Observable expectation: Generation calls nothing that changes the server and returns the full preview (including file contents and the reject reason); sending creates exactly one item whose name, department, owner and script presence match the preview; user previews list the email (from the login ID) and a `010-` phone number that the server accepts; a contribution is queued as one with its publisher and base version, an auto-reject is `REJECTED` with its finding and absent from the queue, a deletion request is queued with its reason; each menu's description names the menus to fill first, and missing prerequisites are refused with the menu to use first; the fake secret matches a built-in rule; the bundle carries the reserved ids and name with entries in order; the dummy password meets the password rules
 - Level: E2E, unit
 - Execution group: Linked-client simulator
 - Boundary: The shipped `adehone-admin` binary on a temp directory over real HTTP (scenario `T01`), and `POST /sim/dummy-generate` and `/sim/dummy-send` on a spare-port `up` for every menu (the three skill-review menus rechecked 2026-12-10). The browser tab itself was not clicked
 - Test file: `tools/linked-client-sim/src/scenarios.mjs`, `tools/linked-client-sim/test/dummy.test.mjs`
 - Test node: `T01`; all in `dummy.test.mjs`
 - Command: `node tools/linked-client-sim/bin/sim.mjs scenarios --only T01`; `npm --prefix tools/linked-client-sim test`
-- Evidence: Exit 0 — T01 passed; 26 passed across the simulator suite, including menu descriptions naming the menus to fill first (2026-12-10)
+- Evidence: Exit 0 — T01 passed; 26 passed across the simulator suite, including menu descriptions naming the menus to fill first (2026-12-10). Rerun with contact details: T01 and 26 unit tests passed (2026-12-11)
 
 ### TEST-SIM-007 — Skill Flows Over Real HTTP
 
@@ -2080,6 +2156,21 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test node: `test_mig_015_upgrade_gives_accounts_the_default_idle_timeout`
 - Command: `cargo test -p adehone-storage --test upgrade_console_idle_minutes`
 - Evidence: Exit 0 — passed (2026-12-10)
+### TEST-MIG-016 — Upgrade Leaves Existing Accounts Without Contact Details
+
+- State: covered
+- Purpose: regression protection
+- Source: `server/crates/storage/migrations/0023_signup_contact.sql`, [ADR-0026](docs/adr/0026-signup-email-and-phone.md) decision 5
+- Representative input: A database at migration 0022 with a pending account at version 3 and its signup submission copy
+- Observable expectation: The account keeps its login ID, name and version, the copy keeps its purpose, and both have an empty `contact_sealed`; both take a sealed value afterwards
+- Level: integration
+- Execution group: Default server tests
+- Boundary: Real migrations on a file SQLite database
+- Test file: `server/crates/storage/tests/upgrade_signup_contact.rs`
+- Test node: `test_mig_016_upgrade_leaves_existing_accounts_without_contact`
+- Command: `cargo test -p adehone-storage --test upgrade_signup_contact`
+- Evidence: Exit 0 — passed (2026-12-11)
+
 ### TEST-DLR-001 — The Owner Requests and Withdraws a Deletion
 
 - State: covered
@@ -2274,6 +2365,81 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test node: `closes the settings with the X at the heading's right, which stays put while the body scrolls`, `folds the rail to icons on a narrow desktop, with no toggle to open or close it`, `shows the server's exact pending count, and a dot when the rail is collapsed`
 - Command: `npm --prefix console test`
 - Evidence: Exit 0 — 160 passed across the console suite (2026-12-11)
+
+### TEST-UI-028 — Console Shows Signup Contact Details as Plain Text
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/design-console.md` §8 (사용자 결재, 사용자), `docs/user-approval.md` §9 (신청 내용), [ADR-0026](docs/adr/0026-signup-email-and-phone.md)
+- Representative input: A pending signup with masked values; users with and without them; a reveal answered and a reveal refused with `403`; another user selected after a reveal; a rejected signup's decision history whose submission carries masked values
+- Observable expectation: The pending and user details show `이메일` and `전화번호` right after the department and before the purpose, masked or `-`, with `연락처 보기` and the audit note only when there is something to reveal; the button sends `POST .../contact` and the full values appear only after the answer, `가리기` and another selection mask them again; a refusal keeps the masked values and shows `연락처를 불러오지 못했습니다`; the submission in the decision history is revealed through its own endpoint, and its values read in the same color as the other submitted values
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: Vitest jsdom with a fake `fetch`; not checked in a browser
+- Test file: `console/src/App.test.tsx`, `console/src/SkillAccess.test.tsx`, `console/src/ApprovalInbox.test.tsx`
+- Test node: `Contact details on a user` (2 tests); the pending detail and decision history tests in the other two files
+- Command: `npm --prefix console test`
+- Evidence: Exit 0 — 166 passed across the console suite (2026-12-11)
+
+### TEST-UI-029 — Password Fields Start Empty and Are Never Filled by the Browser
+
+- State: covered
+- Purpose: specialized protection
+- Source: `docs/design-console.md` §8 "비밀번호 칸 자동 입력 방지"
+- Representative input: The sign-in screen; the reauthentication field of the confirm dialog
+- Observable expectation: Each password field starts empty and read-only with `autocomplete="off"` and password-manager opt-outs, and becomes editable on focus (the current-password field of 설정 > 비밀번호 변경 already did, `TEST-UI-026`)
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: Vitest jsdom; real browser autofill not exercised
+- Test file: `console/src/App.test.tsx`
+- Test node: `keeps the sign-in password empty and read-only until focused...`, `keeps the reauth password empty and read-only until focused...`
+- Command: `npm --prefix console test`
+- Evidence: Exit 0 — 166 passed across the console suite (2026-12-11)
+
+### TEST-UI-030 — A Collapsed Flow Shows the Line Continuing Above
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/user-approval.md` §9 (흐름의 위치)
+- Representative input: A user's flow of two steps in the user detail, collapsed, expanded and collapsed again; a timeline of one step with and without folded steps
+- Observable expectation: While collapsed with earlier steps, the shown step carries one stub of the line in the dot's column, a plain `--border-default` segment without a gradient; expanded, or with nothing folded, there is none
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: Vitest jsdom; the drawing itself was not checked in a browser
+- Test file: `console/src/ApprovalInbox.test.tsx`, `console/src/components/DecisionTimeline.test.tsx`
+- Test node: the user detail flow test; `draws the stub of the line above only when earlier steps are folded away`
+- Command: `npm --prefix console test`
+- Evidence: Exit 0 — 167 passed across the console suite (2026-12-11)
+
+### TEST-UI-031 — Detail-Panel Flows List Steps Without Submissions
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/user-approval.md` §9 (흐름의 위치)
+- Representative input: A rejected signup's flow in the user detail, expanded; the same account's flow on the decision history screen for an auditor
+- Observable expectation: The user detail flow shows the steps but no submission, purpose or `연락처 보기`; the history screen still shows each request step's submission, outlined on the panel's background with every value in the same color
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: Vitest jsdom with a fake `fetch`
+- Test file: `console/src/ApprovalInbox.test.tsx`
+- Test node: the user detail flow test; `gives auditors read-only history without queues, counts, or account links`
+- Command: `npm --prefix console test`
+- Evidence: Exit 0 — 167 passed across the console suite (2026-12-11)
+
+### TEST-UI-032 — The Flow and the History Screen Name People as Name(Login ID)
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/user-approval.md` §9 (흐름의 위치)
+- Representative input: Flow steps by an applicant and an administrator with names, by an account without a name, by a deleted account, and an automatic rejection; a selected decision on the history screen; the history list and detail responses
+- Observable expectation: The server returns `actorName` beside `actorLoginId` in list items and flow entries (absent once the account is deleted); each flow step reads `제인(jane.doe)`, `System Admin(sysadmin)`, `old.admin`, `삭제된 사용자` or `시스템` with no `처리자` label; the history screen's selected decision keeps its `처리자` label and reads `Console Admin(console.admin)`; the history list's target reads `Alice Kim(alice.kim)` instead of `alice.kim (Alice Kim)`; the login ID is in the ID font
+- Level: unit, contract
+- Execution group: Consumer contract tests, Provider contract tests
+- Boundary: Vitest jsdom; real handlers over HTTP for `actorName`
+- Test file: `console/src/components/DecisionTimeline.test.tsx`, `console/src/ApprovalInbox.test.tsx`, `tests/contract/tests/stage6_approval_inbox.rs`
+- Test node: `names who decided as name(loginId) without a label`; `shows the chosen decision and the submission it decided...`; `test_apr_002_decision_history_list_filters_pagination_and_roles`, `test_apr_003_target_timeline_minimal_identity_and_deleted_accounts`
+- Command: `npm --prefix console test`; `cargo test -p adehone-contract-tests --test stage6_approval_inbox`
+- Evidence: Exit 0 — 168 passed across the console suite; contract tests passed (2026-12-11)
 
 ## 5. Manual Verification Exits
 

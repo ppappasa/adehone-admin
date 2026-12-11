@@ -18,6 +18,7 @@ use sqlx::FromRow;
 use crate::auth_extractors::{record_audit_tx, AdminAuth};
 use crate::dto::*;
 use crate::error::ApiError;
+use crate::extract::ApiJson;
 use crate::handlers::notifications::notify_tx;
 use crate::handlers::skill_deletion::closed_request;
 use crate::pagination::{decode_cursor, encode_cursor, parse_timestamp, PAGE_SIZE};
@@ -281,7 +282,7 @@ pub async fn admin_skill_deletion_approve(
     State(state): State<Arc<AppState>>,
     admin: AdminAuth,
     Path((skill_id, request_id)): Path<(String, String)>,
-    Json(req): Json<AdminStateTransitionRequest>,
+    ApiJson(req): ApiJson<AdminStateTransitionRequest>,
 ) -> Result<StatusCode, ApiError> {
     require_skill_admin(&admin)?;
     let now_unix = state.clock.now_unix();
@@ -376,7 +377,7 @@ pub async fn admin_skill_deletion_reject(
     State(state): State<Arc<AppState>>,
     admin: AdminAuth,
     Path((skill_id, request_id)): Path<(String, String)>,
-    Json(req): Json<AdminStateTransitionRequest>,
+    ApiJson(req): ApiJson<AdminStateTransitionRequest>,
 ) -> Result<StatusCode, ApiError> {
     require_skill_admin(&admin)?;
     let reason = validate_mandatory_reason(req.reason.as_deref())?;

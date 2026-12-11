@@ -24,6 +24,7 @@ use sqlx::{Sqlite, Transaction};
 use crate::auth_extractors::{record_audit_tx, AdminAuth};
 use crate::dto::*;
 use crate::error::ApiError;
+use crate::extract::ApiJson;
 use crate::handlers::notifications::{notify_tx, skill_ref, version_label_tx};
 use crate::pagination::{decode_cursor, encode_cursor, PAGE_SIZE};
 use crate::skill_review::{delete_skill_tx, record_review_tx, ReviewAction, ReviewEntry};
@@ -1017,7 +1018,7 @@ pub async fn admin_skill_version_approve(
     State(state): State<Arc<AppState>>,
     admin: AdminAuth,
     Path((skill_id, version_id)): Path<(String, String)>,
-    Json(req): Json<AdminSkillApproveRequest>,
+    ApiJson(req): ApiJson<AdminSkillApproveRequest>,
 ) -> Result<Json<AdminSkillDetailResponse>, ApiError> {
     admin.require_decider(DelegateKind::Skill)?;
     let scope = match req.scope.as_deref() {
@@ -1057,7 +1058,7 @@ pub async fn admin_skill_version_approve(
 pub async fn admin_skills_bulk_approve(
     State(state): State<Arc<AppState>>,
     admin: AdminAuth,
-    Json(req): Json<AdminSkillBulkApproveRequest>,
+    ApiJson(req): ApiJson<AdminSkillBulkApproveRequest>,
 ) -> Result<Json<AdminSkillBulkApproveResponse>, ApiError> {
     admin.require_decider(DelegateKind::Skill)?;
     if req.items.len() > PAGE_SIZE {
@@ -1113,7 +1114,7 @@ pub async fn admin_skill_version_reject(
     State(state): State<Arc<AppState>>,
     admin: AdminAuth,
     Path((skill_id, version_id)): Path<(String, String)>,
-    Json(req): Json<AdminStateTransitionRequest>,
+    ApiJson(req): ApiJson<AdminStateTransitionRequest>,
 ) -> Result<Json<AdminSkillDetailResponse>, ApiError> {
     admin.require_decider(DelegateKind::Skill)?;
     let reason = validate_mandatory_reason(req.reason.as_deref())?;
@@ -1151,7 +1152,7 @@ pub async fn admin_skill_version_block(
     State(state): State<Arc<AppState>>,
     admin: AdminAuth,
     Path((skill_id, version_id)): Path<(String, String)>,
-    Json(req): Json<AdminStateTransitionRequest>,
+    ApiJson(req): ApiJson<AdminStateTransitionRequest>,
 ) -> Result<Json<AdminSkillDetailResponse>, ApiError> {
     set_version_blocked(&state, &admin, &skill_id, &version_id, req, true).await
 }
@@ -1178,7 +1179,7 @@ pub async fn admin_skill_version_unblock(
     State(state): State<Arc<AppState>>,
     admin: AdminAuth,
     Path((skill_id, version_id)): Path<(String, String)>,
-    Json(req): Json<AdminStateTransitionRequest>,
+    ApiJson(req): ApiJson<AdminStateTransitionRequest>,
 ) -> Result<Json<AdminSkillDetailResponse>, ApiError> {
     set_version_blocked(&state, &admin, &skill_id, &version_id, req, false).await
 }
@@ -1203,7 +1204,7 @@ pub async fn admin_skill_owner_update(
     State(state): State<Arc<AppState>>,
     admin: AdminAuth,
     Path(skill_id): Path<String>,
-    Json(req): Json<AdminSkillOwnerUpdateRequest>,
+    ApiJson(req): ApiJson<AdminSkillOwnerUpdateRequest>,
 ) -> Result<Json<AdminSkillDetailResponse>, ApiError> {
     require_skill_admin(&admin)?;
     let login_id = req.owner_login_id.trim().to_ascii_lowercase();
@@ -1308,7 +1309,7 @@ pub async fn admin_skill_delete(
     State(state): State<Arc<AppState>>,
     admin: AdminAuth,
     Path(skill_id): Path<String>,
-    Json(req): Json<AdminStateTransitionRequest>,
+    ApiJson(req): ApiJson<AdminStateTransitionRequest>,
 ) -> Result<StatusCode, ApiError> {
     require_skill_admin(&admin)?;
     let now_unix = state.clock.now_unix();

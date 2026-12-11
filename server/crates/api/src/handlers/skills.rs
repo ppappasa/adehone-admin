@@ -22,6 +22,7 @@ use serde_json::{json, Value};
 use crate::auth_extractors::{record_audit_tx, SkillAuth};
 use crate::dto::*;
 use crate::error::ApiError;
+use crate::extract::ApiJson;
 use crate::handlers::notifications::notify_tx;
 use crate::idempotency::{
     extract_idempotency_key, hash_json_payload, lookup_idempotency, IDEMPOTENCY_TTL_SECONDS,
@@ -587,7 +588,7 @@ pub async fn v1_skill_upload_reserve(
     State(state): State<Arc<AppState>>,
     auth: SkillAuth,
     headers: HeaderMap,
-    Json(req): Json<SkillUploadReserveRequest>,
+    ApiJson(req): ApiJson<SkillUploadReserveRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
     let route = "POST /v1/adehone/skills/uploads";
     let idem_key = extract_idempotency_key(&headers);
@@ -891,7 +892,7 @@ pub async fn v1_skill_upload_finalize(
     auth: SkillAuth,
     headers: HeaderMap,
     Path(upload_id): Path<String>,
-    Json(req): Json<SkillUploadFinalizeRequest>,
+    ApiJson(req): ApiJson<SkillUploadFinalizeRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
     let route = format!("POST /v1/adehone/skills/uploads/{upload_id}/finalize");
     let idem_key = extract_idempotency_key(&headers);

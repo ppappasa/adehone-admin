@@ -181,6 +181,8 @@ pub async fn setup_admin_and_users(server: &TestServer) -> (TestClient, ActiveUs
                             password: pw.into(),
                             name: name.into(),
                             department: Some("Engineering".into()),
+                            email: "applicant@example.com".into(),
+                            phone: "010-1234-5678".into(),
                             purpose: "Internal engineering skill sharing workflow".into(),
                             terms_version: terms,
                         },

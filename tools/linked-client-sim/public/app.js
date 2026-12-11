@@ -141,7 +141,7 @@ function applyPasswordMode() {
   $("#pw-regen").hidden = manual;
   $("#pw-mode-note").textContent = manual
     ? `직접 입력한 비밀번호를 서버가 규칙(${rules})대로 검사합니다. 어긋나면 서버가 400으로 거절하는 것을 볼 수 있습니다.`
-    : `검사를 끄면 서버 규칙(${rules})에 맞는 비밀번호를 자동으로 입력합니다. 서버는 규칙 검사를 끌 수 없어 입력한 값 대신 이 값을 보내며, 가입하면 로그인 탭에 같은 값이 채워집니다.`;
+    : `검사를 끄면 서버 규칙(${rules})에 맞는 비밀번호를 자동으로 입력합니다. 서버는 규칙 검사를 끌 수 없어 입력한 값 대신 이 값을 보내며, 로그인할 때 이 값을 직접 입력합니다. 가입한 뒤에도 다음 가입 전까지 이 칸에 남아 있습니다.`;
   if (manual) { for (const input of signupPw()) input.value = ""; } else fillGeneratedPassword();
 }
 
@@ -162,16 +162,17 @@ $("#signup-form").addEventListener("submit", async (e) => {
   if (!f.get("terms")) return showResult("가입", { status: 0, code: "client_check", body: "약관 동의가 필요합니다" });
   const body = {
     loginId: f.get("loginId"), password: $("#signup-form [name=password]").value, name: f.get("name"),
+    email: f.get("email"), phone: f.get("phone"), // 필수 항목: 서버가 앞뒤 공백을 지우고 형식을 검사한다
     purpose: f.get("purpose"), termsVersion: form?.termsVersion ?? "",
   };
   const department = String(f.get("department") ?? "").trim();
   if (department) body.department = department; // 선택 항목: 비워 두면 보내지 않는다
   const r = await run("POST signups", "signup", body, e.submitter);
   if (r?.status === 202) {
+    // 비밀번호는 채우지 않는다. 사용자가 직접 입력한다. 자동 입력한 값은 가입 탭에 그대로 남겨 보고 옮겨 적게 한다.
     $("#login-form [name=loginId]").value = body.loginId;
-    $("#login-form [name=password]").value = body.password;
-    showLoginPassword(!$("#pw-validate").checked); // 자동 입력한 비밀번호는 글자로 보여 준다
-    if (!$("#pw-validate").checked) fillGeneratedPassword(); // 다음 가입에는 새 값을 쓴다
+    $("#login-form [name=password]").value = "";
+    showLoginPassword(false);
     selectTab("login");
   }
 });
@@ -187,6 +188,9 @@ $("#login-form").addEventListener("submit", async (e) => {
     $("#reject-reason").textContent = `반려 사유: ${r.details?.reason ?? "(없음)"}`;
     resub.loginId.value = f.get("loginId"); resub.currentPassword.value = f.get("password");
     if (!resub.name.value) resub.name.value = "시험 사용자";
+    // 재신청도 연락처를 다시 보낸다. 가입 화면에 적은 값을 기본으로 채운다.
+    if (!resub.email.value) resub.email.value = $("#signup-form [name=email]").value;
+    if (!resub.phone.value) resub.phone.value = $("#signup-form [name=phone]").value;
     if (!resub.purpose.value) resub.purpose.value = "사유를 확인하고 다시 신청합니다";
   } else if (r?.status === 200) { resub.hidden = true; selectTab("session"); }
 });
@@ -204,6 +208,7 @@ $("#resubmit-form").addEventListener("submit", async (e) => {
   if (!form) await loadForm();
   const body = {
     loginId: f.get("loginId"), currentPassword: f.get("currentPassword"), name: f.get("name"),
+    email: f.get("email"), phone: f.get("phone"),
     purpose: f.get("purpose"), termsVersion: form?.termsVersion ?? "",
   };
   const department = String(f.get("department") ?? "").trim();

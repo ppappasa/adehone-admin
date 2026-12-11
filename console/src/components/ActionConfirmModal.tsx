@@ -36,6 +36,11 @@ export function ActionConfirmModal({
 }: ActionConfirmModalProps) {
   const [reason, setReason] = useState("");
   const [reauthPassword, setReauthPassword] = useState("");
+  /**
+   * The password stays read-only until it is focused, so the browser does not fill a saved password
+   * before the administrator types it, as on the sign-in screen and 설정 > 비밀번호 변경.
+   */
+  const [reauthArmed, setReauthArmed] = useState(false);
   const t = getMessages(lang);
 
   const canSubmit =
@@ -130,6 +135,13 @@ export function ActionConfirmModal({
             <input
               id="action-reauth-input"
               type="password"
+              autoComplete="off"
+              readOnly={!reauthArmed}
+              onFocus={() => setReauthArmed(true)}
+              data-1p-ignore
+              data-lpignore="true"
+              data-bwignore
+              data-form-type="other"
               value={reauthPassword}
               onChange={(e) => setReauthPassword(e.target.value)}
               onKeyDown={(e) => {

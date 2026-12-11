@@ -6,9 +6,9 @@ use adehone_crypto::{
     hash_token, hmac_login_id, verify_password,
 };
 use adehone_domain::{
-    check_admin_target_mutation, format_unix_utc, validate_department, validate_mandatory_reason,
-    validate_name, validate_password, validate_status_transition, AdminRole, DelegateKind,
-    DomainError, UserStatus,
+    check_admin_target_mutation, format_unix_utc, validate_department, validate_email,
+    validate_mandatory_reason, validate_name, validate_password, validate_phone,
+    validate_status_transition, AdminRole, DelegateKind, DomainError, UserStatus,
 };
 use axum::extract::{Path, Query, State};
 use axum::http::header::{HeaderValue, SET_COOKIE};
@@ -23,9 +23,11 @@ use crate::auth_extractors::{
     load_settings, record_audit_tx, AdminAuth, PassiveAdminAuth, ADMIN_COOKIE_NAME,
     CONSOLE_IDLE_PRESETS_MINUTES, MAX_RETENTION_DAYS,
 };
+use crate::contact::{self, Contact};
 use crate::delegation::{active_delegations, release_all_tx, require_may_modify_tx};
 use crate::dto::*;
 use crate::error::ApiError;
+use crate::extract::ApiJson;
 use crate::handlers::notifications::{notify_tx, skill_ref};
 use crate::pagination::{decode_cursor, encode_cursor, parse_choice, parse_timestamp};
 use crate::skill_review::{record_skill_deletion_tx, ReviewAction};
@@ -104,7 +106,7 @@ async fn count_other_active_system_admins_tx(
 )]
 pub async fn admin_auth_login(
     State(state): State<Arc<AppState>>,
-    Json(req): Json<AdminLoginRequest>,
+    ApiJson(req): ApiJson<AdminLoginRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
     let now_unix = state.clock.now_unix();
     let normalized_login = req.login_id.trim().to_ascii_lowercase();
@@ -325,7 +327,7 @@ pub async fn admin_auth_me(
 pub async fn admin_auth_reauth(
     State(state): State<Arc<AppState>>,
     admin: AdminAuth,
-    Json(req): Json<AdminReauthRequest>,
+    ApiJson(req): ApiJson<AdminReauthRequest>,
 ) -> Result<StatusCode, ApiError> {
     let (pw_hash_opt,): (Option<String>,) =
         sqlx::query_as("SELECT password_hash FROM users WHERE id = ?")
@@ -429,7 +431,7 @@ pub async fn admin_auth_session_extend(
 pub async fn admin_auth_idle_timeout_update(
     State(state): State<Arc<AppState>>,
     admin: AdminAuth,
-    Json(req): Json<AdminIdleTimeoutUpdateRequest>,
+    ApiJson(req): ApiJson<AdminIdleTimeoutUpdateRequest>,
 ) -> Result<Json<AdminSessionResponse>, ApiError> {
     if !CONSOLE_IDLE_PRESETS_MINUTES.contains(&req.idle_minutes) {
         return Err(ApiError::bad_request(
@@ -528,7 +530,7 @@ pub async fn admin_auth_password_status(
 pub async fn admin_auth_password_change(
     State(state): State<Arc<AppState>>,
     admin: AdminAuth,
-    Json(req): Json<AdminPasswordChangeRequest>,
+    ApiJson(req): ApiJson<AdminPasswordChangeRequest>,
 ) -> Result<Json<AdminPasswordStatusResponse>, ApiError> {
     let (pw_hash_opt,): (Option<String>,) =
         sqlx::query_as("SELECT password_hash FROM users WHERE id = ?")
@@ -871,6 +873,74 @@ pub async fn admin_user_detail(
     Ok(Json(detail))
 }
 
+/// Returns a user's full email and phone number, recording the view in the audit log in the same
+/// transaction (ADR-0026). Readable by whoever may read the user detail.
+#[utoipa::path(
+    post,
+    path = "/admin/api/users/{id}/contact",
+    tag = "admin-users",
+    params(("id" = String, Path, description = "User ID")),
+    responses(
+        (status = 200, description = "Contact details (`Cache-Control: no-store`), view audited as `user.contact_view`", body = ContactRevealResponse),
+        (status = 403, description = "Caller may not read this user", body = ErrorBody),
+        (status = 404, description = "User not found or deleted", body = ErrorBody)
+    )
+)]
+pub async fn admin_user_contact_reveal(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+    Path(user_id): Path<String>,
+) -> Result<Json<ContactRevealResponse>, ApiError> {
+    admin.require_decider(DelegateKind::User)?;
+    let now_unix = state.clock.now_unix();
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("begin contact view tx"))?;
+    let row: Option<(String, Option<String>)> =
+        sqlx::query_as("SELECT status, contact_sealed FROM users WHERE id = ?")
+            .bind(&user_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal("load user contact"))?;
+    let Some((status, sealed)) = row else {
+        return Err(ApiError::not_found());
+    };
+    if status == "DELETED" {
+        return Err(ApiError::not_found());
+    }
+    if !admin.manages(DelegateKind::User) && status != "PENDING" {
+        return Err(deputy_pending_only());
+    }
+    let revealed =
+        contact::open(&state, &contact::user_aad(&user_id), sealed.as_deref())?.unwrap_or_default();
+    record_audit_tx(
+        &mut tx,
+        now_unix,
+        Some(&admin.user_id),
+        "user.contact_view",
+        "user",
+        Some(&user_id),
+        None,
+        "SUCCESS",
+        Some(&json!({ "source": "account" })),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("commit contact view"))?;
+    Ok(Json(reveal_response(&revealed)))
+}
+
+/// The full values, copied out of the zeroizing [`Contact`].
+pub(crate) fn reveal_response(contact: &Contact) -> ContactRevealResponse {
+    ContactRevealResponse {
+        email: contact.email.clone(),
+        phone: contact.phone.clone(),
+    }
+}
+
 fn deputy_pending_only() -> ApiError {
     ApiError::forbidden("forbidden", "A deputy approver sees pending signups only")
 }
@@ -888,6 +958,7 @@ async fn load_user_detail(
             Option<String>,
             Option<String>,
             Option<String>,
+            Option<String>,
             String,
             i64,
             i64,
@@ -899,7 +970,7 @@ async fn load_user_detail(
             String,
         ),
     >(
-        r#"SELECT id, login_id, name, department, purpose, status, version,
+        r#"SELECT id, login_id, name, department, contact_sealed, purpose, status, version,
                   must_change_password, failed_count, locked_until, approved_by, approved_at,
                   last_login_at, created_at
            FROM users WHERE id = ?"#,
@@ -914,6 +985,7 @@ async fn load_user_detail(
         login_id,
         name,
         dept,
+        contact_sealed,
         purpose,
         status_str,
         version,
@@ -1005,6 +1077,9 @@ async fn load_user_detail(
     .fetch_optional(&state.db)
     .await
     .map_err(|_| ApiError::internal("detail consent"))?;
+    // Shown hidden; the full values need the audited reveal below (ADR-0026).
+    let (email_masked, phone_masked) =
+        contact::open_masked(state, &contact::user_aad(&id), contact_sealed.as_deref())?;
     let (terms_version, terms_text, terms_agreed_at) = match consent {
         Some((version, text, agreed_at)) => (Some(version), text, Some(agreed_at)),
         None => (None, None, None),
@@ -1015,6 +1090,8 @@ async fn load_user_detail(
         login_id,
         name: name.unwrap_or_default(),
         department: dept,
+        email_masked,
+        phone_masked,
         purpose: purpose.unwrap_or_default(),
         status: UserStatus::from_db_str(&status_str)
             .unwrap_or(UserStatus::Deleted)
@@ -1039,7 +1116,7 @@ async fn load_user_detail(
     })
 }
 
-/// Updates a user's name or department text while preserving sessions and ownership.
+/// Updates a user's name, department, email or phone while keeping sessions and ownership.
 #[utoipa::path(
     patch,
     path = "/admin/api/users/{id}",
@@ -1056,7 +1133,7 @@ pub async fn admin_user_update(
     State(state): State<Arc<AppState>>,
     admin: AdminAuth,
     Path(user_id): Path<String>,
-    Json(req): Json<AdminUserUpdateRequest>,
+    ApiJson(req): ApiJson<AdminUserUpdateRequest>,
 ) -> Result<Json<AdminUserDetailResponse>, ApiError> {
     admin.require_role(&[AdminRole::SystemAdmin, AdminRole::UserAdmin])?;
     let now_unix = state.clock.now_unix();
@@ -1070,6 +1147,10 @@ pub async fn admin_user_update(
         Some(d) => Some(validate_department(Some(d))?),
         None => None,
     };
+    // Email and phone follow the signup rules and cannot be cleared (ADR-0026).
+    let valid_email = req.email.as_deref().map(validate_email).transpose()?;
+    let valid_phone = req.phone.as_deref().map(validate_phone).transpose()?;
+    let contact_changes = valid_email.is_some() || valid_phone.is_some();
 
     let mut tx = state
         .db
@@ -1080,16 +1161,40 @@ pub async fn admin_user_update(
     let target_roles = load_user_roles_tx(&mut tx, &user_id).await?;
     require_may_modify_tx(&mut tx, &admin, &user_id, &target_roles, now_unix).await?;
 
+    // The sealed pair is replaced as a whole, so a change to one keeps the other (ADR-0026).
+    let sealed_contact = if contact_changes {
+        let current: Option<(Option<String>,)> =
+            sqlx::query_as("SELECT contact_sealed FROM users WHERE id = ?")
+                .bind(&user_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(|_| ApiError::internal("load user contact"))?;
+        let aad = contact::user_aad(&user_id);
+        let mut merged =
+            contact::open(&state, &aad, current.and_then(|(c,)| c).as_deref())?.unwrap_or_default();
+        if let Some(email) = &valid_email {
+            merged.email = Some(email.clone());
+        }
+        if let Some(phone) = &valid_phone {
+            merged.phone = Some(phone.clone());
+        }
+        Some(contact::seal(&state, &aad, &merged)?)
+    } else {
+        None
+    };
+
     let updated = sqlx::query(
         r#"UPDATE users
            SET name = COALESCE(?, name),
                department = CASE WHEN ? THEN ? ELSE department END,
+               contact_sealed = COALESCE(?, contact_sealed),
                version = version + 1
            WHERE id = ? AND version = ? AND status != 'DELETED'"#,
     )
     .bind(&valid_name)
     .bind(department_change.is_some())
     .bind(department_change.clone().flatten())
+    .bind(&sealed_contact)
     .bind(&user_id)
     .bind(req.version)
     .execute(&mut *tx)
@@ -1115,6 +1220,8 @@ pub async fn admin_user_update(
         Some(&json!({
             "nameChanged": valid_name.is_some(),
             "departmentChanged": department_change.is_some(),
+            "emailChanged": valid_email.is_some(),
+            "phoneChanged": valid_phone.is_some(),
         })),
     )
     .await?;
@@ -1319,7 +1426,7 @@ pub async fn admin_user_approve(
     State(state): State<Arc<AppState>>,
     admin: AdminAuth,
     Path(user_id): Path<String>,
-    Json(req): Json<AdminStateTransitionRequest>,
+    ApiJson(req): ApiJson<AdminStateTransitionRequest>,
 ) -> Result<StatusCode, ApiError> {
     transition_user_status(
         &state,
@@ -1350,7 +1457,7 @@ pub async fn admin_user_reject(
     State(state): State<Arc<AppState>>,
     admin: AdminAuth,
     Path(user_id): Path<String>,
-    Json(req): Json<AdminStateTransitionRequest>,
+    ApiJson(req): ApiJson<AdminStateTransitionRequest>,
 ) -> Result<StatusCode, ApiError> {
     let reason = validate_mandatory_reason(req.reason.as_deref())?;
     transition_user_status(
@@ -1382,7 +1489,7 @@ pub async fn admin_user_revoke(
     State(state): State<Arc<AppState>>,
     admin: AdminAuth,
     Path(user_id): Path<String>,
-    Json(req): Json<AdminStateTransitionRequest>,
+    ApiJson(req): ApiJson<AdminStateTransitionRequest>,
 ) -> Result<StatusCode, ApiError> {
     let reason = validate_mandatory_reason(req.reason.as_deref())?;
     transition_user_status(
@@ -1413,7 +1520,7 @@ pub async fn admin_user_reinstate(
     State(state): State<Arc<AppState>>,
     admin: AdminAuth,
     Path(user_id): Path<String>,
-    Json(req): Json<AdminStateTransitionRequest>,
+    ApiJson(req): ApiJson<AdminStateTransitionRequest>,
 ) -> Result<StatusCode, ApiError> {
     transition_user_status(
         &state,
@@ -1441,7 +1548,7 @@ pub async fn admin_user_reinstate(
 pub async fn admin_users_bulk_approve(
     State(state): State<Arc<AppState>>,
     admin: AdminAuth,
-    Json(req): Json<BulkApproveRequest>,
+    ApiJson(req): ApiJson<BulkApproveRequest>,
 ) -> Result<Json<BulkApproveResponse>, ApiError> {
     admin.require_decider(DelegateKind::User)?;
     let mut results = Vec::with_capacity(req.items.len());
@@ -1490,7 +1597,7 @@ pub async fn admin_user_delete(
     State(state): State<Arc<AppState>>,
     admin: AdminAuth,
     Path(user_id): Path<String>,
-    Json(req): Json<AdminUserDeleteRequest>,
+    ApiJson(req): ApiJson<AdminUserDeleteRequest>,
 ) -> Result<StatusCode, ApiError> {
     admin.require_role(&[AdminRole::SystemAdmin])?;
     let now_unix = state.clock.now_unix();
@@ -1670,6 +1777,7 @@ pub async fn admin_user_delete(
                password_hash = NULL,
                name = NULL,
                department = NULL,
+               contact_sealed = NULL,
                purpose = NULL,
                rejection_reason = NULL,
                status = 'DELETED',
@@ -1941,7 +2049,7 @@ pub async fn admin_user_skill_access(
     State(state): State<Arc<AppState>>,
     admin: AdminAuth,
     Path(user_id): Path<String>,
-    Json(req): Json<AdminSkillAccessRequest>,
+    ApiJson(req): ApiJson<AdminSkillAccessRequest>,
 ) -> Result<StatusCode, ApiError> {
     admin.require_role(&[AdminRole::SystemAdmin, AdminRole::UserAdmin])?;
     let reason = if req.allowed {
@@ -2200,7 +2308,7 @@ pub async fn admin_user_update_roles(
     State(state): State<Arc<AppState>>,
     admin: AdminAuth,
     Path(user_id): Path<String>,
-    Json(req): Json<AdminRoleUpdateRequest>,
+    ApiJson(req): ApiJson<AdminRoleUpdateRequest>,
 ) -> Result<StatusCode, ApiError> {
     admin.require_role(&[AdminRole::SystemAdmin])?;
     let now_unix = state.clock.now_unix();
@@ -2329,7 +2437,7 @@ pub async fn admin_settings_get(
 pub async fn admin_settings_update(
     State(state): State<Arc<AppState>>,
     admin: AdminAuth,
-    Json(req): Json<AdminSettingsUpdateRequest>,
+    ApiJson(req): ApiJson<AdminSettingsUpdateRequest>,
 ) -> Result<Json<AdminSettingsDto>, ApiError> {
     admin.require_role(&[AdminRole::SystemAdmin])?;
     if !(1..=MAX_RETENTION_DAYS).contains(&req.retention_days) {

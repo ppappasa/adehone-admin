@@ -45,6 +45,7 @@ export type ApprovalHistoryItemDto = components["schemas"]["ApprovalHistoryItemD
 export type ApprovalHistoryListResponse = components["schemas"]["ApprovalHistoryListResponse"];
 export type ApprovalHistoryDetailResponse = components["schemas"]["ApprovalHistoryDetailResponse"];
 export type SignupApplicationDto = components["schemas"]["SignupApplicationDto"];
+export type ContactRevealResponse = components["schemas"]["ContactRevealResponse"];
 export type ApprovalHistoryDeleteRequest = components["schemas"]["ApprovalHistoryDeleteRequest"];
 export type ApiSecretScanAction = components["schemas"]["ApiSecretScanAction"];
 export type ApiSecretScanMatchType = components["schemas"]["ApiSecretScanMatchType"];
@@ -252,6 +253,24 @@ export class AdminApiClient {
 
   async getUserDetail(userId: string): Promise<AdminUserDetailResponse> {
     return this.request<AdminUserDetailResponse>("GET", `/admin/api/users/${encodeURIComponent(userId)}`);
+  }
+
+  /** Full email and phone of an account. The server records the view in the audit log (ADR-0026). */
+  async revealUserContact(userId: string): Promise<ContactRevealResponse> {
+    return this.request<ContactRevealResponse>(
+      "POST",
+      `/admin/api/users/${encodeURIComponent(userId)}/contact`,
+      {}
+    );
+  }
+
+  /** Full email and phone of one signup submission, audited like {@link revealUserContact}. */
+  async revealApplicationContact(userId: string, requestId: string): Promise<ContactRevealResponse> {
+    return this.request<ContactRevealResponse>(
+      "POST",
+      `/admin/api/approvals/history/user/${encodeURIComponent(userId)}/applications/${encodeURIComponent(requestId)}/contact`,
+      {}
+    );
   }
 
   async updateUser(userId: string, body: AdminUserUpdateRequest): Promise<AdminUserDetailResponse> {

@@ -28,7 +28,8 @@ export function createContext({ admin, adminApi }) {
       const form = await ctx.loadForm();
       return {
         loginId: `u${randomSuffix()}.sim`, password: PASSWORD, name: "시험 사용자",
-        department: "연동시험팀", purpose: "연동 시험에 사용합니다",
+        department: "연동시험팀", email: "sim.user@example.com", phone: "010-1234-5678",
+        purpose: "연동 시험에 사용합니다",
         termsVersion: form.termsVersion, ...over,
       };
     },
@@ -67,7 +68,7 @@ export const scenarios = [
       expect(r, 403, "account_rejected", "반려 로그인");
       ok(r.details?.reason === "부서 확인 필요", "반려 사유가 details.reason에 없음");
       const form = await ctx.loadForm();
-      r = await client.resubmit({ loginId, currentPassword: PASSWORD, name: values.name, department: "플랫폼개발팀", purpose: "재신청합니다. 부서를 확인했습니다", termsVersion: form.termsVersion });
+      r = await client.resubmit({ loginId, currentPassword: PASSWORD, name: values.name, department: "플랫폼개발팀", email: "sim.user@corp.example.com", phone: "+82 10-9876-5432", purpose: "재신청합니다. 부서를 확인했습니다", termsVersion: form.termsVersion });
       expect(r, 202, null, "재신청");
       expect(await client.login(loginId, PASSWORD), 403, "account_pending", "재신청 뒤 대기");
       expect(await ctx.adminApi.act(loginId, "approve"), 200, null, "승인");
@@ -223,14 +224,26 @@ export const scenarios = [
       expect(await c.signup({ ...v, purpose: "짧음" }), 400, "validation_error", "짧은 사용 목적");
       r = await c.signup({ ...v, department: "부".repeat(101) });
       expect(r, 400, "validation_error", "100자를 넘는 부서명"); ok(r.details?.field === "department", "details.field가 department가 아님");
+      // 이메일·전화번호는 필수(ADR-0026). 빠지면 422(일반 텍스트), 형식이 틀리면 field를 알려 준다.
+      for (const field of ["email", "phone"]) {
+        const { [field]: _, ...missing } = v;
+        r = await c.signup(missing);
+        expect(r, 422, "invalid_body", `${field} 누락`);
+      }
+      for (const [field, bad, what] of [["email", "sim.user", "@ 없는 이메일"], ["email", "sim@corp", "최상위 도메인 없는 이메일"], ["phone", "12-34", "숫자 7자리 미만 전화번호"], ["phone", "010.1234.5678", "점이 들어간 전화번호"]]) {
+        r = await c.signup({ ...v, [field]: bad });
+        expect(r, 400, "validation_error", what); ok(r.details?.field === field, `details.field가 ${field}가 아님`);
+      }
       expect(await c.signup({ ...v, termsVersion: "old" }), 400, "terms_version_mismatch", "이전 약관");
       expect(await c.signup(v), 202, null, "정상 가입");
       expect(await c.signup({ ...v, name: "다른 이름" }), 409, "login_id_unavailable", "중복 아이디");
-      const garbage = await c.call("POST", "/v1/adehone/signups", { raw: "{" });
-      ok(garbage.status === 400 && !garbage.json, `깨진 JSON: ${garbage.status}, 일반 텍스트 오류 기대`);
+      // 읽을 수 없는 본문도 {code, message}로 답하고 보낸 값을 되풀이하지 않는다(ADR-0026).
+      const garbage = await c.call("POST", "/v1/adehone/signups", { raw: `{"phone":"01098765432"` });
+      expect(garbage, 400, "malformed_json", "깨진 JSON");
+      ok(!JSON.stringify(garbage.json).includes("01098765432"), "깨진 JSON 오류에 보낸 값이 들어 있음");
       const wrongType = await c.call("POST", "/v1/adehone/signups", { raw: "{}", headers: { "Content-Type": "text/plain" } });
-      ok(wrongType.status === 415, `Content-Type 오류: ${wrongType.status}`);
-      return "validation_error(field), terms_version_mismatch, 409, 일반 텍스트 400/415 구분";
+      expect(wrongType, 415, "unsupported_media_type", "Content-Type 오류");
+      return "validation_error(field, 이메일·전화번호 포함), 연락처 누락 422 invalid_body, terms_version_mismatch, 409, 깨진 JSON 400 malformed_json, 415 unsupported_media_type";
     },
   },
   {

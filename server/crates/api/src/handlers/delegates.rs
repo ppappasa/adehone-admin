@@ -18,6 +18,7 @@ use crate::auth_extractors::{record_audit_tx, AdminAuth};
 use crate::delegation::ACTIVE_APPOINTMENT;
 use crate::dto::*;
 use crate::error::ApiError;
+use crate::extract::ApiJson;
 use crate::state::AppState;
 
 #[derive(FromRow)]
@@ -109,7 +110,7 @@ pub async fn admin_delegates_list(
 pub async fn admin_delegates_create(
     State(state): State<Arc<AppState>>,
     admin: AdminAuth,
-    Json(req): Json<DelegateCreateRequest>,
+    ApiJson(req): ApiJson<DelegateCreateRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
     admin.require_role(&[AdminRole::SystemAdmin])?;
     let now_unix = state.clock.now_unix();

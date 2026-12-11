@@ -21,6 +21,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/api/approvals/history/user/{user_id}/applications/{request_id}/contact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Returns the full email and phone number of one signup submission, recording the view in the
+         * @description audit log in the same transaction (ADR-0026). Readable by whoever may read user history.
+         */
+        post: operations["admin_application_contact_reveal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/api/approvals/history/{target_type}/{target_id}": {
         parameters: {
             query?: never;
@@ -680,7 +700,7 @@ export interface paths {
         delete: operations["admin_user_delete"];
         options?: never;
         head?: never;
-        /** Updates a user's name or department text while preserving sessions and ownership. */
+        /** Updates a user's name, department, email or phone while keeping sessions and ownership. */
         patch: operations["admin_user_update"];
         trace?: never;
     };
@@ -694,6 +714,26 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["admin_user_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/users/{id}/contact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Returns a user's full email and phone number, recording the view in the audit log in the same
+         * @description transaction (ADR-0026). Readable by whoever may read the user detail.
+         */
+        post: operations["admin_user_contact_reveal"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1811,6 +1851,12 @@ export interface components {
             approvedBy?: string | null;
             createdAt: string;
             department?: string | null;
+            /**
+             * @description The email address hidden for display (`j***@corp.example.com`). The full value comes only
+             *     from the audited `POST /admin/api/users/{id}/contact` (ADR-0026). Absent for accounts made
+             *     before email was collected, or by `bootstrap-admin`.
+             */
+            emailMasked?: string | null;
             /** Format: int64 */
             failedCount: number;
             id: string;
@@ -1819,6 +1865,8 @@ export interface components {
             loginId: string;
             mustChangePassword: boolean;
             name: string;
+            /** @description The phone number hidden for display (`***-****-5678`); see `emailMasked`. */
+            phoneMasked?: string | null;
             purpose: string;
             roles: components["schemas"]["ApiAdminRole"][];
             /** @description `false` while skill access is switched off. */
@@ -1897,7 +1945,11 @@ export interface components {
         AdminUserUpdateRequest: {
             /** @description New department text. An empty or blank value clears it; leave it out to keep it. */
             department?: string | null;
+            /** @description New email address, under the signup rule. It cannot be cleared; leave it out to keep it. */
+            email?: string | null;
             name?: string | null;
+            /** @description New phone number, under the signup rule. It cannot be cleared; leave it out to keep it. */
+            phone?: string | null;
             /** Format: int64 */
             version: number;
         };
@@ -1974,8 +2026,10 @@ export interface components {
             version: number;
         };
         /**
-         * @description A target's whole flow, oldest first. Auditors and deputies may read it, so it omits contact
-         *     details and sessions; signup submissions are included on purpose (ADR-0016).
+         * @description A target's whole flow, oldest first. Auditors and deputies may read it, so the target omits
+         *     the account's current contact details and sessions; signup submissions are included on purpose,
+         *     with the email and phone number they carried hidden until an audited reveal (ADR-0016,
+         *     ADR-0026).
          */
         ApprovalHistoryDetailResponse: {
             entries: components["schemas"]["ApprovalHistoryEntryDto"][];
@@ -1996,6 +2050,11 @@ export interface components {
             action: components["schemas"]["ApiApprovalAction"];
             actorId?: string | null;
             actorLoginId?: string | null;
+            /**
+             * @description The actor's display name, shown as `name(loginId)` in the flow. Absent like `actorLoginId`
+             *     once the actor's account is deleted, and for automatic decisions.
+             */
+            actorName?: string | null;
             application?: components["schemas"]["SignupApplicationDto"] | null;
             createdAt: string;
             id: string;
@@ -2008,6 +2067,11 @@ export interface components {
             action: components["schemas"]["ApiApprovalAction"];
             actorId?: string | null;
             actorLoginId?: string | null;
+            /**
+             * @description The actor's display name, shown as `name(loginId)`; absent like `actorLoginId` once the
+             *     actor's account is deleted, and for automatic decisions.
+             */
+            actorName?: string | null;
             createdAt: string;
             id: string;
             /** @description Skills only: who published it. Absent for deleted accounts. */
@@ -2135,6 +2199,14 @@ export interface components {
             errorCode?: string | null;
             ok: boolean;
             userId: string;
+        };
+        /**
+         * @description Full contact details, returned by the audited reveal endpoints only (ADR-0026). Responses
+         *     carry `Cache-Control: no-store` like every API response.
+         */
+        ContactRevealResponse: {
+            email?: string | null;
+            phone?: string | null;
         };
         DelegateCreateRequest: {
             /** @description End time as `YYYY-MM-DDTHH:MM:SSZ`; omitted lasts until released. */
@@ -2385,7 +2457,15 @@ export interface components {
         /** @description One signup or resubmission as the applicant sent it (ADR-0016). */
         SignupApplicationDto: {
             department?: string | null;
+            /**
+             * @description The submitted email hidden for display. The full value comes only from the audited
+             *     `POST .../applications/{requestId}/contact` (ADR-0026). Absent for submissions recorded
+             *     before email was collected.
+             */
+            emailMasked?: string | null;
             name: string;
+            /** @description The submitted phone number hidden for display; see `emailMasked`. */
+            phoneMasked?: string | null;
             purpose: string;
             /** @description ID of the `REQUESTED` or `RESUBMITTED` history entry that carried it. */
             requestId: string;
@@ -2397,9 +2477,20 @@ export interface components {
              *     Informational only; administrators group users on the server (ADR-0015).
              */
             department?: string | null;
+            /**
+             * @description Email address. Required; at most 254 characters, stored as written after trimming, and
+             *     not required to be unique (ADR-0026).
+             */
+            email: string;
             loginId: string;
             name: string;
             password: string;
+            /**
+             * @description Phone number. Required; digits, hyphens, spaces and parentheses with an optional leading
+             *     `+`, holding 7 to 15 digits, at most 30 characters, stored as written after trimming
+             *     (ADR-0026).
+             */
+            phone: string;
             purpose: string;
             termsVersion: string;
         };
@@ -2410,9 +2501,20 @@ export interface components {
              *     Informational only; administrators group users on the server (ADR-0015).
              */
             department?: string | null;
+            /**
+             * @description Email address. Required; at most 254 characters, stored as written after trimming, and
+             *     not required to be unique (ADR-0026).
+             */
+            email: string;
             loginId: string;
             name: string;
             newPassword?: string | null;
+            /**
+             * @description Phone number. Required; digits, hyphens, spaces and parentheses with an optional leading
+             *     `+`, holding 7 to 15 digits, at most 30 characters, stored as written after trimming
+             *     (ADR-0026).
+             */
+            phone: string;
             purpose: string;
             termsVersion: string;
         };
@@ -2680,9 +2782,13 @@ export interface components {
         UserMeResponse: {
             approvedAt?: string | null;
             department?: string | null;
+            /** @description Absent for accounts made before email was collected, or by `bootstrap-admin` (ADR-0026). */
+            email?: string | null;
             id: string;
             loginId: string;
             name: string;
+            /** @description Absent for accounts made before the phone number was collected, or by `bootstrap-admin`. */
+            phone?: string | null;
             /** @description `false` while an administrator has switched the user's skill access off (ADR-0011). */
             skillAccess: boolean;
             status: components["schemas"]["ApiUserStatus"];
@@ -2746,6 +2852,49 @@ export interface operations {
             };
             /** @description No readable target type for the caller's roles */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_application_contact_reveal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User ID */
+                user_id: string;
+                /** @description ID of the signup or resubmission step */
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Contact details (`Cache-Control: no-store`), view audited as `user.contact_view` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactRevealResponse"];
+                };
+            };
+            /** @description Caller's roles cannot read user history */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unknown submission */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5020,6 +5169,47 @@ export interface operations {
             };
             /** @description Version or transition conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_user_contact_reveal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Contact details (`Cache-Control: no-store`), view audited as `user.contact_view` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactRevealResponse"];
+                };
+            };
+            /** @description Caller may not read this user */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description User not found or deleted */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -44,6 +44,7 @@ export const MENUS = [
 ];
 
 const pick = (list, random) => list[Math.floor(random() * list.length)];
+const digits = (random, n) => Array.from({ length: n }, () => Math.floor(random() * 10)).join("");
 const suffix = (random, n = 4) => Array.from({ length: n }, () => "abcdefghjkmnpqrstuvwxyz23456789"[Math.floor(random() * 31)]).join("");
 
 export class DummySeeder {
@@ -179,12 +180,16 @@ export class DummySeeder {
   }
 
   #person() {
-    return {
+    const person = {
       loginId: `${DUMMY_PREFIX}${suffix(this.random, 5)}`,
       name: pick(NAMES, this.random),
       department: pick(DEPARTMENTS, this.random),
       purpose: pick(PURPOSES, this.random),
     };
+    // 연락처는 필수(ADR-0026). 이메일은 아이디로 만들어 사람마다 다르게, 전화번호는 무작위 휴대전화 번호로.
+    person.email = `${person.loginId}@example.com`;
+    person.phone = `010-${digits(this.random, 4)}-${digits(this.random, 4)}`;
+    return person;
   }
 
   #skill(owner) {
@@ -206,6 +211,7 @@ export class DummySeeder {
     if (!settings.json?.signupEnabled) throw new Error("가입 접수가 중지되어 있어 가입 신청을 넣을 수 없습니다");
     const body = {
       loginId: draft.loginId, password: DUMMY_PASSWORD, name: draft.name, purpose: draft.purpose,
+      email: draft.email, phone: draft.phone,
       termsVersion: settings.json.termsVersion, ...(draft.department ? { department: draft.department } : {}),
     };
     await this.#expect(this.#app("POST", "/v1/adehone/signups", { body }), 202, "가입 신청");
@@ -272,6 +278,8 @@ function personPreview(d) {
     { label: "비밀번호", value: DUMMY_PASSWORD, mono: true },
     { label: "이름", value: d.name },
     { label: "부서", value: d.department ?? "(비움)" },
+    { label: "이메일", value: d.email, mono: true },
+    { label: "전화번호", value: d.phone, mono: true },
     { label: "사용 목적", value: d.purpose },
     ...(d.rejectReason ? [{ label: "반려 사유", value: d.rejectReason }] : []),
   ];

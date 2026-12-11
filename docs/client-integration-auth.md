@@ -5,7 +5,7 @@
 - 필드와 형식의 기준: [`contract/openapi.json`](../contract/openapi.json)
 - 이 문서: 클라이언트가 지켜야 할 동작과, 계약에 드러나지 않는 서버 동작
 - 설계 근거: [user-approval.md](user-approval.md) 3~8장, [architecture.md](architecture.md) 7장
-- 확인 기준: `develop`, 2026-12-10(10장 1·2번 수정 반영). 처음 작성할 때(`fc9847a`, 2026-12-04) 주요 동작을 임시 서버로 확인했고, 이후 바뀐 동작은 계약 시험과 [연계 클라이언트 시뮬레이터](../tools/linked-client-sim/README.md)로 확인한다. 설계문서와 다르거나 보완이 필요한 점은 10장에 모았다.
+- 확인 기준: `develop`, 2026-12-11(가입 이메일·전화번호 필수, [ADR-0026](adr/0026-signup-email-and-phone.md)). 2026-12-10에 10장 1·2번 수정을 반영했다. 처음 작성할 때(`fc9847a`, 2026-12-04) 주요 동작을 임시 서버로 확인했고, 이후 바뀐 동작은 계약 시험과 [연계 클라이언트 시뮬레이터](../tools/linked-client-sim/README.md)로 확인한다. 설계문서와 다르거나 보완이 필요한 점은 10장에 모았다.
 
 범위는 가입, 로그인, 세션이다. 스킬 API와 클라이언트 동작은 [skill-registry-design.md](skill-registry-design.md)(10장이 클라이언트 개발 기준), 아티팩트 API는 [content-sharing.md](content-sharing.md)를 본다. 스킬과 아티팩트는 서버가 TLS로 평문을 내려주며 클라이언트는 콘텐츠 키를 다루지 않는다([ADR-0011](adr/0011-plaintext-delivery-and-skill-access-permission.md)).
 
@@ -42,7 +42,8 @@
 ```
 
 - 분기는 **HTTP 상태와 `code`** 로 한다. `message`는 영어이며 바뀔 수 있으므로 화면 문구는 클라이언트가 `code`로 정한다.
-- 예외: 본문이 JSON이 아니거나(`400`), 필드가 빠졌거나(`422`), `Content-Type`이 틀리면(`415`) **일반 텍스트**가 온다. JSON 해석에 실패해도 동작해야 한다.
+- 서버가 읽을 수 없는 본문도 같은 형식으로 답한다: 깨진 JSON `400 malformed_json`, 필드 누락·형식이 다른 값 `422 invalid_body`, `Content-Type`이 JSON이 아니면 `415 unsupported_media_type`. 오류 본문은 보낸 값을 되풀이하지 않는다([ADR-0026](adr/0026-signup-email-and-phone.md)). 그래도 앞단 프록시가 만든 오류처럼 JSON이 아닌 본문에도 동작해야 한다.
+- 모든 응답에 `Cache-Control: no-store`가 붙는다. 클라이언트도 응답을 디스크 캐시에 두지 않는다.
 
 ## 3. 전체 흐름
 
@@ -90,7 +91,7 @@
 
 - `signupEnabled`가 `false`면 가입 화면을 열지 않고 접수 중지를 안내한다.
 - `termsText`를 보여 주고 동의를 받은 뒤, 표시한 `termsVersion`을 그대로 보낸다. 동의 여부 자체는 보내지 않는다.
-- 입력 칸: 아이디, 비밀번호, 비밀번호 확인, 이름, 부서(선택), 사용 목적, 약관 동의. 규칙은 5.2의 표를 따른다. **비밀번호 확인은 화면에서만 비교하고 보내지 않는다.**
+- 입력 칸: 아이디, 비밀번호, 비밀번호 확인, 이름, 부서(선택), 이메일, 전화번호, 사용 목적, 약관 동의. 규칙은 5.2의 표를 따른다. **비밀번호 확인은 화면에서만 비교하고 보내지 않는다.**
 - 부서는 사용자가 직접 적는다. 서버는 부서 목록을 내려 주지 않으며, 사용자를 묶는 그룹은 관리자가 서버에서 정한다.
 
 ### 5.2 `POST /v1/adehone/signups` (인증 없음)
@@ -100,7 +101,8 @@
 ```json
 {
   "loginId": "jane.doe", "password": "…", "name": "제인",
-  "department": "프론트엔드개발팀", "purpose": "프로젝트 개발에 사용합니다",
+  "department": "프론트엔드개발팀", "email": "jane.doe@corp.example.com",
+  "phone": "010-1234-5678", "purpose": "프로젝트 개발에 사용합니다",
   "termsVersion": "2026-12-v1"
 }
 ```
@@ -113,12 +115,14 @@
 | `password` | 10~128자, 아이디 포함 금지(대소문자 무시), 흔한 비밀번호 거부 |
 | `name` | 앞뒤 공백 제외 1~100자 |
 | `department` | 선택. 사용자가 적은 부서 이름. 앞뒤 공백 제외 최대 100자. 비우거나 생략하면 부서 없음 |
+| `email` | 필수. 앞뒤 공백 제외 최대 254자, 공백 없이 `@`가 하나, `@` 앞 1~64자, 뒤는 점으로 나뉜 두 마디 이상(각 1~63자의 글자·숫자·하이픈, 하이픈으로 시작·끝 불가). 적은 그대로 저장하며 다른 계정과 같아도 된다 |
+| `phone` | 필수. 숫자·하이픈·공백·괄호와 맨 앞의 `+`만, 숫자 7~15자리, 최대 30자. 국내·국제 형식 모두 적은 그대로 저장 |
 | `purpose` | 앞뒤 공백 제외 10~500자 |
 | `termsVersion` | 서버의 현재 값과 같아야 한다 |
 
 | 응답 | `code` | 클라이언트 처리 |
 |---|---|---|
-| 400 | `validation_error` (`details.field`) | 해당 입력란에 안내 |
+| 400 | `validation_error` (`details.field`) | 해당 입력란에 안내. `email`·`phone`을 비우거나 형식이 틀려도 이 코드다 |
 | 400 | `terms_version_mismatch` | `signup-settings`를 다시 불러와 약관 동의를 다시 받는다 |
 | 403 | `signup_disabled` | 접수 중지 안내 |
 | 409 | `login_id_unavailable` | 다른 아이디를 입력하게 한다(삭제된 아이디 포함) |
@@ -132,11 +136,12 @@
 ```json
 {
   "loginId": "jane.doe", "currentPassword": "…", "newPassword": null,
-  "name": "제인", "department": "백엔드개발팀", "purpose": "…", "termsVersion": "2026-12-v1"
+  "name": "제인", "department": "백엔드개발팀", "email": "jane.doe@corp.example.com",
+  "phone": "+82 10-1234-5678", "purpose": "…", "termsVersion": "2026-12-v1"
 }
 ```
 
-응답 `202 {"status":"PENDING"}`. `newPassword`를 생략하면 기존 비밀번호를 유지한다. 이름, 부서, 사용 목적은 보낸 값으로 바뀐다. 부서를 생략하면 지워진다.
+응답 `202 {"status":"PENDING"}`. `newPassword`를 생략하면 기존 비밀번호를 유지한다. 이름, 부서, 이메일, 전화번호, 사용 목적은 보낸 값으로 바뀐다. 이메일과 전화번호는 다시 보내야 하며(규칙은 5.2), 부서를 생략하면 지워진다.
 
 | 응답 | `code` | 처리 |
 |---|---|---|
@@ -235,7 +240,7 @@
 
 ### 7.4 `GET /v1/adehone/me`
 
-`{id, loginId, name, department?, status, approvedAt?, skillAccess}`
+`{id, loginId, name, department?, email?, phone?, status, approvedAt?, skillAccess}`. `email`·`phone`은 이 항목을 받기 전에 가입한 계정에는 없다. 본인에게는 가리지 않은 값을 준다. 클라이언트는 화면에 보여 줄 때만 쓰고 로그·진단 정보에 남기지 않는다.
 
 ### 7.5 `POST /v1/adehone/auth/logout`
 
@@ -308,7 +313,7 @@
 | 2 | 해결 | 비밀번호 변경의 현재 비밀번호 오류가 로그인과 같은 횟수·잠금에 포함된다(6.2). 실패 횟수는 DB에서 더하므로 동시에 틀려도 모두 센다(2026-12-10 수정, `TEST-AUTH-015`) | 자동 재시도 금지 | - |
 | 3 | 중간 | refresh 토큰에 만료 시각이 없어 폐기하기 전까지 유효하다. 직전 세대보다 오래된 토큰의 재사용은 `401`일 뿐 계열을 폐기하지 않는다 | 로그아웃 때 반드시 호출 | 절대 만료와 미사용 만료 결정 |
 | 4 | 해결 | 부서 목록이 없어지고 부서를 글자로 받으므로 해당 없다([ADR-0015](adr/0015-signup-department-free-text.md)) | - | - |
-| 5 | 중간 | 본문 해석 오류는 `{code, message}`가 아니라 일반 텍스트다(`TESTS.md`에 기록된 항목) | 2장의 예외 처리 | 공통 JSON 추출기 |
+| 5 | 해결 | 본문 해석 오류도 `{code, message}`로 답하고 보낸 값을 되풀이하지 않는다(2026-12-11, [ADR-0026](adr/0026-signup-email-and-phone.md), `TEST-API-003`). 이전에는 입력값이 들어갈 수 있는 일반 텍스트였다 | 2장 | - |
 | 6 | 중간 | 액세스 토큰 만료와 세션 폐기가 같은 `401 session_revoked`다. [user-approval.md](user-approval.md) 6장의 "이 코드를 받으면 로그아웃" 문장만으로는 만료 때 로그아웃하게 된다 | 8장의 절차 | 만료 코드를 나누거나 설계문서를 8장에 맞춤 |
 | 7 | 낮음 | 잠금이 끝난 뒤 한 번만 틀려도 다시 15분 잠긴다 | 남은 시간 안내 | 잠금 만료 때 횟수 초기화 여부 결정 |
 | 8 | 낮음 | 가입 접수를 중지해도 재신청은 접수된다 | - | 의도인지 결정 |

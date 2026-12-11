@@ -1,5 +1,7 @@
-import type { ApprovalHistoryDetailResponse } from "../lib/api-client";
+import type { ApprovalHistoryDetailResponse, ContactRevealResponse } from "../lib/api-client";
+import type { Failure } from "../lib/admin-errors";
 import { approvalActionLabel, getMessages, type ConsoleLanguage } from "../lib/i18n";
+import { ActorName } from "./ActorName";
 import { approvalActionTone } from "./StatusIndicator";
 import { SignupApplicationFacts } from "./SignupApplicationFacts";
 import { Timestamp } from "./Timestamp";
@@ -10,6 +12,19 @@ export interface DecisionTimelineProps {
   currentId?: string;
   targetType?: ApprovalHistoryDetailResponse["targetType"];
   lang?: ConsoleLanguage;
+  /**
+   * Earlier steps exist but are folded away: the first dot gets a short stub of the line above
+   * it, so the collapsed flow reads as the end of a longer one.
+   */
+  continuesAbove?: boolean;
+  /**
+   * Shows each request step's submission (ADR-0016). Off in the user and skill detail panels,
+   * which already show the current values above the flow and would grow with every step.
+   */
+  showApplications?: boolean;
+  /** Reveals a submission's contact details (audited, ADR-0026); without it they stay masked. */
+  revealContact?: (requestId: string) => Promise<ContactRevealResponse>;
+  onError?: (failure: Failure) => void;
 }
 
 /**
@@ -21,6 +36,10 @@ export function DecisionTimeline({
   currentId,
   targetType,
   lang = "ko",
+  continuesAbove = false,
+  showApplications = true,
+  revealContact,
+  onError,
 }: DecisionTimelineProps) {
   const t = getMessages(lang);
   return (
@@ -34,6 +53,14 @@ export function DecisionTimeline({
             aria-current={current ? "true" : undefined}
             className="relative pb-3 pl-6 last:pb-0"
           >
+            {continuesAbove && index === 0 && (
+              // Ends at this dot's center like the full line and starts above the list; same color.
+              <span
+                data-testid="timeline-continues"
+                aria-hidden="true"
+                className="absolute -top-2 left-[5px] h-[21px] w-0.5 bg-[var(--border-default)]"
+              />
+            )}
             {index < entries.length - 1 && (
               // Runs from this dot's center to the next one's.
               <span
@@ -71,13 +98,14 @@ export function DecisionTimeline({
                     {t.history.versionLabel} <span className="font-mono">{entry.versionId}</span>
                   </div>
                 )}
-                <div className="break-all">
-                  {t.history.actorLabel}{" "}
-                  <span className="font-mono">
-                    {entry.action === "AUTO_REJECTED"
-                      ? t.history.systemActor
-                      : (entry.actorLoginId ?? t.history.deletedAccount)}
-                  </span>
+                {/* Who decided, as `name(loginId)` without a label. */}
+                <div data-testid="timeline-actor" className="break-all">
+                  <ActorName
+                    actorLoginId={entry.actorLoginId}
+                    actorName={entry.actorName}
+                    automatic={entry.action === "AUTO_REJECTED"}
+                    lang={lang}
+                  />
                 </div>
               </div>
               {entry.reason && (
@@ -85,9 +113,15 @@ export function DecisionTimeline({
                   {entry.reason}
                 </p>
               )}
-              {entry.application && entry.application.requestId === entry.id && (
+              {showApplications && entry.application && entry.application.requestId === entry.id && (
                 // Shown on the request step only; the decision after it is about the same one.
-                <SignupApplicationFacts application={entry.application} lang={lang} compact />
+                <SignupApplicationFacts
+                  application={entry.application}
+                  lang={lang}
+                  compact
+                  revealContact={revealContact}
+                  onError={onError}
+                />
               )}
             </div>
           </li>

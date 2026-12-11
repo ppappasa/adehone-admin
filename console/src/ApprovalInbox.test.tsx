@@ -34,6 +34,7 @@ const REJECTED = {
   action: "REJECTED",
   actorId: "usr_admin",
   actorLoginId: "console.admin",
+  actorName: "Console Admin",
   reason: HOSTILE_REASON,
   createdAt: "2026-12-02T09:00:00Z",
 };
@@ -56,6 +57,8 @@ const ALICE_APPLICATION = {
   requestId: "ush_1",
   name: "Alice Kim",
   department: "Engineering",
+  emailMasked: "a***@corp.example.com",
+  phoneMasked: "+** **-****-5678",
   purpose: HOSTILE_PURPOSE,
   submittedAt: "2026-12-01T08:00:00Z",
 };
@@ -214,6 +217,9 @@ function fakeApi(
       if (status !== 200) return json({ code: "unauthorized", message: "expired" }, status);
       return json({ pendingUsers: options.pending ?? 0 });
     }
+    if (url.endsWith("/applications/ush_1/contact")) {
+      return json({ email: "alice.kim@corp.example.com", phone: "+82 10-1234-5678" });
+    }
     if (url.includes("/approvals/history/user/usr_bob")) return json(BOB_FLOW);
     if (url.includes("/approvals/history/user/usr_gone")) return json(GONE_FLOW);
     if (url.includes("/approvals/history/user/")) return json(ALICE_FLOW);
@@ -304,7 +310,7 @@ describe("Approval inbox navigation", () => {
 
     expect(menuLabels()).toEqual(["감사 로그", "처리 이력"]);
     fireEvent.click(screen.getByRole("button", { name: "처리 이력" }));
-    fireEvent.click(await screen.findByText("alice.kim"));
+    fireEvent.click(await screen.findByText("(alice.kim)"));
     // Without access to the user screen, the flow stays here.
     expect(await screen.findByText("처리 흐름")).toBeTruthy();
     const steps = within(screen.getByRole("list")).getAllByRole("listitem");
@@ -318,8 +324,20 @@ describe("Approval inbox navigation", () => {
     const dots = screen.getAllByTestId("timeline-dot").map((d) => d.className);
     expect(dots[0]).toContain("bg-[var(--status-warn)]");
     expect(dots[1]).toContain("bg-[var(--status-danger)]");
-    // Auditors read the submission too (ADR-0016), as inert text.
+    // Auditors read the submission too (ADR-0016), as inert text, outlined on the panel's
+    // background, every submitted value in the same color (the reveal button row is not a value).
     expect(within(steps[0]!).getByText(HOSTILE_PURPOSE)).toBeTruthy();
+    const submitted = within(steps[0]!).getByTestId("signup-application");
+    expect(submitted.className).toContain("bg-[var(--surface-subtle)]");
+    expect(submitted.className).toContain("border-[var(--border-soft)]");
+    const values = Array.from(submitted.querySelectorAll("dd:not(.col-start-2)"));
+    expect(values.map((dd) => dd.className.includes("text-[var(--text-primary)]"))).toEqual([
+      true,
+      true,
+      true,
+      true,
+      true,
+    ]);
     expect(screen.queryByRole("button", { name: "사용자 상세로 이동" })).toBeNull();
     expect(calls.some((u) => u.includes("/approvals/summary"))).toBe(false);
   });
@@ -337,7 +355,7 @@ describe("History filter menus", () => {
     const { client } = fakeApi();
     render(<App client={client} initialAdmin={adminWith("SYSTEM_ADMIN")} />);
     fireEvent.click(screen.getByRole("button", { name: "처리 이력" }));
-    await screen.findByText("alice.kim");
+    await screen.findByText("(alice.kim)");
 
     const target = screen.getByRole("button", { name: /^대상:/ });
     const action = screen.getByRole("button", { name: /^처리:/ });
@@ -381,7 +399,7 @@ describe("History period filter", () => {
     const api = fakeApi();
     render(<App client={api.client} initialAdmin={adminWith("SYSTEM_ADMIN")} />);
     fireEvent.click(screen.getByRole("button", { name: "처리 이력" }));
-    await screen.findByText("alice.kim");
+    await screen.findByText("(alice.kim)");
     const button = () => screen.getByRole("button", { name: /^기간:/ });
     return { ...api, button };
   }
@@ -579,7 +597,7 @@ describe("Empty lists", () => {
     expect(notice.closest("tr")?.className ?? "").not.toContain("border-b");
 
     fireEvent.click(screen.getByRole("button", { name: "처리 이력" }));
-    const row = (await screen.findByText("alice.kim")).closest("tr");
+    const row = (await screen.findByText("(alice.kim)")).closest("tr");
     expect(row?.className).toContain("border-b");
   });
 });
@@ -589,7 +607,7 @@ describe("Decision history screen", () => {
     const api = fakeApi();
     const view = render(<App client={api.client} initialAdmin={adminWith(role)} />);
     fireEvent.click(screen.getByRole("button", { name: "처리 이력" }));
-    await screen.findByText("alice.kim");
+    await screen.findByText("(alice.kim)");
     return { ...api, ...view };
   }
 
@@ -601,13 +619,18 @@ describe("Decision history screen", () => {
         .getAllByRole("columnheader")
         .map((h) => h.textContent)
     ).toEqual(["종류", "처리", "대상", "처리 시각"]);
-    const row = screen.getByText("alice.kim").closest("tr")!;
+    const row = screen.getByText("(alice.kim)").closest("tr")!;
     expect(Array.from(row.cells).map((c) => c.textContent)).toEqual([
       "사용자",
       "반려",
-      "alice.kim (Alice Kim)",
+      "Alice Kim(alice.kim)",
       "2026-12-02 18:00",
     ]);
+    // The target reads `name(loginId)` like the actor: the name in the body color, the login ID
+    // after it in the ID font.
+    const target = within(row).getByTestId("history-target");
+    expect(target.firstElementChild?.textContent).toBe("Alice Kim");
+    expect(target.lastElementChild?.className).toContain("font-mono");
     // The kind reads with its menu icon, and the words carry it too.
     expect(row.cells[0]?.querySelector("svg")).toBeTruthy();
     // Who decided and why are in the detail, not the list.
@@ -620,15 +643,26 @@ describe("Decision history screen", () => {
 
   it("shows the chosen decision and the submission it decided, as plain text, without the flow", async () => {
     const { container } = await openHistory();
-    fireEvent.click(screen.getByText("alice.kim"));
+    fireEvent.click(screen.getByText("(alice.kim)"));
 
     expect(await screen.findByRole("heading", { name: "Alice Kim" })).toBeTruthy();
     const decision = screen.getByRole("region", { name: "선택한 처리" });
     expect(within(decision).getByText("반려")).toBeTruthy();
     expect(within(decision).getByText(HOSTILE_REASON)).toBeTruthy();
+    // Who decided reads `name(loginId)`, as in the flow.
+    const actor = within(decision).getByTestId("history-actor");
+    expect(actor.textContent).toBe("Console Admin(console.admin)");
+    expect(actor.previousElementSibling?.textContent).toBe("처리자");
+    expect(actor.querySelector(".font-mono")?.textContent).toBe("(console.admin)");
     expect(within(decision).getByText("가입 신청 내용")).toBeTruthy();
     const submitted = within(decision).getByTestId("signup-application");
     expect(within(submitted).getByText(HOSTILE_PURPOSE)).toBeTruthy();
+    // The submission carries the contact details it was sent with, masked until revealed (ADR-0026).
+    expect(within(submitted).getByText("a***@corp.example.com")).toBeTruthy();
+    expect(within(submitted).getByText("+** **-****-5678")).toBeTruthy();
+    fireEvent.click(within(submitted).getByRole("button", { name: "연락처 보기" }));
+    expect(await within(submitted).findByText("alice.kim@corp.example.com")).toBeTruthy();
+    expect(within(submitted).getByText("+82 10-1234-5678")).toBeTruthy();
     // Ledger and detail show local time to the minute, never the raw server string.
     expect(screen.getAllByText("2026-12-02 18:00")).toHaveLength(2);
     expect(within(submitted).getByText("2026-12-01 17:00")).toBeTruthy();
@@ -642,7 +676,7 @@ describe("Decision history screen", () => {
   it("says when a decision's submission predates its recording", async () => {
     await openHistory();
     pickFilter("처리", "승인");
-    fireEvent.click(await screen.findByText("bob.lee"));
+    fireEvent.click(await screen.findByText("(bob.lee)"));
     expect(
       await screen.findByText("기록 기능을 도입하기 전의 신청이라 신청 내용이 남아 있지 않습니다.")
     ).toBeTruthy();
@@ -661,7 +695,7 @@ describe("Decision history screen", () => {
 
   it("opens the user detail with the latest step, and expands the whole flow in a bounded box", async () => {
     const { container } = await openHistory();
-    fireEvent.click(screen.getByText("alice.kim"));
+    fireEvent.click(screen.getByText("(alice.kim)"));
     fireEvent.click(await screen.findByRole("button", { name: "사용자 상세로 이동" }));
     // The page title matches its menu name.
     expect(screen.getByRole("heading", { name: "사용자", level: 1 })).toBeTruthy();
@@ -677,31 +711,31 @@ describe("Decision history screen", () => {
     expect(follows(roles, screen.getByRole("button", { name: "삭제" }))).toBe(true);
     expect(within(flow).getByRole("listitem").textContent).toContain("반려");
     expect(within(flow).getByRole("listitem").textContent).toContain(HOSTILE_REASON);
+    // Folded steps above show as a short stub of the line ending at the latest step's dot.
+    const stub = within(flow).getByTestId("timeline-continues");
+    expect(stub.closest("li")).toBe(within(flow).getByRole("listitem"));
+    // A plain segment of the same line, without a gradient.
+    expect(stub.className).toContain("bg-[var(--border-default)]");
+    expect(stub.className).not.toMatch(/gradient|bg-linear|from-|to-\[/);
 
     const toggle = within(flow).getByRole("button", { name: "전체 보기 (2건)" });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(toggle);
     const steps = within(flow).getAllByRole("listitem");
     expect(steps).toHaveLength(2);
+    expect(within(flow).queryByTestId("timeline-continues")).toBeNull();
     expect(steps[0]?.textContent).toContain("가입 신청");
-    // The request step carries what was submitted with it, outlined on the panel's background.
-    expect(within(steps[0]!).getByText(HOSTILE_PURPOSE)).toBeTruthy();
-    const submitted = within(steps[0]!).getByTestId("signup-application").className;
-    expect(submitted).toContain("bg-[var(--surface-subtle)]");
-    expect(submitted).toContain("border-[var(--border-soft)]");
-    expect(submitted).not.toContain("--surface-sheet");
-    // Every submitted value reads in the same color.
-    const values = Array.from(within(steps[0]!).getByTestId("signup-application").querySelectorAll("dd"));
-    expect(values.map((dd) => dd.className.includes("text-[var(--text-primary)]"))).toEqual([
-      true,
-      true,
-      true,
-    ]);
+    // The detail already shows the account's values above, so the flow lists the steps only;
+    // the submissions stay on the decision history screen.
+    expect(within(flow).queryByTestId("signup-application")).toBeNull();
+    expect(within(flow).queryByText(HOSTILE_PURPOSE)).toBeNull();
+    expect(within(flow).queryByRole("button", { name: "연락처 보기" })).toBeNull();
     expect(within(flow).getByTestId("decision-flow-scroll").className).toContain("max-h-[320px]");
     expect(within(flow).getByTestId("decision-flow-scroll").className).toContain("overflow-y-auto");
 
     fireEvent.click(within(flow).getByRole("button", { name: "접기" }));
     expect(within(flow).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(flow).getByTestId("timeline-continues")).toBeTruthy();
     expect(container.querySelector("img, b")).toBeNull();
   });
 
@@ -713,7 +747,7 @@ describe("Decision history screen", () => {
     await waitFor(() =>
       expect(calls.some((u) => u.includes("action=SKILL_ACCESS_REVOKED"))).toBe(true)
     );
-    fireEvent.click(await screen.findByText("bob.lee"));
+    fireEvent.click(await screen.findByText("(bob.lee)"));
 
     expect(await screen.findByRole("heading", { name: "Bob Lee" })).toBeTruthy();
     const steps = within(screen.getByRole("list")).getAllByRole("listitem");
@@ -755,14 +789,14 @@ describe("Decision history screen", () => {
     expect(screen.queryByRole("button", { name: "이전" })).toBeNull();
     fireEvent.click(await screen.findByRole("button", { name: "다음" }));
     expect(await screen.findByText("삭제된 사용자")).toBeTruthy();
-    expect(screen.queryByText("alice.kim")).toBeNull();
+    expect(screen.queryByText("(alice.kim)")).toBeNull();
     expect(page()).toBe("2");
     expect(screen.queryByRole("button", { name: "다음" })).toBeNull();
     expect(screen.getByRole("button", { name: "2페이지" }).getAttribute("aria-current")).toBe(
       "page"
     );
     fireEvent.click(screen.getByRole("button", { name: "1페이지" }));
-    expect(await screen.findByText("alice.kim")).toBeTruthy();
+    expect(await screen.findByText("(alice.kim)")).toBeTruthy();
     expect(page()).toBe("1");
     // The way back loads the first page again, with no cursor.
     expect(calls.filter((u) => u.startsWith("/admin/api/approvals/history?")).at(-1)).not.toContain(

@@ -54,6 +54,10 @@ function open(failWith?: Response) {
     if (init?.method && init.method !== "GET") {
       writes.push({ url, body: JSON.parse(String(init.body ?? "{}")) });
       if (failWith) return failWith;
+      const contactOf = rows.find((r) => url === `/admin/api/users/${r.id}/contact`);
+      if (contactOf) {
+        return json({ email: `${contactOf.loginId}@corp.example.com`, phone: "+82 10-1234-5678" });
+      }
       const match = /\/users\/(usr_\w+)\/skill-access$/.exec(url);
       const row = rows.find((r) => r.id === match?.[1]);
       if (row) {
@@ -76,6 +80,9 @@ function open(failWith?: Response) {
         termsVersion: user.id === "usr_c" ? null : "2026-12-v1",
         termsText: user.id === "usr_a" ? "<b>사내 정책</b> 준수\n두 번째 줄" : null,
         termsAgreedAt: user.id === "usr_c" ? null : "2026-12-01T00:00:00Z",
+        // Masked by the server (ADR-0026); Carol was made before contact details were collected.
+        emailMasked: user.id === "usr_c" ? null : `${user.loginId[0]}***@corp.example.com`,
+        phoneMasked: user.id === "usr_c" ? null : "+** **-****-5678",
       });
     }
     if (url.includes("/approvals/summary")) return json({ pendingUsers: 0 });
@@ -184,6 +191,44 @@ describe("Skill access permission on a user", () => {
     await choose("carol.park");
     expect(screen.queryByRole("button", { name: "스킬 사용 차단" })).toBeNull();
     expect(screen.queryByRole("button", { name: "스킬 사용 허용" })).toBeNull();
+  });
+});
+
+describe("Contact details on a user", () => {
+  it("shows them masked under the department, reveals them through the audited endpoint, and hides them again on another selection", async () => {
+    const { choose, writes } = open();
+    await choose("alice.kim");
+    const email = screen.getByTestId("user-email");
+    expect(email.textContent).toBe("a***@corp.example.com");
+    expect(email.previousElementSibling?.textContent).toBe("이메일");
+    expect(email.previousElementSibling?.previousElementSibling?.textContent).toBe("Engineering");
+    expect(screen.getByTestId("user-phone").textContent).toBe("+** **-****-5678");
+    fireEvent.click(screen.getByRole("button", { name: "연락처 보기" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("user-email").textContent).toBe("alice.kim@corp.example.com")
+    );
+    expect(screen.getByTestId("user-phone").textContent).toBe("+82 10-1234-5678");
+    expect(writes.map((w) => w.url)).toEqual(["/admin/api/users/usr_a/contact"]);
+
+    await choose("bob.lee");
+    expect(screen.getByTestId("user-email").textContent).toBe("b***@corp.example.com");
+    await choose("carol.park");
+    expect(screen.getByTestId("user-email").textContent).toBe("-");
+    expect(screen.getByTestId("user-phone").textContent).toBe("-");
+    expect(screen.queryByRole("button", { name: "연락처 보기" })).toBeNull();
+  });
+
+  it("keeps the masked values and reports a refused reveal at the top", async () => {
+    const { choose } = open(
+      new Response(JSON.stringify({ code: "forbidden", message: "Insufficient admin role" }), {
+        status: 403,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+    await choose("alice.kim");
+    fireEvent.click(screen.getByRole("button", { name: "연락처 보기" }));
+    expect(await screen.findByText("연락처를 불러오지 못했습니다")).toBeTruthy();
+    expect(screen.getByTestId("user-email").textContent).toBe("a***@corp.example.com");
   });
 });
 

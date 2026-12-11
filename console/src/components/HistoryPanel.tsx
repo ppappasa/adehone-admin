@@ -13,6 +13,7 @@ import { localDayBoundary, periodRange, type Period } from "../lib/datetime";
 import { approvalActionLabel, getMessages, type ConsoleLanguage } from "../lib/i18n";
 import { ActionConfirmModal } from "./ActionConfirmModal";
 import { MUTED_CHIP } from "./chips";
+import { ActorName } from "./ActorName";
 import { DecisionTimeline } from "./DecisionTimeline";
 import { FilterMenu } from "./FilterMenu";
 import { Pager, useCursorPager } from "./Pager";
@@ -218,12 +219,6 @@ export function HistoryPanel({
     setFilters((prev) => ({ ...prev, ...patch }));
   }
 
-  // The system rejects on its own, so that step has no actor.
-  const actorName = (
-    actorLoginId: string | undefined | null,
-    action?: ApprovalHistoryItemDto["action"]
-  ) => (action === "AUTO_REJECTED" ? t.history.systemActor : (actorLoginId ?? t.history.deletedAccount));
-
   function deleteBlocker(target: ApprovalHistoryDetailResponse): string | null {
     const pending =
       target.user?.status === "PENDING" ||
@@ -264,17 +259,18 @@ export function HistoryPanel({
     if (item.targetDeleted) {
       return <span className="text-[var(--text-muted)]">{t.history.deletedAccount}</span>;
     }
+    // `name(loginId)`, like the actor; the login ID alone when there is no name.
+    const loginId = item.targetLoginId ?? item.targetId;
     return (
-      <span>
-        <span className="font-mono text-[12px] text-[var(--text-primary)]">
-          {item.targetLoginId ?? item.targetId}
+      <span data-testid="history-target">
+        {item.targetName && <span className="text-[var(--text-primary)]">{item.targetName}</span>}
+        <span
+          className={`font-mono text-[12px] ${
+            item.targetName ? "text-[var(--text-secondary)]" : "text-[var(--text-primary)]"
+          }`}
+        >
+          {item.targetName ? `(${loginId})` : loginId}
         </span>
-        {item.targetName && (
-          <>
-            {" "}
-            <span className="text-[var(--text-secondary)]">({item.targetName})</span>
-          </>
-        )}
       </span>
     );
   }
@@ -374,8 +370,14 @@ export function HistoryPanel({
               <Timestamp value={item.createdAt} />
             </dd>
             <dt className={label}>{t.history.actorLabel}</dt>
-            <dd className="break-all font-mono text-[var(--text-primary)]">
-              {actorName(item.actorLoginId, item.action)}
+            <dd data-testid="history-actor" className="break-all text-[var(--text-primary)]">
+              {/* `name(loginId)`, as in the flow. The system rejects on its own, so that step has no actor. */}
+              <ActorName
+                actorLoginId={item.actorLoginId}
+                actorName={item.actorName}
+                automatic={item.action === "AUTO_REJECTED"}
+                lang={lang}
+              />
             </dd>
             {item.versionId && (
               <>
@@ -398,7 +400,14 @@ export function HistoryPanel({
             </h3>
             <div className="mt-2">
               {application ? (
-                <SignupApplicationFacts application={application} lang={lang} />
+                <SignupApplicationFacts
+                  application={application}
+                  lang={lang}
+                  revealContact={(requestId) =>
+                    api.revealApplicationContact(target.targetId, requestId)
+                  }
+                  onError={onError}
+                />
               ) : (
                 <p className="text-[12px] text-[var(--text-muted)]">
                   {target.targetDeleted ? t.history.applicationWiped : t.history.applicationMissing}
@@ -615,6 +624,13 @@ export function HistoryPanel({
                         currentId={selected.id}
                         targetType={detail.targetType}
                         lang={lang}
+                        revealContact={
+                          detail.targetType === "user"
+                            ? (requestId) =>
+                                api.revealApplicationContact(detail.targetId, requestId)
+                            : undefined
+                        }
+                        onError={onError}
                       />
                     </div>
                   </div>

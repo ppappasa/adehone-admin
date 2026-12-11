@@ -149,6 +149,8 @@ async fn signup(server: &TestServer, login_id: &str) {
                     password: APPLICANT_PASSWORD.into(),
                     name: "Applicant".into(),
                     department: Some("Engineering".into()),
+                    email: "applicant@example.com".into(),
+                    phone: "010-1234-5678".into(),
                     purpose: "Maintenance of the delivered project".into(),
                     terms_version: form.terms_version,
                 },
@@ -426,9 +428,12 @@ fn set(operations: &[&str]) -> BTreeSet<String> {
     operations.iter().map(|s| (*s).to_owned()).collect()
 }
 
-const USER_DEPUTY: [&str; 7] = [
+/// A user-approval deputy also reveals contact details, audited, of what it may read (ADR-0026).
+const USER_DEPUTY: [&str; 9] = [
     "GET /admin/api/approvals/summary",
     "GET /admin/api/users/{id}",
+    "POST /admin/api/users/{id}/contact",
+    "POST /admin/api/approvals/history/user/{user_id}/applications/{request_id}/contact",
     "POST /admin/api/users/{id}/approve",
     "POST /admin/api/users/{id}/reject",
     "POST /admin/api/users/bulk-approve",

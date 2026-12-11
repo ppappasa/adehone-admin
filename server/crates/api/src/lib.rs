@@ -3,9 +3,11 @@
 pub mod auth_extractors;
 pub mod backup;
 pub mod console_assets;
+mod contact;
 mod delegation;
 pub mod dto;
 pub mod error;
+mod extract;
 pub mod handlers;
 mod idempotency;
 pub mod keystore;
@@ -171,6 +173,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             post(admin::admin_users_bulk_approve),
         )
         .route(
+            "/admin/api/users/:id/contact",
+            post(admin::admin_user_contact_reveal),
+        )
+        .route(
             "/admin/api/users/:id",
             get(admin::admin_user_detail)
                 .patch(admin::admin_user_update)
@@ -308,6 +314,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             get(approvals::admin_approvals_history),
         )
         .route(
+            "/admin/api/approvals/history/user/:user_id/applications/:request_id/contact",
+            post(approvals::admin_application_contact_reveal),
+        )
+        .route(
             "/admin/api/approvals/history/:target_type/:target_id",
             get(approvals::admin_approvals_history_detail)
                 .delete(approvals::admin_approvals_history_delete),
@@ -327,7 +337,26 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             HeaderName::from_static("x-content-type-options"),
             HeaderValue::from_static("nosniff"),
         ))
+        .layer(axum::middleware::from_fn(no_store_for_api))
         .with_state(state)
+}
+
+/// API responses carry personal data (names, contact details) and tokens, so no browser or proxy
+/// may keep a copy (ADR-0026). Console assets keep their own caching rules.
+async fn no_store_for_api(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let path = req.uri().path();
+    let api = path.starts_with("/admin/api/") || path.starts_with("/v1/");
+    let mut res = next.run(req).await;
+    if api {
+        res.headers_mut().insert(
+            axum::http::header::CACHE_CONTROL,
+            HeaderValue::from_static("no-store"),
+        );
+    }
+    res
 }
 
 async fn fallback_not_found() -> ApiError {

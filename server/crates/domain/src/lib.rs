@@ -378,6 +378,99 @@ pub fn validate_department(department: Option<&str>) -> Result<Option<String>, D
     Ok(Some(trimmed.to_owned()))
 }
 
+/// Validates the email address a user gives at signup (issue #42). Required; stored as written
+/// after trimming, and not required to be unique. At most 254 characters, no whitespace or control
+/// characters, exactly one `@`, a local part of 1 to 64 characters and a domain of at least two
+/// dot-separated labels, each 1 to 63 letters, digits or hyphens and not starting or ending with a
+/// hyphen.
+pub fn validate_email(email: &str) -> Result<String, DomainError> {
+    const INVALID: DomainError = DomainError::Validation {
+        field: "email",
+        reason: "must be an email address of at most 254 characters",
+    };
+    let trimmed = email.trim();
+    if trimmed.is_empty()
+        || trimmed.chars().count() > 254
+        || trimmed.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return Err(INVALID);
+    }
+    let Some((local, domain)) = trimmed.split_once('@') else {
+        return Err(INVALID);
+    };
+    if local.is_empty() || local.chars().count() > 64 || domain.contains('@') {
+        return Err(INVALID);
+    }
+    let labels: Vec<&str> = domain.split('.').collect();
+    let label_ok = |label: &&str| {
+        (1..=63).contains(&label.chars().count())
+            && label.chars().all(|c| c.is_alphanumeric() || c == '-')
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+    };
+    if labels.len() < 2 || !labels.iter().all(label_ok) {
+        return Err(INVALID);
+    }
+    Ok(trimmed.to_owned())
+}
+
+/// Validates the phone number a user gives at signup (issue #42). Required; stored as written
+/// after trimming so international and local styles both survive. At most 30 characters of
+/// digits, hyphens, spaces and parentheses, with an optional leading `+`, holding 7 to 15 digits
+/// (the E.164 maximum).
+pub fn validate_phone(phone: &str) -> Result<String, DomainError> {
+    const INVALID: DomainError = DomainError::Validation {
+        field: "phone",
+        reason: "must be a phone number of 7 to 15 digits",
+    };
+    let trimmed = phone.trim();
+    let body = trimmed.strip_prefix('+').unwrap_or(trimmed);
+    if trimmed.chars().count() > 30
+        || !body
+            .chars()
+            .all(|c| c.is_ascii_digit() || matches!(c, '-' | ' ' | '(' | ')'))
+    {
+        return Err(INVALID);
+    }
+    let digits = body.chars().filter(char::is_ascii_digit).count();
+    if !(7..=15).contains(&digits) {
+        return Err(INVALID);
+    }
+    Ok(trimmed.to_owned())
+}
+
+/// Hides an email address for display (ADR-0026): the first character of the local part, `***`,
+/// and the domain, e.g. `j***@corp.example.com`. The full value is shown only through an audited
+/// reveal.
+pub fn mask_email(email: &str) -> String {
+    match email.split_once('@') {
+        Some((local, domain)) => {
+            let first: String = local.chars().take(1).collect();
+            format!("{first}***@{domain}")
+        }
+        None => "***".to_owned(),
+    }
+}
+
+/// Hides a phone number for display (ADR-0026): every digit but the last four becomes `*`, and
+/// the separators stay, e.g. `***-****-5678`.
+pub fn mask_phone(phone: &str) -> String {
+    let digits = phone.chars().filter(char::is_ascii_digit).count();
+    let mut seen = 0;
+    phone
+        .chars()
+        .map(|c| {
+            if c.is_ascii_digit() {
+                seen += 1;
+                if seen + 4 <= digits {
+                    return '*';
+                }
+            }
+            c
+        })
+        .collect()
+}
+
 /// Validates signup purpose (10..=500 chars).
 pub fn validate_purpose(purpose: &str) -> Result<String, DomainError> {
     let trimmed = purpose.trim();
@@ -575,6 +668,83 @@ mod tests {
         assert!(validate_password("short", "alice.kim").is_err());
         assert!(validate_password("my-Alice.Kim-999", "alice.kim").is_err());
         assert!(validate_password("password1234", "alice.kim").is_err());
+    }
+
+    #[test]
+    fn signup_email_rules() {
+        assert_eq!(
+            validate_email("  Jane.Doe+dev@Corp.example.com ").unwrap(),
+            "Jane.Doe+dev@Corp.example.com"
+        );
+        assert!(validate_email("홍길동@회사.한국").is_ok());
+        for bad in [
+            "",
+            "   ",
+            "jane",
+            "jane@",
+            "@corp.com",
+            "jane@corp",
+            "jane@@corp.com",
+            "jane@corp@example.com",
+            "ja ne@corp.com",
+            "jane@corp..com",
+            "jane@-corp.com",
+            "jane@corp-.com",
+            "jane@corp_x.com",
+        ] {
+            assert!(validate_email(bad).is_err(), "{bad:?} must be rejected");
+        }
+        let long_local = format!("{}@corp.com", "a".repeat(65));
+        assert!(validate_email(&long_local).is_err());
+        let max_local = format!("{}@corp.com", "a".repeat(64));
+        assert!(validate_email(&max_local).is_ok());
+        let long = format!("a@{}.com", vec!["b".repeat(63); 4].join("."));
+        assert!(long.len() > 254);
+        assert!(validate_email(&long).is_err());
+        assert!(matches!(
+            validate_email("x"),
+            Err(DomainError::Validation { field: "email", .. })
+        ));
+    }
+
+    #[test]
+    fn signup_phone_rules() {
+        assert_eq!(validate_phone(" 010-1234-5678 ").unwrap(), "010-1234-5678");
+        assert!(validate_phone("+82 10 1234 5678").is_ok());
+        assert!(validate_phone("+1 (415) 555-0100").is_ok());
+        assert!(validate_phone("1234567").is_ok());
+        assert!(validate_phone("123456789012345").is_ok());
+        for bad in [
+            "",
+            "123456",
+            "1234567890123456",
+            "010.1234.5678",
+            "010-1234-567x",
+            "++82 10 1234 5678",
+            "82+10-1234-5678",
+            "０１０-1234-5678",
+        ] {
+            assert!(validate_phone(bad).is_err(), "{bad:?} must be rejected");
+        }
+        assert!(validate_phone(&format!("1{}", "-".repeat(30))).is_err());
+        assert!(matches!(
+            validate_phone("1"),
+            Err(DomainError::Validation { field: "phone", .. })
+        ));
+    }
+
+    #[test]
+    fn contact_masks_keep_only_a_hint() {
+        assert_eq!(
+            mask_email("jane.doe@corp.example.com"),
+            "j***@corp.example.com"
+        );
+        assert_eq!(mask_email("홍길동@회사.한국"), "홍***@회사.한국");
+        assert_eq!(mask_email("broken"), "***");
+        assert_eq!(mask_phone("010-1234-5678"), "***-****-5678");
+        assert_eq!(mask_phone("+82 10-1234-5678"), "+** **-****-5678");
+        assert_eq!(mask_phone("1234567"), "***4567");
+        assert_eq!(mask_phone("(02) 123-4567"), "(**) ***-4567");
     }
 
     #[test]

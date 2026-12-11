@@ -10,6 +10,7 @@ use serde_json::json;
 use crate::auth_extractors::{record_audit_tx, SkillAuth};
 use crate::dto::*;
 use crate::error::ApiError;
+use crate::extract::ApiJson;
 use crate::skill_review::has_approved_version;
 use crate::state::AppState;
 
@@ -33,7 +34,7 @@ pub async fn v1_skill_policy_update(
     State(state): State<Arc<AppState>>,
     auth: SkillAuth,
     Path(skill_id): Path<String>,
-    Json(body): Json<SkillPolicyUpdateRequest>,
+    ApiJson(body): ApiJson<SkillPolicyUpdateRequest>,
 ) -> Result<Json<SkillDetailResponse>, ApiError> {
     let wanted = match body.contribution_policy {
         ApiContributionPolicy::OwnerOnly => "owner_only",

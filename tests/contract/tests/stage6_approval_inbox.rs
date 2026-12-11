@@ -45,6 +45,8 @@ fn signup_body(form: &SignupSettingsResponse, login_id: &str, name: &str) -> Sig
         password: USER_PASSWORD.into(),
         name: name.into(),
         department: Some("Engineering".into()),
+        email: "applicant@example.com".into(),
+        phone: "010-1234-5678".into(),
         purpose: "Secret purpose text that history must not expose".into(),
         terms_version: form.terms_version.clone(),
     }
@@ -91,6 +93,8 @@ async fn resubmit_with_purpose(
                 "currentPassword": USER_PASSWORD,
                 "name": body.name,
                 "department": body.department,
+                "email": body.email,
+                "phone": body.phone,
                 "purpose": body.purpose,
                 "termsVersion": body.terms_version,
             }),
@@ -298,6 +302,7 @@ async fn test_apr_002_decision_history_list_filters_pagination_and_roles() {
     assert_eq!(newest.target_login_id.as_deref(), Some("bob.lee"));
     assert_eq!(newest.target_name.as_deref(), Some("Bob Lee"));
     assert_eq!(newest.actor_login_id.as_deref(), Some("sysadmin"));
+    assert_eq!(newest.actor_name.as_deref(), Some("System Admin"));
     assert_eq!(newest.reason.as_deref(), Some("Duplicate request"));
     assert!(!newest.target_deleted);
 
@@ -453,7 +458,8 @@ async fn test_apr_003_target_timeline_minimal_identity_and_deleted_accounts() {
         .collect();
     identity.sort_unstable();
     assert_eq!(identity, ["department", "loginId", "status"]);
-    // Auditors read the submissions too (ADR-0016); nothing else about the applicant.
+    // Auditors read the submissions, contact details masked until an audited reveal (ADR-0016,
+    // ADR-0026); nothing else about the applicant.
     let mut submission: Vec<&str> = raw["entries"][0]["application"]
         .as_object()
         .unwrap()
@@ -463,7 +469,15 @@ async fn test_apr_003_target_timeline_minimal_identity_and_deleted_accounts() {
     submission.sort_unstable();
     assert_eq!(
         submission,
-        ["department", "name", "purpose", "requestId", "submittedAt"]
+        [
+            "department",
+            "emailMasked",
+            "name",
+            "phoneMasked",
+            "purpose",
+            "requestId",
+            "submittedAt"
+        ]
     );
 
     let detail: ApprovalHistoryDetailResponse = resp.json();
@@ -479,6 +493,11 @@ async fn test_apr_003_target_timeline_minimal_identity_and_deleted_accounts() {
     assert_eq!(
         detail.entries[1].actor_login_id.as_deref(),
         Some("sysadmin")
+    );
+    // The flow names the actor as `name(loginId)`.
+    assert_eq!(
+        detail.entries[1].actor_name.as_deref(),
+        Some("System Admin")
     );
     assert_eq!(
         detail.entries[2].actor_login_id.as_deref(),
@@ -559,6 +578,7 @@ async fn test_apr_003_target_timeline_minimal_identity_and_deleted_accounts() {
     assert!(!raw_after.contains("purpose"));
     // The deleted account was the actor of its own signup steps.
     assert_eq!(after.entries[0].actor_login_id, None);
+    assert_eq!(after.entries[0].actor_name, None);
 
     let list = history(&admin, "?action=DELETED").await;
     assert_eq!(list.items.len(), 1);
