@@ -268,12 +268,6 @@ export interface ConsoleMessages {
       audit: string;
       settings: string;
     };
-    serverHealthy: string;
-    serverConnected: string;
-    serverHealthyTitle: (kid: string) => string;
-    masterKey: string;
-    connectedConfirmed: string;
-    storageEngine: string;
     pendingBadge: (count: number) => string;
   };
   history: {
@@ -763,7 +757,14 @@ export interface ConsoleMessages {
     navAriaLabel: string;
     /** Each settings menu item: its name in the rail and the title of its page. */
     sections: Record<
-      "display" | "policy" | "session" | "password" | "retention" | "delegates" | "filterRules",
+      | "display"
+      | "policy"
+      | "session"
+      | "password"
+      | "retention"
+      | "delegates"
+      | "filterRules"
+      | "server",
       { title: string }
     >;
     languageLabel: string;
@@ -803,6 +804,13 @@ export interface ConsoleMessages {
     passwordMismatch: string;
     passwordSubmit: string;
     passwordChangeFailed: string;
+    serverVersionLabel: string;
+    serverVersionHelp: string;
+    masterKeyLabel: string;
+    masterKeyHelp: string;
+    storageLabel: string;
+    storageHelp: string;
+    serverInfoLoadFailed: string;
     passwordCurrentWrong: string;
     /** The eye button beside a password field, named after the field. */
     passwordShow: (field: string) => string;
@@ -899,12 +907,6 @@ const KO_MESSAGES: ConsoleMessages = {
       audit: "감사 로그",
       settings: "설정",
     },
-    serverHealthy: "사내 서버 정상",
-    serverConnected: "사내 서버 연결됨",
-    serverHealthyTitle: (kid) => `사내 서버 정상 (${kid})`,
-    masterKey: "마스터 키",
-    connectedConfirmed: "연결 확인됨",
-    storageEngine: "저장소",
     pendingBadge: (count) => `대기 ${count}건`,
   },
   history: {
@@ -1448,6 +1450,7 @@ const KO_MESSAGES: ConsoleMessages = {
       retention: { title: "데이터 보존" },
       delegates: { title: "대리 승인" },
       filterRules: { title: "필터 규칙" },
+      server: { title: "서버 정보" },
     },
     languageLabel: "언어 설정",
     languageHelp: "관리 콘솔 화면과 오류 메시지 표시 언어를 선택합니다. (기본값: 한국어)",
@@ -1487,6 +1490,13 @@ const KO_MESSAGES: ConsoleMessages = {
     passwordMismatch: "새 비밀번호와 확인이 일치하지 않습니다.",
     passwordSubmit: "비밀번호 변경",
     passwordChangeFailed: "비밀번호를 바꾸지 못했습니다.",
+    serverVersionLabel: "버전",
+    serverVersionHelp: "실행 중인 서버 프로그램의 버전입니다.",
+    masterKeyLabel: "마스터 키",
+    masterKeyHelp: "저장 데이터를 암호화하는 현재 마스터 키의 식별자입니다.",
+    storageLabel: "저장소",
+    storageHelp: "서버가 데이터를 저장하는 데이터베이스입니다.",
+    serverInfoLoadFailed: "서버 정보를 불러오지 못했습니다.",
     passwordCurrentWrong: "현재 비밀번호가 올바르지 않습니다. 다시 입력해 주세요.",
     passwordShow: (field) => `${field} 보기`,
     passwordHide: (field) => `${field} 숨기기`,
@@ -1565,12 +1575,6 @@ const EN_MESSAGES: ConsoleMessages = {
       audit: "Audit Logs",
       settings: "Settings",
     },
-    serverHealthy: "Server Healthy",
-    serverConnected: "Server Connected",
-    serverHealthyTitle: (kid) => `Server healthy (${kid})`,
-    masterKey: "Master Key",
-    connectedConfirmed: "Connected",
-    storageEngine: "Storage",
     pendingBadge: (count) => `${count} pending`,
   },
   history: {
@@ -2116,6 +2120,7 @@ const EN_MESSAGES: ConsoleMessages = {
       retention: { title: "Data Retention" },
       delegates: { title: "Deputy Approval" },
       filterRules: { title: "Filter Rules" },
+      server: { title: "Server Information" },
     },
     languageLabel: "Language",
     languageHelp: "Select the display language for console UI and error messages. (Default: Korean)",
@@ -2155,6 +2160,13 @@ const EN_MESSAGES: ConsoleMessages = {
     passwordMismatch: "The new password and its confirmation do not match.",
     passwordSubmit: "Change password",
     passwordChangeFailed: "Could not change the password.",
+    serverVersionLabel: "Version",
+    serverVersionHelp: "The version of the running server.",
+    masterKeyLabel: "Master key",
+    masterKeyHelp: "The identifier of the master key that encrypts stored data.",
+    storageLabel: "Storage",
+    storageHelp: "The database the server keeps its data in.",
+    serverInfoLoadFailed: "Could not load the server information.",
     passwordCurrentWrong: "The current password is incorrect. Enter it again.",
     passwordShow: (field) => `Show ${field.toLowerCase()}`,
     passwordHide: (field) => `Hide ${field.toLowerCase()}`,

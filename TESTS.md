@@ -2441,6 +2441,21 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `npm --prefix console test`; `cargo test -p adehone-contract-tests --test stage6_approval_inbox`
 - Evidence: Exit 0 — 168 passed across the console suite; contract tests passed (2026-12-11)
 
+### TEST-UI-033 — Server Information Lives in the Settings, Not the Rail
+
+- State: covered
+- Purpose: rule protection
+- Source: issue #64, `docs/design-console.md` §3, §7 (서버 정보, 설정)
+- Representative input: A system administrator, an auditor, a user administrator and a skill administrator open the console and the settings; `GET /admin/api/system/status` answering `0.9.1`, `mk_2026_12`, `sqlite-wal`, or refusing with 503
+- Observable expectation: The rail shows no server status card, master key, storage or version and the console does not ask for the status until the page opens; `설정 > 서버 정보` is the last menu for the system administrator and the auditor only, and lists `버전 v0.9.1`, `마스터 키 mk_2026_12`, `저장소 sqlite-wal`; a refused status shows `서버 정보를 불러오지 못했습니다.` and no values
+- Level: component
+- Execution group: Console tests
+- Boundary: Vitest jsdom with a fake `fetch`
+- Test file: `console/src/ServerInfo.test.tsx`, `console/src/SessionTimeout.test.tsx`, `console/src/App.test.tsx`
+- Test node: `is no longer shown at the top of the rail`; `shows the version, master key and storage in the settings for %s`; `is not offered to roles the server does not let read it`; `reports a failure to load and shows no made-up values`; `is offered to every console account, deputies included`
+- Command: `npm --prefix console test`
+- Evidence: Exit 0 — 173 passed across the console suite (2026-12-11)
+
 ## 5. Manual Verification Exits
 
 Use only when automation is genuinely unavailable.

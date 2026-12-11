@@ -34,7 +34,7 @@ The admin console (`/console`) is an embedded static React SPA served directly b
 - **Tokens only (`console/src/styles/tokens.css`)**:
   - Never hardcode hex/rgb values in TSX components; use the semantic CSS custom properties (`--surface-canvas`, `--surface-rail`, `--surface-sheet`, `--surface-subtle`, `--surface-hover`, `--border-default`, `--border-soft`, `--text-primary`, `--text-secondary`, `--text-muted`, `--accent-primary`, `--accent-soft`, `--accent-ink`, `--monolith-bg`, `--monolith-border`, `--status-ok/-warn/-danger/-info` and their `-soft` pairs).
   - Restrict `--accent-primary` (`#E85D04` / dark `#F07B32`) strictly to the brand mark, selected table row 3px left bar, pending count badge, and the single primary confirming action per flow.
-- **Light & dark mode**: Every screen, dark monolith status card/code viewer, modal, and inspector must work cleanly in both modes.
+- **Light & dark mode**: Every screen, dark monolith code viewer, modal, and inspector must work cleanly in both modes.
 - **Orca inline status icon language**:
   - Always place a `14px` `lucide-react` status icon inline before entity identifiers and status labels:
     - `PENDING` → `Clock` (`--status-warn`)
@@ -46,7 +46,7 @@ The admin console (`/console`) is an embedded static React SPA served directly b
     - Executable script present → `Terminal` (`--status-warn`)
     - HPKE key issuance audit → `KeyRound` (`--status-info`)
 - **Enterprise governance shell**:
-  - Left rail: brand mark, dark monolith server status card (`--monolith-bg`), grouped navigation (`결재함` / `콘텐츠 통제` / `운영`; see `docs/design-console.md` §3), bottom admin session footer with theme toggle & logout.
+  - Left rail: brand mark, grouped navigation (`결재함` / `콘텐츠 통제` / `운영`; see `docs/design-console.md` §3), bottom admin session footer with theme toggle & logout.
   - Main sheet: page header (`h1` + one-line description + optional secondary bulk action), unified 4-column telemetry ribbon (no shadowed KPI cards), toolbar (search with IME guard + status filter), and split ledger + right inspector.
 - **Copy & motion discipline**:
   - No ALL-CAPS eyebrow labels, no decorative em-dashes (`—`), no trailing `→` arrows on buttons, no `01/02/03` numbering for non-sequential items.
