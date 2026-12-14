@@ -243,6 +243,9 @@ export interface ConsoleMessages {
     themeToggle: string;
     logout: string;
     sidebarResize: string;
+    railCollapse: string;
+    railExpand: string;
+    railOpen: string;
     navAriaLabel: string;
     dragToResizeTitle: string;
     defaultInspectorResizeLabel: string;
@@ -1032,6 +1035,9 @@ const KO_MESSAGES: ConsoleMessages = {
     themeToggle: "테마 전환",
     logout: "로그아웃",
     sidebarResize: "사이드바 너비 조절",
+    railCollapse: "사이드바 접기",
+    railExpand: "사이드바 펼치기",
+    railOpen: "사이드바 열기",
     navAriaLabel: "관리 메뉴",
     dragToResizeTitle: "드래그하여 너비 조절 (더블클릭 시 기본값 복원)",
     defaultInspectorResizeLabel: "상세 패널 너비 조절",
@@ -1914,6 +1920,9 @@ const EN_MESSAGES: ConsoleMessages = {
     themeToggle: "Toggle theme",
     logout: "Log out",
     sidebarResize: "Resize sidebar",
+    railCollapse: "Collapse sidebar",
+    railExpand: "Expand sidebar",
+    railOpen: "Open sidebar",
     navAriaLabel: "Admin navigation",
     dragToResizeTitle: "Drag to resize (double-click to reset)",
     defaultInspectorResizeLabel: "Resize detail panel",

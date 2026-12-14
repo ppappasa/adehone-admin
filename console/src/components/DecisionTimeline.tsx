@@ -2,7 +2,7 @@ import type { ApprovalHistoryDetailResponse, ContactRevealResponse } from "../li
 import type { Failure } from "../lib/admin-errors";
 import { approvalActionLabel, getMessages, type ConsoleLanguage } from "../lib/i18n";
 import { ActorName } from "./ActorName";
-import { approvalActionTone } from "./StatusIndicator";
+import { approvalActionNegative } from "./StatusIndicator";
 import { SignupApplicationFacts } from "./SignupApplicationFacts";
 import { Timestamp } from "./Timestamp";
 
@@ -28,8 +28,9 @@ export interface DecisionTimelineProps {
 }
 
 /**
- * A target's flow as a vertical time line, oldest first. Each dot takes the decision's status
- * color; the result is always written next to it, so color is never the only cue.
+ * A target's flow as a vertical time line, oldest first. Every dot is the same quiet gray on a
+ * light line (issue #63 follow-up). The result written next to it is in the plain text color, and
+ * red only for a negative one (rejection, revocation, block).
  */
 export function DecisionTimeline({
   entries,
@@ -46,7 +47,9 @@ export function DecisionTimeline({
     <ol>
       {entries.map((entry, index) => {
         const current = currentId !== undefined && entry.id === currentId;
-        const { tone, dot } = approvalActionTone(entry.action);
+        const tone = approvalActionNegative(entry.action)
+          ? "text-[var(--status-danger)]"
+          : "text-[var(--text-primary)]";
         return (
           <li
             key={entry.id}
@@ -58,20 +61,20 @@ export function DecisionTimeline({
               <span
                 data-testid="timeline-continues"
                 aria-hidden="true"
-                className="absolute -top-2 left-[5px] h-[21px] w-0.5 bg-[var(--border-default)]"
+                className="absolute -top-2 left-1.5 h-[21px] w-0.5 bg-[var(--border-default)]"
               />
             )}
             {index < entries.length - 1 && (
               // Runs from this dot's center to the next one's.
               <span
                 aria-hidden="true"
-                className="absolute -bottom-[13px] left-[5px] top-[13px] w-0.5 bg-[var(--border-default)]"
+                className="absolute -bottom-[13px] left-1.5 top-[13px] w-0.5 bg-[var(--border-default)]"
               />
             )}
             <span
               data-testid="timeline-dot"
               aria-hidden="true"
-              className={`absolute left-[3px] top-[10px] h-1.5 w-1.5 rounded-full ring-2 ring-[var(--surface-subtle)] ${dot}`}
+              className="absolute left-[3px] top-[9px] h-2 w-2 rounded-full bg-[var(--border-strong)]"
             />
             <div
               className={`rounded-[var(--radius-sm)] px-2 py-1 ${

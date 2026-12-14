@@ -2904,8 +2904,8 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - State: covered
 - Purpose: rule protection, specialized protection
 - Source: issue #62 (sidebar footer), issue #75 (information icon), `docs/design-console.md` §3 (rail)
-- Representative input: An administrator with a face avatar, one with none, in the wide rail and in the narrow (62px) rail: pressing the profile, the gear, the logout icon (once answered and once refused with `500`) and the disabled question mark; picking another avatar on the account page
-- Observable expectation: The footer has no rule over it; the card shows the avatar, `name(login ID)` and the granted permissions (one name as it is, several as the first and the number of the others, such as `시스템 관리자 외 4`, on one line with the full list, roles then deputy appointments worded as on the account page, as its tooltip) with a logout icon at its right end (`aria-label` and title `로그아웃`, no text button anywhere in the rail); under a `--border-default` rule an icon row has the gear at its left end and a disabled `정보` button titled `정보 (추후 제공)` at its right end; the profile opens `설정 > 계정` (current in the settings menu) and the gear opens the settings at `콘솔 표시`; the logout icon asks the server to end the session and the console shows its sign-in screen, and a refusal shows `로그아웃하지 못했습니다.` and stays signed in; an account without an avatar draws its initial and the sidebar shows a newly picked face once back from the settings; in the narrow rail only the avatar (label `계정`, name in its title), logout, gear and information icons remain, stacked in a column
+- Representative input: An administrator with a face avatar, one with none, in the wide rail and in the rail that floats open from the strip on a narrow window: pressing the profile, the gear, the logout icon (once answered and once refused with `500`) and the disabled question mark; picking another avatar on the account page
+- Observable expectation: The footer has no rule over it; the card shows the avatar, `name(login ID)` and the granted permissions (one name as it is, several as the first and the number of the others, such as `시스템 관리자 외 4`, on one line with the full list, roles then deputy appointments worded as on the account page, as its tooltip) with a logout icon at its right end (`aria-label` and title `로그아웃`, no text button anywhere in the rail); under a `--border-default` rule an icon row has the gear at its left end and a disabled `정보` button titled `정보 (추후 제공)` at its right end; the profile opens `설정 > 계정` (current in the settings menu) and the gear opens the settings at `콘솔 표시`; the logout icon asks the server to end the session and the console shows its sign-in screen, and a refusal shows `로그아웃하지 못했습니다.` and stays signed in; an account without an avatar draws its initial and the sidebar shows a newly picked face once back from the settings; in the strip of a narrow window there is no footer until the rail floats open, then the same footer shows
 - Level: unit
 - Execution group: Consumer contract tests
 - Boundary: Vitest jsdom with a fake `fetch`
@@ -2913,6 +2913,21 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test node: `Sidebar footer`
 - Command: `npm --prefix console test`
 - Evidence: Exit 0 — 230 passed across the console suite (2026-12-14)
+
+### TEST-UI-039 — Console Rail Folds to a Strip and Floats Open on Hover
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #63, [ADR-0031](docs/adr/0031-console-rail-fold-and-float.md), `docs/design-console.md` §3 (rail)
+- Representative input: Pressing `<<` and `>>`; a reload after folding; the pointer resting on, and merely passing over, the strip; keyboard focus on the strip and `Escape`; choosing a menu in the floating rail; opening the settings from a floating rail and returning; a narrow window (`matchMedia` 1199px) with the console and with the settings
+- Observable expectation: Folding leaves a strip of `--rail-strip-width` with only the open button (no menu, footer or resize handle) and remembers it in `console:rail-folded`; `>>` unfolds and forgets it; resting on the strip floats the full rail over the page while the page column keeps the strip's width, with the pending badges and footer, and leaving folds it back without touching the remembered choice; a pass over the strip shorter than the delay opens nothing; focus opens it and `Escape` closes it; a menu chosen in the floating rail works and the rail stays open while the pointer is on it; the settings rail is full width with no fold button or floating and the console returns as a closed strip; on a narrow window the console rail is always the strip with no fold or unfold button (its `사이드바 열기` button only floats the rail) and the settings rail is the `62px` icon rail
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: Vitest jsdom with a fake `fetch`; the strip's hover delays run on real timers. The overlay's look in a real browser is not covered by a test
+- Test file: `console/src/RailFold.test.tsx`
+- Test node: `Console rail fold`
+- Command: `npm --prefix console test`
+- Evidence: Exit 0 — 241 passed across the console suite (2026-12-14)
 
 ## 5. Manual Verification Exits
 

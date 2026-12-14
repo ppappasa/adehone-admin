@@ -280,7 +280,7 @@ describe("Console security and Stage 1 UX invariants", () => {
     expect(within(footer).getByRole("button", { name: "반려 사유 입력" })).toBeTruthy();
   });
 
-  it("folds the rail to icons on a narrow desktop, with no toggle to open or close it", async () => {
+  it("folds the console rail to a strip on a narrow desktop, with no button to unfold it for good", async () => {
     const fetchMock = vi.fn<typeof fetch>(async () =>
       json({ items: [] })
     );
@@ -298,12 +298,14 @@ describe("Console security and Stage 1 UX invariants", () => {
       const { container } = render(<App client={client} initialAdmin={mockAdmin} />);
       const shell = container.querySelector(".console-shell") as HTMLElement;
       expect(shell.style.getPropertyValue("--active-rail-width")).toBe(
-        "var(--rail-collapsed-width)"
+        "var(--rail-strip-width)"
       );
 
-      // The brand stays as its mark; the rail has no button to open or close it, and a folded
-      // rail has no handle to widen it.
-      expect(screen.queryByRole("button", { name: /사이드바/ })).toBeNull();
+      // Only the way to float the rail open is left; nothing folds it or unfolds it for good, and
+      // a folded rail has no handle to widen it.
+      expect(screen.getByRole("button", { name: "사이드바 열기" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "사이드바 접기" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "사이드바 펼치기" })).toBeNull();
       expect(screen.queryByRole("separator", { name: "사이드바 너비 조절" })).toBeNull();
     } finally {
       vi.unstubAllGlobals();
@@ -361,8 +363,8 @@ describe("Console security and Stage 1 UX invariants", () => {
       expect(width()).toBe("220px");
       expect(window.localStorage.getItem("console:rail-width")).toBeNull();
 
-      // A wide window has no button to fold the rail either.
-      expect(screen.queryByRole("button", { name: /사이드바/ })).toBeNull();
+      // A wide window can fold the rail.
+      expect(screen.getByRole("button", { name: "사이드바 접기" })).toBeTruthy();
     } finally {
       Object.defineProperty(window, "innerWidth", { configurable: true, value: innerWidth });
       window.localStorage.removeItem("console:rail-width");
@@ -586,10 +588,10 @@ describe("Console security and Stage 1 UX invariants", () => {
     const client = new AdminApiClient({ fetchImpl: withSession(signupsAsUserQueue(fetchMock)) });
     client.setCsrfToken(mockAdmin.csrfToken);
 
-    const { container } = render(<App client={client} initialAdmin={mockAdmin} />);
-    const rail = container.querySelector(".console-shell > aside") as HTMLElement;
+    render(<App client={client} initialAdmin={mockAdmin} />);
+    const rail = screen.getByTestId("rail");
     const nav = screen.getByRole("navigation", { name: "관리 메뉴" });
-    const footer = rail.lastElementChild as HTMLElement;
+    const footer = within(rail).getByTestId("rail-footer");
 
     expect(rail.className).toContain("h-full");
     expect(rail.className).toContain("min-h-0");

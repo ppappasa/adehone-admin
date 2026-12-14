@@ -270,7 +270,7 @@ describe("Approval inbox navigation", () => {
     expect(screen.queryByText("접근 통제")).toBeNull();
   });
 
-  it("shows the server's exact pending count, and a dot when the rail is collapsed", async () => {
+  it("shows the server's exact pending count, also on a rail that floats open from the strip", async () => {
     const { client } = fakeApi({ pending: 73 });
     const view = render(<App client={client} initialAdmin={adminWith("USER_ADMIN")} />);
 
@@ -278,7 +278,7 @@ describe("Approval inbox navigation", () => {
     expect((await screen.findByTestId("pending-badge")).textContent).toBe("73");
     expect(screen.getByRole("button", { name: "사용자 결재, 대기 73건" })).toBeTruthy();
 
-    // A narrow desktop window folds the rail to icons.
+    // A narrow desktop window folds the rail to a strip: no menu shows until it floats open.
     view.unmount();
     vi.stubGlobal("matchMedia", () => ({
       matches: true,
@@ -287,9 +287,9 @@ describe("Approval inbox navigation", () => {
       removeEventListener: () => {},
     }));
     render(<App client={client} initialAdmin={adminWith("USER_ADMIN")} />);
-    await screen.findByTestId("pending-dot");
     expect(screen.queryByTestId("pending-badge")).toBeNull();
-    expect(screen.getByTestId("pending-dot")).toBeTruthy();
+    fireEvent.focus(screen.getByRole("button", { name: "사이드바 열기" }));
+    expect((await screen.findByTestId("pending-badge")).textContent).toBe("73");
     expect(screen.getByRole("button", { name: "사용자 결재, 대기 73건" })).toBeTruthy();
   });
 
@@ -320,10 +320,10 @@ describe("Approval inbox navigation", () => {
     expect(within(steps[1]!).getByText("선택")).toBeTruthy();
     expect(within(steps[0]!).queryByText("선택")).toBeNull();
     expect(steps[1]?.innerHTML).not.toContain("--accent-soft");
-    // Each step's dot takes the decision's status color.
+    // Every dot is the same quiet gray; the status color is on the result's words.
     const dots = screen.getAllByTestId("timeline-dot").map((d) => d.className);
-    expect(dots[0]).toContain("bg-[var(--status-warn)]");
-    expect(dots[1]).toContain("bg-[var(--status-danger)]");
+    expect(dots[0]).toContain("bg-[var(--border-strong)]");
+    expect(dots[1]).toBe(dots[0]);
     // Auditors read the submission too (ADR-0016), as inert text, outlined on the panel's
     // background, every submitted value in the same color (the reveal button row is not a value).
     expect(within(steps[0]!).getByText(HOSTILE_PURPOSE)).toBeTruthy();
@@ -757,8 +757,8 @@ describe("Decision history screen", () => {
     expect(steps[2]?.getAttribute("aria-current")).toBe("true");
     expect(steps[3]?.textContent).toContain("스킬 사용 허용");
     const dots = screen.getAllByTestId("timeline-dot").map((d) => d.className);
-    expect(dots[2]).toContain("bg-[var(--status-danger)]");
-    expect(dots[3]).toContain("bg-[var(--status-ok)]");
+    expect(dots[2]).toBe(dots[3]);
+    expect(dots[3]).toContain("bg-[var(--border-strong)]");
     expect(container.querySelector("img")).toBeNull();
   });
 

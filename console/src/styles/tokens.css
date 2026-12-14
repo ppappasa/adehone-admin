@@ -70,6 +70,8 @@
   /* Desktop-only responsive 3-pane dimensions (>= 1440px default) */
   --rail-width: 232px;
   --rail-collapsed-width: 62px;
+  /* The console rail folded to a strip: the open button and its margins (issue #63). */
+  --rail-strip-width: 40px;
   --inspector-width: 330px;
 
   /* Avatar illustrations (issue #62): drawn the same in light and dark mode. */
@@ -238,6 +240,13 @@ pre,
   background-color: var(--surface-canvas);
   color: var(--text-primary);
   transition: grid-template-columns 160ms ease;
+}
+
+/* A folded rail floating open grows and shrinks like the page column does when it folds. */
+.rail-float {
+  transition:
+    width 160ms ease,
+    box-shadow 160ms ease;
 }
 
 /* The rail follows the pointer while it is dragged to a new width. */

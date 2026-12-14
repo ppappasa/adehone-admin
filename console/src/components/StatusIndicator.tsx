@@ -284,6 +284,14 @@ export function approvalActionTone(action: ApiApprovalAction) {
   return { tone, dot };
 }
 
+/**
+ * Whether a decision is a negative one (a rejection, revocation or block). The flow timeline
+ * colors only these; every other step keeps the plain text color.
+ */
+export function approvalActionNegative(action: ApiApprovalAction): boolean {
+  return APPROVAL_ACTION_STYLE[action].tone === DANGER_TONE.tone;
+}
+
 export function ApprovalActionInline({
   action,
   targetType,

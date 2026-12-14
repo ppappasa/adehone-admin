@@ -197,7 +197,7 @@ describe("Sidebar footer", () => {
     expect(avatarOf()).toBe("face-09");
   });
 
-  it("keeps the avatar, logout, settings and information icons in a column when the rail is narrow", async () => {
+  it("shows the whole footer in the rail that floats open from the strip on a narrow window", async () => {
     vi.stubGlobal("matchMedia", (query: string) => ({
       matches: true,
       media: query,
@@ -210,18 +210,14 @@ describe("Sidebar footer", () => {
     const admin = me();
     const api = fakeServer(admin);
     render(<App client={api.client} initialAdmin={admin} />);
-    const footer = screen.getByTestId("rail-footer");
+    // The strip holds only the way to open the rail: no footer yet.
+    expect(screen.queryByTestId("rail-footer")).toBeNull();
+    fireEvent.focus(screen.getByRole("button", { name: "사이드바 열기" }));
+    const footer = await screen.findByTestId("rail-footer");
     const profile = within(footer).getByTestId("rail-profile");
-    // Only the avatar: no name or role in a 62px rail; the name is its tooltip.
-    expect(profile.textContent).toBe(""); // a face draws no text
-    expect(profile.querySelector('[data-testid="avatar"]')).not.toBeNull();
-    expect(profile.getAttribute("aria-label")).toBe("계정");
-    expect(profile.getAttribute("title")).toContain("Console Admin");
-    expect(
-      within(footer).getByRole("button", { name: "로그아웃" }),
-    ).toBeTruthy();
-    const settings = within(footer).getByRole("button", { name: "설정" });
-    expect(settings.parentElement!.className).toContain("flex-col");
+    expect(profile.textContent).toContain("Console Admin(console.admin)");
+    expect(within(footer).getByRole("button", { name: "로그아웃" })).toBeTruthy();
+    expect(within(footer).getByRole("button", { name: "설정" })).toBeTruthy();
     expect(within(footer).getByRole("button", { name: "정보" })).toBeTruthy();
     fireEvent.click(profile);
     expect(

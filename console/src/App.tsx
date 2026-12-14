@@ -1,5 +1,7 @@
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ChevronsLeft,
+  ChevronsRight,
   CircleHelp,
   Clock,
   FileClock,
@@ -66,6 +68,7 @@ import { HistoryPanel } from "./components/HistoryPanel";
 import { ResizableSplit } from "./components/ResizableSplit";
 import { ResizeHandle } from "./components/ResizeHandle";
 import { useResizableWidth } from "./components/useResizableWidth";
+import { useRailFold } from "./components/useRailFold";
 import { PolicySettings } from "./components/PolicySettings";
 import { SessionSettings } from "./components/SessionSettings";
 import { AccountSettings } from "./components/AccountSettings";
@@ -210,8 +213,8 @@ function Console({
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
     return window.matchMedia("(max-width: 1199px)").matches;
   });
-  // Narrow desktop windows fold the rail to icons; there is no manual toggle.
-  const railCollapsed = isNarrowDesktop;
+  // The console rail folds to a strip, by hand or on a narrow window, and floats open on hover.
+  const railFold = useRailFold();
   const rail = useResizableWidth({
     storageKey: "console:rail-width",
     // The breakpoint widths of `--rail-width`, until the administrator picks one.
@@ -347,6 +350,20 @@ function Console({
     selectedTab === "settings" || navItems.some((item) => item.id === selectedTab)
       ? selectedTab
       : (navItems[0]?.id ?? selectedTab);
+
+  // The rail's shapes (issue #63). The console rail is a full menu, or a strip that floats the
+  // full menu open while the pointer or focus is on it; the strip is the administrator's choice
+  // or what a narrow window gets. The settings keep their own rail, which a narrow window folds
+  // to icons as before.
+  const inSettings = tab === "settings";
+  const railStrip = !inSettings && (isNarrowDesktop || railFold.folded);
+  const railOpen = !railStrip || railFold.shown;
+  const railIcons = inSettings && isNarrowDesktop;
+  const closeRailFloat = railFold.close;
+  useEffect(() => {
+    // Entering the settings puts a floating rail away, so it is not open when the console returns.
+    if (inSettings) closeRailFloat();
+  }, [inSettings, closeRailFloat]);
 
   // Modal state
   const [modalAction, setModalAction] = useState<
@@ -1028,7 +1045,11 @@ function Console({
   }
 
   const shellStyle = {
-    "--active-rail-width": railCollapsed ? "var(--rail-collapsed-width)" : `${rail.width}px`,
+    "--active-rail-width": railStrip
+      ? "var(--rail-strip-width)"
+      : railIcons
+        ? "var(--rail-collapsed-width)"
+        : `${rail.width}px`,
   } as CSSProperties;
 
   return (
@@ -1036,8 +1057,26 @@ function Console({
       className={`console-shell ${rail.isDragging ? "console-shell-resizing" : ""}`}
       style={shellStyle}
     >
-      <aside className="relative flex h-full min-h-0 flex-col overflow-hidden border-r border-[var(--border-default)] bg-[var(--surface-rail)]">
-        {!railCollapsed && (
+      {/* A folded rail floats over the page from here, so the page never moves when it opens. */}
+      <div className="relative h-full min-h-0 min-w-0">
+      <aside
+        data-testid="rail"
+        data-rail={railStrip ? (railFold.floating ? "floating" : "strip") : "full"}
+        {...(railStrip ? railFold.handlers : {})}
+        style={
+          railStrip
+            ? { width: railFold.floating ? `${rail.width}px` : "var(--rail-strip-width)" }
+            : undefined
+        }
+        className={`flex h-full min-h-0 flex-col overflow-hidden border-r border-[var(--border-default)] bg-[var(--surface-rail)] ${
+          railStrip
+            ? `rail-float absolute inset-y-0 left-0 z-30 ${
+                railFold.floating ? "shadow-[var(--shadow-popover)]" : ""
+              }`
+            : "relative"
+        }`}
+      >
+        {!railStrip && !railIcons && (
           <ResizeHandle
             separatorProps={rail.separatorProps}
             isDragging={rail.isDragging}
@@ -1047,30 +1086,65 @@ function Console({
             lineAt="end"
           />
         )}
+        {/* The floating rail keeps its full width while the aside grows or shrinks around it, so
+            nothing reflows during the transition. */}
+        <div
+          data-testid="rail-content"
+          className="flex min-h-0 flex-1 flex-col"
+          style={railStrip && railOpen ? { width: `${rail.width}px` } : undefined}
+        >
         {tab === "settings" ? (
           <SettingsNav
             sections={settingsSections}
             active={activeSettings}
-            collapsed={railCollapsed}
+            collapsed={railIcons}
             lang={language}
             onSelect={setSettingsSection}
             onBack={closeSettings}
           />
+        ) : !railOpen ? (
+          // The folded strip: nothing but the way to open the rail. On a narrow window opening it
+          // for good would crowd the ledger, so there it only floats the rail open.
+          <div className="flex shrink-0 justify-center py-3">
+            <button
+              type="button"
+              data-testid="rail-open"
+              onClick={() => (isNarrowDesktop ? railFold.open() : railFold.setFolded(false))}
+              aria-label={isNarrowDesktop ? t.common.railOpen : t.common.railExpand}
+              title={isNarrowDesktop ? t.common.railOpen : t.common.railExpand}
+              className="rounded-[var(--radius-sm)] p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)]"
+            >
+              <ChevronsRight className="h-[18px] w-[18px]" strokeWidth={2} aria-hidden="true" />
+            </button>
+          </div>
         ) : (
         <>
-        <div
-          className={`flex shrink-0 items-center px-3 py-3 ${railCollapsed ? "justify-center" : ""}`}
-        >
+        <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-3">
           <div className="flex min-w-0 items-center gap-2">
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-[var(--accent-primary)] text-[var(--accent-primary-fg)]">
               <ShieldCheck className="h-4 w-4" strokeWidth={2.2} aria-hidden="true" />
             </span>
-            {!railCollapsed && (
-              <span className="truncate text-[13.5px] font-bold tracking-[-0.02em] text-[var(--text-primary)]">
-                {t.common.brandName}
-              </span>
-            )}
+            <span className="truncate text-[13.5px] font-bold tracking-[-0.02em] text-[var(--text-primary)]">
+              {t.common.brandName}
+            </span>
           </div>
+          {/* A narrow window keeps the rail folded, so it has nothing to fold or unfold. */}
+          {!isNarrowDesktop && (
+            <button
+              type="button"
+              data-testid="rail-fold"
+              onClick={() => railFold.setFolded(!railFold.folded)}
+              aria-label={railFold.folded ? t.common.railExpand : t.common.railCollapse}
+              title={railFold.folded ? t.common.railExpand : t.common.railCollapse}
+              className="shrink-0 rounded-[var(--radius-sm)] p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)]"
+            >
+              {railFold.folded ? (
+                <ChevronsRight className="h-[18px] w-[18px]" strokeWidth={2} aria-hidden="true" />
+              ) : (
+                <ChevronsLeft className="h-[18px] w-[18px]" strokeWidth={2} aria-hidden="true" />
+              )}
+            </button>
+          )}
         </div>
 
         <nav
@@ -1082,11 +1156,9 @@ function Console({
             if (groupItems.length === 0) return null;
             return (
               <div key={groupKey}>
-                {!railCollapsed && (
-                  <div className="mb-1.5 px-2.5 text-[11px] font-semibold text-[var(--text-muted)]">
-                    {t.rail.groups[groupKey]}
-                  </div>
-                )}
+                <div className="mb-1.5 px-2.5 text-[11px] font-semibold text-[var(--text-muted)]">
+                  {t.rail.groups[groupKey]}
+                </div>
                 <div className="space-y-0.5">
                   {groupItems.map(({ id, Icon }) => {
                     const active = tab === id;
@@ -1110,9 +1182,7 @@ function Console({
                         title={description}
                         aria-label={waiting > 0 ? description : undefined}
                         aria-current={active ? "page" : undefined}
-                        className={`relative flex w-full items-center rounded-[var(--radius-md)] py-2 text-[12.5px] ${
-                          railCollapsed ? "justify-center px-2" : "justify-between px-2.5"
-                        } ${
+                        className={`relative flex w-full items-center justify-between rounded-[var(--radius-md)] px-2.5 py-2 text-[12.5px] ${
                           active
                             ? "border border-[var(--border-default)] bg-[var(--surface-sheet)] font-semibold text-[var(--text-primary)]"
                             : "border border-transparent font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
@@ -1126,24 +1196,17 @@ function Console({
                             strokeWidth={2}
                             aria-hidden="true"
                           />
-                          <span className={railCollapsed ? "sr-only" : "truncate"}>{label}</span>
+                          <span className="truncate">{label}</span>
                         </span>
-                        {waiting > 0 &&
-                          (railCollapsed ? (
-                            <span
-                              data-testid="pending-dot"
-                              aria-hidden="true"
-                              className="absolute right-2 top-1 h-2 w-2 rounded-full bg-[var(--accent-primary)]"
-                            />
-                          ) : (
-                            <span
-                              data-testid="pending-badge"
-                              aria-hidden="true"
-                              className="tabular-nums rounded-full bg-[var(--accent-soft)] px-1.5 py-0.5 text-[11px] font-bold text-[var(--accent-ink)]"
-                            >
-                              {waiting}
-                            </span>
-                          ))}
+                        {waiting > 0 && (
+                          <span
+                            data-testid="pending-badge"
+                            aria-hidden="true"
+                            className="tabular-nums rounded-full bg-[var(--accent-soft)] px-1.5 py-0.5 text-[11px] font-bold text-[var(--accent-ink)]"
+                          >
+                            {waiting}
+                          </span>
+                        )}
                       </button>
                     );
                   })}
@@ -1164,30 +1227,12 @@ function Console({
                 onClick={() => void signOut()}
                 aria-label={t.common.logout}
                 title={t.common.logout}
-                className={`shrink-0 rounded-[var(--radius-sm)] p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] ${
-                  railCollapsed
-                    ? "w-full border border-[var(--border-default)] bg-[var(--surface-sheet)] text-[var(--text-secondary)]"
-                    : ""
-                }`}
+                className="shrink-0 rounded-[var(--radius-sm)] p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
               >
                 <LogOut className="mx-auto h-4 w-4" strokeWidth={2} aria-hidden="true" />
               </button>
             );
-            return railCollapsed ? (
-              <div className="flex flex-col items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => openSettings("account")}
-                  aria-label={accountTitle}
-                  title={`${admin.name} (${accountTitle})`}
-                  data-testid="rail-profile"
-                  className="rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-primary)]"
-                >
-                  <Avatar avatar={avatar} loginId={admin.loginId} size={34} />
-                </button>
-                {logoutButton}
-              </div>
-            ) : (
+            return (
               <div className="flex items-center justify-between gap-1 rounded-[var(--radius-md)] bg-[var(--surface-subtle)] p-1.5">
                 <button
                   type="button"
@@ -1218,9 +1263,7 @@ function Console({
             );
           })()}
           <div
-            className={`mt-2 flex gap-1 border-t border-[var(--border-default)] pt-2 ${
-              railCollapsed ? "flex-col items-center" : "justify-between"
-            }`}
+            className="mt-2 flex justify-between gap-1 border-t border-[var(--border-default)] pt-2"
           >
             <button
               type="button"
@@ -1245,7 +1288,9 @@ function Console({
         </div>
         </>
         )}
+        </div>
       </aside>
+      </div>
 
       <div className="flex h-full min-h-0 min-w-0 flex-col p-3">
         <main className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--surface-sheet)]">
