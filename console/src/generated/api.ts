@@ -708,6 +708,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/api/terms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lists every terms version: the one in force, the unpublished ones (newest first), then the
+         * @description retired ones (highest `seq` first).
+         */
+        get: operations["admin_terms_list"];
+        put?: never;
+        /** Adds terms as unpublished. They reach no signup until they are published. */
+        post: operations["admin_terms_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/terms/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Deletes unpublished or retired terms. Agreements keep their own copy of the text they agreed to. */
+        delete: operations["admin_terms_delete"];
+        options?: never;
+        head?: never;
+        /** Edits the name and text of unpublished terms. */
+        patch: operations["admin_terms_update"];
+        trace?: never;
+    };
+    "/admin/api/terms/{id}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Publishes unpublished terms: they get the next `seq` and become the terms signups show, and
+         * @description the terms in force are retired.
+         */
+        post: operations["admin_terms_publish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/api/users": {
         parameters: {
             query?: never;
@@ -1741,8 +1800,6 @@ export interface components {
              */
             retentionDays: number;
             signupEnabled: boolean;
-            termsText: string;
-            termsVersion: string;
             /** Format: int64 */
             version: number;
         };
@@ -1753,8 +1810,6 @@ export interface components {
             /** Format: int32 */
             retentionDays: number;
             signupEnabled: boolean;
-            termsText: string;
-            termsVersion: string;
             /** Format: int64 */
             version: number;
         };
@@ -2360,6 +2415,11 @@ export interface components {
         ApiSkillVersionState: "ACTIVE" | "BLOCKED" | "NOT_FOUND";
         /** @enum {string} */
         ApiSkillVersionStatus: "PENDING" | "ACTIVE" | "REJECTED" | "WITHDRAWN" | "BLOCKED";
+        /**
+         * @description Where privacy terms stand. The status only moves forward: `UNPUBLISHED`, `PUBLISHED`, `RETIRED`.
+         * @enum {string}
+         */
+        ApiTermsStatus: "UNPUBLISHED" | "PUBLISHED" | "RETIRED";
         /**
          * @description What a row of the merged user queue holds (issue #61).
          * @enum {string}
@@ -3131,6 +3191,75 @@ export interface components {
              * @description Sequence number among the skill's approved versions. Absent until approved.
              */
             versionNumber?: number | null;
+        };
+        /** @description Adds terms as unpublished (`SYSTEM_ADMIN`). */
+        TermsCreateRequest: {
+            /** @description 1 to 10,000 characters. */
+            text: string;
+            /** @description 1 to 40 characters, not used by other terms (ignoring case). */
+            version: string;
+        };
+        /** @description Deletes unpublished or retired terms (`SYSTEM_ADMIN`). */
+        TermsDeleteRequest: {
+            /** @description 1 to 500 characters; recorded in the audit log. */
+            reason: string;
+            /**
+             * Format: int64
+             * @description The `revision` the administrator saw.
+             */
+            revision: number;
+        };
+        /**
+         * @description Every terms version: the one in force, the unpublished ones (newest first), then the retired
+         *     ones (highest `seq` first).
+         */
+        TermsListResponse: {
+            items: components["schemas"]["TermsVersionDto"][];
+        };
+        /** @description Publishes unpublished terms (`SYSTEM_ADMIN`). The terms in force are retired in the same step. */
+        TermsPublishRequest: {
+            /**
+             * Format: int64
+             * @description The `revision` the administrator saw when deciding to publish.
+             */
+            revision: number;
+        };
+        /** @description Edits unpublished terms (`SYSTEM_ADMIN`). */
+        TermsUpdateRequest: {
+            /**
+             * Format: int64
+             * @description The `revision` the editor saw.
+             */
+            revision: number;
+            text: string;
+            version: string;
+        };
+        /** @description One version of the privacy terms (ADR-0029). */
+        TermsVersionDto: {
+            createdAt: string;
+            /** @description Login ID of the author; `null` for terms made by the server itself (migration). */
+            createdByLoginId?: string | null;
+            /** @description Name of the author's account, shown as `name(loginId)`; `null` with the login ID. */
+            createdByName?: string | null;
+            id: string;
+            publishedAt?: string | null;
+            retiredAt?: string | null;
+            /**
+             * Format: int64
+             * @description Grows with every change. Send it back with an edit, a publish or a delete.
+             */
+            revision: number;
+            /**
+             * Format: int64
+             * @description Publication order, given when the version is published (highest + 1). `null` until then.
+             */
+            seq?: number | null;
+            status: components["schemas"]["ApiTermsStatus"];
+            /** @description The terms text, shown as plain text. */
+            text: string;
+            updatedAt: string;
+            /** @description Name typed by the administrator, unique ignoring case. It carries no order; `seq` does. */
+            version: string;
         };
         /** @description Asks an administrator to delete one's own account (ADR-0027). */
         UserDeletionRequestCreate: {
@@ -5511,6 +5640,318 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminSystemStatusResponse"];
+                };
+            };
+        };
+    };
+    admin_terms_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every terms version */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TermsListResponse"];
+                };
+            };
+            /** @description Admin session missing or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_terms_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TermsCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Terms added, unpublished */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TermsVersionDto"];
+                };
+            };
+            /** @description Invalid fields (`validation_error`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admin session missing or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The version name is taken (`terms_version_exists`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_terms_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Terms version ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TermsDeleteRequest"];
+            };
+        };
+        responses: {
+            /** @description Terms deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid fields (`validation_error`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admin session missing or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unknown terms */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The terms are in force (`terms_published`) or changed meanwhile (`terms_changed`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_terms_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Terms version ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TermsUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Terms changed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TermsVersionDto"];
+                };
+            };
+            /** @description Invalid fields (`validation_error`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admin session missing or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unknown terms */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Published terms (`terms_not_editable`), a taken name (`terms_version_exists`) or terms changed meanwhile (`terms_changed`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_terms_publish: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Terms version ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TermsPublishRequest"];
+            };
+        };
+        responses: {
+            /** @description Terms published */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TermsVersionDto"];
+                };
+            };
+            /** @description Invalid fields (`validation_error`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admin session missing or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unknown terms */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Already published or retired (`terms_not_publishable`) or changed meanwhile (`terms_changed`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };

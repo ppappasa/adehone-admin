@@ -106,8 +106,6 @@ function fakeApi(
         version: 1,
         signupEnabled: true,
         maxPendingSignups: 100,
-        termsVersion: "v1",
-        termsText: "terms",
         autoDeleteEnabled: true,
         retentionDays: 90,
       });
@@ -344,8 +342,6 @@ describe("Deputy console", () => {
           version: 1,
           signupEnabled: true,
           maxPendingSignups: 100,
-          termsVersion: "v1",
-          termsText: "terms",
           autoDeleteEnabled: true,
           retentionDays: 90,
         });

@@ -154,8 +154,6 @@ fn update_body(current: &AdminSettingsDto, enabled: bool, days: u32) -> Value {
         "version": current.version,
         "signupEnabled": current.signup_enabled,
         "maxPendingSignups": current.max_pending_signups,
-        "termsVersion": current.terms_version,
-        "termsText": current.terms_text,
         "autoDeleteEnabled": enabled,
         "retentionDays": days,
     })
@@ -239,9 +237,8 @@ async fn test_ret_001_retention_settings_defaults_upgrade_and_validation() {
             upgraded.version,
             upgraded.signup_enabled,
             upgraded.max_pending_signups,
-            upgraded.terms_version.as_str(),
         ),
-        (7, false, 42, "v-old")
+        (7, false, 42)
     );
     assert!(upgraded.auto_delete_enabled);
     assert_eq!(upgraded.retention_days, 90);

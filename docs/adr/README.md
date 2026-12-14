@@ -30,3 +30,4 @@
 | [0026](0026-signup-email-and-phone.md) | Require an email address and a phone number at signup, keep them encrypted with each submission, and show them only through an audited reveal | accepted | 2026-12-11 |
 | [0027](0027-user-account-deletion-request.md) | Let account holders request deletion of their own account, decided by a system administrator | accepted | 2026-12-11 |
 | [0028](0028-bulk-approval-of-deletion-requests.md) | Allow bulk approval of deletion requests after one password re-entry | accepted | 2026-12-11 |
+| [0029](0029-terms-versions.md) | Manage privacy terms as versions, number them when they are published, and freeze them once published | accepted | 2026-12-14 |

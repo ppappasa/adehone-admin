@@ -2548,12 +2548,6 @@ pub async fn admin_settings_update(
             "retentionDays must be between 1 and 3650",
         ));
     }
-    if req.terms_version.trim().is_empty() || req.terms_text.trim().is_empty() {
-        return Err(ApiError::bad_request(
-            "validation_error",
-            "termsVersion and termsText are required",
-        ));
-    }
 
     let now_unix = state.clock.now_unix();
     let now_iso = format_unix_utc(now_unix);
@@ -2594,8 +2588,6 @@ pub async fn admin_settings_update(
         version: next_version,
         signup_enabled: req.signup_enabled,
         max_pending_signups: req.max_pending_signups.clamp(1, 10_000),
-        terms_version: req.terms_version.trim().to_owned(),
-        terms_text: req.terms_text.trim().to_owned(),
         auto_delete_enabled: req.auto_delete_enabled,
         retention_days: req.retention_days,
     };

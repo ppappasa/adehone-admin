@@ -451,11 +451,21 @@ pub async fn load_settings(db: &SqlitePool) -> Result<AdminSettingsDto, ApiError
         version: 1,
         signup_enabled: true,
         max_pending_signups: 500,
-        terms_version: "2026-12-v1".into(),
-        terms_text: "사내 개발 도구 사용 및 보안 정책 준수에 동의합니다.".into(),
         auto_delete_enabled: true,
         retention_days: DEFAULT_RETENTION_DAYS,
     })
+}
+
+/// The privacy terms in force, as `(version, text)` (ADR-0029). Signups show and check these.
+pub async fn load_published_terms(db: &SqlitePool) -> Result<(String, String), ApiError> {
+    sqlx::query_as::<_, (String, String)>(
+        "SELECT version, text FROM terms_versions \
+         WHERE published_at IS NOT NULL AND retired_at IS NULL",
+    )
+    .fetch_optional(db)
+    .await
+    .map_err(|_| ApiError::internal("load published terms"))?
+    .ok_or_else(|| ApiError::internal("no terms in force"))
 }
 
 /// Settings saved by an earlier version lack the retention fields. They are filled with the

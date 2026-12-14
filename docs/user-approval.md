@@ -123,7 +123,7 @@
 | 이름 | O [추가 제안] | 아이디만으로는 관리자가 신청자를 확인하기 어렵다 |
 | 개인정보 수집 동의 | O [추가 제안] | 동의한 약관 버전과 시각 저장. 문구와 보존 기간은 고객사 법무 확인 |
 
-입력 항목은 계약으로 고정하고 연계 버전이 화면을 직접 그린다. 서버는 운영 중 바뀌는 값(접수 여부, 약관 문구와 버전)만 `signup-settings`로 내려 준다. 항목을 늘리려면 계약을 바꾸고 연계 버전을 다시 배포한다([ADR-0015](adr/0015-signup-department-free-text.md)).
+입력 항목은 계약으로 고정하고 연계 버전이 화면을 직접 그린다. 서버는 운영 중 바뀌는 값(접수 여부, 배포 중인 약관의 이름과 본문)만 `signup-settings`로 내려 준다. 약관은 버전별로 관리자가 작성·배포한다([ADR-0029](adr/0029-terms-versions.md), 아래 "약관 버전"). 항목을 늘리려면 계약을 바꾸고 연계 버전을 다시 배포한다([ADR-0015](adr/0015-signup-department-free-text.md)).
 
 ## 6. 사용자 API
 
@@ -216,7 +216,7 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | 사용자 목록 | 상태·이름 검색, 최근 접속 |
 | 사용자 상세 | 정보 변경, 승인 철회(사유 필수), 재승인, 삭제, 비밀번호 초기화, 잠금 해제, 세션 강제 종료, 상태 이력, 소유 스킬 |
 | 관리자 | 역할 부여·회수 |
-| 설정 | 가입 항목, 약관, 비밀번호 정책, 가입 접수 중지, 자동 삭제 여부와 보존 기간, 대리 승인자 지정, 내 비밀번호 변경(모든 콘솔 계정) |
+| 설정 | 가입 항목, 약관(버전별 작성·편집·배포·삭제), 비밀번호 정책, 가입 접수 중지, 자동 삭제 여부와 보존 기간, 대리 승인자 지정, 내 비밀번호 변경(모든 콘솔 계정) |
 | 감사 로그 | 행위자·대상·기간 검색 (내보내기는 이후 단계, [architecture.md](architecture.md) 8장) |
 
 ### 처리 이력
@@ -452,11 +452,24 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | GET `/approvals/history/{targetType}/{targetId}` | 대상 하나의 전체 흐름. 공통 필드에 `user` 또는 `skill` 정보를 담는다. 신청 내용의 이메일·전화번호는 가린 값만 담는다 |
 | POST `/approvals/history/user/{userId}/applications/{requestId}/contact` | 신청 내용 하나의 이메일·전화번호 전체 값. 감사 `user.contact_view`(`{source:"application", requestId}`). 사용자 처리 이력을 읽을 수 있는 사람(감사자, 사용자 승인 대리자 포함), CSRF 필요 |
 | DELETE `/approvals/history/{targetType}/{targetId}` | 대상의 처리 이력 삭제 `{version, reason}`(사유 1~500자). 시스템 관리자, 재확인 필요. `version`은 상세 응답의 값 |
-| GET·PUT `/settings` | 정책. `autoDeleteEnabled`(기본 `true`), `retentionDays`(기본 `90`, 1~3650) 포함. PUT은 모든 필드가 필요하다 |
+| GET·PUT `/settings` | 정책. `signupEnabled`, `maxPendingSignups`, `autoDeleteEnabled`(기본 `true`), `retentionDays`(기본 `90`, 1~3650)를 담는다. PUT은 모든 필드가 필요하다. 약관은 담지 않는다([ADR-0029](adr/0029-terms-versions.md)) |
+| GET `/terms` | 약관 버전 목록(시스템 관리자). 배포 중인 약관, 배포 전(작성 최신 순), 이력(배포 순번 내림차순). 각 항목: `id`, `version`, `text`, `seq?`, `status`(`UNPUBLISHED`·`PUBLISHED`·`RETIRED`), `createdAt`, `createdByLoginId?`, `createdByName?`, `updatedAt`, `publishedAt?`, `retiredAt?`, `revision` |
+| POST `/terms` | 약관 추가 `{version, text}`. 배포 전 상태로 저장. 이름은 대소문자 무시 중복 불가(`409 terms_version_exists`). 감사 `terms.create` |
+| PATCH `/terms/{id}` | 배포 전 약관 편집 `{version, text, revision}`. 배포한 약관은 `409 terms_not_editable`. 감사 `terms.update`(이전·새 이름, 본문 변경 여부) |
+| POST `/terms/{id}/publish` | 배포 `{revision}`. 같은 트랜잭션에서 배포 순번 `seq`(최대값 + 1)를 부여하고 배포 중이던 약관을 이력으로 옮긴다. 배포 전 약관만 가능(`409 terms_not_publishable`). 감사 `terms.publish` |
+| DELETE `/terms/{id}` | 삭제 `{revision, reason}`. 배포 전·이력 약관만 가능, 배포 중이면 `409 terms_published`. 감사 `terms.delete`. 동의 기록의 본문 사본은 남는다 |
 | GET `/audit-logs?actor=&target=&outcome=&q=&from=&to=&cursor=` | 감사 로그. `outcome`은 `success`(성공) 또는 `other`(성공 외), `q`는 행위자 아이디 또는 대상 ID. 시각 조건은 `YYYY-MM-DDTHH:MM:SSZ` 형식만 받는다 |
 | GET `/system/status` | 용량, 서버 버전, 백업 상태, 마스터 키 상태 |
 
-상태·정보를 바꾸는 요청은 모두 `version`을, 반려·철회·삭제·버전 차단은 `reason`도 포함한다.
+상태·정보를 바꾸는 요청은 모두 `version`을, 반려·철회·삭제·버전 차단은 `reason`도 포함한다. 약관은 이름이 `version`이므로 잠금 값을 `revision`이라 부른다.
+
+#### 약관 버전
+
+- 상태는 한 방향이다: 배포 전 → 배포 중 → 이력. 이력 약관은 다시 배포할 수 없다. 같은 내용을 다시 내보내려면 새 약관을 추가한다(복사 기능은 없다).
+- 배포 순번 `seq`는 배포하는 순간 부여한다. 배포 전에는 번호가 없어서, 약관을 여러 개 저장해 두고 어떤 순서로 배포해도 번호가 배포된 순서와 일치한다. 이름은 순서와 무관하다.
+- 배포 전 약관만 이름과 본문을 편집할 수 있다. 한 번이라도 배포한 약관은 고치지 못하므로, 동의한 사용자가 본 본문은 바뀌지 않는다.
+- 배포 중인 약관은 항상 하나다. 삭제할 수 없고, 다른 약관을 배포하면 이력으로 옮겨진다.
+- 새 약관을 배포해도 이미 동의한 사용자에게 재동의를 요구하지 않는다. 가입 중이던 사용자는 `terms_version_mismatch`로 약관을 다시 받는다.
 
 승인 API의 세부 규칙:
 
@@ -487,6 +500,7 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | `user_deletion_requests` | id, user_id, reason, status(`PENDING`·`APPROVED`·`REJECTED`·`WITHDRAWN`), decided_by?, decision_reason?, created_at, decided_at?, closed_at?, version. 계정마다 대기 중인 신청 하나. 처리 이력의 폐기 신청·반려·취소 단계는 이 행에서 만든다([ADR-0027](adr/0027-user-account-deletion-request.md)) |
 | `user_skill_access_history` | user_id, action(`SKILL_ACCESS_REVOKED`·`SKILL_ACCESS_GRANTED`), reason, actor_id, at (추가만 가능. 이력 삭제와 가입 신청 삭제만 예외) |
 | `signup_applications` | history_id(가입 신청·재신청 단계의 `user_status_history.id`), user_id, name, department?, contact_sealed?(그 신청의 이메일·전화번호, 암호화), purpose, created_at (추가만 가능. 이력 삭제, 가입 신청 삭제, 계정 삭제 때 지운다. [ADR-0016](adr/0016-signup-submissions-in-decision-history.md)) |
+| `terms_versions` | id, version(이름, 대소문자 무시 유일), text, seq?(배포 순번, 배포할 때 부여), revision, created_by?, created_at, updated_at, published_at?, retired_at?. 배포 전(`published_at` 없음)·배포 중(`published_at`만)·이력(둘 다). 배포 중인 행은 하나만 둘 수 있다([ADR-0029](adr/0029-terms-versions.md)) |
 | `user_consents` | user_id, terms_version, terms_text?(동의한 약관 본문 사본. 사본 보관 전 기록은 동의 버전이 그때의 현재 버전일 때만 채움), agreed_at |
 | `admin_roles` | user_id, role, granted_by, granted_at |
 | `approval_delegates` | id, user_id, kind(`user`·`skill`), expires_at?, granted_by, granted_at. 사용자·종류마다 하나 |

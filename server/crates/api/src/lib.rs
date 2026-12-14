@@ -32,9 +32,9 @@ use tower_http::set_header::SetResponseHeaderLayer;
 use crate::dto::{HealthResponse, ReadyzResponse};
 use crate::error::ApiError;
 use crate::handlers::{
-    admin, admin_skill_deletions, admin_skills, admin_user_deletions, approvals, artifacts,
-    delegates, notifications, secret_scan_rules, skill_contribution, skill_deletion, skill_files,
-    skills, user_auth, user_deletion,
+    admin, admin_skill_deletions, admin_skills, admin_terms, admin_user_deletions, approvals,
+    artifacts, delegates, notifications, secret_scan_rules, skill_contribution, skill_deletion,
+    skill_files, skills, user_auth, user_deletion,
 };
 pub use crate::state::{bootstrap_system_admin, AppState};
 
@@ -236,6 +236,19 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route(
             "/admin/api/settings",
             get(admin::admin_settings_get).put(admin::admin_settings_update),
+        )
+        // Privacy terms by version ("약관 관리", ADR-0029)
+        .route(
+            "/admin/api/terms",
+            get(admin_terms::admin_terms_list).post(admin_terms::admin_terms_create),
+        )
+        .route(
+            "/admin/api/terms/:id",
+            patch(admin_terms::admin_terms_update).delete(admin_terms::admin_terms_delete),
+        )
+        .route(
+            "/admin/api/terms/:id/publish",
+            post(admin_terms::admin_terms_publish),
         )
         // Secret scan rules ("필터 규칙", docs/skill-registry-design.md 5.13)
         .route(

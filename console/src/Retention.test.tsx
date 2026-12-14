@@ -20,8 +20,6 @@ const SETTINGS = {
   version: 3,
   signupEnabled: true,
   maxPendingSignups: 100,
-  termsVersion: "v1",
-  termsText: "terms",
   autoDeleteEnabled: true,
   retentionDays: 90,
 };
@@ -94,14 +92,6 @@ function fakeApi(
   });
   const saves = () => calls.filter((c) => c.method === "PUT");
   return { calls, saves, client: new AdminApiClient({ fetchImpl: withSession(fetchImpl) }) };
-}
-
-/** Changes the terms version and leaves the terms row for `away`, which applies it. */
-function changeTerms(focus: (field: HTMLElement) => void, away: HTMLElement) {
-  const version = screen.getByLabelText("약관 버전") as HTMLInputElement;
-  focus(version);
-  fireEvent.change(version, { target: { value: "v2" } });
-  focus(away);
 }
 
 describe("Server policy settings apply without a save button", () => {
@@ -218,23 +208,9 @@ describe("Server policy settings apply without a save button", () => {
     expect(saves()[1]?.body).toMatchObject({ retentionDays: 60, version: 4 });
   });
 
-  it("applies the terms version and text together, after both are left", async () => {
-    const { signup, focus, saves } = await openSettings({}, "접근 정책");
-    const version = screen.getByLabelText("약관 버전") as HTMLInputElement;
-    const text = screen.getByLabelText("약관 문구") as HTMLTextAreaElement;
-    focus(version);
-    fireEvent.change(version, { target: { value: "v2" } });
-    focus(text);
-    fireEvent.change(text, { target: { value: "새 약관" } });
-    expect(saves()).toHaveLength(0);
-    focus(signup);
-    await waitFor(() => expect(saves()).toHaveLength(1));
-    expect(saves()[0]?.body).toMatchObject({ termsVersion: "v2", termsText: "새 약관" });
-  });
-
   it("sends quick changes one after another, each on the version just returned", async () => {
     const waiting: (() => void)[] = [];
-    const { signup, focus, saves } = await openSettings(
+    const { signup, saves } = await openSettings(
       {
         saveResponse: (body) =>
           new Promise<Response>((r) =>
@@ -243,26 +219,24 @@ describe("Server policy settings apply without a save button", () => {
       },
       "접근 정책"
     );
+    // Two quick changes: the second waits for the first and is sent on the version it returned.
     fireEvent.click(signup);
-    changeTerms(focus, signup);
+    fireEvent.click(signup);
     await waitFor(() => expect(saves()).toHaveLength(1));
+    expect(saves()[0]?.body).toMatchObject({ signupEnabled: false });
     waiting[0]!();
     await waitFor(() => expect(saves()).toHaveLength(2));
-    expect(saves()[1]?.body).toMatchObject({
-      version: 4,
-      signupEnabled: false,
-      termsVersion: "v2",
-    });
+    expect(saves()[1]?.body).toMatchObject({ version: 4, signupEnabled: true });
     await act(async () => waiting[1]!());
   });
 
   it("shows the server values again when a change is refused, and drops the queued ones", async () => {
-    const { signup, focus, saves } = await openSettings(
+    const { signup, saves } = await openSettings(
       { saveResponse: async () => json({ code: "version_conflict", message: "x" }, 409) },
       "접근 정책"
     );
     fireEvent.click(signup);
-    changeTerms(focus, signup);
+    fireEvent.click(signup);
     const alert = await screen.findByRole("alert");
     expect([...alert.querySelectorAll("p")].map((p) => p.textContent)).toEqual([
       "신규 가입 접수 설정을 바꾸지 못했습니다.",
@@ -271,7 +245,6 @@ describe("Server policy settings apply without a save button", () => {
       "이어서 바꾼 설정 1건도 보내지 않았습니다.",
     ]);
     await waitFor(() => expect(signup.getAttribute("aria-checked")).toBe("true"));
-    expect((screen.getByLabelText("약관 버전") as HTMLInputElement).value).toBe("v1");
     expect(saves()).toHaveLength(1);
   });
 

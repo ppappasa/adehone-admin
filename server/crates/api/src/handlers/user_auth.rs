@@ -18,7 +18,9 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use sqlx::{Sqlite, Transaction};
 
-use crate::auth_extractors::{extract_bearer_token, load_settings, record_audit_tx, AppAuth};
+use crate::auth_extractors::{
+    extract_bearer_token, load_published_terms, load_settings, record_audit_tx, AppAuth,
+};
 use crate::contact::{self, Contact};
 use crate::dto::*;
 use crate::error::ApiError;
@@ -177,10 +179,11 @@ pub async fn v1_signup_settings(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<SignupSettingsResponse>, ApiError> {
     let settings = load_settings(&state.db).await?;
+    let (terms_version, terms_text) = load_published_terms(&state.db).await?;
     Ok(Json(SignupSettingsResponse {
         signup_enabled: settings.signup_enabled,
-        terms_version: settings.terms_version,
-        terms_text: settings.terms_text,
+        terms_version,
+        terms_text,
     }))
 }
 
@@ -244,6 +247,7 @@ pub async fn v1_signups(
     }
 
     let settings = load_settings(&state.db).await?;
+    let (terms_version, terms_text) = load_published_terms(&state.db).await?;
     if !settings.signup_enabled {
         return Err(ApiError::forbidden(
             "signup_disabled",
@@ -260,7 +264,7 @@ pub async fn v1_signups(
         &req.phone,
         &req.purpose,
     )?;
-    if req.terms_version != settings.terms_version {
+    if req.terms_version != terms_version {
         return Err(ApiError::bad_request(
             "terms_version_mismatch",
             "Please agree to the latest privacy terms version",
@@ -355,7 +359,7 @@ pub async fn v1_signups(
     .bind(&consent_id)
     .bind(&user_id)
     .bind(&req.terms_version)
-    .bind(&settings.terms_text)
+    .bind(&terms_text)
     .bind(&now_iso)
     .execute(&mut *tx)
     .await
@@ -480,7 +484,7 @@ pub async fn v1_signups_resubmit(
         ));
     }
 
-    let settings = load_settings(&state.db).await?;
+    let (terms_version, terms_text) = load_published_terms(&state.db).await?;
     let profile = SignupProfile::validate(
         &req.name,
         req.department.as_deref(),
@@ -488,7 +492,7 @@ pub async fn v1_signups_resubmit(
         &req.phone,
         &req.purpose,
     )?;
-    if req.terms_version != settings.terms_version {
+    if req.terms_version != terms_version {
         return Err(ApiError::bad_request(
             "terms_version_mismatch",
             "Please agree to the latest privacy terms version",
@@ -552,7 +556,7 @@ pub async fn v1_signups_resubmit(
     .bind(&consent_id)
     .bind(&user_id)
     .bind(&req.terms_version)
-    .bind(&settings.terms_text)
+    .bind(&terms_text)
     .bind(&now_iso)
     .execute(&mut *tx)
     .await
