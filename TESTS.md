@@ -36,6 +36,8 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Skill access permission, download audit, upgrade of existing users, switches in decision history (ADR-0011, ADR-0014) | integration, contract | rule protection, critical path, regression protection | Provider contract tests, Default server tests | SQLite + blob tempdir | `tests/contract/tests/skill_access.rs`, `server/crates/storage/tests/upgrade_skill_access.rs`, `server/crates/storage/tests/upgrade_skill_access_history.rs` | required |
 | Signup settings, free-text department, removal of managed departments and `extra`, `users` rebuild with foreign keys checked (ADR-0015) | integration, contract | rule protection, regression protection | Provider contract tests, Default server tests | SQLite tempdir | `tests/contract/tests/signup_department.rs`, `server/crates/storage/tests/upgrade_signup_department_text.rs` | required |
 | Required signup email and phone, encrypted at rest, masked with an audited reveal, kept with each submission, wiped on deletion; no-store API responses and non-echoing body errors (ADR-0026) | unit, integration, contract | rule protection, specialized protection, regression protection | Default server tests, Provider contract tests, Consumer contract tests | SQLite tempdir, jsdom | `server/crates/domain/src/lib.rs`, `tests/contract/tests/signup_contact.rs`, `tests/contract/tests/api_hardening.rs`, `server/crates/storage/tests/upgrade_signup_contact.rs`, `console/src/SkillAccess.test.tsx` | required |
+| Privacy terms by version (ADR-0029): lifecycle, publication number given on publishing, edit and delete rules, concurrent changes, signup follows the terms in force, audit; upgrade of saved settings | integration, contract | rule protection, critical path, specialized protection, regression protection | Provider contract tests, Default server tests | SQLite tempdir | `tests/contract/tests/terms_versions.rs`, `server/crates/storage/tests/upgrade_terms_versions.rs` | required |
+| Console terms management (issue #65) | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/Terms.test.tsx` | required |
 | Console skill access switch and list badge | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillAccess.test.tsx` | required |
 | Stage 3: Admin console skill inspection, version blocking | integration, contract | rule protection, critical path, specialized protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage3_skill_governance.rs` | required |
 | Skill deletion by request and approval (ADR-0018): owner request and withdrawal, administrator decision, owner direct deletion removed | integration, contract | rule protection, critical path, specialized protection | Provider contract tests, Default server tests | SQLite + blob tempdir | `tests/contract/tests/skill_deletion.rs`, `server/crates/storage/tests/upgrade_skill_deletion_requests.rs` | required |
@@ -2669,6 +2671,141 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test node: `test_que_005_account_deletions_are_approved_in_bulk`
 - Command: `cargo test -p adehone-contract-tests --test approval_queue`
 - Evidence: Exit 0 — 5 passed (2026-12-11)
+
+### TEST-TERMS-001 — An Installation Starts With Its Terms in Force and the Settings Hold None
+
+- State: covered
+- Purpose: rule protection, regression protection
+- Source: [ADR-0029](docs/adr/0029-terms-versions.md) decision 9, `docs/user-approval.md` §6, §9
+- Representative input: Fresh install; signup settings; server settings
+- Observable expectation: One terms version, `seq` 1, in force; `signup-settings` carries its name and text; `GET /admin/api/settings` has no `terms*` key
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP on SQLite tempdir
+- Test file: `tests/contract/tests/terms_versions.rs`
+- Test node: `test_terms_001_installation_starts_with_terms_in_force`
+- Command: `cargo test -p adehone-contract-tests --test terms_versions`
+- Evidence: Exit 0 — 7 passed; full workspace passed (2026-12-14)
+
+### TEST-TERMS-002 — Publication Order Follows Publishing, Status Moves One Way
+
+- State: covered
+- Purpose: rule protection, critical path
+- Source: [ADR-0029](docs/adr/0029-terms-versions.md) decisions 2–4
+- Representative input: Three unpublished terms named v3, v4, v5; v5 then v3 published; publishing and editing retired and published terms
+- Observable expectation: `seq` is 2 for v5 and 3 for v3, not the names' order; unpublished terms have none; the first terms and v5 are retired; exactly one is in force and `signup-settings` follows it; the list is in force, unpublished newest first, retired by `seq`; publishing a retired or published version is `409 terms_not_publishable`; editing them is `409 terms_not_editable` and changes nothing
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP on SQLite tempdir
+- Test file: `tests/contract/tests/terms_versions.rs`
+- Test node: `test_terms_002_publication_order_and_one_way_status`
+- Command: `cargo test -p adehone-contract-tests --test terms_versions`
+- Evidence: Exit 0 — 7 passed; full workspace passed (2026-12-14)
+
+### TEST-TERMS-003 — Unpublished Terms Are Edited and Validated; Concurrent Changes Are Refused
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: [ADR-0029](docs/adr/0029-terms-versions.md) decisions 1, 4, 6
+- Representative input: Edit of an unpublished version; a second view on the old `revision`; names differing only in case; blank, 41-character and multi-line names; blank, 10,001-character and control-character texts; unknown id
+- Observable expectation: Edit trims, keeps the author and grows `revision`; a stale `revision` refuses the edit, the publish and the delete with `409 terms_changed` and changes nothing; names are unique ignoring case on add and rename (`terms_version_exists`), a version may keep its own name; invalid input is `400 validation_error`; the limits (40, 10,000) are accepted; an unknown id is `404`
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP on SQLite tempdir
+- Test file: `tests/contract/tests/terms_versions.rs`
+- Test node: `test_terms_003_edit_validation_and_concurrent_changes`
+- Command: `cargo test -p adehone-contract-tests --test terms_versions`
+- Evidence: Exit 0 — 7 passed; full workspace passed (2026-12-14)
+
+### TEST-TERMS-004 — The Terms in Force Cannot Be Deleted; Agreements Keep Their Text; Numbers Are Not Given Twice
+
+- State: covered
+- Purpose: rule protection, regression protection
+- Source: [ADR-0029](docs/adr/0029-terms-versions.md) decisions 3, 5
+- Representative input: An agreement to the first terms; the terms in force; delete requests without a reason and with 501 characters; retired and unpublished deletions; a name written again
+- Observable expectation: `409 terms_published` for the version in force; a missing reason is `400 validation_error` and deletes nothing; retired and unpublished terms are deleted with `204`; the agreement keeps its version and text; a second delete is `404`; the next publication gets the next number; a deleted name can be written again as new unpublished terms and gets its own number
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP on SQLite tempdir
+- Test file: `tests/contract/tests/terms_versions.rs`
+- Test node: `test_terms_004_deletion_rules_and_stable_numbers`
+- Command: `cargo test -p adehone-contract-tests --test terms_versions`
+- Evidence: Exit 0 — 7 passed; full workspace passed (2026-12-14)
+
+### TEST-TERMS-005 — Signups Follow the Terms in Force
+
+- State: covered
+- Purpose: critical path, regression protection
+- Source: [ADR-0029](docs/adr/0029-terms-versions.md) decision 7, `docs/client-integration-auth.md` §5.1
+- Representative input: A signup before and after another version is written and published; a signup naming the previous version; the stored agreements
+- Observable expectation: Writing terms changes nothing for signups; after publishing, `signup-settings` shows the new name and text; the previous version is `400 terms_version_mismatch` and the new one is accepted; each agreement keeps the text it agreed to; nobody is asked to agree again
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP on SQLite tempdir
+- Test file: `tests/contract/tests/terms_versions.rs`
+- Test node: `test_terms_005_signup_follows_the_terms_in_force`
+- Command: `cargo test -p adehone-contract-tests --test terms_versions`
+- Evidence: Exit 0 — 7 passed; full workspace passed (2026-12-14)
+
+### TEST-TERMS-006 — Only the System Administrator Manages Terms; Every Change Is Audited Atomically
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: [ADR-0029](docs/adr/0029-terms-versions.md) decision 10, `docs/user-approval.md` §9
+- Representative input: A user administrator, a skill administrator and an auditor on every terms endpoint; no session; one create, edit, publish and delete each; a trigger that refuses `terms.%` audit rows
+- Observable expectation: All other roles get `403 forbidden` and no session `401`, nothing changes; each change writes one audit row naming versions (old and new name, `textChanged`, `seq`, the reason) and never the text; with the audit insert refused the change fails with `500` and the list is unchanged
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP on SQLite tempdir
+- Test file: `tests/contract/tests/terms_versions.rs`
+- Test node: `test_terms_006_permissions_and_atomic_audit`
+- Command: `cargo test -p adehone-contract-tests --test terms_versions`
+- Evidence: Exit 0 — 7 passed; full workspace passed (2026-12-14)
+
+### TEST-TERMS-007 — A Failed Publish Leaves the Terms in Force
+
+- State: covered
+- Purpose: rule protection, regression protection
+- Source: [ADR-0029](docs/adr/0029-terms-versions.md) decisions 2, 3
+- Representative input: Publishing with a trigger that refuses the `terms.publish` audit row, then without it
+- Observable expectation: The publish fails with `500`; the old terms stay in force, the new ones keep no `seq`, `signup-settings` is unchanged; once the trigger is gone the same publish succeeds
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP on SQLite tempdir
+- Test file: `tests/contract/tests/terms_versions.rs`
+- Test node: `test_terms_007_failed_publish_leaves_the_terms_in_force`
+- Command: `cargo test -p adehone-contract-tests --test terms_versions`
+- Evidence: Exit 0 — 7 passed; full workspace passed (2026-12-14)
+
+### TEST-MIG-017 — Upgrade Turns the Settings Terms Into Version 1
+
+- State: covered
+- Purpose: regression protection
+- Source: `server/crates/storage/migrations/0025_terms_versions.sql`, [ADR-0029](docs/adr/0029-terms-versions.md) decision 9
+- Representative input: A database at migration 0024 with and without saved server settings
+- Observable expectation: The saved terms name and text, or the built-in terms, become the only row: `seq` 1, `revision` 1, in force, published at the settings' last change
+- Level: integration
+- Execution group: Default server tests
+- Boundary: Real migrations on a file SQLite database
+- Test file: `server/crates/storage/tests/upgrade_terms_versions.rs`
+- Test node: `test_mig_017_upgrade_turns_the_settings_terms_into_version_one`
+- Command: `cargo test -p adehone-storage --test upgrade_terms_versions`
+- Evidence: Exit 0 — passed (2026-12-14)
+
+### TEST-UI-036 — Console Terms Management
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: [ADR-0029](docs/adr/0029-terms-versions.md), `docs/design-console.md` "약관 관리"
+- Representative input: Settings of a system administrator and of the other roles; rows of every status; add, edit, save-and-publish and delete; a taken name; a refused publish
+- Observable expectation: The menu entry is the system administrator's only; sections are in force, unpublished (no numbers) and publish history (`배포 이력`, numbers descending, no side note) and rows carry no status label; each row has the version, its number badge and the author on the first line and the written and in-force times on the second, with no badge on unpublished terms, and the author reads `name(loginId)` or `서버` for terms the server made; the chevron sits at the right end after the delete icon and the whole header is one hover and click area (the delete icon only deletes), the row tints on hover only and an open row marks its chevron with the active colour, and unpublished terms carry no note beside their edit and publish buttons; rows open to plain text under a `약관 내용` subtitle, on the row's own background without a dashed border, ruled above and below only (no side borders, corners or fill) and aligned with the subtitle, and offer edit and publish only when unpublished; the terms in force have a disabled delete; adding suggests the next name, stays open until the server answers and shows a taken name inside the dialog; edit and publish send the revision they saw, and the publish confirmation names the number, the terms it retires and the others left unpublished; delete needs a reason and sends the revision; a refused publish closes the dialog, reloads and shows the failure notice
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: jsdom with a stateful fake of the terms API
+- Test file: `console/src/Terms.test.tsx`
+- Test node: `Console terms management`
+- Command: `cd console && npx vitest run src/Terms.test.tsx`
+- Evidence: Exit 0 — 13 passed; full console 202 passed (2026-12-14)
 
 ## 5. Manual Verification Exits
 

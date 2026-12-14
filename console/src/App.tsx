@@ -54,6 +54,7 @@ import { FilterMenu } from "./components/FilterMenu";
 import { Pager, useCursorPager } from "./components/Pager";
 import { TermsAgreement } from "./components/TermsAgreement";
 import { FilterRuleSettings } from "./components/FilterRuleSettings";
+import { TermsSettings } from "./components/TermsSettings";
 import { ServerInfoSettings } from "./components/ServerInfoSettings";
 import { SettingsNav, type SettingsSection } from "./components/SettingsNav";
 import { PeriodFilter } from "./components/PeriodFilter";
@@ -312,7 +313,7 @@ function Console({
     "display",
     "session",
     "password",
-    ...(isSystemAdmin ? (["policy", "retention", "delegates"] as const) : []),
+    ...(isSystemAdmin ? (["policy", "terms", "retention", "delegates"] as const) : []),
     ...(isSystemAdmin || admin?.roles.includes("SKILL_ADMIN") ? (["filterRules"] as const) : []),
     ...(isSystemAdmin || admin?.roles.includes("AUDITOR") ? (["server"] as const) : []),
   ];
@@ -2105,6 +2106,10 @@ function Console({
                       lang={language}
                       onError={setFailure}
                     />
+                  )}
+
+                  {activeSettings === "terms" && (
+                    <TermsSettings api={api} lang={language} onError={setFailure} />
                   )}
 
                   {activeSettings === "delegates" && (

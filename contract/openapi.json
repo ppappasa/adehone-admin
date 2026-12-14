@@ -3122,6 +3122,385 @@
         }
       }
     },
+    "/admin/api/terms": {
+      "get": {
+        "tags": [
+          "admin-terms"
+        ],
+        "summary": "Lists every terms version: the one in force, the unpublished ones (newest first), then the",
+        "description": "retired ones (highest `seq` first).",
+        "operationId": "admin_terms_list",
+        "responses": {
+          "200": {
+            "description": "Every terms version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TermsListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin session missing or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "admin-terms"
+        ],
+        "summary": "Adds terms as unpublished. They reach no signup until they are published.",
+        "operationId": "admin_terms_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TermsCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Terms added, unpublished",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TermsVersionDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid fields (`validation_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin session missing or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The version name is taken (`terms_version_exists`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/terms/{id}": {
+      "delete": {
+        "tags": [
+          "admin-terms"
+        ],
+        "summary": "Deletes unpublished or retired terms. Agreements keep their own copy of the text they agreed to.",
+        "operationId": "admin_terms_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Terms version ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TermsDeleteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Terms deleted"
+          },
+          "400": {
+            "description": "Invalid fields (`validation_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin session missing or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown terms",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The terms are in force (`terms_published`) or changed meanwhile (`terms_changed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "admin-terms"
+        ],
+        "summary": "Edits the name and text of unpublished terms.",
+        "operationId": "admin_terms_update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Terms version ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TermsUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Terms changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TermsVersionDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid fields (`validation_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin session missing or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown terms",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Published terms (`terms_not_editable`), a taken name (`terms_version_exists`) or terms changed meanwhile (`terms_changed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/terms/{id}/publish": {
+      "post": {
+        "tags": [
+          "admin-terms"
+        ],
+        "summary": "Publishes unpublished terms: they get the next `seq` and become the terms signups show, and",
+        "description": "the terms in force are retired.",
+        "operationId": "admin_terms_publish",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Terms version ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TermsPublishRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Terms published",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TermsVersionDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid fields (`validation_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin session missing or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown terms",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already published or retired (`terms_not_publishable`) or changed meanwhile (`terms_changed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/api/users": {
       "get": {
         "tags": [
@@ -6564,8 +6943,6 @@
           "version",
           "signupEnabled",
           "maxPendingSignups",
-          "termsVersion",
-          "termsText",
           "autoDeleteEnabled",
           "retentionDays"
         ],
@@ -6588,12 +6965,6 @@
           "signupEnabled": {
             "type": "boolean"
           },
-          "termsText": {
-            "type": "string"
-          },
-          "termsVersion": {
-            "type": "string"
-          },
           "version": {
             "type": "integer",
             "format": "int64"
@@ -6606,8 +6977,6 @@
           "version",
           "signupEnabled",
           "maxPendingSignups",
-          "termsVersion",
-          "termsText",
           "autoDeleteEnabled",
           "retentionDays"
         ],
@@ -6627,12 +6996,6 @@
           },
           "signupEnabled": {
             "type": "boolean"
-          },
-          "termsText": {
-            "type": "string"
-          },
-          "termsVersion": {
-            "type": "string"
           },
           "version": {
             "type": "integer",
@@ -8237,6 +8600,15 @@
           "REJECTED",
           "WITHDRAWN",
           "BLOCKED"
+        ]
+      },
+      "ApiTermsStatus": {
+        "type": "string",
+        "description": "Where privacy terms stand. The status only moves forward: `UNPUBLISHED`, `PUBLISHED`, `RETIRED`.",
+        "enum": [
+          "UNPUBLISHED",
+          "PUBLISHED",
+          "RETIRED"
         ]
       },
       "ApiUserQueueEntryKind": {
@@ -10373,6 +10745,158 @@
             "description": "Sequence number among the skill's approved versions. Absent until approved.",
             "nullable": true,
             "minimum": 0
+          }
+        }
+      },
+      "TermsCreateRequest": {
+        "type": "object",
+        "description": "Adds terms as unpublished (`SYSTEM_ADMIN`).",
+        "required": [
+          "version",
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "1 to 10,000 characters."
+          },
+          "version": {
+            "type": "string",
+            "description": "1 to 40 characters, not used by other terms (ignoring case)."
+          }
+        }
+      },
+      "TermsDeleteRequest": {
+        "type": "object",
+        "description": "Deletes unpublished or retired terms (`SYSTEM_ADMIN`).",
+        "required": [
+          "revision",
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "1 to 500 characters; recorded in the audit log."
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The `revision` the administrator saw."
+          }
+        }
+      },
+      "TermsListResponse": {
+        "type": "object",
+        "description": "Every terms version: the one in force, the unpublished ones (newest first), then the retired\nones (highest `seq` first).",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TermsVersionDto"
+            }
+          }
+        }
+      },
+      "TermsPublishRequest": {
+        "type": "object",
+        "description": "Publishes unpublished terms (`SYSTEM_ADMIN`). The terms in force are retired in the same step.",
+        "required": [
+          "revision"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The `revision` the administrator saw when deciding to publish."
+          }
+        }
+      },
+      "TermsUpdateRequest": {
+        "type": "object",
+        "description": "Edits unpublished terms (`SYSTEM_ADMIN`).",
+        "required": [
+          "version",
+          "text",
+          "revision"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The `revision` the editor saw."
+          },
+          "text": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "TermsVersionDto": {
+        "type": "object",
+        "description": "One version of the privacy terms (ADR-0029).",
+        "required": [
+          "id",
+          "version",
+          "text",
+          "status",
+          "createdAt",
+          "updatedAt",
+          "revision"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string"
+          },
+          "createdByLoginId": {
+            "type": "string",
+            "description": "Login ID of the author; `null` for terms made by the server itself (migration).",
+            "nullable": true
+          },
+          "createdByName": {
+            "type": "string",
+            "description": "Name of the author's account, shown as `name(loginId)`; `null` with the login ID.",
+            "nullable": true
+          },
+          "id": {
+            "type": "string"
+          },
+          "publishedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "retiredAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Grows with every change. Send it back with an edit, a publish or a delete."
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Publication order, given when the version is published (highest + 1). `null` until then.",
+            "nullable": true
+          },
+          "status": {
+            "$ref": "#/components/schemas/ApiTermsStatus"
+          },
+          "text": {
+            "type": "string",
+            "description": "The terms text, shown as plain text."
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string",
+            "description": "Name typed by the administrator, unique ignoring case. It carries no order; `seq` does."
           }
         }
       },

@@ -459,6 +459,56 @@ export interface ConsoleMessages {
     releaseFailed: (loginId: string) => string;
     loadFailed: string;
   };
+  termsVersions: {
+    intro: string;
+    add: string;
+    /** Shown for terms the server made itself, which have no author. */
+    systemAuthor: string;
+    sectionPublished: string;
+    sectionUnpublished: string;
+    sectionUnpublishedHint: string;
+    sectionRetired: string;
+    emptyUnpublished: string;
+    emptyRetired: string;
+    /** A row's second line: when the terms were written and when they were in force. */
+    metaPublished: (written: string, since: string) => string;
+    metaUnpublished: (written: string) => string;
+    metaRetired: (written: string, from: string, to: string) => string;
+    /** Read out for a row's publication number, e.g. `배포 순번 3`. */
+    seqAria: (seq: number) => string;
+    toggleAria: (version: string, open: boolean) => string;
+    textAria: (version: string) => string;
+    inForceNote: string;
+    retiredNote: string;
+    edit: string;
+    publish: string;
+    deleteAria: (version: string) => string;
+    deleteBlocked: string;
+    addTitle: string;
+    editTitle: (version: string) => string;
+    addHelp: string;
+    editHelp: string;
+    versionLabel: string;
+    versionHint: string;
+    latestWritten: (version: string) => string;
+    textLabel: string;
+    textHint: string;
+    save: string;
+    saveAndPublish: string;
+    publishTitle: (version: string) => string;
+    publishDesc: (version: string, seq: number, inForce: string | null) => string;
+    publishWarning: string;
+    otherUnpublished: (versions: string) => string;
+    publishConfirm: string;
+    deleteTitle: (version: string) => string;
+    deleteDescUnpublished: string;
+    deleteDescRetired: (seq: number) => string;
+    deleteConfirm: string;
+    loadFailed: string;
+    saveFailed: string;
+    publishFailed: string;
+    deleteFailed: string;
+  };
   filterRules: {
     builtinTitle: string;
     customTitle: string;
@@ -806,6 +856,7 @@ export interface ConsoleMessages {
       | "password"
       | "retention"
       | "delegates"
+      | "terms"
       | "filterRules"
       | "server",
       { title: string }
@@ -822,15 +873,10 @@ export interface ConsoleMessages {
     themeDark: string;
     signupEnabledLabel: string;
     signupEnabledHelp: string;
-    termsVersionLabel: string;
-    termsTextLabel: string;
-    termsApplyHint: string;
     invalidRetention: string;
-    invalidTerms: string;
     loadFailed: string;
     unsentNote: (count: number) => string;
     signupFailed: string;
-    termsFailed: string;
     autoDeleteFailed: string;
     retentionFailed: string;
     sessionIdleLabel: string;
@@ -1157,6 +1203,58 @@ const KO_MESSAGES: ConsoleMessages = {
     releaseConfirm: "해제 확정",
     releaseFailed: (loginId) => `${loginId} 계정의 대리자 지정을 해제하지 못했습니다.`,
     loadFailed: "대리자 목록을 불러오지 못했습니다.",
+  },
+  termsVersions: {
+    intro: "가입 화면에는 배포 중인 약관이 표시됩니다. 배포 전 약관만 편집할 수 있습니다.",
+    add: "약관 추가",
+    systemAuthor: "서버",
+    sectionPublished: "배포 중",
+    sectionUnpublished: "배포 전",
+    sectionUnpublishedHint: "배포 순번은 배포할 때 정해집니다",
+    sectionRetired: "배포 이력",
+    emptyUnpublished: "저장해 둔 약관이 없습니다. \"약관 추가\"로 작성하세요.",
+    emptyRetired: "배포가 끝난 약관이 없습니다.",
+    metaPublished: (written, since) => `작성 ${written} · 배포 ${since}부터`,
+    metaUnpublished: (written) => `작성 ${written}`,
+    metaRetired: (written, from, to) => `작성 ${written} · 배포 ${from} ~ ${to}`,
+    seqAria: (seq) => `배포 순번 ${seq}`,
+    toggleAria: (version, open) => `${version} 본문 ${open ? "접기" : "펼치기"}`,
+    textAria: (version) => `${version} 약관 본문`,
+    inForceNote: "배포 중인 약관은 수정하거나 삭제할 수 없습니다. 바꾸려면 새 약관을 추가해 배포하세요.",
+    retiredNote: "배포가 끝난 약관은 수정할 수 없고 다시 배포할 수 없습니다.",
+    edit: "편집",
+    publish: "배포",
+    deleteAria: (version) => `${version} 삭제`,
+    deleteBlocked: "배포 중인 약관은 삭제할 수 없습니다",
+    addTitle: "약관 추가",
+    editTitle: (version) => `약관 편집 · ${version}`,
+    addHelp: "배포하기 전까지는 수정할 수 있고, 배포 순번은 배포할 때 정해집니다.",
+    editHelp: "배포하기 전까지는 수정할 수 있습니다. 배포하면 더는 수정할 수 없습니다.",
+    versionLabel: "버전",
+    versionHint: "1~40자, 이미 있는 이름은 쓸 수 없습니다. 순서와는 무관한 이름입니다.",
+    latestWritten: (version) => `가장 최근에 작성한 약관 ${version}`,
+    textLabel: "약관 내용",
+    textHint: "글자 그대로 표시됩니다(서식·링크 없음). 1~10,000자.",
+    save: "저장",
+    saveAndPublish: "저장 후 배포",
+    publishTitle: (version) => `${version}을(를) 배포할까요?`,
+    publishDesc: (version, seq, inForce) =>
+      inForce
+        ? `${version}을(를) 배포하면 배포 순번 ${seq}번이 부여되고, 지금 배포 중인 ${inForce}은(는) 이력으로 옮겨져 다시 배포할 수 없습니다.`
+        : `${version}을(를) 배포하면 배포 순번 ${seq}번이 부여됩니다.`,
+    publishWarning:
+      "가입 중이던 사용자는 약관을 다시 받습니다. 이미 동의한 사용자에게는 영향이 없습니다.",
+    otherUnpublished: (versions) => `배포 전인 ${versions}은(는) 그대로 배포 전으로 남습니다.`,
+    publishConfirm: "배포",
+    deleteTitle: (version) => `${version}을(를) 삭제할까요?`,
+    deleteDescUnpublished: "배포한 적 없는 약관이라 배포 순번에는 영향이 없습니다. 삭제한 약관은 복구할 수 없습니다.",
+    deleteDescRetired: (seq) =>
+      `삭제한 약관은 복구할 수 없고, 배포 순번 ${seq}번은 다시 쓰지 않습니다. 이 약관에 동의한 사용자의 동의 기록(본문 사본)은 그대로 남습니다.`,
+    deleteConfirm: "삭제",
+    loadFailed: "약관 목록을 불러오지 못했습니다.",
+    saveFailed: "약관을 저장하지 못했습니다.",
+    publishFailed: "약관을 배포하지 못했습니다.",
+    deleteFailed: "약관을 삭제하지 못했습니다.",
   },
   filterRules: {
     builtinTitle: "기본 규칙",
@@ -1542,6 +1640,7 @@ const KO_MESSAGES: ConsoleMessages = {
       password: { title: "비밀번호 변경" },
       retention: { title: "데이터 보존" },
       delegates: { title: "대리 승인" },
+      terms: { title: "약관 관리" },
       filterRules: { title: "필터 규칙" },
       server: { title: "서버 정보" },
     },
@@ -1557,15 +1656,10 @@ const KO_MESSAGES: ConsoleMessages = {
     themeDark: "다크 모드",
     signupEnabledLabel: "신규 가입 접수",
     signupEnabledHelp: "비활성화하면 신규 가입이 차단됩니다.",
-    termsVersionLabel: "약관 버전",
-    termsTextLabel: "약관 문구",
-    termsApplyHint: "약관 버전과 문구는 두 입력란을 모두 벗어나면 함께 적용됩니다.",
     invalidRetention: "보존 기간은 1부터 3650까지의 정수로 입력하세요. 저장하지 않았습니다.",
-    invalidTerms: "약관 버전과 문구는 비워 둘 수 없습니다. 저장하지 않았습니다.",
     loadFailed: "운영 정책 설정을 불러오지 못했습니다.",
     unsentNote: (count) => `이어서 바꾼 설정 ${count}건도 보내지 않았습니다.`,
     signupFailed: "신규 가입 접수 설정을 바꾸지 못했습니다.",
-    termsFailed: "약관을 바꾸지 못했습니다.",
     autoDeleteFailed: "자동 삭제 설정을 바꾸지 못했습니다.",
     retentionFailed: "보존 기간을 바꾸지 못했습니다.",
     sessionIdleLabel: "세션 만료 시간",
@@ -1876,6 +1970,60 @@ const EN_MESSAGES: ConsoleMessages = {
     releaseConfirm: "Confirm Release",
     releaseFailed: (loginId) => `Could not release ${loginId} as a deputy.`,
     loadFailed: "Failed to load deputies.",
+  },
+  termsVersions: {
+    intro: "Signups show the terms in force. Only unpublished terms can be edited.",
+    add: "Add Terms",
+    systemAuthor: "server",
+    sectionPublished: "In Force",
+    sectionUnpublished: "Unpublished",
+    sectionUnpublishedHint: "The publication number is given when you publish",
+    sectionRetired: "Publish History",
+    emptyUnpublished: "No terms are saved. Use \"Add Terms\" to write some.",
+    emptyRetired: "No terms have been retired.",
+    metaPublished: (written, since) => `Written ${written} · in force since ${since}`,
+    metaUnpublished: (written) => `Written ${written}`,
+    metaRetired: (written, from, to) => `Written ${written} · in force ${from} ~ ${to}`,
+    seqAria: (seq) => `Publication number ${seq}`,
+    toggleAria: (version, open) => `${open ? "Collapse" : "Expand"} text of ${version}`,
+    textAria: (version) => `Text of terms ${version}`,
+    inForceNote:
+      "Terms in force cannot be edited or deleted. To change them, add new terms and publish those.",
+    retiredNote: "Retired terms cannot be edited or published again.",
+    edit: "Edit",
+    publish: "Publish",
+    deleteAria: (version) => `Delete ${version}`,
+    deleteBlocked: "Terms in force cannot be deleted",
+    addTitle: "Add Terms",
+    editTitle: (version) => `Edit Terms · ${version}`,
+    addHelp: "You can edit them until they are published; the publication number is given on publishing.",
+    editHelp: "You can edit them until they are published. Once published they can no longer be edited.",
+    versionLabel: "Version",
+    versionHint: "1 to 40 characters, not used by other terms. The name carries no order.",
+    latestWritten: (version) => `Most recently written terms: ${version}`,
+    textLabel: "Terms Text",
+    textHint: "Shown as typed (no formatting or links). 1 to 10,000 characters.",
+    save: "Save",
+    saveAndPublish: "Save and Publish",
+    publishTitle: (version) => `Publish ${version}?`,
+    publishDesc: (version, seq, inForce) =>
+      inForce
+        ? `Publishing ${version} gives it publication number ${seq} and retires ${inForce}, which is in force now and cannot be published again.`
+        : `Publishing ${version} gives it publication number ${seq}.`,
+    publishWarning:
+      "Users in the middle of signing up are asked to agree again. Users who already agreed are not affected.",
+    otherUnpublished: (versions) => `${versions} stays unpublished.`,
+    publishConfirm: "Publish",
+    deleteTitle: (version) => `Delete ${version}?`,
+    deleteDescUnpublished:
+      "These terms were never published, so no publication number is affected. Deleted terms cannot be restored.",
+    deleteDescRetired: (seq) =>
+      `Deleted terms cannot be restored and publication number ${seq} is not given again. Agreements to these terms keep their copy of the text.`,
+    deleteConfirm: "Delete",
+    loadFailed: "Could not load the terms.",
+    saveFailed: "Could not save the terms.",
+    publishFailed: "Could not publish the terms.",
+    deleteFailed: "Could not delete the terms.",
   },
   filterRules: {
     builtinTitle: "Built-in rules",
@@ -2263,6 +2411,7 @@ const EN_MESSAGES: ConsoleMessages = {
       password: { title: "Change Password" },
       retention: { title: "Data Retention" },
       delegates: { title: "Deputy Approval" },
+      terms: { title: "Terms" },
       filterRules: { title: "Filter Rules" },
       server: { title: "Server Information" },
     },
@@ -2278,15 +2427,10 @@ const EN_MESSAGES: ConsoleMessages = {
     themeDark: "Dark mode",
     signupEnabledLabel: "Allow New Signups",
     signupEnabledHelp: "When disabled, new signup requests are blocked.",
-    termsVersionLabel: "Terms Version",
-    termsTextLabel: "Terms Text",
-    termsApplyHint: "The terms version and text are applied together once you leave both fields.",
     invalidRetention: "Enter a whole number of days from 1 to 3650. Not saved.",
-    invalidTerms: "The terms version and text cannot be empty. Not saved.",
     loadFailed: "Could not load the policy settings.",
     unsentNote: (count) => `${count} later change(s) were not sent either.`,
     signupFailed: "Could not change new signups.",
-    termsFailed: "Could not change the terms.",
     autoDeleteFailed: "Could not change automatic deletion.",
     retentionFailed: "Could not change the retention period.",
     sessionIdleLabel: "Session timeout",

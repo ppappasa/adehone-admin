@@ -88,9 +88,14 @@ async fn test_auth_010_signup_settings_carry_only_runtime_values() {
     assert_eq!(keys, ["signupEnabled", "termsText", "termsVersion"]);
     assert_eq!(raw["signupEnabled"], true);
 
-    let settings: AdminSettingsDto = admin.get("/admin/api/settings").await.json();
-    assert_eq!(raw["termsVersion"], settings.terms_version.as_str());
-    assert_eq!(raw["termsText"], settings.terms_text.as_str());
+    let terms: TermsListResponse = admin.get("/admin/api/terms").await.json();
+    let in_force = terms
+        .items
+        .iter()
+        .find(|t| t.status == ApiTermsStatus::Published)
+        .expect("terms in force");
+    assert_eq!(raw["termsVersion"], in_force.version.as_str());
+    assert_eq!(raw["termsText"], in_force.text.as_str());
 
     assert_eq!(
         server.client().get("/v1/adehone/signup-form").await.status,
@@ -269,14 +274,21 @@ async fn test_auth_013_user_detail_carries_latest_terms_agreement() {
     assert_eq!(sysadmin.terms_text, None);
 
     // New terms, then a rejection and a resubmission that agrees to them.
-    let current: AdminSettingsDto = admin.get("/admin/api/settings").await.json();
-    let mut body: Value = serde_json::to_value(&current).unwrap();
-    body["termsVersion"] = json!("2027-01-v2");
-    body["termsText"] = json!("New terms\nSecond line");
-    assert_eq!(
-        admin.put_json("/admin/api/settings", &body).await.status,
-        StatusCode::OK
-    );
+    let created = admin
+        .post_json(
+            "/admin/api/terms",
+            &json!({ "version": "2027-01-v2", "text": "New terms\nSecond line" }),
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED);
+    let created: TermsVersionDto = created.json();
+    let published = admin
+        .post_json(
+            &format!("/admin/api/terms/{}/publish", created.id),
+            &json!({ "revision": created.revision }),
+        )
+        .await;
+    assert_eq!(published.status, StatusCode::OK);
     let rejected = admin
         .post_json(
             &format!("/admin/api/users/{}/reject", user.id),

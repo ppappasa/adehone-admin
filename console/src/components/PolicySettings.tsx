@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FocusEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { AdminApiClient, AdminSettingsDto } from "../lib/api-client";
 import { describeFailure, explainFailure, type Failure } from "../lib/admin-errors";
 import { getMessages, type ConsoleLanguage } from "../lib/i18n";
@@ -19,19 +19,6 @@ export interface PolicySettingsProps {
 }
 
 type Patch = Partial<Omit<AdminSettingsDto, "version">>;
-
-
-const INPUT =
-  "rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] py-1.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none";
-
-/**
- * True when focus really moved on. Switching to another window also blurs the field, but leaves it
- * focused, and a half-typed value must not be applied then.
- */
-function hasLeft(e: FocusEvent<HTMLElement>): boolean {
-  const inside = (node: Node | null) => node !== null && e.currentTarget.contains(node);
-  return !inside(e.relatedTarget as Node | null) && !inside(document.activeElement);
-}
 
 const keysOf = (patch: Patch) => Object.keys(patch) as (keyof Patch)[];
 
@@ -57,8 +44,7 @@ export function PolicySettings({ api, section, lang = "ko", onError }: PolicySet
   function failedTitle(patch: Patch): string {
     if ("signupEnabled" in patch) return t.settings.signupFailed;
     if ("autoDeleteEnabled" in patch) return t.settings.autoDeleteFailed;
-    if ("retentionDays" in patch) return t.settings.retentionFailed;
-    return t.settings.termsFailed;
+    return t.settings.retentionFailed;
   }
 
   const load = useCallback(async () => {
@@ -79,9 +65,8 @@ export function PolicySettings({ api, section, lang = "ko", onError }: PolicySet
   }
 
   function problemWith(patch: Patch): string | null {
-    const { retentionDays: days, termsVersion, termsText } = patch;
+    const { retentionDays: days } = patch;
     if (days !== undefined && !isValidRetentionDays(days)) return t.settings.invalidRetention;
-    if (termsVersion?.trim() === "" || termsText?.trim() === "") return t.settings.invalidTerms;
     return null;
   }
 
@@ -142,8 +127,6 @@ export function PolicySettings({ api, section, lang = "ko", onError }: PolicySet
 
   if (!draft) return null;
 
-  const terms = () => commit({ termsVersion: draft.termsVersion, termsText: draft.termsText });
-
   return (
     <div>
       {section === "policy" && (
@@ -168,41 +151,6 @@ export function PolicySettings({ api, section, lang = "ko", onError }: PolicySet
               commit({ signupEnabled: next });
             }}
           />
-        </div>
-        {/* The version and the text it names are applied together, once both are left. */}
-        <div
-          className="px-4 py-3.5 text-[13px]"
-          onBlur={(e) => {
-            if (hasLeft(e)) terms();
-          }}
-        >
-          <label
-            htmlFor="settings-terms-version"
-            className="block font-semibold text-[var(--text-primary)]"
-          >
-            {t.settings.termsVersionLabel}
-          </label>
-          <input
-            id="settings-terms-version"
-            type="text"
-            value={draft.termsVersion}
-            onChange={(e) => edit({ termsVersion: e.target.value })}
-            className={`mt-1.5 w-full px-3 ${INPUT}`}
-          />
-          <label
-            htmlFor="settings-terms-text"
-            className="mt-3.5 block font-semibold text-[var(--text-primary)]"
-          >
-            {t.settings.termsTextLabel}
-          </label>
-          <textarea
-            id="settings-terms-text"
-            rows={3}
-            value={draft.termsText}
-            onChange={(e) => edit({ termsText: e.target.value })}
-            className={`mt-1.5 w-full px-3 ${INPUT}`}
-          />
-          <p className="mt-1 text-[11.5px] text-[var(--text-muted)]">{t.settings.termsApplyHint}</p>
         </div>
       </div>
       )}

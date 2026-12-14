@@ -436,6 +436,7 @@ describe("Console security and Stage 1 UX invariants", () => {
       "로그인 세션",
       "비밀번호 변경",
       "접근 정책",
+      "약관 관리",
       "데이터 보존",
       "대리 승인",
       "필터 규칙",

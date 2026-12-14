@@ -64,6 +64,11 @@ export type ApiSecretScanAction = components["schemas"]["ApiSecretScanAction"];
 export type ApiSecretScanMatchType = components["schemas"]["ApiSecretScanMatchType"];
 export type ApiSecretScanAllowKind = components["schemas"]["ApiSecretScanAllowKind"];
 export type SecretScanAllowEntryDto = components["schemas"]["SecretScanAllowEntryDto"];
+export type TermsVersionDto = components["schemas"]["TermsVersionDto"];
+export type TermsListResponse = components["schemas"]["TermsListResponse"];
+export type TermsCreateRequest = components["schemas"]["TermsCreateRequest"];
+export type TermsUpdateRequest = components["schemas"]["TermsUpdateRequest"];
+export type ApiTermsStatus = components["schemas"]["ApiTermsStatus"];
 export type SecretScanRuleDto = components["schemas"]["SecretScanRuleDto"];
 export type SecretScanRuleListResponse = components["schemas"]["SecretScanRuleListResponse"];
 export type SecretScanRuleCreateRequest = components["schemas"]["SecretScanRuleCreateRequest"];
@@ -203,6 +208,37 @@ export class AdminApiClient {
     return this.request<AdminPasswordStatusResponse>("POST", "/admin/api/auth/password", {
       currentPassword,
       newPassword,
+    });
+  }
+
+  async listTerms(): Promise<TermsListResponse> {
+    return this.request<TermsListResponse>("GET", "/admin/api/terms");
+  }
+
+  async createTerms(body: TermsCreateRequest): Promise<TermsVersionDto> {
+    return this.request<TermsVersionDto>("POST", "/admin/api/terms", body);
+  }
+
+  async updateTerms(termsId: string, body: TermsUpdateRequest): Promise<TermsVersionDto> {
+    return this.request<TermsVersionDto>(
+      "PATCH",
+      `/admin/api/terms/${encodeURIComponent(termsId)}`,
+      body
+    );
+  }
+
+  async publishTerms(termsId: string, revision: number): Promise<TermsVersionDto> {
+    return this.request<TermsVersionDto>(
+      "POST",
+      `/admin/api/terms/${encodeURIComponent(termsId)}/publish`,
+      { revision }
+    );
+  }
+
+  async deleteTerms(termsId: string, revision: number, reason: string): Promise<void> {
+    await this.request<void>("DELETE", `/admin/api/terms/${encodeURIComponent(termsId)}`, {
+      revision,
+      reason,
     });
   }
 

@@ -383,11 +383,13 @@ async fn admitted(client: &TestClient, history_target: &str) -> BTreeSet<String>
         "version": 1, "reason": "probe", "name": "probe", "roles": [], "items": [],
         "assetDisposition": "dispose", "ownerLoginId": "probe.user", "kind": "user",
         "loginId": "probe.user", "signupEnabled": true,
-        "maxPendingSignups": 10, "termsVersion": "v", "termsText": "t",
+        "maxPendingSignups": 10, "revision": 1, "text": "t",
         "autoDeleteEnabled": true, "retentionDays": 90, "active": true, "scope": "org", "allowed": false,
         "pattern": "probe", "sample": "probe",
     })
     .to_string();
+    let terms_body =
+        json!({ "version": "probe", "text": "t", "revision": 1, "reason": "probe" }).to_string();
     let mut open = BTreeSet::new();
     for (method, path) in admin_operations() {
         let mut url = path.replace("{target_type}", history_target);
@@ -398,11 +400,17 @@ async fn admitted(client: &TestClient, history_target: &str) -> BTreeSet<String>
         if path.ends_with("/files") {
             url.push_str("?skill=s&path=p");
         }
+        // Terms carry their name in `version`, a string; every other body's `version` is a number.
+        let sent = if path.starts_with("/admin/api/terms") {
+            terms_body.as_str()
+        } else {
+            body.as_str()
+        };
         let resp = client
             .request(
                 Method::from_bytes(method.as_bytes()).unwrap(),
                 &url,
-                (method != "GET").then_some(body.as_str()),
+                (method != "GET").then_some(sent),
             )
             .await;
         if resp.status == StatusCode::FORBIDDEN {
@@ -413,7 +421,10 @@ async fn admitted(client: &TestClient, history_target: &str) -> BTreeSet<String>
             );
         } else {
             assert!(
-                matches!(resp.status, StatusCode::OK | StatusCode::NOT_FOUND),
+                matches!(
+                    resp.status,
+                    StatusCode::OK | StatusCode::CREATED | StatusCode::NOT_FOUND
+                ),
                 "{method} {path}: {} {}",
                 resp.status,
                 String::from_utf8_lossy(&resp.body)

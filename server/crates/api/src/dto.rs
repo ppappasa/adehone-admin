@@ -986,8 +986,6 @@ pub struct AdminSettingsDto {
     pub version: i64,
     pub signup_enabled: bool,
     pub max_pending_signups: u32,
-    pub terms_version: String,
-    pub terms_text: String,
     /// Whether rejected and unprocessed signups, rejected or withdrawn skill versions, and
     /// rejected or withdrawn skill deletion requests are deleted once the retention period
     /// passes. Pending requests, approved users and versions, and audit logs are never deleted.
@@ -1002,10 +1000,91 @@ pub struct AdminSettingsUpdateRequest {
     pub version: i64,
     pub signup_enabled: bool,
     pub max_pending_signups: u32,
-    pub terms_version: String,
-    pub terms_text: String,
     pub auto_delete_enabled: bool,
     pub retention_days: u32,
+}
+
+/// Where privacy terms stand. The status only moves forward: `UNPUBLISHED`, `PUBLISHED`, `RETIRED`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ApiTermsStatus {
+    /// Never published. The name and text can still be edited, and the terms can be deleted.
+    Unpublished,
+    /// In force: signups show these terms. Exactly one version is in force; it cannot be edited or
+    /// deleted.
+    Published,
+    /// Was in force and has been replaced. Cannot be edited or published again; can be deleted.
+    Retired,
+}
+
+/// One version of the privacy terms (ADR-0029).
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TermsVersionDto {
+    pub id: String,
+    /// Name typed by the administrator, unique ignoring case. It carries no order; `seq` does.
+    pub version: String,
+    /// The terms text, shown as plain text.
+    pub text: String,
+    /// Publication order, given when the version is published (highest + 1). `null` until then.
+    pub seq: Option<i64>,
+    pub status: ApiTermsStatus,
+    pub created_at: String,
+    /// Login ID of the author; `null` for terms made by the server itself (migration).
+    pub created_by_login_id: Option<String>,
+    /// Name of the author's account, shown as `name(loginId)`; `null` with the login ID.
+    pub created_by_name: Option<String>,
+    pub updated_at: String,
+    pub published_at: Option<String>,
+    pub retired_at: Option<String>,
+    /// Grows with every change. Send it back with an edit, a publish or a delete.
+    pub revision: i64,
+}
+
+/// Every terms version: the one in force, the unpublished ones (newest first), then the retired
+/// ones (highest `seq` first).
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TermsListResponse {
+    pub items: Vec<TermsVersionDto>,
+}
+
+/// Adds terms as unpublished (`SYSTEM_ADMIN`).
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TermsCreateRequest {
+    /// 1 to 40 characters, not used by other terms (ignoring case).
+    pub version: String,
+    /// 1 to 10,000 characters.
+    pub text: String,
+}
+
+/// Edits unpublished terms (`SYSTEM_ADMIN`).
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TermsUpdateRequest {
+    pub version: String,
+    pub text: String,
+    /// The `revision` the editor saw.
+    pub revision: i64,
+}
+
+/// Publishes unpublished terms (`SYSTEM_ADMIN`). The terms in force are retired in the same step.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TermsPublishRequest {
+    /// The `revision` the administrator saw when deciding to publish.
+    pub revision: i64,
+}
+
+/// Deletes unpublished or retired terms (`SYSTEM_ADMIN`).
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TermsDeleteRequest {
+    /// The `revision` the administrator saw.
+    pub revision: i64,
+    /// 1 to 500 characters; recorded in the audit log.
+    pub reason: String,
 }
 
 /// Whether a secret scan rule ships with the server or was added by an administrator.
