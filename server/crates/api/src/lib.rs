@@ -177,6 +177,15 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             "/admin/api/auth/password",
             get(admin::admin_auth_password_status).post(admin::admin_auth_password_change),
         )
+        .route(
+            "/admin/api/auth/account",
+            get(admin::admin_auth_account).patch(admin::admin_auth_account_update),
+        )
+        .route(
+            "/admin/api/auth/avatar",
+            put(admin::admin_auth_avatar_update),
+        )
+        .route("/admin/api/auth/activity", get(admin::admin_auth_activity))
         .route("/admin/api/users", get(admin::admin_users_list))
         .route("/admin/api/users/summary", get(admin::admin_users_summary))
         .route(

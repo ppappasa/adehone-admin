@@ -1,0 +1,82 @@
+import { useCallback, useEffect, useState } from "react";
+import { X } from "lucide-react";
+import type { AdminApiClient } from "../lib/api-client";
+import type { Failure } from "../lib/admin-errors";
+import { getMessages, type ConsoleLanguage } from "../lib/i18n";
+import { PasswordSettings } from "./PasswordSettings";
+
+export interface PasswordChangeDialogProps {
+  api: AdminApiClient;
+  lang?: ConsoleLanguage;
+  onError: (failure: Failure) => void;
+  /** The server confirmed the change; the dialog closes right after. */
+  onChanged?: () => void;
+  onClose: () => void;
+}
+
+/**
+ * The password form in a dialog, opened from 설정 > 계정. It closes when the server confirmed the
+ * change, by its cancel button, its X or Escape; none of them works while the request runs.
+ */
+export function PasswordChangeDialog({
+  api,
+  lang = "ko",
+  onError,
+  onChanged,
+  onClose,
+}: PasswordChangeDialogProps) {
+  const t = getMessages(lang);
+  const [busy, setBusy] = useState(false);
+  const tryClose = useCallback(() => {
+    if (!busy) onClose();
+  }, [busy, onClose]);
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") tryClose();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [tryClose]);
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="password-dialog-title"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--overlay-backdrop)] p-4"
+    >
+      <div className="w-full max-w-md rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--surface-sheet)] p-5">
+        <div className="mb-4 flex items-start justify-between gap-3">
+          <h2
+            id="password-dialog-title"
+            className="text-[15px] font-semibold text-[var(--text-primary)]"
+          >
+            {t.account.passwordDialogTitle}
+          </h2>
+          <button
+            type="button"
+            onClick={tryClose}
+            disabled={busy}
+            aria-label={t.common.close}
+            title={t.common.close}
+            className="rounded-[var(--radius-sm)] p-1 text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
+          >
+            <X className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
+          </button>
+        </div>
+        <PasswordSettings
+          api={api}
+          lang={lang}
+          onError={onError}
+          onChanged={() => {
+            onChanged?.();
+            onClose();
+          }}
+          onCancel={tryClose}
+          onBusyChange={setBusy}
+        />
+      </div>
+    </div>
+  );
+}

@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import { ApiClientError, type AdminApiClient } from "../lib/api-client";
 import { describeFailure, explainFailure, type Failure } from "../lib/admin-errors";
@@ -10,6 +10,12 @@ export interface PasswordSettingsProps {
   api: AdminApiClient;
   lang?: ConsoleLanguage;
   onError: (failure: Failure) => void;
+  /** The server confirmed the change. The account dialog closes on it. */
+  onChanged?: () => void;
+  /** Adds a cancel button; the dialog that holds the form closes on it. */
+  onCancel?: () => void;
+  /** Tells the dialog while the request runs, so it cannot be closed under it. */
+  onBusyChange?: (busy: boolean) => void;
 }
 
 const FIELD_CLASS =
@@ -20,13 +26,21 @@ type FieldName = "current" | "next" | "confirm";
 const HIDDEN: Record<FieldName, boolean> = { current: false, next: false, confirm: false };
 
 /**
- * The signed-in account changes its own password. Success is not announced (ADR-0010): the fields
- * empty once the server confirmed the change, which stays in the audit log. The confirmation is
+ * The signed-in account changes its own password, in the dialog opened from 설정 > 계정 (issue #62).
+ * Success is not announced (ADR-0010): the fields empty and the dialog closes once the server
+ * confirmed the change, which stays in the audit log. The confirmation is
  * compared here and never sent. The current password is always typed by hand: the browser must not
  * fill in the password it saved at sign-in, or anyone at an unattended console could change it. Each field has its own eye button that shows the typed password as plain text
  * until it is pressed again.
  */
-export function PasswordSettings({ api, lang = "ko", onError }: PasswordSettingsProps) {
+export function PasswordSettings({
+  api,
+  lang = "ko",
+  onError,
+  onChanged,
+  onCancel,
+  onBusyChange,
+}: PasswordSettingsProps) {
   const t = getMessages(lang);
   const s = t.settings;
   const [current, setCurrent] = useState("");
@@ -39,6 +53,10 @@ export function PasswordSettings({ api, lang = "ko", onError }: PasswordSettings
    */
   const [currentArmed, setCurrentArmed] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    onBusyChange?.(saving);
+  }, [saving, onBusyChange]);
 
   const mismatch = confirm !== "" && next !== confirm;
   const canSubmit = current !== "" && next !== "" && next === confirm && !saving;
@@ -53,6 +71,7 @@ export function PasswordSettings({ api, lang = "ko", onError }: PasswordSettings
       setConfirm("");
       setShown(HIDDEN);
       setCurrentArmed(false);
+      onChanged?.();
     } catch (e) {
       if (e instanceof ApiClientError && e.body.code === "invalid_credentials") {
         onError(explainFailure(s.passwordChangeFailed, s.passwordCurrentWrong));
@@ -133,8 +152,8 @@ export function PasswordSettings({ api, lang = "ko", onError }: PasswordSettings
   }
 
   return (
-    <div className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)]">
-      <div className="space-y-4 px-4 py-4 text-[13px]">
+    <div>
+      <div className="space-y-4 text-[13px]">
         <div>
           {field("current", "password-current", s.passwordCurrentLabel, current, setCurrent, {
             autoComplete: "off",
@@ -164,7 +183,17 @@ export function PasswordSettings({ api, lang = "ko", onError }: PasswordSettings
             </p>
           )}
         </div>
-        <div className="flex justify-end">
+        <div className="flex justify-end gap-2">
+          {onCancel && (
+            <button
+              type="button"
+              onClick={onCancel}
+              disabled={saving}
+              className="rounded-[var(--radius-md)] border border-[var(--border-default)] px-3.5 py-1.5 text-[12.5px] font-semibold text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] disabled:opacity-40"
+            >
+              {t.common.cancel}
+            </button>
+          )}
           <BusyButton
             onClick={() => void submit()}
             disabled={!canSubmit}

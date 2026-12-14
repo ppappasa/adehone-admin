@@ -159,6 +159,21 @@ export function deputyLabel(kind: ApiApprovalTargetType, lang: ConsoleLanguage):
   return lang === "en" ? "Skill Approval Deputy" : "스킬 승인 대리";
 }
 
+/**
+ * What an account has been granted, worded for the account page and the sidebar: its admin roles,
+ * then its deputy appointments. Empty for an account with neither.
+ */
+export function permissionLabels(
+  admin: { roles: readonly ApiAdminRole[]; delegations: readonly ApiApprovalTargetType[] },
+  lang: ConsoleLanguage
+): string[] {
+  const d = getMessages(lang).delegates;
+  return [
+    ...admin.roles.map((role) => roleLabel(role, lang)),
+    ...admin.delegations.map((kind) => (kind === "user" ? d.userTitle : d.skillTitle)),
+  ];
+}
+
 export function skillRequestKindLabel(kind: ApiSkillRequestKind, lang: ConsoleLanguage): string {
   if (kind === "NEW_SKILL") return lang === "en" ? "New skill" : "신규";
   return lang === "en" ? "New version" : "새 버전";
@@ -254,6 +269,11 @@ export interface ConsoleMessages {
     idleSignedOut: string;
   };
   rail: {
+    /** The question-mark icon at the foot of the rail; it shows nothing yet (issue #75). */
+    info: string;
+    infoSoon: string;
+    /** The sidebar card's one line for several permissions: the first and how many more. */
+    permissionsMore: (first: string, more: number) => string;
     groups: {
       inbox: string;
       content: string;
@@ -850,10 +870,10 @@ export interface ConsoleMessages {
     navAriaLabel: string;
     /** Each settings menu item: its name in the rail and the title of its page. */
     sections: Record<
+      | "account"
       | "display"
       | "policy"
       | "session"
-      | "password"
       | "retention"
       | "delegates"
       | "terms"
@@ -904,6 +924,59 @@ export interface ConsoleMessages {
     /** The eye button beside a password field, named after the field. */
     passwordShow: (field: string) => string;
     passwordHide: (field: string) => string;
+  };
+  /** The account page under 설정 > 계정 (issue #62). */
+  account: {
+    profileTitle: string;
+    nameLabel: string;
+    emailLabel: string;
+    phoneLabel: string;
+    departmentLabel: string;
+    passwordLabel: string;
+    /** Shown where the account has no email or phone number on file. */
+    notRegistered: string;
+    avatarChange: string;
+    avatarHelp: string;
+    avatarDialogTitle: string;
+    avatarDefaultName: string;
+    avatarFaceName: (n: number) => string;
+    avatarSave: string;
+    avatarSaveFailed: string;
+    profileEdit: string;
+    profileSave: string;
+    profileSaveFailed: string;
+    profileEditPasswordHelp: string;
+    passwordChangeButton: string;
+    passwordDialogTitle: string;
+    permissionsTitle: string;
+    permissionsNone: string;
+    groupsTitle: string;
+    groupsEmpty: string;
+    activityTitle: string;
+    activityEmpty: string;
+    activityShowMore: string;
+    activityLoadFailed: string;
+    activityMoreFailed: string;
+    activityFailedResult: string;
+    activityFallback: string;
+    logoutFailed: string;
+    today: string;
+    yesterday: string;
+    /** Sunday first, as `Date#getDay` counts. */
+    weekdays: readonly string[];
+    /** The lines under an activity entry; the server names only a fixed set of keys. */
+    detail: {
+      changedLabel: string;
+      changeLabel: string;
+      reasonLabel: string;
+      endedSessionsLabel: string;
+      fields: Record<"name" | "email" | "phone" | "department", string>;
+      avatarDefault: string;
+      endedSessions: (consoleCount: number, appCount: number) => string;
+    };
+    loadFailed: string;
+    /** `action` is the audit action code; unknown ones fall back to `activityFallback`. */
+    actions: Record<string, string>;
   };
 }
 
@@ -982,6 +1055,9 @@ const KO_MESSAGES: ConsoleMessages = {
     idleSignedOut: "세션 만료 시간이 초과되었습니다.",
   },
   rail: {
+    info: "정보",
+    infoSoon: "정보 (추후 제공)",
+    permissionsMore: (first, more) => `${first} 외 ${more}`,
     groups: {
       inbox: "결재함",
       content: "콘텐츠 통제",
@@ -1634,10 +1710,10 @@ const KO_MESSAGES: ConsoleMessages = {
     close: "설정 닫기",
     navAriaLabel: "설정 메뉴",
     sections: {
+      account: { title: "계정" },
       display: { title: "콘솔 표시" },
       policy: { title: "접근 정책" },
       session: { title: "로그인 세션" },
-      password: { title: "비밀번호 변경" },
       retention: { title: "데이터 보존" },
       delegates: { title: "대리 승인" },
       terms: { title: "약관 관리" },
@@ -1687,6 +1763,119 @@ const KO_MESSAGES: ConsoleMessages = {
     passwordCurrentWrong: "현재 비밀번호가 올바르지 않습니다. 다시 입력해 주세요.",
     passwordShow: (field) => `${field} 보기`,
     passwordHide: (field) => `${field} 숨기기`,
+  },
+  account: {
+    profileTitle: "프로필",
+    nameLabel: "이름",
+    emailLabel: "이메일",
+    phoneLabel: "전화번호",
+    departmentLabel: "부서",
+    passwordLabel: "비밀번호",
+    notRegistered: "등록되지 않음",
+    avatarChange: "아바타 변경",
+    avatarHelp: "기본은 아이디 첫 글자입니다.",
+    avatarDialogTitle: "아바타 변경",
+    avatarDefaultName: "기본 (아이디 첫 글자)",
+    avatarFaceName: (n) => `얼굴 ${n}`,
+    avatarSave: "저장",
+    avatarSaveFailed: "아바타를 바꾸지 못했습니다.",
+    profileEdit: "프로필 편집",
+    profileSave: "저장",
+    profileSaveFailed: "계정 정보를 바꾸지 못했습니다.",
+    profileEditPasswordHelp: "저장하려면 현재 비밀번호를 입력하세요.",
+    passwordChangeButton: "비밀번호 변경",
+    passwordDialogTitle: "비밀번호 변경",
+    permissionsTitle: "부여된 권한",
+    permissionsNone: "부여된 권한이 없습니다.",
+    groupsTitle: "속한 그룹",
+    groupsEmpty: "속한 그룹이 없습니다.",
+    activityTitle: "활동 목록",
+    activityEmpty: "아직 기록된 활동이 없습니다.",
+    activityShowMore: "더보기",
+    activityLoadFailed: "활동 목록을 불러오지 못했습니다.",
+    activityMoreFailed: "다음 활동을 불러오지 못했습니다.",
+    activityFailedResult: "실패",
+    activityFallback: "기타 작업",
+    logoutFailed: "로그아웃하지 못했습니다.",
+    today: "오늘",
+    yesterday: "어제",
+    weekdays: ["일", "월", "화", "수", "목", "금", "토"],
+    detail: {
+      changedLabel: "바뀐 항목",
+      changeLabel: "변경",
+      reasonLabel: "사유",
+      endedSessionsLabel: "종료된 세션",
+      fields: { name: "이름", email: "이메일", phone: "전화번호", department: "부서" },
+      avatarDefault: "기본",
+      endedSessions: (consoleCount, appCount) => `콘솔 ${consoleCount}개, 앱 ${appCount}개`,
+    },
+    loadFailed: "계정 정보를 불러오지 못했습니다.",
+    actions: {
+        "admin.login": "관리자 로그인",
+        "admin.logout": "관리자 로그아웃",
+        "admin.password_change": "비밀번호 변경",
+        "admin.idle_timeout.update": "세션 만료 시간 변경",
+        "admin.avatar.update": "아바타 변경",
+        "admin.account.update": "계정 정보 변경",
+        "auth.login": "로그인",
+        "auth.logout": "로그아웃",
+        "auth.password_change": "비밀번호 변경",
+        "user.approve": "사용자 승인",
+        "user.bulk_approve": "사용자 선택 승인",
+        "user.reject": "사용자 반려",
+        "user.revoke": "사용자 승인 철회",
+        "user.reinstate": "사용자 재승인",
+        "user.update": "사용자 정보 수정",
+        "user.unlock": "사용자 잠금 해제",
+        "user.delete": "사용자 삭제",
+        "user.password_reset": "비밀번호 초기화",
+        "user.roles_update": "관리자 역할 변경",
+        "user.session_revoke": "사용자 세션 종료",
+        "user.sessions_revoke_all": "사용자 세션 모두 종료",
+        "user.skill_access_revoke": "스킬 사용 차단",
+        "user.skill_access_grant": "스킬 사용 허용",
+        "user.contact_view": "연락처 열람",
+        "user.delete_approve": "사용자 폐기 승인",
+        "user.delete_reject": "사용자 폐기 반려",
+        "user.delete_bulk_approve": "사용자 폐기 선택 승인",
+        "user.delete_request": "사용자 폐기 신청",
+        "user.delete_withdraw": "사용자 폐기 신청 취소",
+        "skill.publish": "스킬 등록",
+        "skill.version_approve": "스킬 버전 승인",
+        "skill.version_bulk_approve": "스킬 버전 선택 승인",
+        "skill.version_reject": "스킬 버전 반려",
+        "skill.version_block": "스킬 버전 차단",
+        "skill.version_unblock": "스킬 버전 차단 해제",
+        "skill.version_withdraw": "스킬 버전 철회",
+        "skill.owner_change": "스킬 소유자 변경",
+        "skill.admin_delete": "스킬 삭제",
+        "skill.delete_request": "스킬 폐기 요청",
+        "skill.delete_approve": "스킬 폐기 승인",
+        "skill.delete_reject": "스킬 폐기 반려",
+        "skill.delete_bulk_approve": "스킬 폐기 선택 승인",
+        "skill.delete_withdraw": "스킬 폐기 요청 취소",
+        "skill.plaintext_view": "스킬 내용 열람",
+        "skill.file_view": "스킬 파일 열람",
+        "skill.download": "스킬 내려받기",
+        "skill.policy_change": "스킬 정책 변경",
+        "settings.update": "운영 설정 변경",
+        "scan_rule.create": "필터 규칙 추가",
+        "scan_rule.update": "필터 규칙 수정",
+        "scan_rule.delete": "필터 규칙 삭제",
+        "scan_rule.action_change": "필터 규칙 동작 변경",
+        "scan_rule.allowlist_change": "필터 규칙 예외 변경",
+        "terms.create": "약관 초안 작성",
+        "terms.update": "약관 수정",
+        "terms.publish": "약관 게시",
+        "terms.delete": "약관 삭제",
+        "approval_history.delete": "처리 이력 삭제",
+        "approval_delegate.grant": "대리 승인자 지정",
+        "approval_delegate.revoke": "대리 승인자 해제",
+        "artifact.create": "산출물 등록",
+        "artifact.update": "산출물 수정",
+        "artifact.delete": "산출물 삭제",
+        "artifact.download": "산출물 내려받기",
+      },
   },
 };
 
@@ -1748,6 +1937,9 @@ const EN_MESSAGES: ConsoleMessages = {
     idleSignedOut: "Your session timed out.",
   },
   rail: {
+    info: "Information",
+    infoSoon: "Information (coming later)",
+    permissionsMore: (first, more) => `${first} +${more}`,
     groups: {
       inbox: "Approvals",
       content: "Content Governance",
@@ -2405,10 +2597,10 @@ const EN_MESSAGES: ConsoleMessages = {
     close: "Close settings",
     navAriaLabel: "Settings menu",
     sections: {
+      account: { title: "Account" },
       display: { title: "Console Display" },
       policy: { title: "Access Policy" },
       session: { title: "Sign-in Session" },
-      password: { title: "Change Password" },
       retention: { title: "Data Retention" },
       delegates: { title: "Deputy Approval" },
       terms: { title: "Terms" },
@@ -2458,6 +2650,120 @@ const EN_MESSAGES: ConsoleMessages = {
     passwordCurrentWrong: "The current password is incorrect. Enter it again.",
     passwordShow: (field) => `Show ${field.toLowerCase()}`,
     passwordHide: (field) => `Hide ${field.toLowerCase()}`,
+  },
+  account: {
+    profileTitle: "Profile",
+    nameLabel: "Name",
+    emailLabel: "Email",
+    phoneLabel: "Phone",
+    departmentLabel: "Department",
+    passwordLabel: "Password",
+    notRegistered: "Not registered",
+    avatarChange: "Change avatar",
+    avatarHelp: "The default is the first character of your login ID.",
+    avatarDialogTitle: "Change avatar",
+    avatarDefaultName: "Default (first character of login ID)",
+    avatarFaceName: (n) => `Face ${n}`,
+    avatarSave: "Save",
+    avatarSaveFailed: "Could not change the avatar.",
+    profileEdit: "Edit profile",
+    profileSave: "Save",
+    profileSaveFailed: "Could not change the account details.",
+    profileEditPasswordHelp: "Enter your current password to save.",
+    passwordChangeButton: "Change password",
+    passwordDialogTitle: "Change Password",
+    permissionsTitle: "Permissions",
+    permissionsNone: "No permissions granted.",
+    groupsTitle: "Groups",
+    groupsEmpty: "You do not belong to any group.",
+    activityTitle: "Activity Stream",
+    activityEmpty: "No activity recorded yet.",
+    activityShowMore: "Show more",
+    activityLoadFailed: "Could not load the activity list.",
+    activityMoreFailed: "Could not load the next activity.",
+    activityFailedResult: "Failed",
+    activityFallback: "Other action",
+    logoutFailed: "Could not sign out.",
+    today: "Today",
+    yesterday: "Yesterday",
+    weekdays: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+    detail: {
+      changedLabel: "Changed",
+      changeLabel: "Change",
+      reasonLabel: "Reason",
+      endedSessionsLabel: "Ended sessions",
+      fields: { name: "Name", email: "Email", phone: "Phone", department: "Department" },
+      avatarDefault: "Default",
+      endedSessions: (consoleCount, appCount) =>
+        `${consoleCount} console, ${appCount} app`,
+    },
+    loadFailed: "Could not load the account details.",
+    actions: {
+        "admin.login": "Signed in to the console",
+        "admin.logout": "Signed out of the console",
+        "admin.password_change": "Changed own password",
+        "admin.idle_timeout.update": "Changed session timeout",
+        "admin.avatar.update": "Changed avatar",
+        "admin.account.update": "Changed account details",
+        "auth.login": "Signed in",
+        "auth.logout": "Signed out",
+        "auth.password_change": "Changed own password",
+        "user.approve": "Approved a user",
+        "user.bulk_approve": "Approved selected users",
+        "user.reject": "Rejected a user",
+        "user.revoke": "Revoked a user's approval",
+        "user.reinstate": "Reinstated a user",
+        "user.update": "Edited a user",
+        "user.unlock": "Unlocked a user",
+        "user.delete": "Deleted a user",
+        "user.password_reset": "Reset a password",
+        "user.roles_update": "Changed admin roles",
+        "user.session_revoke": "Ended a user session",
+        "user.sessions_revoke_all": "Ended all sessions of a user",
+        "user.skill_access_revoke": "Blocked skill access",
+        "user.skill_access_grant": "Allowed skill access",
+        "user.contact_view": "Viewed contact details",
+        "user.delete_approve": "Approved a user disposal",
+        "user.delete_reject": "Rejected a user disposal",
+        "user.delete_bulk_approve": "Approved selected user disposals",
+        "user.delete_request": "Requested disposal of an account",
+        "user.delete_withdraw": "Withdrew a disposal request",
+        "skill.publish": "Published a skill",
+        "skill.version_approve": "Approved a skill version",
+        "skill.version_bulk_approve": "Approved selected skill versions",
+        "skill.version_reject": "Rejected a skill version",
+        "skill.version_block": "Blocked a skill version",
+        "skill.version_unblock": "Unblocked a skill version",
+        "skill.version_withdraw": "Withdrew a skill version",
+        "skill.owner_change": "Changed a skill owner",
+        "skill.admin_delete": "Deleted a skill",
+        "skill.delete_request": "Requested skill disposal",
+        "skill.delete_approve": "Approved a skill disposal",
+        "skill.delete_reject": "Rejected a skill disposal",
+        "skill.delete_bulk_approve": "Approved selected skill disposals",
+        "skill.delete_withdraw": "Withdrew a skill disposal request",
+        "skill.plaintext_view": "Viewed skill contents",
+        "skill.file_view": "Viewed a skill file",
+        "skill.download": "Downloaded a skill",
+        "skill.policy_change": "Changed a skill policy",
+        "settings.update": "Changed operating settings",
+        "scan_rule.create": "Added a filter rule",
+        "scan_rule.update": "Edited a filter rule",
+        "scan_rule.delete": "Deleted a filter rule",
+        "scan_rule.action_change": "Changed a filter rule action",
+        "scan_rule.allowlist_change": "Changed a filter rule exception",
+        "terms.create": "Drafted terms",
+        "terms.update": "Edited terms",
+        "terms.publish": "Published terms",
+        "terms.delete": "Deleted terms",
+        "approval_history.delete": "Deleted decision history",
+        "approval_delegate.grant": "Appointed a deputy approver",
+        "approval_delegate.revoke": "Released a deputy approver",
+        "artifact.create": "Created an artifact",
+        "artifact.update": "Updated an artifact",
+        "artifact.delete": "Deleted an artifact",
+        "artifact.download": "Downloaded an artifact",
+      },
   },
 };
 

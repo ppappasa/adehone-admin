@@ -192,6 +192,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/api/auth/account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The signed-in account's own details for its account page (issue #62): name, email and phone in
+         * @description full, the avatar, and the groups it belongs to. Reading one's own details leaves no audit
+         *     entry, as with the app's `/me` (ADR-0026).
+         */
+        get: operations["admin_auth_account"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Changes the signed-in account's own name, email, phone number or department (issues #62 and
+         * @description #74). The
+         *     current password is checked first, answered like `reauth` and not counted toward the app's
+         *     login lock; values follow the signup rules; email and phone are sealed again together. It bumps
+         *     `version` so an administrator's concurrent edit is refused, and writes `admin.account.update`
+         *     with which fields changed, never their values.
+         */
+        patch: operations["admin_auth_account_update"];
+        trace?: never;
+    };
+    "/admin/api/auth/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the signed-in account has done, newest first, ten at a time. It reads only the account's
+         * @description own audit entries, so every admin role and deputy may call it; unlike `/audit-logs` it returns
+         *     no metadata and no other accounts' entries.
+         */
+        get: operations["admin_auth_activity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/auth/avatar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Changes the signed-in account's own avatar. Only the listed IDs are accepted. A preference of
+         * @description the account holder: it does not change `version` and is audited like the idle timeout.
+         */
+        put: operations["admin_auth_avatar_update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/api/auth/idle-timeout": {
         parameters: {
             query?: never;
@@ -1713,6 +1783,97 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AdminAccountGroupDto: {
+            id: string;
+            name: string;
+        };
+        /**
+         * @description The signed-in account's own details for its account page (issue #62). Email and phone are
+         *     shown in full to the account holder, without an audit entry, as `GET /v1/adehone/me` does
+         *     (ADR-0026).
+         */
+        AdminAccountResponse: {
+            /**
+             * @description `initial` (the first character of the login ID) or one of the face IDs `face-01` to
+             *     `face-11`. The console draws them; the server stores only the ID.
+             */
+            avatar: string;
+            /** @description The department typed at signup or set by an administrator; absent when none. */
+            department?: string | null;
+            /** @description Absent for accounts made before email was collected, or by `bootstrap-admin` (ADR-0026). */
+            email?: string | null;
+            /** @description Groups the account belongs to. Always empty until groups exist (architecture D20). */
+            groups: components["schemas"]["AdminAccountGroupDto"][];
+            id: string;
+            loginId: string;
+            name: string;
+            /** @description Absent for accounts made before the phone number was collected, or by `bootstrap-admin`. */
+            phone?: string | null;
+        };
+        /**
+         * @description The account holder changes their own name, email, phone number or department (issues #62 and
+         *     #74). Leave out what stays; at least one must change. Email and phone follow the signup rules
+         *     and cannot be cleared; the department can.
+         */
+        AdminAccountUpdateRequest: {
+            /** @description The account's current password, checked before anything changes. */
+            currentPassword: string;
+            /** @description New department text. An empty or blank value clears it (ADR-0015); leave it out to keep it. */
+            department?: string | null;
+            email?: string | null;
+            name?: string | null;
+            phone?: string | null;
+        };
+        /**
+         * @description One line of an activity entry's detail: a stable `key` the console words, and a plain-text
+         *     `value`. Only keys the server chose for that action are ever sent (see `AdminActivityItemDto`).
+         */
+        AdminActivityDetailDto: {
+            /**
+             * @description `changed` (field names, comma-separated: `name`, `email`, `phone`, `department`), `from`
+             *     and `to` (the value before and after), `reason` (the text the account typed),
+             *     `endedConsoleSessions` and `endedAppSessions` (counts).
+             */
+            key: string;
+            value: string;
+        };
+        /**
+         * @description One thing the signed-in account did, from the audit log. Only what the account page needs:
+         *     never the audit entry's metadata, which can hold other accounts' details.
+         */
+        AdminActivityItemDto: {
+            /** @description The audit action, e.g. `skill.version_approve`. The console words it. */
+            action: string;
+            createdAt: string;
+            /**
+             * @description What the console shows under the entry, from a fixed list of keys per action. Never the
+             *     audit entry's metadata as such, which can name other accounts or hold their values.
+             */
+            details: components["schemas"]["AdminActivityDetailDto"][];
+            id: string;
+            /** @description `SUCCESS`, or the audit result of a refusal. */
+            result: string;
+            targetId?: string | null;
+            /**
+             * @description The target's login ID (users) or skill name (skills and skill versions), when it still
+             *     exists. Plain text.
+             */
+            targetLabel?: string | null;
+            targetType: string;
+        };
+        AdminActivityListResponse: {
+            /** @description Newest first, at most 10. */
+            items: components["schemas"]["AdminActivityItemDto"][];
+            /** @description Pass it as `cursor` for the next 10; absent on the last page. */
+            nextCursor?: string | null;
+        };
+        AdminAvatarResponse: {
+            avatar: string;
+        };
+        AdminAvatarUpdateRequest: {
+            /** @description `initial` or `face-01` to `face-11`. */
+            avatar: string;
+        };
         AdminBundledSkillDto: {
             description: string;
             files: components["schemas"]["AdminSkillFileDto"][];
@@ -1731,6 +1892,11 @@ export interface components {
             password: string;
         };
         AdminMeResponse: {
+            /**
+             * @description The account's avatar (`initial` or `face-01` to `face-11`), for the console's sidebar.
+             *     The server always sends it; a missing value reads as `initial`.
+             */
+            avatar?: string;
             csrfToken: string;
             /** @description Deputy approver appointments in effect; they are not roles. */
             delegations: components["schemas"]["ApiApprovalTargetType"][];
@@ -3861,6 +4027,187 @@ export interface operations {
             };
             /** @description Invalid filter or cursor */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_auth_account: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account's own details */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAccountResponse"];
+                };
+            };
+            /** @description Admin session missing or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_auth_account_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminAccountUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Details changed; the account as it now stands */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAccountResponse"];
+                };
+            };
+            /** @description A value breaks the signup rules, or nothing changes */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Wrong current password (`invalid_credentials`), or admin session missing or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing or invalid CSRF token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Changed elsewhere meanwhile */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_auth_activity: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` of the previous page */
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account's own activity */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminActivityListResponse"];
+                };
+            };
+            /** @description Invalid cursor */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admin session missing or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_auth_avatar_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminAvatarUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Avatar changed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAvatarResponse"];
+                };
+            };
+            /** @description Not one of the avatars */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admin session missing or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing or invalid CSRF token */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

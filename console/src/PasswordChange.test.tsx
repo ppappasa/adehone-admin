@@ -50,6 +50,16 @@ function fakeServer(options: { me?: AdminMeResponse; refuse?: [number, string, s
       }
       return json({ code: "not_found", message: "Not found" }, 404);
     }
+    if (url === "/admin/api/auth/account") {
+      return json({
+        id: "usr_admin",
+        loginId: "console.admin",
+        name: "Console Admin",
+        avatar: "initial",
+        groups: [],
+      });
+    }
+    if (url.startsWith("/admin/api/auth/activity")) return json({ items: [] });
     if (url.startsWith("/admin/api/approvals/summary")) {
       return json({ pendingUsers: 0, pendingSkills: 0, pendingSkillDeletions: 0 });
     }
@@ -60,22 +70,22 @@ function fakeServer(options: { me?: AdminMeResponse; refuse?: [number, string, s
   return { client, calls, posts: () => calls.filter((c) => c.method === "POST") };
 }
 
+/** 설정 > 계정, then the account page's button that opens the password dialog. */
 async function openPasswordSettings() {
   fireEvent.click(screen.getByRole("button", { name: "설정" }));
   fireEvent.click(
     within(await screen.findByRole("navigation", { name: "설정 메뉴" })).getByRole("button", {
-      name: "비밀번호 변경",
+      name: "계정",
     })
   );
-  await screen.findByRole("heading", { name: "비밀번호 변경", level: 1 });
+  fireEvent.click(await screen.findByRole("button", { name: "비밀번호 변경" }));
+  await screen.findByRole("heading", { name: "비밀번호 변경", level: 2 });
 }
 
 const field = (name: string) => screen.getByLabelText(name) as HTMLInputElement;
-/** The form's button; the settings menu item has the same name. */
+/** The dialog's button; the account page has one with the same name behind it. */
 const submitButton = () =>
-  screen
-    .getAllByRole("button", { name: "비밀번호 변경" })
-    .find((b) => !b.closest("nav")) as HTMLButtonElement;
+  within(screen.getByRole("dialog")).getByRole("button", { name: "비밀번호 변경" }) as HTMLButtonElement;
 
 function fill(current: string, next: string, confirm: string) {
   // The current password field opens for typing only once focused.
@@ -85,7 +95,7 @@ function fill(current: string, next: string, confirm: string) {
   fireEvent.change(field("새 비밀번호 확인"), { target: { value: confirm } });
 }
 
-describe("Password change setting", () => {
+describe("Password change dialog", () => {
   it("changes the account's own password without showing when it last changed", async () => {
     const api = fakeServer({ me: signedIn(["AUDITOR"]) });
     render(<App client={api.client} initialAdmin={signedIn(["AUDITOR"])} />);
@@ -127,7 +137,8 @@ describe("Password change setting", () => {
 
     fireEvent.click(submitButton());
 
-    await waitFor(() => expect(field("현재 비밀번호").value).toBe(""));
+    // The server confirmed: the dialog closes, with no success words (ADR-0010, ADR-0024).
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.posts()).toEqual([
       {
         method: "POST",
@@ -135,14 +146,14 @@ describe("Password change setting", () => {
         body: { currentPassword: "Old-Harbor-Lantern-1", newPassword: "Fresh-Harbor-Lantern-9" },
       },
     ]);
-    // No success words and no time (ADR-0010, ADR-0024): the fields empty once confirmed.
-    for (const name of ["현재 비밀번호", "새 비밀번호", "새 비밀번호 확인"]) {
-      expect(field(name).value).toBe("");
-    }
     expect(screen.queryByText(/변경했습니다/)).toBeNull();
     expect(screen.queryByText("마지막 변경")).toBeNull();
     expect(screen.queryByRole("time")).toBeNull();
-    // Read-only again until the next focus.
+    // Opened again, the form is empty and read-only until focused.
+    fireEvent.click(screen.getByRole("button", { name: "비밀번호 변경" }));
+    for (const name of ["현재 비밀번호", "새 비밀번호", "새 비밀번호 확인"]) {
+      expect(field(name).value).toBe("");
+    }
     expect(field("현재 비밀번호").readOnly).toBe(true);
     expect(submitButton().disabled).toBe(true);
     // Still signed in to the console.
@@ -176,10 +187,11 @@ describe("Password change setting", () => {
     // Pressing an eye sends nothing.
     expect(api.posts()).toEqual([]);
 
-    // A confirmed change hides every field again.
+    // A confirmed change closes the dialog; opened again, every field is hidden.
     for (const name of fields) fireEvent.click(screen.getByRole("button", { name: `${name} 보기` }));
     fireEvent.click(submitButton());
-    await waitFor(() => expect(field("현재 비밀번호").value).toBe(""));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "비밀번호 변경" }));
     for (const name of fields) expect(field(name).type).toBe("password");
   });
 
@@ -223,5 +235,32 @@ describe("Password change setting", () => {
 
     expect(await screen.findByText("비밀번호를 바꾸지 못했습니다.")).toBeTruthy();
     expect(screen.getByText("흔히 쓰이는 비밀번호는 쓸 수 없습니다.")).toBeTruthy();
+  });
+
+  it("is no longer a settings menu item, and closes by cancel, the X and Escape", async () => {
+    const api = fakeServer();
+    render(<App client={api.client} initialAdmin={signedIn(["SYSTEM_ADMIN"])} />);
+    await openPasswordSettings();
+    expect(
+      within(screen.getByRole("navigation", { name: "설정 메뉴" })).queryByRole("button", {
+        name: "비밀번호 변경",
+      })
+    ).toBeNull();
+
+    fill("Old-Harbor-Lantern-1", "Fresh-Harbor-Lantern-9", "Fresh-Harbor-Lantern-9");
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "취소" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "비밀번호 변경" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "닫기" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "비밀번호 변경" }));
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // Closing sends nothing, and what was typed is gone with the dialog.
+    expect(api.posts()).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "비밀번호 변경" }));
+    expect(field("새 비밀번호").value).toBe("");
   });
 });

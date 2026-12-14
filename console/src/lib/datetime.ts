@@ -33,6 +33,18 @@ export function formatDateTimeDetail(value: string): string | undefined {
   return `${minutes(date)}:${pad(date.getSeconds())} (UTC${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)})`;
 }
 
+/** The local calendar day of a server timestamp (`YYYY-MM-DD`), or null for anything else. */
+export function localDayOf(value: string): string | null {
+  const date = parse(value);
+  return date ? localToday(date) : null;
+}
+
+/** The local time of day of a server timestamp (`HH:mm`); other values are returned unchanged. */
+export function formatTimeOfDay(value: string): string {
+  const date = parse(value);
+  return date ? `${pad(date.getHours())}:${pad(date.getMinutes())}` : value;
+}
+
 /** Today as a local calendar day (`YYYY-MM-DD`), for date inputs. */
 export function localToday(now: Date = new Date()): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;

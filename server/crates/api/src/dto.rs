@@ -715,6 +715,14 @@ pub struct AdminMeResponse {
     /// Deputy approver appointments in effect; they are not roles.
     pub delegations: Vec<ApiApprovalTargetType>,
     pub csrf_token: String,
+    /// The account's avatar (`initial` or `face-01` to `face-11`), for the console's sidebar.
+    /// The server always sends it; a missing value reads as `initial`.
+    #[serde(default = "default_avatar")]
+    pub avatar: String,
+}
+
+fn default_avatar() -> String {
+    "initial".to_owned()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -751,6 +759,112 @@ pub struct AdminPasswordChangeRequest {
     /// 10–128 characters, without the login ID, not a common password. The console compares the
     /// confirmation on screen and never sends it.
     pub new_password: String,
+}
+
+/// The signed-in account's own details for its account page (issue #62). Email and phone are
+/// shown in full to the account holder, without an audit entry, as `GET /v1/adehone/me` does
+/// (ADR-0026).
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminAccountResponse {
+    pub id: String,
+    pub login_id: String,
+    pub name: String,
+    /// Absent for accounts made before email was collected, or by `bootstrap-admin` (ADR-0026).
+    #[serde(default)]
+    pub email: Option<String>,
+    /// Absent for accounts made before the phone number was collected, or by `bootstrap-admin`.
+    #[serde(default)]
+    pub phone: Option<String>,
+    /// The department typed at signup or set by an administrator; absent when none.
+    #[serde(default)]
+    pub department: Option<String>,
+    /// `initial` (the first character of the login ID) or one of the face IDs `face-01` to
+    /// `face-11`. The console draws them; the server stores only the ID.
+    pub avatar: String,
+    /// Groups the account belongs to. Always empty until groups exist (architecture D20).
+    pub groups: Vec<AdminAccountGroupDto>,
+}
+
+/// The account holder changes their own name, email, phone number or department (issues #62 and
+/// #74). Leave out what stays; at least one must change. Email and phone follow the signup rules
+/// and cannot be cleared; the department can.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminAccountUpdateRequest {
+    /// The account's current password, checked before anything changes.
+    pub current_password: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub email: Option<String>,
+    #[serde(default)]
+    pub phone: Option<String>,
+    /// New department text. An empty or blank value clears it (ADR-0015); leave it out to keep it.
+    #[serde(default)]
+    pub department: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminAccountGroupDto {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminAvatarUpdateRequest {
+    /// `initial` or `face-01` to `face-11`.
+    pub avatar: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminAvatarResponse {
+    pub avatar: String,
+}
+
+/// One thing the signed-in account did, from the audit log. Only what the account page needs:
+/// never the audit entry's metadata, which can hold other accounts' details.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminActivityItemDto {
+    pub id: String,
+    pub created_at: String,
+    /// The audit action, e.g. `skill.version_approve`. The console words it.
+    pub action: String,
+    pub target_type: String,
+    pub target_id: Option<String>,
+    /// The target's login ID (users) or skill name (skills and skill versions), when it still
+    /// exists. Plain text.
+    pub target_label: Option<String>,
+    /// `SUCCESS`, or the audit result of a refusal.
+    pub result: String,
+    /// What the console shows under the entry, from a fixed list of keys per action. Never the
+    /// audit entry's metadata as such, which can name other accounts or hold their values.
+    pub details: Vec<AdminActivityDetailDto>,
+}
+
+/// One line of an activity entry's detail: a stable `key` the console words, and a plain-text
+/// `value`. Only keys the server chose for that action are ever sent (see `AdminActivityItemDto`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminActivityDetailDto {
+    /// `changed` (field names, comma-separated: `name`, `email`, `phone`, `department`), `from`
+    /// and `to` (the value before and after), `reason` (the text the account typed),
+    /// `endedConsoleSessions` and `endedAppSessions` (counts).
+    pub key: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminActivityListResponse {
+    /// Newest first, at most 10.
+    pub items: Vec<AdminActivityItemDto>,
+    /// Pass it as `cursor` for the next 10; absent on the last page.
+    pub next_cursor: Option<String>,
 }
 
 /// When the signed-in account last changed its own password.

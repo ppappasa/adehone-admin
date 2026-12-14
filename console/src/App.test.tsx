@@ -432,9 +432,9 @@ describe("Console security and Stage 1 UX invariants", () => {
     expect(screen.queryByRole("navigation", { name: "관리 메뉴" })).toBeNull();
     const settingsMenu = screen.getByRole("navigation", { name: "설정 메뉴" });
     expect(within(settingsMenu).getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "계정",
       "콘솔 표시",
       "로그인 세션",
-      "비밀번호 변경",
       "접근 정책",
       "약관 관리",
       "데이터 보존",
@@ -504,12 +504,12 @@ describe("Console security and Stage 1 UX invariants", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "설정" }));
     const menu = screen.getByRole("navigation", { name: "설정 메뉴" });
-    // Server settings and deputies are the system administrator's; the own session and password
-    // are everyone's.
+    // Server settings and deputies are the system administrator's; the account, the own session
+    // and the display are everyone's.
     expect(within(menu).getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "계정",
       "콘솔 표시",
       "로그인 세션",
-      "비밀번호 변경",
     ]);
     // The admin footer and the collapse button belong to the console's rail only.
     expect(screen.queryByRole("button", { name: "로그아웃" })).toBeNull();

@@ -1,5 +1,6 @@
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  CircleHelp,
   Clock,
   FileClock,
   History,
@@ -31,7 +32,7 @@ import { describeFailure, errorMessage, type Failure } from "./lib/admin-errors"
 import {
   auditResultLabel,
   countLabel,
-  deputyLabel,
+  permissionLabels,
   getMessages,
   readStoredLanguage,
   readStoredTheme,
@@ -67,7 +68,8 @@ import { ResizeHandle } from "./components/ResizeHandle";
 import { useResizableWidth } from "./components/useResizableWidth";
 import { PolicySettings } from "./components/PolicySettings";
 import { SessionSettings } from "./components/SessionSettings";
-import { PasswordSettings } from "./components/PasswordSettings";
+import { AccountSettings } from "./components/AccountSettings";
+import { Avatar } from "./components/Avatar";
 import { InspectorPane } from "./components/InspectorPane";
 import { SkillReviewPanel } from "./components/SkillReviewPanel";
 import { SkillsPanel } from "./components/SkillsPanel";
@@ -310,9 +312,9 @@ function Console({
   // by the skill administrator. Server information is read by the system administrator and the
   // auditor, the roles the server lets read it.
   const settingsSections: readonly SettingsSection[] = [
+    "account",
     "display",
     "session",
-    "password",
     ...(isSystemAdmin ? (["policy", "terms", "retention", "delegates"] as const) : []),
     ...(isSystemAdmin || admin?.roles.includes("SKILL_ADMIN") ? (["filterRules"] as const) : []),
     ...(isSystemAdmin || admin?.roles.includes("AUDITOR") ? (["server"] as const) : []),
@@ -1003,10 +1005,21 @@ function Console({
   }
 
 
-  function openSettings() {
+  function openSettings(section?: SettingsSection) {
+    if (section) setSettingsSection(section);
     if (tab !== "settings") setReturnTab(tab);
     setScrolledSettings(null);
     setTab("settings");
+  }
+
+  async function signOut() {
+    try {
+      await api.logout();
+      onSessionEnd();
+    } catch (e) {
+      // The session is still there: say so instead of leaving the button looking dead.
+      setFailure(describeFailure(e, t.account.logoutFailed, language));
+    }
   }
 
   // The rail's way back and the sheet's X both return to the screen the settings were opened from.
@@ -1140,53 +1153,93 @@ function Console({
           })}
         </nav>
 
-        <div className="shrink-0 border-t border-[var(--border-default)] p-2.5">
-          {!railCollapsed && (
-            <div className="mb-2 flex items-center justify-between gap-2 rounded-[var(--radius-md)] bg-[var(--surface-subtle)] px-2.5 py-2">
-              <div className="min-w-0">
-                <div className="truncate text-[12.5px] font-semibold text-[var(--text-primary)]">
-                  {admin.name}
-                </div>
-                <div className="truncate text-[11px] text-[var(--text-muted)]">
-                  {admin.roles[0]
-                    ? roleLabel(admin.roles[0], language)
-                    : delegations.map((kind) => deputyLabel(kind, language)).join(", ") ||
-                      admin.loginId}
-                </div>
+        <div className="shrink-0 p-2.5" data-testid="rail-footer">
+          {(() => {
+            const avatar = admin.avatar ?? "initial";
+            const permissions = permissionLabels(admin, language);
+            const accountTitle = t.settings.sections.account.title;
+            const logoutButton = (
+              <button
+                type="button"
+                onClick={() => void signOut()}
+                aria-label={t.common.logout}
+                title={t.common.logout}
+                className={`shrink-0 rounded-[var(--radius-sm)] p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] ${
+                  railCollapsed
+                    ? "w-full border border-[var(--border-default)] bg-[var(--surface-sheet)] text-[var(--text-secondary)]"
+                    : ""
+                }`}
+              >
+                <LogOut className="mx-auto h-4 w-4" strokeWidth={2} aria-hidden="true" />
+              </button>
+            );
+            return railCollapsed ? (
+              <div className="flex flex-col items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => openSettings("account")}
+                  aria-label={accountTitle}
+                  title={`${admin.name} (${accountTitle})`}
+                  data-testid="rail-profile"
+                  className="rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-primary)]"
+                >
+                  <Avatar avatar={avatar} loginId={admin.loginId} size={34} />
+                </button>
+                {logoutButton}
               </div>
-              <button
-                type="button"
-                onClick={openSettings}
-                aria-label={t.rail.tabs.settings}
-                title={t.rail.tabs.settings}
-                className="shrink-0 rounded-[var(--radius-sm)] p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
-              >
-                <Settings className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
-              </button>
-            </div>
-          )}
-          <div className={`flex items-center gap-1 ${railCollapsed ? "flex-col" : ""}`}>
-            {railCollapsed && (
-              <button
-                type="button"
-                onClick={openSettings}
-                aria-label={t.rail.tabs.settings}
-                title={t.rail.tabs.settings}
-                className="inline-flex w-full items-center justify-center rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] p-1.5 text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
-              >
-                <Settings className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
-              </button>
-            )}
+            ) : (
+              <div className="flex items-center justify-between gap-1 rounded-[var(--radius-md)] bg-[var(--surface-subtle)] p-1.5">
+                <button
+                  type="button"
+                  onClick={() => openSettings("account")}
+                  title={accountTitle}
+                  data-testid="rail-profile"
+                  className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[var(--radius-sm)] px-1.5 py-1 text-left transition-colors hover:bg-[var(--surface-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)]"
+                >
+                  <Avatar avatar={avatar} loginId={admin.loginId} size={32} />
+                  <span className="min-w-0">
+                    <span className="block truncate text-[12.5px] font-semibold text-[var(--text-primary)]">
+                      {admin.name}
+                      <span className="font-normal text-[var(--text-muted)]">({admin.loginId})</span>
+                    </span>
+                    <span
+                      data-testid="rail-permissions"
+                      title={permissions.join(", ")}
+                      className="block truncate text-[11px] text-[var(--text-muted)]"
+                    >
+                      {permissions.length > 1
+                        ? t.rail.permissionsMore(permissions[0], permissions.length - 1)
+                        : permissions[0]}
+                    </span>
+                  </span>
+                </button>
+                {logoutButton}
+              </div>
+            );
+          })()}
+          <div
+            className={`mt-2 flex gap-1 border-t border-[var(--border-default)] pt-2 ${
+              railCollapsed ? "flex-col items-center" : "justify-between"
+            }`}
+          >
             <button
               type="button"
-              onClick={() => void api.logout().then(() => onSessionEnd())}
-              title={t.common.logout}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] py-1.5 text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] ${
-                railCollapsed ? "w-full px-1.5" : "flex-1 px-2.5"
-              }`}
+              onClick={() => openSettings()}
+              aria-label={t.rail.tabs.settings}
+              title={t.rail.tabs.settings}
+              className="rounded-[var(--radius-sm)] p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
             >
-              <LogOut className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span className={railCollapsed ? "sr-only" : ""}>{t.common.logout}</span>
+              <Settings className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
+            </button>
+            {/* Shows nothing yet; what it should show is issue #75. */}
+            <button
+              type="button"
+              disabled
+              aria-label={t.rail.info}
+              title={t.rail.infoSoon}
+              className="rounded-[var(--radius-sm)] p-1.5 text-[var(--text-muted)] opacity-60"
+            >
+              <CircleHelp className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -2037,7 +2090,12 @@ function Console({
                 }
                 className="min-h-0 flex-1 overflow-auto"
               >
-                <div data-testid="settings-body" className="mx-auto w-full max-w-[720px] p-6">
+                <div
+                  data-testid="settings-body"
+                  className={`mx-auto w-full p-6 ${
+                    activeSettings === "account" ? "max-w-[1040px]" : "max-w-[720px]"
+                  }`}
+                >
                   {activeSettings === "display" && (
                     <div className="divide-y divide-[var(--border-soft)] rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)]">
                       <div className="flex items-center justify-between gap-4 px-4 py-3.5 text-[13px]">
@@ -2094,8 +2152,20 @@ function Console({
                     />
                   )}
 
-                  {activeSettings === "password" && (
-                    <PasswordSettings api={api} lang={language} onError={setFailure} />
+                  {activeSettings === "account" && admin && (
+                    <AccountSettings
+                      api={api}
+                      admin={admin}
+                      lang={language}
+                      onError={setFailure}
+                      onSignedOut={() => onSessionEnd()}
+                      onAvatarChanged={(avatar) =>
+                        setAdmin((prev) => (prev ? { ...prev, avatar } : prev))
+                      }
+                      onNameChanged={(name) =>
+                        setAdmin((prev) => (prev ? { ...prev, name } : prev))
+                      }
+                    />
                   )}
 
                   {(activeSettings === "policy" || activeSettings === "retention") && (

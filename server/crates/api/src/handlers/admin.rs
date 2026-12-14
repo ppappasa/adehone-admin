@@ -216,6 +216,7 @@ pub async fn admin_auth_login(
         .await
         .map_err(|_| ApiError::internal("commit admin login"))?;
 
+    let avatar = own_avatar(&state, &user_id).await?;
     let body = AdminMeResponse {
         id: user_id,
         login_id: normalized_login,
@@ -223,6 +224,7 @@ pub async fn admin_auth_login(
         roles,
         delegations: delegation_list(&delegations),
         csrf_token,
+        avatar,
     };
 
     Ok((
@@ -306,6 +308,7 @@ pub async fn admin_auth_me(
     let mut roles: Vec<ApiAdminRole> = admin.roles.into_iter().map(ApiAdminRole::from).collect();
     roles.sort_by_key(|r| format!("{r:?}"));
 
+    let avatar = own_avatar(&state, &admin.user_id).await?;
     Ok(Json(AdminMeResponse {
         id: admin.user_id,
         login_id: admin.login_id,
@@ -313,7 +316,18 @@ pub async fn admin_auth_me(
         roles,
         delegations: delegation_list(&admin.delegations),
         csrf_token,
+        avatar,
     }))
+}
+
+/// The avatar the account picked on its account page (`initial` until then).
+async fn own_avatar(state: &AppState, user_id: &str) -> Result<String, ApiError> {
+    let (avatar,): (String,) = sqlx::query_as("SELECT avatar FROM users WHERE id = ?")
+        .bind(user_id)
+        .fetch_one(&state.db)
+        .await
+        .map_err(|_| ApiError::internal("avatar lookup"))?;
+    Ok(avatar)
 }
 
 /// Re-authenticates the admin's password for 5 minutes before destructive actions.
@@ -638,6 +652,425 @@ pub async fn admin_auth_password_change(
     Ok(Json(AdminPasswordStatusResponse {
         changed_at: Some(now_iso),
     }))
+}
+
+/// The avatars an account may pick: the default (the first character of the login ID) and the
+/// eleven faces the console draws. The server keeps only the ID.
+const AVATAR_IDS: [&str; 12] = [
+    "initial", "face-01", "face-02", "face-03", "face-04", "face-05", "face-06", "face-07",
+    "face-08", "face-09", "face-10", "face-11",
+];
+
+/// Activity entries per page of the account page.
+const ACTIVITY_PAGE_SIZE: usize = 10;
+
+/// The longest reason an activity entry carries; reasons are capped at this many characters when
+/// the audit entry holds more.
+const ACTIVITY_REASON_MAX_CHARS: usize = 500;
+
+/// What an activity entry may show beyond the action itself, taken from the audit entry's
+/// metadata by an allowlist: field names that changed (never their values), the before and after
+/// of the account's own avatar and idle timeout, the account's own sessions ended by a password
+/// change, and the reason the account typed. Anything else in the metadata (other accounts' IDs,
+/// roles, names, scan findings) stays out.
+fn activity_details(action: &str, metadata: Option<&str>) -> Vec<AdminActivityDetailDto> {
+    let Some(meta) = metadata.and_then(|m| serde_json::from_str::<serde_json::Value>(m).ok())
+    else {
+        return Vec::new();
+    };
+    let detail = |key: &str, value: String| AdminActivityDetailDto {
+        key: key.to_owned(),
+        value,
+    };
+    let scalar = |key: &str| match meta.get(key) {
+        Some(serde_json::Value::String(s)) => Some(s.clone()),
+        Some(serde_json::Value::Number(n)) => Some(n.to_string()),
+        _ => None,
+    };
+    let mut out = Vec::new();
+    match action {
+        "admin.account.update" | "user.update" => {
+            let changed: Vec<&str> = [
+                ("nameChanged", "name"),
+                ("emailChanged", "email"),
+                ("phoneChanged", "phone"),
+                ("departmentChanged", "department"),
+            ]
+            .into_iter()
+            .filter(|(flag, _)| meta.get(*flag) == Some(&serde_json::Value::Bool(true)))
+            .map(|(_, name)| name)
+            .collect();
+            if !changed.is_empty() {
+                out.push(detail("changed", changed.join(",")));
+            }
+        }
+        "admin.avatar.update" | "admin.idle_timeout.update" => {
+            if let (Some(from), Some(to)) = (scalar("from"), scalar("to")) {
+                out.push(detail("from", from));
+                out.push(detail("to", to));
+            }
+        }
+        "admin.password_change" => {
+            for key in ["endedConsoleSessions", "endedAppSessions"] {
+                if let Some(count) = meta.get(key).and_then(serde_json::Value::as_u64) {
+                    out.push(detail(key, count.to_string()));
+                }
+            }
+        }
+        _ => {}
+    }
+    // The reason the account typed for a decision, on any action that records one.
+    if let Some(reason) = meta
+        .get("reason")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|r| !r.is_empty())
+    {
+        out.push(detail(
+            "reason",
+            reason.chars().take(ACTIVITY_REASON_MAX_CHARS).collect(),
+        ));
+    }
+    out
+}
+
+/// The signed-in account's own details for its account page (issue #62): name, email and phone in
+/// full, the avatar, and the groups it belongs to. Reading one's own details leaves no audit
+/// entry, as with the app's `/me` (ADR-0026).
+#[utoipa::path(
+    get,
+    path = "/admin/api/auth/account",
+    tag = "admin-auth",
+    responses(
+        (status = 200, description = "The account's own details", body = AdminAccountResponse),
+        (status = 401, description = "Admin session missing or expired", body = ErrorBody)
+    )
+)]
+pub async fn admin_auth_account(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+) -> Result<Json<AdminAccountResponse>, ApiError> {
+    load_own_account(&state, &admin.user_id).await.map(Json)
+}
+
+async fn load_own_account(
+    state: &AppState,
+    user_id: &str,
+) -> Result<AdminAccountResponse, ApiError> {
+    let (login_id, name, department, sealed, avatar): (
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+        String,
+    ) = sqlx::query_as(
+        "SELECT login_id, name, department, contact_sealed, avatar FROM users WHERE id = ?",
+    )
+    .bind(user_id)
+    .fetch_one(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("account lookup"))?;
+    let own =
+        contact::open(state, &contact::user_aad(user_id), sealed.as_deref())?.unwrap_or_default();
+    Ok(AdminAccountResponse {
+        id: user_id.to_owned(),
+        login_id,
+        name,
+        department,
+        email: own.email.clone(),
+        phone: own.phone.clone(),
+        avatar,
+        groups: Vec::new(),
+    })
+}
+
+/// Changes the signed-in account's own name, email, phone number or department (issues #62 and
+/// #74). The
+/// current password is checked first, answered like `reauth` and not counted toward the app's
+/// login lock; values follow the signup rules; email and phone are sealed again together. It bumps
+/// `version` so an administrator's concurrent edit is refused, and writes `admin.account.update`
+/// with which fields changed, never their values.
+#[utoipa::path(
+    patch,
+    path = "/admin/api/auth/account",
+    tag = "admin-auth",
+    request_body = AdminAccountUpdateRequest,
+    responses(
+        (status = 200, description = "Details changed; the account as it now stands", body = AdminAccountResponse),
+        (status = 400, description = "A value breaks the signup rules, or nothing changes", body = ErrorBody),
+        (status = 401, description = "Wrong current password (`invalid_credentials`), or admin session missing or expired", body = ErrorBody),
+        (status = 403, description = "Missing or invalid CSRF token", body = ErrorBody),
+        (status = 409, description = "Changed elsewhere meanwhile", body = ErrorBody)
+    )
+)]
+pub async fn admin_auth_account_update(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+    ApiJson(req): ApiJson<AdminAccountUpdateRequest>,
+) -> Result<Json<AdminAccountResponse>, ApiError> {
+    let (pw_hash_opt,): (Option<String>,) =
+        sqlx::query_as("SELECT password_hash FROM users WHERE id = ?")
+            .bind(&admin.user_id)
+            .fetch_one(&state.db)
+            .await
+            .map_err(|_| ApiError::internal("account update user lookup"))?;
+    let hash_ref = pw_hash_opt
+        .as_deref()
+        .unwrap_or(state.dummy_password_hash.as_str());
+    if !verify_password(&req.current_password, hash_ref) || pw_hash_opt.is_none() {
+        return Err(ApiError::unauthorized(
+            "invalid_credentials",
+            "Current password is incorrect",
+        ));
+    }
+
+    let valid_name = req.name.as_deref().map(validate_name).transpose()?;
+    let valid_email = req.email.as_deref().map(validate_email).transpose()?;
+    let valid_phone = req.phone.as_deref().map(validate_phone).transpose()?;
+    // `None` keeps the department; a blank value clears it (ADR-0015).
+    let valid_department = match req.department.as_deref() {
+        Some(d) => Some(validate_department(Some(d))?),
+        None => None,
+    };
+
+    let now_unix = state.clock.now_unix();
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("begin account update tx"))?;
+    let (version, current_name, current_department, sealed): (
+        i64,
+        String,
+        Option<String>,
+        Option<String>,
+    ) = sqlx::query_as("SELECT version, name, department, contact_sealed FROM users WHERE id = ?")
+        .bind(&admin.user_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("account update lookup"))?;
+    let aad = contact::user_aad(&admin.user_id);
+    let mut merged = contact::open(&state, &aad, sealed.as_deref())?.unwrap_or_default();
+
+    // Only what differs counts as a change.
+    let name_change = valid_name.filter(|n| *n != current_name);
+    let email_change = valid_email.filter(|e| merged.email.as_deref() != Some(e.as_str()));
+    let phone_change = valid_phone.filter(|p| merged.phone.as_deref() != Some(p.as_str()));
+    let department_change = valid_department.filter(|d| *d != current_department);
+    if name_change.is_none()
+        && email_change.is_none()
+        && phone_change.is_none()
+        && department_change.is_none()
+    {
+        return Err(ApiError::bad_request(
+            "validation_error",
+            "Nothing to change",
+        ));
+    }
+    let sealed_contact = if email_change.is_some() || phone_change.is_some() {
+        if let Some(email) = &email_change {
+            merged.email = Some(email.clone());
+        }
+        if let Some(phone) = &phone_change {
+            merged.phone = Some(phone.clone());
+        }
+        Some(contact::seal(&state, &aad, &merged)?)
+    } else {
+        None
+    };
+
+    let updated = sqlx::query(
+        r#"UPDATE users
+           SET name = COALESCE(?, name),
+               department = CASE WHEN ? THEN ? ELSE department END,
+               contact_sealed = COALESCE(?, contact_sealed),
+               version = version + 1
+           WHERE id = ? AND version = ?"#,
+    )
+    .bind(&name_change)
+    .bind(department_change.is_some())
+    .bind(department_change.clone().flatten())
+    .bind(&sealed_contact)
+    .bind(&admin.user_id)
+    .bind(version)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("update own account"))?;
+    if updated.rows_affected() == 0 {
+        return Err(ApiError::conflict(
+            "version_conflict",
+            "The account was changed elsewhere; reload and try again",
+        ));
+    }
+
+    record_audit_tx(
+        &mut tx,
+        now_unix,
+        Some(&admin.user_id),
+        "admin.account.update",
+        "user",
+        Some(&admin.user_id),
+        None,
+        "SUCCESS",
+        Some(&json!({
+            "nameChanged": name_change.is_some(),
+            "emailChanged": email_change.is_some(),
+            "phoneChanged": phone_change.is_some(),
+            "departmentChanged": department_change.is_some(),
+        })),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("commit account update"))?;
+
+    load_own_account(&state, &admin.user_id).await.map(Json)
+}
+
+/// Changes the signed-in account's own avatar. Only the listed IDs are accepted. A preference of
+/// the account holder: it does not change `version` and is audited like the idle timeout.
+#[utoipa::path(
+    put,
+    path = "/admin/api/auth/avatar",
+    tag = "admin-auth",
+    request_body = AdminAvatarUpdateRequest,
+    responses(
+        (status = 200, description = "Avatar changed", body = AdminAvatarResponse),
+        (status = 400, description = "Not one of the avatars", body = ErrorBody),
+        (status = 401, description = "Admin session missing or expired", body = ErrorBody),
+        (status = 403, description = "Missing or invalid CSRF token", body = ErrorBody)
+    )
+)]
+pub async fn admin_auth_avatar_update(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+    ApiJson(req): ApiJson<AdminAvatarUpdateRequest>,
+) -> Result<Json<AdminAvatarResponse>, ApiError> {
+    if !AVATAR_IDS.contains(&req.avatar.as_str()) {
+        return Err(ApiError::bad_request(
+            "validation_error",
+            "avatar must be one of the listed avatars",
+        )
+        .with_details(json!({ "field": "avatar" })));
+    }
+    let now_unix = state.clock.now_unix();
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("begin avatar tx"))?;
+    let (from,): (String,) = sqlx::query_as("SELECT avatar FROM users WHERE id = ?")
+        .bind(&admin.user_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("avatar lookup"))?;
+    sqlx::query("UPDATE users SET avatar = ? WHERE id = ?")
+        .bind(&req.avatar)
+        .bind(&admin.user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("save avatar"))?;
+    record_audit_tx(
+        &mut tx,
+        now_unix,
+        Some(&admin.user_id),
+        "admin.avatar.update",
+        "user",
+        Some(&admin.user_id),
+        None,
+        "SUCCESS",
+        Some(&json!({ "from": from, "to": req.avatar })),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("commit avatar"))?;
+    Ok(Json(AdminAvatarResponse { avatar: req.avatar }))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AdminActivityQuery {
+    pub cursor: Option<String>,
+}
+
+/// What the signed-in account has done, newest first, ten at a time. It reads only the account's
+/// own audit entries, so every admin role and deputy may call it; unlike `/audit-logs` it returns
+/// no metadata and no other accounts' entries.
+#[utoipa::path(
+    get,
+    path = "/admin/api/auth/activity",
+    tag = "admin-auth",
+    params(("cursor" = Option<String>, Query, description = "`nextCursor` of the previous page")),
+    responses(
+        (status = 200, description = "The account's own activity", body = AdminActivityListResponse),
+        (status = 400, description = "Invalid cursor", body = ErrorBody),
+        (status = 401, description = "Admin session missing or expired", body = ErrorBody)
+    )
+)]
+pub async fn admin_auth_activity(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+    Query(q): Query<AdminActivityQuery>,
+) -> Result<Json<AdminActivityListResponse>, ApiError> {
+    let (cursor_created_at, cursor_id) = decode_cursor(q.cursor.as_deref())?;
+    let rows = sqlx::query_as::<
+        _,
+        (
+            String,
+            String,
+            String,
+            String,
+            Option<String>,
+            String,
+            Option<String>,
+            Option<String>,
+        ),
+    >(
+        r#"SELECT l.id, l.created_at, l.action, l.target_type, l.target_id, l.result,
+                  COALESCE(tu.login_id, ts.name, tvs.name), l.metadata_json
+           FROM audit_logs l
+           LEFT JOIN users tu ON l.target_type = 'user' AND tu.id = l.target_id
+           LEFT JOIN skills ts ON l.target_type = 'skill' AND ts.id = l.target_id
+           LEFT JOIN skill_versions tv ON l.target_type = 'skill_version' AND tv.id = l.target_id
+           LEFT JOIN skills tvs ON tvs.id = tv.skill_id
+           WHERE l.actor_id = ?1
+             AND (?2 IS NULL OR l.created_at < ?2 OR (l.created_at = ?2 AND l.id < ?3))
+           ORDER BY l.created_at DESC, l.id DESC
+           LIMIT ?4"#,
+    )
+    .bind(&admin.user_id)
+    .bind(&cursor_created_at)
+    .bind(&cursor_id)
+    .bind((ACTIVITY_PAGE_SIZE + 1) as i64)
+    .fetch_all(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("list activity"))?;
+
+    let has_more = rows.len() > ACTIVITY_PAGE_SIZE;
+    let items: Vec<AdminActivityItemDto> = rows
+        .into_iter()
+        .take(ACTIVITY_PAGE_SIZE)
+        .map(
+            |(id, created_at, action, target_type, target_id, result, target_label, metadata)| {
+                AdminActivityItemDto {
+                    details: activity_details(&action, metadata.as_deref()),
+                    id,
+                    created_at,
+                    action,
+                    target_type,
+                    target_id,
+                    target_label,
+                    result,
+                }
+            },
+        )
+        .collect();
+    let next_cursor = if has_more {
+        items.last().map(|a| encode_cursor(&a.created_at, &a.id))
+    } else {
+        None
+    };
+    Ok(Json(AdminActivityListResponse { items, next_cursor }))
 }
 
 #[derive(Debug, Deserialize)]
