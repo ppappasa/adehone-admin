@@ -21,6 +21,11 @@ export type AdminSettingsDto = components["schemas"]["AdminSettingsDto"];
 export type AdminSettingsUpdateRequest = components["schemas"]["AdminSettingsUpdateRequest"];
 export type AdminSessionResponse = components["schemas"]["AdminSessionResponse"];
 export type AdminPasswordStatusResponse = components["schemas"]["AdminPasswordStatusResponse"];
+export type AdminAccountResponse = components["schemas"]["AdminAccountResponse"];
+export type AdminAccountUpdateRequest = components["schemas"]["AdminAccountUpdateRequest"];
+export type AdminActivityDetailDto = components["schemas"]["AdminActivityDetailDto"];
+export type AdminActivityItemDto = components["schemas"]["AdminActivityItemDto"];
+export type AdminActivityListResponse = components["schemas"]["AdminActivityListResponse"];
 export type AuditLogListResponse = components["schemas"]["AuditLogListResponse"];
 export type AdminSystemStatusResponse = components["schemas"]["AdminSystemStatusResponse"];
 export type AdminSkillSummaryDto = components["schemas"]["AdminSkillSummaryDto"];
@@ -209,6 +214,27 @@ export class AdminApiClient {
       currentPassword,
       newPassword,
     });
+  }
+
+  /** This account's own details for the account page; email and phone come in full. */
+  async getAccount(): Promise<AdminAccountResponse> {
+    return this.request<AdminAccountResponse>("GET", "/admin/api/auth/account");
+  }
+
+  /** Changes this account's own name, email or phone; the current password is checked first. */
+  async updateAccount(request: AdminAccountUpdateRequest): Promise<AdminAccountResponse> {
+    return this.request<AdminAccountResponse>("PATCH", "/admin/api/auth/account", request);
+  }
+
+  /** Picks this account's avatar: `initial` or `face-01` to `face-11`. */
+  async updateAvatar(avatar: string): Promise<{ avatar: string }> {
+    return this.request<{ avatar: string }>("PUT", "/admin/api/auth/avatar", { avatar });
+  }
+
+  /** What this account has done, newest first, ten at a time. */
+  async listActivity(cursor?: string | null): Promise<AdminActivityListResponse> {
+    const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
+    return this.request<AdminActivityListResponse>("GET", `/admin/api/auth/activity${query}`);
   }
 
   async listTerms(): Promise<TermsListResponse> {

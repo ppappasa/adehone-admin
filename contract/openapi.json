@@ -937,6 +937,224 @@
         }
       }
     },
+    "/admin/api/auth/account": {
+      "get": {
+        "tags": [
+          "admin-auth"
+        ],
+        "summary": "The signed-in account's own details for its account page (issue #62): name, email and phone in",
+        "description": "full, the avatar, and the groups it belongs to. Reading one's own details leaves no audit\nentry, as with the app's `/me` (ADR-0026).",
+        "operationId": "admin_auth_account",
+        "responses": {
+          "200": {
+            "description": "The account's own details",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAccountResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin session missing or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "admin-auth"
+        ],
+        "summary": "Changes the signed-in account's own name, email, phone number or department (issues #62 and",
+        "description": "#74). The\ncurrent password is checked first, answered like `reauth` and not counted toward the app's\nlogin lock; values follow the signup rules; email and phone are sealed again together. It bumps\n`version` so an administrator's concurrent edit is refused, and writes `admin.account.update`\nwith which fields changed, never their values.",
+        "operationId": "admin_auth_account_update",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminAccountUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Details changed; the account as it now stands",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAccountResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A value breaks the signup rules, or nothing changes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Wrong current password (`invalid_credentials`), or admin session missing or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing or invalid CSRF token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Changed elsewhere meanwhile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/auth/activity": {
+      "get": {
+        "tags": [
+          "admin-auth"
+        ],
+        "summary": "What the signed-in account has done, newest first, ten at a time. It reads only the account's",
+        "description": "own audit entries, so every admin role and deputy may call it; unlike `/audit-logs` it returns\nno metadata and no other accounts' entries.",
+        "operationId": "admin_auth_activity",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`nextCursor` of the previous page",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The account's own activity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminActivityListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin session missing or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/auth/avatar": {
+      "put": {
+        "tags": [
+          "admin-auth"
+        ],
+        "summary": "Changes the signed-in account's own avatar. Only the listed IDs are accepted. A preference of",
+        "description": "the account holder: it does not change `version` and is audited like the idle timeout.",
+        "operationId": "admin_auth_avatar_update",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminAvatarUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Avatar changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAvatarResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not one of the avatars",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin session missing or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing or invalid CSRF token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/api/auth/idle-timeout": {
       "put": {
         "tags": [
@@ -6753,6 +6971,206 @@
   },
   "components": {
     "schemas": {
+      "AdminAccountGroupDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "AdminAccountResponse": {
+        "type": "object",
+        "description": "The signed-in account's own details for its account page (issue #62). Email and phone are\nshown in full to the account holder, without an audit entry, as `GET /v1/adehone/me` does\n(ADR-0026).",
+        "required": [
+          "id",
+          "loginId",
+          "name",
+          "avatar",
+          "groups"
+        ],
+        "properties": {
+          "avatar": {
+            "type": "string",
+            "description": "`initial` (the first character of the login ID) or one of the face IDs `face-01` to\n`face-11`. The console draws them; the server stores only the ID."
+          },
+          "department": {
+            "type": "string",
+            "description": "The department typed at signup or set by an administrator; absent when none.",
+            "nullable": true
+          },
+          "email": {
+            "type": "string",
+            "description": "Absent for accounts made before email was collected, or by `bootstrap-admin` (ADR-0026).",
+            "nullable": true
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminAccountGroupDto"
+            },
+            "description": "Groups the account belongs to. Always empty until groups exist (architecture D20)."
+          },
+          "id": {
+            "type": "string"
+          },
+          "loginId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "string",
+            "description": "Absent for accounts made before the phone number was collected, or by `bootstrap-admin`.",
+            "nullable": true
+          }
+        }
+      },
+      "AdminAccountUpdateRequest": {
+        "type": "object",
+        "description": "The account holder changes their own name, email, phone number or department (issues #62 and\n#74). Leave out what stays; at least one must change. Email and phone follow the signup rules\nand cannot be cleared; the department can.",
+        "required": [
+          "currentPassword"
+        ],
+        "properties": {
+          "currentPassword": {
+            "type": "string",
+            "description": "The account's current password, checked before anything changes."
+          },
+          "department": {
+            "type": "string",
+            "description": "New department text. An empty or blank value clears it (ADR-0015); leave it out to keep it.",
+            "nullable": true
+          },
+          "email": {
+            "type": "string",
+            "nullable": true
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "AdminActivityDetailDto": {
+        "type": "object",
+        "description": "One line of an activity entry's detail: a stable `key` the console words, and a plain-text\n`value`. Only keys the server chose for that action are ever sent (see `AdminActivityItemDto`).",
+        "required": [
+          "key",
+          "value"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "`changed` (field names, comma-separated: `name`, `email`, `phone`, `department`), `from`\nand `to` (the value before and after), `reason` (the text the account typed),\n`endedConsoleSessions` and `endedAppSessions` (counts)."
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      },
+      "AdminActivityItemDto": {
+        "type": "object",
+        "description": "One thing the signed-in account did, from the audit log. Only what the account page needs:\nnever the audit entry's metadata, which can hold other accounts' details.",
+        "required": [
+          "id",
+          "createdAt",
+          "action",
+          "targetType",
+          "result",
+          "details"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "The audit action, e.g. `skill.version_approve`. The console words it."
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "details": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminActivityDetailDto"
+            },
+            "description": "What the console shows under the entry, from a fixed list of keys per action. Never the\naudit entry's metadata as such, which can name other accounts or hold their values."
+          },
+          "id": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string",
+            "description": "`SUCCESS`, or the audit result of a refusal."
+          },
+          "targetId": {
+            "type": "string",
+            "nullable": true
+          },
+          "targetLabel": {
+            "type": "string",
+            "description": "The target's login ID (users) or skill name (skills and skill versions), when it still\nexists. Plain text.",
+            "nullable": true
+          },
+          "targetType": {
+            "type": "string"
+          }
+        }
+      },
+      "AdminActivityListResponse": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminActivityItemDto"
+            },
+            "description": "Newest first, at most 10."
+          },
+          "nextCursor": {
+            "type": "string",
+            "description": "Pass it as `cursor` for the next 10; absent on the last page.",
+            "nullable": true
+          }
+        }
+      },
+      "AdminAvatarResponse": {
+        "type": "object",
+        "required": [
+          "avatar"
+        ],
+        "properties": {
+          "avatar": {
+            "type": "string"
+          }
+        }
+      },
+      "AdminAvatarUpdateRequest": {
+        "type": "object",
+        "required": [
+          "avatar"
+        ],
+        "properties": {
+          "avatar": {
+            "type": "string",
+            "description": "`initial` or `face-01` to `face-11`."
+          }
+        }
+      },
       "AdminBundledSkillDto": {
         "type": "object",
         "required": [
@@ -6816,6 +7234,10 @@
           "csrfToken"
         ],
         "properties": {
+          "avatar": {
+            "type": "string",
+            "description": "The account's avatar (`initial` or `face-01` to `face-11`), for the console's sidebar.\nThe server always sends it; a missing value reads as `initial`."
+          },
           "csrfToken": {
             "type": "string"
           },

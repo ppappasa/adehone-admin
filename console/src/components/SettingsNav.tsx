@@ -2,22 +2,22 @@ import {
   Archive,
   ArrowLeft,
   FileText,
-  KeyRound,
   Monitor,
   ScrollText,
   Server,
   ShieldCheck,
   Timer,
   UserCog,
+  UserRound,
   type LucideIcon,
 } from "lucide-react";
 import { getMessages, type ConsoleLanguage } from "../lib/i18n";
 
 export type SettingsSection =
+  | "account"
   | "display"
   | "policy"
   | "session"
-  | "password"
   | "terms"
   | "retention"
   | "delegates"
@@ -25,11 +25,11 @@ export type SettingsSection =
   | "server";
 
 export const SETTINGS_SECTION_ICONS: Record<SettingsSection, LucideIcon> = {
+  account: UserRound,
   display: Monitor,
   policy: ScrollText,
   terms: FileText,
   session: Timer,
-  password: KeyRound,
   retention: Archive,
   delegates: UserCog,
   filterRules: ShieldCheck,

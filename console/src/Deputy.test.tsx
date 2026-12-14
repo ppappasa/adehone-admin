@@ -299,7 +299,8 @@ describe("Deputy console", () => {
     render(<App client={client} initialAdmin={signedIn([], ["user"])} />);
     expect(menus()).toEqual(["사용자 결재", "처리 이력"]);
     expect(screen.getByRole("heading", { name: "사용자 결재" })).toBeTruthy();
-    expect(screen.getByText("사용자 승인 대리")).toBeTruthy();
+    // The sidebar names the appointment the same way the account page does.
+    expect(screen.getByTestId("rail-permissions").textContent).toBe("사용자 승인 대리자");
 
     openSettings();
     await screen.findByText("언어 설정");

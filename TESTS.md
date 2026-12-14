@@ -27,6 +27,8 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 |---|---|---|---|---|---|---|
 | Stage 0: `skill-package` Orca bundle verifier | unit, contract | rule protection, specialized protection | Default server tests | `contract/fixtures/skill-package/` | `server/crates/skill-package/tests/verifier_tests.rs` | required |
 | Stage 0: OpenAPI spec & test client harness | contract | critical path | Contract validation, Provider contract tests | None | `tests/contract/tests/contract_suite.rs` | required |
+| Console account page: own details, avatar, own activity (`/admin/api/auth/account`, `/avatar`, `/activity`) | contract | rule protection, specialized protection | Provider contract tests | None | `tests/contract/tests/admin_account.rs` | required |
+| Console account page UI and avatar drawing | unit | rule protection, specialized protection | Consumer contract tests | None | `console/src/Account.test.tsx`, `console/src/ActivityGroups.test.tsx`, `console/src/RailFooter.test.tsx` | required |
 | Stage 0: `storage` SQLite WAL & `LocalFsBlobStore` | integration | rule protection | Default server tests | SQLite + tempdir | `server/crates/storage/src/lib.rs` | required |
 | Stage 0–1: `domain` state machine & RBAC guards | unit | rule protection | Default server tests | None | `server/crates/domain/src/lib.rs` | required |
 | Stage 1: Auth, session rotation, admin cookie/CSRF HTTP API | integration, contract | rule protection, critical path | Provider contract tests | SQLite tempdir | `tests/contract/tests/stage1_user_approval.rs`, `tests/contract/tests/auth_hardening.rs` | required |
@@ -451,6 +453,81 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test node: `test_auth_013_user_detail_carries_latest_terms_agreement`
 - Command: `cargo test -p adehone-contract-tests --test signup_department`
 - Evidence: Exit 0 — passed (2026-12-08)
+
+### TEST-AUTH-024 — Account Page Shows the Account's Own Details in Full
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #62, [ADR-0030](docs/adr/0030-account-page-avatar-activity.md) decision 2, [ADR-0026](docs/adr/0026-signup-email-and-phone.md)
+- Representative input: An auditor whose email and phone an administrator filled in and a `bootstrap-admin` administrator without them, each calling `GET /admin/api/auth/account`; a call without a session and one with a bearer token
+- Observable expectation: The auditor gets its name, login ID, email and phone exactly as stored, `avatar: "initial"` and an empty `groups`; the other account gets no email or phone; each sees only its own id; the response carries `Cache-Control: no-store`; no session and a bearer token get `401 unauthorized`; reading one's own details writes no audit entry and the plaintext appears in no audit metadata
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers with `ManualClock` on SQLite
+- Test file: `tests/contract/tests/admin_account.rs`
+- Test node: `test_auth_024_account_page_shows_the_accounts_own_details`
+- Command: `cargo test -p adehone-contract-tests --test admin_account`
+- Evidence: Exit 0 — passed (2026-12-14)
+
+### TEST-AUTH-025 — Account Picks an Avatar From the Fixed List
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #62, [ADR-0030](docs/adr/0030-account-page-avatar-activity.md) decision 3, ADR-0023 (preference of the account holder)
+- Representative input: `PUT /admin/api/auth/avatar` with seven IDs off the list (empty, `face-00`, `face-12`, upper case, a path, trailing space, `initial2`), without the CSRF token, without a session, then with each of the twelve listed IDs and a last one; a new sign-in; the other account
+- Observable expectation: Off-list IDs get `400 validation_error` and change and audit nothing; no CSRF token gets `403 csrf_invalid` and no session `401`; each listed ID is answered `200 {avatar}` with `no-store`; the last one chosen stays after a new sign-in and belongs to that account only; `users.version` is unchanged; one `admin.avatar.update` is written per change with `{from, to}`
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers with `ManualClock` on SQLite
+- Test file: `tests/contract/tests/admin_account.rs`
+- Test node: `test_auth_025_account_picks_an_avatar_from_the_fixed_list`
+- Command: `cargo test -p adehone-contract-tests --test admin_account`
+- Evidence: Exit 0 — passed (2026-12-14)
+
+### TEST-AUTH-026 — Activity Lists Only the Account's Own Entries, Ten at a Time
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #62, [ADR-0030](docs/adr/0030-account-page-avatar-activity.md) decision 4
+- Representative input: A system administrator with 24 timed avatar changes and its sign-ins, and an auditor with one change, each paging `GET /admin/api/auth/activity` with `nextCursor`; a malformed cursor; no session
+- Observable expectation: Pages hold 10, 10, then the rest; every one of the account's own audit rows appears once and none of another account's; newest first; the first entry is `admin.avatar.update` on the account itself with its login ID as `targetLabel`; an `Auditor` may call it; items carry exactly `id`, `createdAt`, `action`, `targetType`, `targetId`, `targetLabel` and `result`, never metadata; `no-store`; a malformed cursor gets `400 validation_error` and no session `401`
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers with `ManualClock` on SQLite
+- Test file: `tests/contract/tests/admin_account.rs`
+- Test node: `test_auth_026_activity_lists_only_the_accounts_own_entries_ten_at_a_time`
+- Command: `cargo test -p adehone-contract-tests --test admin_account`
+- Evidence: Exit 0 — passed (2026-12-14)
+
+### TEST-AUTH-027 — Account Changes Its Own Name, Email, Phone and Department With the Current Password
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issues #62 and #74, [ADR-0030](docs/adr/0030-account-page-avatar-activity.md) decision 2, [ADR-0026](docs/adr/0026-signup-email-and-phone.md)
+- Representative input: `PATCH /admin/api/auth/account` six times with a wrong current password and once with none; blank, 200-character and malformed name, email and phone values, a 101-character department, an empty body and the name or department it already has; no CSRF token and no session; then all three at once with surrounding blanks, a new department and a blank one that clears it, only the phone, and an email it already holds; a new sign-in; the auditor's own details
+- Observable expectation: A wrong password gets `401 invalid_credentials` and leaves `failed_count` at 0, a missing one `422 invalid_body`; every bad or unchanged value gets `400 validation_error`; after all refusals `version`, name and contact are untouched; no CSRF token gets `403 csrf_invalid` and no session `401`; the full change answers `200` with `no-store`, trimmed values, the unchanged login ID, bumps `version` once and stores the contact sealed (no email or phone text in the column); changing only the phone keeps the email and the name; an already held value is `400`; `/auth/me` shows the new name after a new sign-in; the department starts as the one given at bootstrap, takes a trimmed new value and is cleared by a blank one (clearing an empty one is `400`); each change writes one `admin.account.update` whose metadata has only the four `…Changed` booleans and no value anywhere in `audit_logs`; the auditor's details did not move; the change appears in the account's own activity
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers with `ManualClock` on SQLite
+- Test file: `tests/contract/tests/admin_account.rs`
+- Test node: `test_auth_027_account_changes_its_own_details_with_the_current_password`
+- Command: `cargo test -p adehone-contract-tests --test admin_account`
+- Evidence: Exit 0 — passed (2026-12-14)
+
+### TEST-AUTH-028 — Activity Details Are an Allowlist of the Audit Metadata
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #62, [ADR-0030](docs/adr/0030-account-page-avatar-activity.md) decision 4
+- Representative input: A system administrator changing its avatar, idle timeout and profile through the real handlers and changing its password; audit rows it acted in, written with metadata that also holds another account's email, ID, name and roles, a skill name and scan findings, a 900-character reason, a blank reason, an avatar entry with only one side, and one that is not JSON
+- Observable expectation: The avatar entry shows `from`/`to`, the idle timeout `from`/`to` as minutes, the profile change `changed` with only the field names, the password change the counts of ended sessions; a reason is trimmed and cut to 500 characters, a blank reason and unreadable metadata give no details; another account's edit shows field names only; actions without an allowlist (scan rejection, contact view) give none; an avatar entry missing one side gives none; no dropped value (`leak@corp`, `usr_other`, `Other Person`, `private-skill`, `SYSTEM_ADMIN`, `usr_p`) appears anywhere in the response
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers with `ManualClock` on SQLite
+- Test file: `tests/contract/tests/admin_account.rs`
+- Test node: `test_auth_028_activity_details_are_an_allowlist_of_the_audit_metadata`
+- Command: `cargo test -p adehone-contract-tests --test admin_account`
+- Evidence: Exit 0 — passed (2026-12-14)
 
 ### TEST-AUTH-021 — Signup Requires an Email Address and a Phone Number
 
@@ -2342,18 +2419,18 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `npm --prefix console test`
 - Evidence: Exit 0 — 154 passed across the console suite (2026-12-11)
 
-### TEST-UI-026 — Console Password Change Setting
+### TEST-UI-026 — Console Password Change Dialog
 
 - State: covered
 - Purpose: rule protection, specialized protection
 - Source: issue #45, [ADR-0024](docs/adr/0024-console-own-password-change.md), `docs/design-console.md` §7 (settings)
-- Representative input: Each role and a deputy opening the settings; an Auditor filling `설정 > 비밀번호 변경` with a mismatched and then a matching confirmation and pressing the button; each field's eye button pressed twice, then all three shown and the change confirmed; a deputy pressing Enter; a wrong current password; a common new password
-- Observable expectation: Every account sees `비밀번호 변경` after `로그인 세션`; the page has no last-change line and does not ask for it, only three password fields, the current one empty with `autocomplete="off"`, read-only until focused and marked for password managers to skip, the new ones `new-password` and the policy under the new one; each eye button (`현재 비밀번호 보기` and so on, `aria-pressed`) shows only its own field as plain text and hides it again (`… 숨기기`) without sending anything, and a confirmed change hides all three; the button stays off until all three are filled and match, and a mismatch shows `새 비밀번호와 확인이 일치하지 않습니다.`; it sends only `POST /admin/api/auth/password {currentPassword, newPassword}`, then empties the fields, with no success words, no time and the console still signed in, and the current field is read-only again; a wrong current password shows `비밀번호를 바꾸지 못했습니다.` with `현재 비밀번호가 올바르지 않습니다.` (not the sign-in wording), keeps the typed values and stays signed in; a policy refusal says `흔히 쓰이는 비밀번호는 쓸 수 없습니다.`
+- Representative input: Each role and a deputy opening the settings; an Auditor opening `설정 > 계정`, pressing `비밀번호 변경` and filling the dialog with a mismatched and then a matching confirmation and pressing the button; each field's eye button pressed twice, then all three shown and the change confirmed; a deputy pressing Enter; a wrong current password; a common new password
+- Observable expectation: Every account sees `계정` first in the settings menu and no `비밀번호 변경` menu item (issue #62, ADR-0030); the dialog has no last-change line and does not ask for it, only three password fields, the current one empty with `autocomplete="off"`, read-only until focused and marked for password managers to skip, the new ones `new-password` and the policy under the new one; each eye button (`현재 비밀번호 보기` and so on, `aria-pressed`) shows only its own field as plain text and hides it again (`… 숨기기`) without sending anything, and a confirmed change hides all three; the button stays off until all three are filled and match, and a mismatch shows `새 비밀번호와 확인이 일치하지 않습니다.`; it sends only `POST /admin/api/auth/password {currentPassword, newPassword}`, then empties the fields, with no success words, no time and the console still signed in, and the current field is read-only again; a wrong current password shows `비밀번호를 바꾸지 못했습니다.` with `현재 비밀번호가 올바르지 않습니다.` (not the sign-in wording), keeps the typed values and stays signed in; a policy refusal says `흔히 쓰이는 비밀번호는 쓸 수 없습니다.`
 - Level: unit
 - Execution group: Consumer contract tests
 - Boundary: Vitest jsdom with a fake `fetch`
 - Test file: `console/src/PasswordChange.test.tsx`, `console/src/SessionTimeout.test.tsx`, `console/src/App.test.tsx`
-- Test node: `Password change setting`, `is offered to every console account, deputies included`
+- Test node: `Password change dialog`, `is offered to every console account, deputies included`
 - Command: `npm --prefix console test`
 - Evidence: Exit 0 — 159 passed across the console suite (2026-12-11)
 
@@ -2393,7 +2470,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: specialized protection
 - Source: `docs/design-console.md` §8 "비밀번호 칸 자동 입력 방지"
 - Representative input: The sign-in screen; the reauthentication field of the confirm dialog
-- Observable expectation: Each password field starts empty and read-only with `autocomplete="off"` and password-manager opt-outs, and becomes editable on focus (the current-password field of 설정 > 비밀번호 변경 already did, `TEST-UI-026`)
+- Observable expectation: Each password field starts empty and read-only with `autocomplete="off"` and password-manager opt-outs, and becomes editable on focus (the current-password field of the password dialog under 설정 > 계정 already did, `TEST-UI-026`)
 - Level: unit
 - Execution group: Consumer contract tests
 - Boundary: Vitest jsdom; real browser autofill not exercised
@@ -2806,6 +2883,36 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test node: `Console terms management`
 - Command: `cd console && npx vitest run src/Terms.test.tsx`
 - Evidence: Exit 0 — 13 passed; full console 202 passed (2026-12-14)
+
+### TEST-UI-037 — Console Account Page: Profile, Permissions, Activity and Avatar
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #62, [ADR-0030](docs/adr/0030-account-page-avatar-activity.md), `docs/design-console.md` §7 (settings, `계정`)
+- Representative input: A system administrator who is also an auditor and a deputy opening `설정 > 계정`; an account with no email or phone; 23 activity entries paged with `더보기`; a refused action, a sign-in on the account itself and an unknown action whose target label is `<b>bold</b>`; a failing second page; choosing `얼굴 3` and saving; a refused avatar and cancelling; the English console; the `Avatar` component for `console.admin`, `정훈`, listed and unlisted IDs
+- Observable expectation: Two columns (`grid-cols-2`) with no rule between them, the sheet wider than the one-column pages and the profile with name, full email and phone, `비밀번호 변경` and `아바타 변경` buttons and no text input; permission chips list roles then deputy appointments; no groups reads `속한 그룹이 없습니다.`; missing email and phone read `등록되지 않음`; activity loads 10, then 10 more per press with `?cursor=` and a rule under every entry and the button gone on the last page; a refused entry shows `실패`, the account's own name is not repeated as a target, an unknown action reads `기타 작업` and its label stays text; a failing page keeps what is shown and names the failure; headings and the `더보기` button are in the console's language only, with no English `Profile` or `Activity Stream` beside the Korean headings (`Show more` in English); the profile lists name, email, phone and department; the pencil is the last element of the profile title row and opens a dialog (`프로필 편집`) with name, email, phone, department and, last, a read-only current password field, with `저장` disabled until something changed, the password is typed and no name, email or phone is blank (a blank department clears it), sending only the changed fields and the password, dismissing the dialog once confirmed, showing the server's answer and loading the activity first page again, while a wrong password shows `계정 정보를 바꾸지 못했습니다.` with `현재 비밀번호가 올바르지 않습니다.`, keeps the dialog and what was typed, and `취소`, the X and Escape close it and a new dialog starts from the stored values, and an account with no email, phone or department can add them; no activity entry has a dot or icon before it; entries are grouped under day headings (`오늘` and `어제` with the full date, other days by their date and weekday, English `Today`/`Yesterday`) with a `--border-default` rule under each heading and `--border-faint` rules between entries, the last entry of a day without one, the time of day (`HH:mm`, seconds and offset on hover) sits right after the title and not in a column of its own, and entries appended by `더보기` join the day they continue; each day heading is a button (`aria-expanded`) with an arrow at its right end, every day starts open, folding hides only that day's entries (no count is shown), a folded day stays folded after `더보기` while a new day arrives open, and a day's entries are indented 16px under its heading; each entry's details are shown from the start in a box under the title (`바뀐 항목`, `변경` as `기본 → 얼굴 4` or `30분 → 1시간`, `종료된 세션`, `사유`), worded in the console's language, with no button or `aria-expanded` to fold them, an entry without details has no box, a reason stays text and an unknown field or key is left out; the title is `12.5px`, medium weight and `--text-soft`, the labels, target and time `--text-muted` at `11.5px`; a `로그아웃` button is the last thing in the profile column, under a rule after the groups, for every console account including deputies: it asks the server to end the session without a confirmation and the console returns to its sign-in screen, and when the server refuses it shows `로그아웃하지 못했습니다.`, stays signed in and the button is usable again; the avatar itself is the edit button (`아바타 변경` label, no separate button or help line) with a pencil overlay shown only on hover or focus; the avatar dialog offers 12 radios, saves disabled until a change, sends `PUT` only on save and changes the page only after the server answered, keeps the dialog and the old avatar on refusal; English labels; the initial is drawn at 22 units or more of 40, bold, in `--accent-primary-fg`; a face uses only `--avatar-*` tokens and an unlisted ID draws the initial
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: Vitest jsdom with a fake `fetch`
+- Test file: `console/src/Account.test.tsx`, `console/src/ActivityGroups.test.tsx`
+- Test node: `Account page, Avatar, groupActivityByDay, Activity list by day`
+- Command: `npm --prefix console test`
+- Evidence: Exit 0 — 213 passed across the console suite (2026-12-14)
+
+### TEST-UI-038 — Console Sidebar Footer: Avatar Card, Logout Icon, Settings and Information Icons
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #62 (sidebar footer), issue #75 (information icon), `docs/design-console.md` §3 (rail)
+- Representative input: An administrator with a face avatar, one with none, in the wide rail and in the narrow (62px) rail: pressing the profile, the gear, the logout icon (once answered and once refused with `500`) and the disabled question mark; picking another avatar on the account page
+- Observable expectation: The footer has no rule over it; the card shows the avatar, `name(login ID)` and the granted permissions (one name as it is, several as the first and the number of the others, such as `시스템 관리자 외 4`, on one line with the full list, roles then deputy appointments worded as on the account page, as its tooltip) with a logout icon at its right end (`aria-label` and title `로그아웃`, no text button anywhere in the rail); under a `--border-default` rule an icon row has the gear at its left end and a disabled `정보` button titled `정보 (추후 제공)` at its right end; the profile opens `설정 > 계정` (current in the settings menu) and the gear opens the settings at `콘솔 표시`; the logout icon asks the server to end the session and the console shows its sign-in screen, and a refusal shows `로그아웃하지 못했습니다.` and stays signed in; an account without an avatar draws its initial and the sidebar shows a newly picked face once back from the settings; in the narrow rail only the avatar (label `계정`, name in its title), logout, gear and information icons remain, stacked in a column
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: Vitest jsdom with a fake `fetch`
+- Test file: `console/src/RailFooter.test.tsx`
+- Test node: `Sidebar footer`
+- Command: `npm --prefix console test`
+- Evidence: Exit 0 — 230 passed across the console suite (2026-12-14)
 
 ## 5. Manual Verification Exits
 

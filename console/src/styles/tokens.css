@@ -20,11 +20,15 @@
   --border-default: #dce1e8;
   --border-strong: #bcc6d4;
   --border-soft: #e9edf2;
+  /* One step fainter than soft: the rules between entries of a long list. */
+  --border-faint: #f0f3f6;
 
   /* Typography */
   --text-primary: #1b2028;
   --text-secondary: #4a5462;
   --text-muted: #6e7988;
+  /* Between secondary and muted: the lighter text of lists that carry a lot of lines. */
+  --text-soft: #5d6877;
 
   /* Single Signal Orange Accent */
   --accent-primary: #e85d04;
@@ -67,6 +71,43 @@
   --rail-width: 232px;
   --rail-collapsed-width: 62px;
   --inspector-width: 330px;
+
+  /* Avatar illustrations (issue #62): drawn the same in light and dark mode. */
+  --avatar-ink: #1b2028;
+  --avatar-skin-1: #f5d3b8;
+  --avatar-skin-2: #e8b48f;
+  --avatar-skin-3: #c98c64;
+  --avatar-skin-4: #8d5a3b;
+  --avatar-skin-5: #f0c9a8;
+  --avatar-skin-6: #d9a37a;
+  --avatar-hair-1: #3b2a20;
+  --avatar-hair-2: #1b2028;
+  --avatar-hair-3: #b45309;
+  --avatar-hair-4: #8a6d1d;
+  --avatar-hair-5: #5a3b2a;
+  --avatar-hair-6: #7a4a2a;
+  --avatar-shirt-1: #e85d04;
+  --avatar-shirt-2: #1d5ec4;
+  --avatar-shirt-3: #157347;
+  --avatar-shirt-4: #7a4fbf;
+  --avatar-shirt-5: #4a5462;
+  --avatar-shirt-6: #c0392b;
+  --avatar-shirt-7: #0f8b8d;
+  --avatar-shirt-8: #3b4a6b;
+  --avatar-shirt-9: #a23b72;
+  --avatar-shirt-10: #8a6d1d;
+  --avatar-shirt-11: #5b6770;
+  --avatar-bg-1: #fde4d0;
+  --avatar-bg-2: #dbe8fb;
+  --avatar-bg-3: #dcf1e4;
+  --avatar-bg-4: #fbeccd;
+  --avatar-bg-5: #ece3f8;
+  --avatar-bg-6: #d8eef0;
+  --avatar-bg-7: #fbdede;
+  --avatar-bg-8: #e6e9ee;
+  --avatar-bg-9: #f9e1ee;
+  --avatar-bg-10: #e2efd3;
+  --avatar-bg-11: #dfe4f4;
 }
 
 .dark {
@@ -79,10 +120,12 @@
   --border-default: #2e3542;
   --border-strong: #414b5c;
   --border-soft: #252b36;
+  --border-faint: #20262f;
 
   --text-primary: #eceff4;
   --text-secondary: #c2c9d4;
   --text-muted: #8b95a5;
+  --text-soft: #aab3c0;
 
   --accent-primary: #f07b32;
   --accent-primary-hover: #e06a22;

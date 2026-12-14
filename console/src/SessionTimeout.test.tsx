@@ -138,15 +138,15 @@ describe("Session timeout setting", () => {
 
   it("is offered to every console account, deputies included", async () => {
     const cases: [AdminMeResponse, string[]][] = [
-      [signedIn(["AUDITOR"]), ["콘솔 표시", "로그인 세션", "비밀번호 변경", "서버 정보"]],
-      [signedIn(["SKILL_ADMIN"]), ["콘솔 표시", "로그인 세션", "비밀번호 변경", "필터 규칙"]],
-      [signedIn([], ["user"]), ["콘솔 표시", "로그인 세션", "비밀번호 변경"]],
+      [signedIn(["AUDITOR"]), ["계정", "콘솔 표시", "로그인 세션", "서버 정보"]],
+      [signedIn(["SKILL_ADMIN"]), ["계정", "콘솔 표시", "로그인 세션", "필터 규칙"]],
+      [signedIn([], ["user"]), ["계정", "콘솔 표시", "로그인 세션"]],
       [
         signedIn(["SYSTEM_ADMIN"]),
         [
+          "계정",
           "콘솔 표시",
           "로그인 세션",
-          "비밀번호 변경",
           "접근 정책",
           "약관 관리",
           "데이터 보존",

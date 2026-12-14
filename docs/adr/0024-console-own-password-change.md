@@ -1,7 +1,7 @@
 # ADR-0024: Let every console account change its own password, ending its other sessions
 
 **Date**: 2026-12-11
-**Status**: accepted
+**Status**: accepted (decision 1 and the empty-fields part of decision 4 amended by [ADR-0030](0030-account-page-avatar-activity.md))
 **Deciders**: adehone-admin project owner (issue #45)
 
 ## Context
@@ -17,6 +17,10 @@ ADR-0010 says the console announces failures only and shows success by reloading
 3. **Other sessions end.** The console session that made the change stays. The account's other console sessions and all its app sessions end in the same transaction, which also writes the `admin.password_change` audit record with the number of each ended. Other accounts are not affected.
 4. **No success message and no last change time on screen; the records stay.** The fields empty and every eye button hides its field again after a confirmed change. Each change stays in `audit_logs` (`admin.password_change`, `auth.password_change` from the app), and `users.password_changed_at` (migration 0022) keeps when the account holder last changed the password, through the console or the app; a reset by an administrator does not set it, and deleting the account clears it. `GET /admin/api/auth/password` and the change's response return it, but the console does not show it.
 5. **A wrong current password is answered like `reauth`.** It returns `401 invalid_credentials` and is not counted toward the app's login lock, which the console login does not use either. The change applies only over the password that was verified, so of two concurrent changes the second is refused.
+
+## Amendment (2026-12-14, issue #62)
+
+The form moved from its own `설정 > 비밀번호 변경` menu item into a dialog opened from `설정 > 계정`; the menu item is gone. The dialog closes when the server confirmed the change, and its fields are empty the next time it opens. The endpoint, policy, session handling and records are unchanged.
 
 ## Alternatives Considered
 
