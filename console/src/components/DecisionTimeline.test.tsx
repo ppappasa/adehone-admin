@@ -23,6 +23,34 @@ const entries: DecisionTimelineProps["entries"] = [
 ];
 
 describe("DecisionTimeline", () => {
+  it("writes a step in the plain text color, and only a negative one in red", () => {
+    const at = "2026-12-09T01:00:00Z";
+    render(
+      <DecisionTimeline
+        targetType="user"
+        entries={[
+          { id: "a1", action: "REQUESTED", createdAt: at },
+          { id: "a2", action: "APPROVED", createdAt: at },
+          { id: "a3", action: "REVOKED", createdAt: at },
+          { id: "a4", action: "REINSTATED", createdAt: at },
+          { id: "a5", action: "REJECTED", createdAt: at },
+          { id: "a6", action: "SKILL_ACCESS_REVOKED", createdAt: at },
+          { id: "a7", action: "SKILL_ACCESS_GRANTED", createdAt: at },
+        ]}
+      />,
+    );
+    const words = screen
+      .getAllByRole("listitem")
+      .map((li) => li.querySelector("span.font-semibold") as HTMLElement);
+    const red = (el: HTMLElement) => el.className.includes("text-[var(--status-danger)]");
+    expect(words.map(red)).toEqual([false, false, true, false, true, true, false]);
+    for (const el of words.filter((w) => !red(w))) {
+      expect(el.className).toContain("text-[var(--text-primary)]");
+      expect(el.className).not.toContain("status-ok");
+      expect(el.className).not.toContain("status-warn");
+    }
+  });
+
   it("names who decided as name(loginId) without a label", () => {
     render(
       <DecisionTimeline
@@ -63,7 +91,7 @@ describe("DecisionTimeline", () => {
     expect(stub.getAttribute("aria-hidden")).toBe("true");
     // It sits on the first step, in the same column as the dot and the full line.
     expect(stub.closest("li")).toBe(container.querySelector("li"));
-    expect(stub.className).toContain("left-[5px]");
+    expect(stub.className).toContain("left-1.5");
     rerender(<DecisionTimeline entries={entries} continuesAbove />);
     expect(screen.getAllByTestId("timeline-continues")).toHaveLength(1);
   });

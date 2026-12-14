@@ -29,7 +29,7 @@ The admin console (`/console`) is an embedded static React SPA served directly b
 - **Desktop browser only (never mobile vertical stack)**:
   - `>= 1440px`: `232px` expanded left rail + fluid ledger table (`minmax(0, 1fr)`) + `330px` right inspector.
   - `1200px–1439px`: `220px` expanded left rail + fluid ledger table + `310px` right inspector.
-  - `1024px–1199px`: Left rail **auto-collapses to `62px` icon-only rail** (no manual collapse/expand button; issue #58) + fluid ledger table (horizontal scroll allowed) + `280px` right inspector.
+  - `1024px–1199px`: Left rail is always the **`40px` strip** (only a `>>` icon; the full rail floats over the page on hover/focus; no fold button, issue #63). The settings rail keeps a `62px` icon-only rail here + fluid ledger table (horizontal scroll allowed) + `280px` right inspector.
   - Row-oriented forms (`settings`): hide inspector and constrain sheet body to `max-w-[720px]`.
 - **Tokens only (`console/src/styles/tokens.css`)**:
   - Never hardcode hex/rgb values in TSX components; use the semantic CSS custom properties (`--surface-canvas`, `--surface-rail`, `--surface-sheet`, `--surface-subtle`, `--surface-hover`, `--border-default`, `--border-soft`, `--text-primary`, `--text-secondary`, `--text-muted`, `--accent-primary`, `--accent-soft`, `--accent-ink`, `--monolith-bg`, `--monolith-border`, `--status-ok/-warn/-danger/-info` and their `-soft` pairs).
@@ -92,4 +92,4 @@ Before completing any console task:
 - [ ] Zero hardcoded hex/rgb colors in TSX, zero external URLs/CDNs, zero `dangerouslySetInnerHTML`.
 - [ ] Korean IME composition tested on search inputs and reason forms.
 - [ ] `console/dist/index.html` has no inline `<script>` tags (`script-src 'self'` compatible).
-- [ ] Desktop widths (`1120px`, `1280px`, `1440px`) maintain horizontal layout with auto-collapsed `62px` rail below `1200px`, and light/dark modes plus empty/loading/409/403 states work cleanly.
+- [ ] Desktop widths (`1120px`, `1280px`, `1440px`) maintain horizontal layout with the rail folded to a `40px` strip below `1200px` (floating open on hover; the settings rail stays full width, or `62px` icons when narrow), and light/dark modes plus empty/loading/409/403 states work cleanly.
