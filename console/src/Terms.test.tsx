@@ -220,17 +220,20 @@ describe("Console terms management", () => {
     expect(draft.first.querySelector('[aria-label^="배포 순번"]')).toBeNull();
     expect(draft.second.textContent).toMatch(/^작성 /);
     expect(draft.second.textContent).not.toContain("배포");
-    // The number is green with a dot while in force, and a neutral grey badge once retired.
+    // The number is green while in force, and a neutral grey badge once retired.
     const liveBadge = within(row("t3")).getByTestId("terms-seq");
     expect(liveBadge.className).toContain("text-[var(--status-ok)]");
-    expect(liveBadge.querySelector("span.rounded-full")).not.toBeNull();
+    expect(liveBadge.querySelector("span")).toBeNull();
     const retiredBadge = within(row("t2")).getByTestId("terms-seq");
     // Retired: a light grey fill and outline with grey text, as the console's neutral badge.
     expect(retiredBadge.className).toContain("bg-[var(--surface-rail)]");
-    expect(retiredBadge.className).toContain("border-[var(--border-default)]");
+    expect(retiredBadge.className).toContain("border-[var(--border-strong)]");
     expect(retiredBadge.className).toContain("text-[var(--text-secondary)]");
     expect(retiredBadge.className).not.toContain("status-ok");
-    expect(retiredBadge.querySelector("span.rounded-full")).toBeNull();
+    // Neither carries a dot: only the number, so both badges are the same size.
+    expect(retiredBadge.querySelector("span")).toBeNull();
+    expect(retiredBadge.className).not.toContain("gap-");
+    expect(liveBadge.className).not.toContain("gap-");
     // Retired: the period it was in force.
     expect(lines("t2").second.textContent).toMatch(/^작성 .+ · 배포 .+ ~ .+$/);
     expect(lines("t1").first.textContent).toContain("서버");

@@ -217,18 +217,12 @@ export function TermsSettings({ api, lang = "ko", onError }: TermsSettingsProps)
                   <span
                     aria-label={t.seqAria(seq)}
                     data-testid="terms-seq"
-                    className={`inline-flex min-w-[30px] shrink-0 items-center justify-center gap-1.5 rounded-full border px-2.5 py-px text-[11.5px] font-semibold tabular-nums ${
+                    className={`inline-flex min-w-[30px] shrink-0 items-center justify-center rounded-full border px-2.5 text-[11.5px] font-semibold tabular-nums ${
                       blocked
                         ? "border-[var(--status-ok)] bg-[var(--status-ok-soft)] text-[var(--status-ok)]"
-                        : "border-[var(--border-default)] bg-[var(--surface-rail)] text-[var(--text-secondary)]"
+                        : "border-[var(--border-strong)] bg-[var(--surface-rail)] text-[var(--text-secondary)]"
                     }`}
                   >
-                    {blocked && (
-                      <span
-                        aria-hidden="true"
-                        className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--status-ok)]"
-                      />
-                    )}
                     {seq}
                   </span>
                 )}
