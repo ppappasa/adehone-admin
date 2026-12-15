@@ -668,6 +668,20 @@ describe("Account page", () => {
     expect(screen.queryByRole("button", { name: "로그인" })).toBeNull();
   });
 
+  it("draws its dialogs on the page's top layer, so the dimming covers the settings menu too", async () => {
+    const api = fakeServer({});
+    await openAccount(signedIn(["SYSTEM_ADMIN"]), api);
+    fireEvent.click(await screen.findByRole("button", { name: "프로필 편집" }));
+    // A direct child of the body: not inside the settings page, whose entry animation would make
+    // it the frame of a fixed overlay and leave the menu beside it undimmed and clickable.
+    const profile = screen.getByRole("dialog", { name: "프로필 편집" });
+    expect(profile.parentElement).toBe(document.body);
+    expect(profile.className).toContain("fixed inset-0");
+    fireEvent.click(within(profile).getByRole("button", { name: "취소" }));
+    fireEvent.click(screen.getByRole("button", { name: "비밀번호 변경" }));
+    expect(screen.getByRole("dialog").parentElement).toBe(document.body);
+  });
+
   it("keeps the dialog and what was typed when the current password is wrong, and cancel drops it", async () => {
     const api = fakeServer({
       refuseEdit: [401, "invalid_credentials", "Current password is incorrect"],

@@ -589,6 +589,21 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `npm --prefix console test`
 - Evidence: Exit 0 — passed (2026-12-15)
 
+### TEST-UI-042 — Dialogs Are Drawn on the Page's Top Layer, so Their Dimming Covers the Settings Menu
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: owner's report 2026-12-15 (issue #74 review), `docs/design-console.md` §7 (`계정`)
+- Representative input: `설정 > 계정` with the profile dialog opened, cancelled, and the password dialog opened
+- Observable expectation: Each dialog is a direct child of the document body with the full-window overlay classes, not inside the settings page, whose entry animation holds its end state and makes it the frame of a fixed overlay; so the dimming covers the settings menu beside the page and the menu cannot be pressed while a dialog is open. The same holds for the other dialogs (confirmation, avatar, temporary password, terms editor), which are drawn the same way
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: Vitest jsdom with a fake `fetch`
+- Test file: `console/src/Account.test.tsx`
+- Test node: `draws its dialogs on the page's top layer, so the dimming covers the settings menu too`
+- Command: `npm --prefix console test`
+- Evidence: Exit 0 — passed (2026-12-15)
+
 ### TEST-AUTH-021 — Signup Requires an Email Address and a Phone Number
 
 - State: covered

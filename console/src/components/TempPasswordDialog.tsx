@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useState } from "react";
 import { ClipboardCopy, KeyRound } from "lucide-react";
 import type { AdminPasswordResetResponse } from "../lib/api-client";
@@ -32,7 +33,7 @@ export function TempPasswordDialog({
     }
   }
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -87,6 +88,7 @@ export function TempPasswordDialog({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useCallback, useEffect, useState } from "react";
 import { X } from "lucide-react";
 import type { AdminApiClient } from "../lib/api-client";
@@ -39,7 +40,7 @@ export function PasswordChangeDialog({
     return () => window.removeEventListener("keydown", onKey);
   }, [tryClose]);
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -83,6 +84,7 @@ export function PasswordChangeDialog({
           onBusyChange={setBusy}
         />
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

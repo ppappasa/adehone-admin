@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import type { AdminApiClient } from "../lib/api-client";
@@ -55,7 +56,7 @@ export function AvatarPickerDialog({
   const nameOf = (id: string) =>
     id === "initial" ? a.avatarDefaultName : a.avatarFaceName(Number(id.slice(5)));
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -129,6 +130,7 @@ export function AvatarPickerDialog({
           </BusyButton>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

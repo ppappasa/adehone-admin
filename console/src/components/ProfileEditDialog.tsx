@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useCallback, useEffect, useState, type KeyboardEvent } from "react";
 import { X } from "lucide-react";
 import {
@@ -132,7 +133,7 @@ export function ProfileEditDialog({
     );
   }
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -220,6 +221,7 @@ export function ProfileEditDialog({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
