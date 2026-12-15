@@ -62,6 +62,7 @@ export type ApiApprovalTargetType = components["schemas"]["ApiApprovalTargetType
 export type ApprovalHistoryItemDto = components["schemas"]["ApprovalHistoryItemDto"];
 export type ApprovalHistoryListResponse = components["schemas"]["ApprovalHistoryListResponse"];
 export type ApprovalHistoryDetailResponse = components["schemas"]["ApprovalHistoryDetailResponse"];
+export type ApprovalProfileChange = components["schemas"]["ApprovalProfileChangeDto"];
 export type SignupApplicationDto = components["schemas"]["SignupApplicationDto"];
 export type ContactRevealResponse = components["schemas"]["ContactRevealResponse"];
 export type ApprovalHistoryDeleteRequest = components["schemas"]["ApprovalHistoryDeleteRequest"];

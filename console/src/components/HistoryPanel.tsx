@@ -629,6 +629,7 @@ export function HistoryPanel({
                     <div className="mt-2">
                       <DecisionTimeline
                         entries={detail.entries}
+                        profileChanges={detail.profileChanges}
                         currentId={selected.id}
                         targetType={detail.targetType}
                         lang={lang}

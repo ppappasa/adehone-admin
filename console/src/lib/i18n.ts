@@ -329,6 +329,8 @@ export interface ConsoleMessages {
     applicationWiped: string;
     flowShowAll: (count: number) => string;
     flowCollapse: string;
+    profileChangeLabel: string;
+    profileChangeFields: string;
     flowEmpty: string;
     deleteCount: (count: number) => string;
     actorLabel: string;
@@ -951,6 +953,7 @@ export interface ConsoleMessages {
     profileEditPasswordHelp: string;
     passwordChangeButton: string;
     passwordDialogTitle: string;
+    passwordSessionsEndNote: string;
     permissionsTitle: string;
     permissionsNone: string;
     groupsTitle: string;
@@ -1116,6 +1119,8 @@ const KO_MESSAGES: ConsoleMessages = {
     applicationWiped: "삭제된 사용자라 신청 내용이 남아 있지 않습니다.",
     flowShowAll: (count) => `전체 보기 (${count}건)`,
     flowCollapse: "접기",
+    profileChangeLabel: "정보 변경",
+    profileChangeFields: "바뀐 항목",
     flowEmpty: "처리 이력이 없습니다.",
     deleteCount: (count) => `처리 이력 ${count}건이 함께 삭제됩니다.`,
     actorLabel: "처리자",
@@ -1791,6 +1796,8 @@ const KO_MESSAGES: ConsoleMessages = {
     profileEditPasswordHelp: "저장하려면 현재 비밀번호를 입력하세요.",
     passwordChangeButton: "비밀번호 변경",
     passwordDialogTitle: "비밀번호 변경",
+    passwordSessionsEndNote:
+      "비밀번호가 변경되면 연계 클라이언트에서 다시 로그인해야 합니다. 이 화면을 뺀 다른 콘솔 로그인도 모두 끝납니다.",
     permissionsTitle: "부여된 권한",
     permissionsNone: "부여된 권한이 없습니다.",
     groupsTitle: "속한 그룹",
@@ -1820,6 +1827,7 @@ const KO_MESSAGES: ConsoleMessages = {
         "admin.login": "관리자 로그인",
         "admin.logout": "관리자 로그아웃",
         "admin.password_change": "비밀번호 변경",
+        "admin.password_check": "현재 비밀번호 확인 실패",
         "admin.idle_timeout.update": "세션 만료 시간 변경",
         "admin.avatar.update": "아바타 변경",
         "admin.account.update": "계정 정보 변경",
@@ -2001,6 +2009,8 @@ const EN_MESSAGES: ConsoleMessages = {
     applicationWiped: "The user was deleted, so the submitted details are gone.",
     flowShowAll: (count) => `Show all (${count})`,
     flowCollapse: "Collapse",
+    profileChangeLabel: "Details changed",
+    profileChangeFields: "Changed",
     flowEmpty: "No decisions yet.",
     deleteCount: (count) => `${count} history ${count === 1 ? "entry is" : "entries are"} deleted with it.`,
     actorLabel: "By",
@@ -2681,6 +2691,8 @@ const EN_MESSAGES: ConsoleMessages = {
     profileEditPasswordHelp: "Enter your current password to save.",
     passwordChangeButton: "Change password",
     passwordDialogTitle: "Change Password",
+    passwordSessionsEndNote:
+      "Once the password changes, sign in again in the linked client. Your other console sessions also end.",
     permissionsTitle: "Permissions",
     permissionsNone: "No permissions granted.",
     groupsTitle: "Groups",
@@ -2711,6 +2723,7 @@ const EN_MESSAGES: ConsoleMessages = {
         "admin.login": "Signed in to the console",
         "admin.logout": "Signed out of the console",
         "admin.password_change": "Changed own password",
+        "admin.password_check": "Current password check failed",
         "admin.idle_timeout.update": "Changed session timeout",
         "admin.avatar.update": "Changed avatar",
         "admin.account.update": "Changed account details",

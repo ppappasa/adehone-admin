@@ -1,5 +1,5 @@
 import { ApiClientError } from "./api-client";
-import type { ConsoleLanguage } from "./i18n";
+import { getMessages, type ConsoleLanguage } from "./i18n";
 
 /** A 409 means the row on screen is stale, so the caller reloads before the admin retries. */
 export function isConflict(error: unknown): boolean {
@@ -230,6 +230,76 @@ export function describeFailure(
   return { title, details: lines.slice(0, MAX_DETAIL_LINES) };
 }
 
+/** The wait as people read it: whole minutes from a minute on, otherwise seconds. */
+function waitText(seconds: number, lang: ConsoleLanguage): string {
+  if (seconds >= 60) {
+    const minutes = Math.ceil(seconds / 60);
+    return lang === "en" ? `${minutes} minute${minutes === 1 ? "" : "s"}` : `${minutes}분`;
+  }
+  return lang === "en" ? `${seconds} seconds` : `${seconds}초`;
+}
+
+/** `{failedAttempts, maxAttempts}` of a refusal from a current-password check, if it has them. */
+function attemptCount(error: ApiClientError): { n: number; max: number } | null {
+  const details = error.body.details;
+  if (!details || typeof details !== "object") return null;
+  const d = details as Record<string, unknown>;
+  return typeof d.failedAttempts === "number" && typeof d.maxAttempts === "number"
+    ? { n: d.failedAttempts, max: d.maxAttempts }
+    : null;
+}
+
+/**
+ * What a form that asks for the current password says under its fields when the server refuses
+ * the password (ADR-0033): a wrong one with which wrong answer in a row it was (`2/5`), or the
+ * lock after the last one, with the time left and that the sign-in stays. `null` for any other
+ * error, which goes to the failure notice at the top as before.
+ */
+export function passwordCheckMessage(
+  error: unknown,
+  lang: ConsoleLanguage = "ko"
+): string | null {
+  if (!(error instanceof ApiClientError)) return null;
+  const count = attemptCount(error);
+  const tally = count ? ` (${count.n}/${count.max})` : "";
+  if (error.body.code === "invalid_credentials") {
+    return getMessages(lang).settings.passwordCurrentWrong + tally;
+  }
+  if (error.body.code !== "too_many_attempts") return null;
+  const wait = lockWait(error);
+  return lang === "en"
+    ? `The current password was wrong too many times${tally}.${
+        wait === null ? "" : ` Try again in ${waitText(wait, lang)}.`
+      } You stay signed in and can use the rest of the console.`
+    : `현재 비밀번호를 여러 번 잘못 입력해 잠겼습니다${tally}.${
+        wait === null ? "" : ` ${waitText(wait, lang)} 뒤에 다시 시도해 주세요.`
+      } 로그인은 유지되며 다른 화면은 그대로 쓸 수 있습니다.`;
+}
+
+/** Seconds left of the lock a `429 too_many_attempts` reports; `null` for any other error. */
+export function passwordLockSeconds(error: unknown): number | null {
+  return error instanceof ApiClientError && error.body.code === "too_many_attempts"
+    ? lockWait(error)
+    : null;
+}
+
+/** Why the buttons that ask for the current password are off, with the time left. */
+export function passwordLockHint(seconds: number, lang: ConsoleLanguage = "ko"): string {
+  return lang === "en"
+    ? `The current password was wrong too many times. Try again in ${waitText(seconds, lang)}.`
+    : `현재 비밀번호를 여러 번 잘못 입력해 잠겼습니다. ${waitText(seconds, lang)} 뒤에 다시 시도할 수 있습니다.`;
+}
+
+function lockWait(error: ApiClientError): number | null {
+  const details = error.body.details;
+  return details &&
+    typeof details === "object" &&
+    "retryAfterSeconds" in details &&
+    typeof details.retryAfterSeconds === "number"
+    ? details.retryAfterSeconds
+    : null;
+}
+
 export function errorMessage(
   error: unknown,
   fallback: string,
@@ -253,8 +323,8 @@ export function errorMessage(
         : null;
     if (retrySecs !== null) {
       return lang === "en"
-        ? `Too many attempts. Please retry in ${retrySecs} seconds.`
-        : `요청 횟수가 너무 많습니다. ${retrySecs}초 후 다시 시도해 주세요.`;
+        ? `Too many attempts. Please retry in ${waitText(retrySecs, lang)}.`
+        : `요청 횟수가 너무 많습니다. ${waitText(retrySecs, lang)} 후 다시 시도해 주세요.`;
     }
   }
   if (code === "http_error") {

@@ -22,6 +22,10 @@ ADR-0010 says the console announces failures only and shows success by reloading
 
 The form moved from its own `설정 > 비밀번호 변경` menu item into a dialog opened from `설정 > 계정`; the menu item is gone. The dialog closes when the server confirmed the change, and its fields are empty the next time it opens. The endpoint, policy, session handling and records are unchanged.
 
+## Amendment (2026-12-15, issue #74)
+
+A wrong current password is still answered with `401 invalid_credentials` and still not counted toward the app's login lock, but five in a row now lock this check, `reauth` and the own details change for 15 minutes ([ADR-0033](0033-console-current-password-lock.md)). Sessions are not ended by the lock.
+
 ## Alternatives Considered
 
 ### Alternative 1: Show the last change time as `마지막 변경`
@@ -42,7 +46,7 @@ The form moved from its own `설정 > 비밀번호 변경` menu item into a dial
 ### Alternative 4: Count wrong current passwords toward the login lock
 - **Pros**: Matches the app's change (TEST-AUTH-015).
 - **Cons**: The lock guards the app sign-in only; the console login and `reauth` ignore it, so a mistyped password in the console would lock the account's app sign-in without protecting the console.
-- **Why not**: Kept consistent with `reauth`; to be revisited if the console login gets a lock.
+- **Why not**: Kept consistent with `reauth`. Superseded in part by [ADR-0033](0033-console-current-password-lock.md): the console now counts these answers itself, in a lock apart from the app's.
 
 ## Consequences
 

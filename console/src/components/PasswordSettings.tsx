@@ -1,7 +1,12 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { Eye, EyeOff } from "lucide-react";
-import { ApiClientError, type AdminApiClient } from "../lib/api-client";
-import { describeFailure, explainFailure, type Failure } from "../lib/admin-errors";
+import type { AdminApiClient } from "../lib/api-client";
+import {
+  describeFailure,
+  passwordCheckMessage,
+  passwordLockSeconds,
+  type Failure,
+} from "../lib/admin-errors";
 import { getMessages, type ConsoleLanguage } from "../lib/i18n";
 import { isImeComposing } from "../lib/ime";
 import { BusyButton } from "./BusyButton";
@@ -9,6 +14,10 @@ import { BusyButton } from "./BusyButton";
 export interface PasswordSettingsProps {
   api: AdminApiClient;
   lang?: ConsoleLanguage;
+  /** The password checks are locked (ADR-0033): sending is off until the lock ends. */
+  locked?: boolean;
+  /** A refusal said the checks are locked for this many seconds. */
+  onLocked?: (seconds: number) => void;
   onError: (failure: Failure) => void;
   /** The server confirmed the change. The account dialog closes on it. */
   onChanged?: () => void;
@@ -36,6 +45,8 @@ const HIDDEN: Record<FieldName, boolean> = { current: false, next: false, confir
 export function PasswordSettings({
   api,
   lang = "ko",
+  locked = false,
+  onLocked,
   onError,
   onChanged,
   onCancel,
@@ -53,17 +64,20 @@ export function PasswordSettings({
    */
   const [currentArmed, setCurrentArmed] = useState(false);
   const [saving, setSaving] = useState(false);
+  /** The refused current password, written under the fields in the dialog itself. */
+  const [checkError, setCheckError] = useState<string | null>(null);
 
   useEffect(() => {
     onBusyChange?.(saving);
   }, [saving, onBusyChange]);
 
   const mismatch = confirm !== "" && next !== confirm;
-  const canSubmit = current !== "" && next !== "" && next === confirm && !saving;
+  const canSubmit = current !== "" && next !== "" && next === confirm && !saving && !locked;
 
   async function submit() {
     if (!canSubmit) return;
     setSaving(true);
+    setCheckError(null);
     try {
       await api.changePassword(current, next);
       setCurrent("");
@@ -73,8 +87,11 @@ export function PasswordSettings({
       setCurrentArmed(false);
       onChanged?.();
     } catch (e) {
-      if (e instanceof ApiClientError && e.body.code === "invalid_credentials") {
-        onError(explainFailure(s.passwordChangeFailed, s.passwordCurrentWrong));
+      const message = passwordCheckMessage(e, lang);
+      if (message !== null) {
+        setCheckError(message);
+        const seconds = passwordLockSeconds(e);
+        if (seconds !== null) onLocked?.(seconds);
       } else {
         onError(describeFailure(e, s.passwordChangeFailed, lang));
       }
@@ -131,7 +148,10 @@ export function PasswordSettings({
             aria-describedby={extra.describedBy}
             aria-invalid={extra.invalid || undefined}
             value={value}
-            onChange={(e) => setValue(e.target.value)}
+            onChange={(e) => {
+              setValue(e.target.value);
+              if (name === "current") setCheckError(null);
+            }}
             onKeyDown={onEnter}
             className={FIELD_CLASS}
           />
@@ -183,6 +203,11 @@ export function PasswordSettings({
             </p>
           )}
         </div>
+        {checkError && (
+          <p role="alert" className="text-[12px] text-[var(--status-danger)]">
+            {checkError}
+          </p>
+        )}
         <div className="flex justify-end gap-2">
           {onCancel && (
             <button

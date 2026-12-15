@@ -13,6 +13,7 @@ mod idempotency;
 pub mod keystore;
 pub mod openapi;
 mod pagination;
+mod password_check;
 pub mod retention;
 mod secret_scan;
 mod skill_catalog;

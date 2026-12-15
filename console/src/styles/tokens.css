@@ -60,6 +60,9 @@
 
   /* Backdrop, Switch & Geometry */
   --overlay-backdrop: rgba(17, 20, 26, 0.56);
+  /* Speech-bubble tip over a control (HoverTip): dark bubble, white text */
+  --tooltip-bg: #14171d;
+  --tooltip-fg: #f4f6f8;
   --switch-track-off: #cbd3de;
   --switch-track-on: var(--text-primary);
   --switch-thumb: #ffffff;
@@ -153,6 +156,9 @@
   --status-info-soft: #182538;
 
   --overlay-backdrop: rgba(7, 9, 13, 0.72);
+  /* The bubble turns light on the dark theme so it still stands out from the sheet */
+  --tooltip-bg: #e7ebf1;
+  --tooltip-fg: #14171d;
   --switch-track-off: #3a4252;
   --switch-track-on: #64748b;
   --switch-thumb: #ffffff;

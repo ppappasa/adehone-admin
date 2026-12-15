@@ -212,11 +212,11 @@ export interface paths {
         head?: never;
         /**
          * Changes the signed-in account's own name, email, phone number or department (issues #62 and
-         * @description #74). The
-         *     current password is checked first, answered like `reauth` and not counted toward the app's
-         *     login lock; values follow the signup rules; email and phone are sealed again together. It bumps
-         *     `version` so an administrator's concurrent edit is refused, and writes `admin.account.update`
-         *     with which fields changed, never their values.
+         * @description #74). The current password is checked first and counted like `reauth`'s (five wrong in a row
+         *     lock the check for 15 minutes, ADR-0033), not toward the app's login lock. Values follow the
+         *     signup rules; email and phone are sealed again together. It bumps `version` so an
+         *     administrator's concurrent edit is refused, and writes `admin.account.update` with which
+         *     fields changed, never their values.
          */
         patch: operations["admin_auth_account_update"];
         trace?: never;
@@ -348,7 +348,8 @@ export interface paths {
          * Changes the signed-in account's own password (issue #45). The password is the account's one
          * @description password, so it also applies to the app. This console session stays; the account's other
          *     console sessions and all its app sessions end. A wrong current password is answered like
-         *     `reauth`: it is not counted toward the app's login lock, which the console login does not use.
+         *     `reauth`: it is counted with the other current-password checks, five in a row lock them for 15
+         *     minutes (ADR-0033), and it is not counted toward the app's login lock.
          */
         post: operations["admin_auth_password_change"];
         delete?: never;
@@ -366,7 +367,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Re-authenticates the admin's password for 5 minutes before destructive actions. */
+        /**
+         * Re-authenticates the admin's password for 5 minutes before destructive actions.
+         * @description Wrong passwords are counted with the other current-password checks (ADR-0033).
+         */
         post: operations["admin_auth_reauth"];
         delete?: never;
         options?: never;
@@ -1807,6 +1811,13 @@ export interface components {
             id: string;
             loginId: string;
             name: string;
+            /**
+             * Format: int64
+             * @description Seconds left of the lock that five wrong current passwords in a row put on the console's
+             *     password checks (ADR-0033); absent when there is none. The console disables the buttons
+             *     that would ask for the password until then.
+             */
+            passwordCheckLockedSeconds?: number | null;
             /** @description Absent for accounts made before the phone number was collected, or by `bootstrap-admin`. */
             phone?: string | null;
         };
@@ -2536,6 +2547,11 @@ export interface components {
          */
         ApiDeletionRequestStatus: "PENDING" | "APPROVED" | "REJECTED" | "WITHDRAWN";
         /**
+         * @description A profile detail an account change touched. Names only, never the values.
+         * @enum {string}
+         */
+        ApiProfileField: "name" | "email" | "phone" | "department";
+        /**
          * @description Who rejected a version.
          * @enum {string}
          */
@@ -2608,6 +2624,12 @@ export interface components {
             entries: components["schemas"]["ApprovalHistoryEntryDto"][];
             /** @description The user's name (absent once deleted), or the skill's bundle name. */
             name?: string | null;
+            /**
+             * @description Users only. Changes to the account's name, email, phone number or department, oldest
+             *     first, from the audit log (ADR-0034). They are not decisions, so they are not in
+             *     `entries` and do not count as the account's latest step or as history to delete.
+             */
+            profileChanges?: components["schemas"]["ApprovalProfileChangeDto"][];
             skill?: components["schemas"]["ApprovalSkillTargetDto"] | null;
             targetDeleted: boolean;
             targetId: string;
@@ -2669,6 +2691,19 @@ export interface components {
              * @description Rows matching the filters across all pages, so the console can show `51–100 of 128`.
              */
             total: number;
+        };
+        /** @description One change to an account's own details, made by the account holder or by an administrator. */
+        ApprovalProfileChangeDto: {
+            /** @description Who changed them; the account itself when the holder did. */
+            actorId?: string | null;
+            /** @description Absent once the actor's account is deleted. */
+            actorLoginId?: string | null;
+            actorName?: string | null;
+            createdAt: string;
+            /** @description Which details changed, never their values. */
+            fields: components["schemas"]["ApiProfileField"][];
+            /** @description The audit entry's ID. */
+            id: string;
         };
         ApprovalSkillTargetDto: {
             department?: string | null;
@@ -4123,6 +4158,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Locked for 15 minutes after five wrong current passwords in a row (`too_many_attempts`, `Retry-After`); shared with the other two current-password checks and kept apart from the app's login lock */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     admin_auth_activity: {
@@ -4444,6 +4488,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Locked for 15 minutes after five wrong current passwords in a row (`too_many_attempts`, `Retry-After`); shared with the other two current-password checks and kept apart from the app's login lock */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     admin_auth_reauth: {
@@ -4468,6 +4521,15 @@ export interface operations {
             };
             /** @description Invalid password */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Locked for 15 minutes after five wrong current passwords in a row (`too_many_attempts`, `Retry-After`); shared with the other two current-password checks and kept apart from the app's login lock */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

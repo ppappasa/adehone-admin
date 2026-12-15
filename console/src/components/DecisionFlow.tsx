@@ -4,6 +4,7 @@ import type {
   AdminApiClient,
   ApiApprovalTargetType,
   ApprovalHistoryDetailResponse,
+  ApprovalProfileChange,
 } from "../lib/api-client";
 import { describeFailure, type Failure } from "../lib/admin-errors";
 import { getMessages, type ConsoleLanguage } from "../lib/i18n";
@@ -20,8 +21,9 @@ interface DecisionFlowProps {
 }
 
 /**
- * A user's or skill's decision flow inside its detail panel. Only the latest step shows until
- * expanded; the full flow then scrolls inside a bounded box.
+ * A user's or skill's decision flow inside its detail panel. Only the latest decision shows until
+ * expanded; the full flow, with changes to the account's own details among it (ADR-0034), then
+ * scrolls inside a bounded box. A detail change never takes the place of the latest decision.
  */
 export function DecisionFlow({
   api,
@@ -33,6 +35,7 @@ export function DecisionFlow({
 }: DecisionFlowProps) {
   const t = getMessages(lang);
   const [entries, setEntries] = useState<ApprovalHistoryDetailResponse["entries"] | null>(null);
+  const [changes, setChanges] = useState<ApprovalProfileChange[]>([]);
   const [failed, setFailed] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const seq = useRef(0);
@@ -41,6 +44,7 @@ export function DecisionFlow({
   useEffect(() => {
     setExpanded(false);
     setEntries(null);
+    setChanges([]);
   }, [targetType, targetId]);
 
   useEffect(() => {
@@ -49,7 +53,10 @@ export function DecisionFlow({
     api
       .getApprovalHistoryDetail(targetType, targetId)
       .then((res) => {
-        if (current === seq.current) setEntries(res.entries);
+        if (current === seq.current) {
+          setEntries(res.entries);
+          setChanges(res.profileChanges ?? []);
+        }
       })
       .catch((e: unknown) => {
         if (current !== seq.current) return;
@@ -60,8 +67,12 @@ export function DecisionFlow({
     // onError and the messages follow the language; a reload is only needed for the target.
   }, [api, targetType, targetId, reloadKey]);
 
-  const total = entries?.length ?? 0;
-  const shown = entries && !expanded ? entries.slice(-1) : (entries ?? []);
+  const decisions = entries ?? [];
+  const total = decisions.length + changes.length;
+  // Folded: the latest decision, or the latest change when there is no decision left.
+  const shown = expanded || decisions.length === 0 ? decisions : decisions.slice(-1);
+  const shownChanges = expanded ? changes : decisions.length === 0 ? changes.slice(-1) : [];
+  const earlier = decisions.length > 0 ? decisions.length > 1 : changes.length > 1;
 
   return (
     <section aria-label={t.history.timelineTitle} className="border-t border-[var(--border-default)] pt-3">
@@ -99,9 +110,10 @@ export function DecisionFlow({
           >
             <DecisionTimeline
               entries={shown}
+              profileChanges={shownChanges}
               targetType={targetType}
               lang={lang}
-              continuesAbove={!expanded && total > 1}
+              continuesAbove={!expanded && earlier}
               showApplications={false}
             />
           </div>

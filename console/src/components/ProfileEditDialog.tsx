@@ -1,12 +1,17 @@
+import { createPortal } from "react-dom";
 import { useCallback, useEffect, useState, type KeyboardEvent } from "react";
 import { X } from "lucide-react";
-import {
-  ApiClientError,
-  type AdminAccountResponse,
-  type AdminAccountUpdateRequest,
-  type AdminApiClient,
+import type {
+  AdminAccountResponse,
+  AdminAccountUpdateRequest,
+  AdminApiClient,
 } from "../lib/api-client";
-import { describeFailure, explainFailure, type Failure } from "../lib/admin-errors";
+import {
+  describeFailure,
+  passwordCheckMessage,
+  passwordLockSeconds,
+  type Failure,
+} from "../lib/admin-errors";
 import { getMessages, type ConsoleLanguage } from "../lib/i18n";
 import { isImeComposing } from "../lib/ime";
 import { BusyButton } from "./BusyButton";
@@ -15,6 +20,10 @@ export interface ProfileEditDialogProps {
   api: AdminApiClient;
   account: AdminAccountResponse;
   lang?: ConsoleLanguage;
+  /** The password checks are locked (ADR-0033): saving is off until the lock ends. */
+  locked?: boolean;
+  /** A refusal said the checks are locked for this many seconds. */
+  onLocked?: (seconds: number) => void;
   onError: (failure: Failure) => void;
   /** The server confirmed the change and answered with the account as it now stands. */
   onSaved: (account: AdminAccountResponse) => void;
@@ -36,6 +45,8 @@ export function ProfileEditDialog({
   api,
   account,
   lang = "ko",
+  locked = false,
+  onLocked,
   onError,
   onSaved,
   onClose,
@@ -49,6 +60,8 @@ export function ProfileEditDialog({
   const [password, setPassword] = useState("");
   const [passwordArmed, setPasswordArmed] = useState(false);
   const [saving, setSaving] = useState(false);
+  /** The refused current password, written under the fields in the dialog itself. */
+  const [checkError, setCheckError] = useState<string | null>(null);
 
   const tryClose = useCallback(() => {
     if (!saving) onClose();
@@ -69,17 +82,22 @@ export function ProfileEditDialog({
   // A blank department is sent as a change that clears it; the other three cannot be blank.
   if (department.trim() !== (account.department ?? "")) changes.department = department.trim();
   const blank = name.trim() === "" || email.trim() === "" || phone.trim() === "";
-  const canSave = !saving && !blank && password !== "" && Object.keys(changes).length > 0;
+  const canSave =
+    !saving && !locked && !blank && password !== "" && Object.keys(changes).length > 0;
 
   async function save() {
     if (!canSave) return;
     setSaving(true);
+    setCheckError(null);
     try {
       const res = await api.updateAccount({ currentPassword: password, ...changes });
       onSaved(res);
     } catch (e) {
-      if (e instanceof ApiClientError && e.body.code === "invalid_credentials") {
-        onError(explainFailure(a.profileSaveFailed, t.settings.passwordCurrentWrong));
+      const message = passwordCheckMessage(e, lang);
+      if (message !== null) {
+        setCheckError(message);
+        const seconds = passwordLockSeconds(e);
+        if (seconds !== null) onLocked?.(seconds);
       } else {
         onError(describeFailure(e, a.profileSaveFailed, lang));
       }
@@ -124,7 +142,7 @@ export function ProfileEditDialog({
     );
   }
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -170,7 +188,10 @@ export function ProfileEditDialog({
               id="profile-password"
               type="password"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                setCheckError(null);
+              }}
               onKeyDown={onEnter}
               onFocus={() => setPasswordArmed(true)}
               readOnly={!passwordArmed}
@@ -191,6 +212,11 @@ export function ProfileEditDialog({
               {a.profileEditPasswordHelp}
             </p>
           </div>
+          {checkError && (
+            <p role="alert" className="text-[12px] text-[var(--status-danger)]">
+              {checkError}
+            </p>
+          )}
           <div className="flex justify-end gap-2">
             <button
               type="button"
@@ -212,6 +238,7 @@ export function ProfileEditDialog({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

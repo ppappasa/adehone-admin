@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -80,7 +81,9 @@ function fakeServer(
     activity?: AdminActivityItemDto[];
     refuseAvatar?: boolean;
     /** Answers the profile edit with this refusal. */
-    refuseEdit?: [number, string, string];
+    refuseEdit?: [number, string, string, unknown?];
+    /** Seconds left of the lock on the password checks when the account is read. */
+    lockedSeconds?: number;
     /** Refuses the sign-out request. */
     refuseLogout?: boolean;
     failActivityPage?: number;
@@ -107,12 +110,15 @@ function fakeServer(
     if (url === "/admin/api/auth/me")
       return json(options.me ?? signedIn(["SYSTEM_ADMIN"]));
     if (url === "/admin/api/auth/account" && method === "GET") {
-      return json(options.account ?? ACCOUNT);
+      return json({
+        ...(options.account ?? ACCOUNT),
+        ...(options.lockedSeconds ? { passwordCheckLockedSeconds: options.lockedSeconds } : {}),
+      });
     }
     if (url === "/admin/api/auth/account" && method === "PATCH") {
       if (options.refuseEdit) {
-        const [status, code, message] = options.refuseEdit;
-        return json({ code, message }, status);
+        const [status, code, message, details] = options.refuseEdit;
+        return json({ code, message, details }, status);
       }
       const { currentPassword: _drop, ...changes } = body ?? {};
       void _drop;
@@ -564,7 +570,8 @@ describe("Account page", () => {
     const heading = screen.getByRole("heading", { name: "프로필", level: 2 });
     const pencil = screen.getByRole("button", { name: "프로필 편집" });
     expect(heading.parentElement!.contains(pencil)).toBe(true);
-    expect(heading.parentElement!.lastElementChild).toBe(pencil);
+    // Inside the wrapper that carries the tip of a locked state, which is the last thing in the row.
+    expect(heading.parentElement!.lastElementChild).toBe(pencil.parentElement);
     // Nothing is edited on the page itself: the details open in a dialog.
     fireEvent.click(pencil);
     const dialog = within(screen.getByRole("dialog", { name: "프로필 편집" }));
@@ -635,9 +642,168 @@ describe("Account page", () => {
     );
   });
 
+  it("writes the lock in the dialog with 5/5, the time left and that the sign-in stays", async () => {
+    const api = fakeServer({
+      refuseEdit: [
+        429,
+        "too_many_attempts",
+        "Too many attempts; please retry later",
+        { retryAfterSeconds: 900, failedAttempts: 5, maxAttempts: 5 },
+      ],
+    });
+    await openAccount(signedIn(["SYSTEM_ADMIN"]), api);
+    fireEvent.click(screen.getByRole("button", { name: "프로필 편집" }));
+    fireEvent.change(screen.getByLabelText("전화번호"), {
+      target: { value: "+82 10-0000-0000" },
+    });
+    const password = screen.getByLabelText("현재 비밀번호");
+    fireEvent.focus(password);
+    fireEvent.change(password, { target: { value: "Whatever-Pass-1" } });
+    fireEvent.keyDown(password, { key: "Enter" });
+
+    const dialog = screen.getByRole("dialog");
+    const message = await within(dialog).findByRole("alert");
+    expect(message.textContent).toBe(
+      "현재 비밀번호를 여러 번 잘못 입력해 잠겼습니다 (5/5). 15분 뒤에 다시 시도해 주세요. 로그인은 유지되며 다른 화면은 그대로 쓸 수 있습니다.",
+    );
+    expect(message.className).toContain("text-[var(--status-danger)]");
+    expect(screen.queryByText("계정 정보를 바꾸지 못했습니다.")).toBeNull();
+    // Nothing is lost: the dialog stays open with what was typed, and the session is not ended.
+    expect((screen.getByLabelText("전화번호") as HTMLInputElement).value).toBe(
+      "+82 10-0000-0000",
+    );
+    expect(screen.queryByRole("button", { name: "로그인" })).toBeNull();
+  });
+
+  it("switches the profile and password buttons off while the checks are locked, and says why on hover", async () => {
+    const api = fakeServer({ lockedSeconds: 720 });
+    await openAccount(signedIn(["SYSTEM_ADMIN"]), api);
+    const pencil = await screen.findByRole("button", { name: "프로필 편집" });
+    const password = screen.getByRole("button", { name: "비밀번호 변경" });
+    for (const button of [pencil, password]) {
+      // Not `disabled`, so the pointer and the keyboard still reach it for the tip.
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+      expect((button as HTMLButtonElement).disabled).toBe(false);
+      expect(button.className).toContain("opacity-40");
+    }
+    expect(pencil.getAttribute("title")).toBeNull();
+
+    // Pressing does nothing: no dialog opens.
+    fireEvent.click(pencil);
+    fireEvent.click(password);
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    // Hovering says why and for how long; leaving takes it away.
+    fireEvent.mouseEnter(password.parentElement!);
+    expect((await screen.findByRole("tooltip")).textContent).toBe(
+      "현재 비밀번호를 여러 번 잘못 입력해 잠겼습니다. 12분 뒤에 다시 시도할 수 있습니다.",
+    );
+    expect(password.getAttribute("aria-describedby")).toBe(screen.getByRole("tooltip").id);
+    // A speech bubble in its own tip colors (turned light on the dark theme by the tokens), with
+    // a tail that points at the control.
+    const bubble = screen.getByRole("tooltip");
+    expect(bubble.className).toContain("bg-[var(--tooltip-bg)]");
+    expect(bubble.className).toContain("text-[var(--tooltip-fg)]");
+    expect(within(bubble).getByTestId("hover-tip-tail").className).toContain("rotate-45");
+    fireEvent.mouseLeave(password.parentElement!);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+
+    // The keyboard gets the same tip, and Escape closes it.
+    fireEvent.focus(pencil);
+    expect(await screen.findByRole("tooltip")).toBeTruthy();
+    fireEvent.keyDown(pencil, { key: "Escape" });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("draws its dialogs on the page's top layer, so the dimming covers the settings menu too", async () => {
+    const api = fakeServer({});
+    await openAccount(signedIn(["SYSTEM_ADMIN"]), api);
+    fireEvent.click(await screen.findByRole("button", { name: "프로필 편집" }));
+    // A direct child of the body: not inside the settings page, whose entry animation would make
+    // it the frame of a fixed overlay and leave the menu beside it undimmed and clickable.
+    const profile = screen.getByRole("dialog", { name: "프로필 편집" });
+    expect(profile.parentElement).toBe(document.body);
+    expect(profile.className).toContain("fixed inset-0");
+    fireEvent.click(within(profile).getByRole("button", { name: "취소" }));
+    fireEvent.click(screen.getByRole("button", { name: "비밀번호 변경" }));
+    expect(screen.getByRole("dialog").parentElement).toBe(document.body);
+  });
+
+  it("has the buttons on and no tip when nothing is locked", async () => {
+    const api = fakeServer({});
+    await openAccount(signedIn(["SYSTEM_ADMIN"]), api);
+    const pencil = await screen.findByRole("button", { name: "프로필 편집" });
+    expect(pencil.getAttribute("aria-disabled")).toBeNull();
+    expect(pencil.getAttribute("title")).toBe("프로필 편집");
+    fireEvent.mouseEnter(pencil.parentElement!);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.click(pencil);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
+  it("switches both buttons off at once when a try inside the dialog reaches the lock, and back on when it ends", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const api = fakeServer({
+        refuseEdit: [
+          429,
+          "too_many_attempts",
+          "Too many attempts; please retry later",
+          { retryAfterSeconds: 900, failedAttempts: 5, maxAttempts: 5 },
+        ],
+      });
+      await openAccount(signedIn(["SYSTEM_ADMIN"]), api);
+      fireEvent.click(await screen.findByRole("button", { name: "프로필 편집" }));
+      fireEvent.change(screen.getByLabelText("전화번호"), {
+        target: { value: "+82 10-0000-0000" },
+      });
+      const field = screen.getByLabelText("현재 비밀번호");
+      fireEvent.focus(field);
+      fireEvent.change(field, { target: { value: "Wrong-Current-Pass-1" } });
+      fireEvent.keyDown(field, { key: "Enter" });
+      const dialog = screen.getByRole("dialog");
+      await within(dialog).findByRole("alert");
+
+      // Saving is off while locked, even with everything filled in.
+      expect(
+        (within(dialog).getByRole("button", { name: "저장" }) as HTMLButtonElement).disabled,
+      ).toBe(true);
+      // The dialog cannot be closed while a request runs; cancel works once that has settled.
+      await waitFor(() => {
+        const open = screen.queryByRole("dialog");
+        if (open) fireEvent.click(within(open).getByRole("button", { name: "취소" }));
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+      expect(
+        screen.getByRole("button", { name: "프로필 편집" }).getAttribute("aria-disabled"),
+      ).toBe("true");
+      expect(
+        screen.getByRole("button", { name: "비밀번호 변경" }).getAttribute("aria-disabled"),
+      ).toBe("true");
+
+      // The lock ends on its own, without reloading the page.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(901_000);
+      });
+      expect(
+        screen.getByRole("button", { name: "프로필 편집" }).getAttribute("aria-disabled"),
+      ).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "비밀번호 변경" }).getAttribute("aria-disabled"),
+      ).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps the dialog and what was typed when the current password is wrong, and cancel drops it", async () => {
     const api = fakeServer({
-      refuseEdit: [401, "invalid_credentials", "Current password is incorrect"],
+      refuseEdit: [
+        401,
+        "invalid_credentials",
+        "Current password is incorrect",
+        { failedAttempts: 2, maxAttempts: 5 },
+      ],
     });
     await openAccount(signedIn(["SYSTEM_ADMIN"]), api);
     fireEvent.click(screen.getByRole("button", { name: "프로필 편집" }));
@@ -649,10 +815,11 @@ describe("Account page", () => {
     fireEvent.change(password, { target: { value: "Wrong-Current-Pass-1" } });
     fireEvent.keyDown(password, { key: "Enter" });
 
-    expect(
-      await screen.findByText("계정 정보를 바꾸지 못했습니다."),
-    ).toBeTruthy();
-    expect(screen.getByText("현재 비밀번호가 올바르지 않습니다.")).toBeTruthy();
+    // In red under the fields of the dialog, with which try it was, not in the top notice.
+    const message = await within(screen.getByRole("dialog")).findByRole("alert");
+    expect(message.textContent).toBe("현재 비밀번호가 올바르지 않습니다. 다시 입력해 주세요. (2/5)");
+    expect(message.className).toContain("text-[var(--status-danger)]");
+    expect(screen.queryByText("계정 정보를 바꾸지 못했습니다.")).toBeNull();
     expect((screen.getByLabelText("전화번호") as HTMLInputElement).value).toBe(
       "+82 10-0000-0000",
     );

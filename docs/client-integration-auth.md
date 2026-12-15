@@ -242,6 +242,8 @@
 
 `{id, loginId, name, department?, email?, phone?, status, approvedAt?, skillAccess}`. `email`·`phone`은 이 항목을 받기 전에 가입한 계정에는 없다. 본인에게는 가리지 않은 값을 준다. 클라이언트는 화면에 보여 줄 때만 쓰고 로그·진단 정보에 남기지 않는다.
 
+본인이 이름·이메일·전화번호·부서를 바꾸는 `PATCH /v1/adehone/me`는 **아직 없다**. 지금은 콘솔 계정만 바꿀 수 있고, 앱 사용자는 관리자에게 요청한다. 클라이언트에 내 정보 수정 화면이 생기면 같은 규칙으로 추가한다([ADR-0032](adr/0032-own-details-change-console-only.md)). 이름을 바꾸면 결재 이력 등에는 현재 이름이 보이고, 비밀번호를 바꾸면 모든 앱 세션이 끝나 다시 로그인한다(8장).
+
 ### 7.5 계정 폐기 신청 (`/v1/adehone/me/deletion-request`)
 
 사용자가 자기 계정의 삭제를 시스템 관리자에게 신청한다([user-approval.md](user-approval.md) 4장 "폐기 신청", [ADR-0027](adr/0027-user-account-deletion-request.md)). 모두 액세스 토큰 인증이다.

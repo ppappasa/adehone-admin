@@ -131,6 +131,8 @@ use crate::error::ErrorBody;
         ApprovalHistoryItemDto,
         ApprovalHistoryListResponse,
         ApprovalHistoryEntryDto,
+        ApprovalProfileChangeDto,
+        ApiProfileField,
         SignupApplicationDto,
         ContactRevealResponse,
         ApprovalHistoryDetailResponse,

@@ -27,7 +27,7 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 |---|---|---|---|---|---|---|
 | Stage 0: `skill-package` Orca bundle verifier | unit, contract | rule protection, specialized protection | Default server tests | `contract/fixtures/skill-package/` | `server/crates/skill-package/tests/verifier_tests.rs` | required |
 | Stage 0: OpenAPI spec & test client harness | contract | critical path | Contract validation, Provider contract tests | None | `tests/contract/tests/contract_suite.rs` | required |
-| Console account page: own details, avatar, own activity (`/admin/api/auth/account`, `/avatar`, `/activity`) | contract | rule protection, specialized protection | Provider contract tests | None | `tests/contract/tests/admin_account.rs` | required |
+| Console account page: own details, avatar, own activity, lock after five wrong current passwords (`/admin/api/auth/account`, `/avatar`, `/activity`, `/password`, `/reauth`) | contract | rule protection, specialized protection | Provider contract tests | None | `tests/contract/tests/admin_account.rs` | required |
 | Console account page UI and avatar drawing | unit | rule protection, specialized protection | Consumer contract tests | None | `console/src/Account.test.tsx`, `console/src/ActivityGroups.test.tsx`, `console/src/RailFooter.test.tsx` | required |
 | Stage 0: `storage` SQLite WAL & `LocalFsBlobStore` | integration | rule protection | Default server tests | SQLite + tempdir | `server/crates/storage/src/lib.rs` | required |
 | Stage 0–1: `domain` state machine & RBAC guards | unit | rule protection | Default server tests | None | `server/crates/domain/src/lib.rs` | required |
@@ -339,7 +339,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - State: covered
 - Purpose: rule protection, specialized protection
 - Source: issue #45, [ADR-0024](docs/adr/0024-console-own-password-change.md) decisions 1, 2, 4, 5, `docs/user-approval.md` §9 (admin API)
-- Representative input: A SystemAdmin signed in; `POST /admin/api/auth/password` without the CSRF token, without a console session and with an app token; six wrong current passwords; the same password, one too short, one containing the login ID, a common one, 129 characters, a missing `newPassword`; then a valid change 90 seconds later; old and new passwords on the console and app sign-ins
+- Representative input: A SystemAdmin signed in; `POST /admin/api/auth/password` without the CSRF token, without a console session and with an app token; four wrong current passwords (below the limit of five in a row, TEST-AUTH-029); the same password, one too short, one containing the login ID, a common one, 129 characters, a missing `newPassword`; then a valid change 90 seconds later; old and new passwords on the console and app sign-ins
 - Observable expectation: `403 csrf_invalid`, `401 unauthorized` and `401` for the app token; wrong current passwords get `401 invalid_credentials` and leave `failed_count` at 0; policy refusals get `400 validation_error` (or `422`); after all refusals `version`, `password_changed_at`, the audit log and the session are untouched and `GET` answers `changedAt: null`; the change answers `changedAt` at the server time, bumps `version` once, writes one `admin.password_change` with `{endedConsoleSessions, endedAppSessions}` and no password in any audit record; the old password then fails on both sign-ins and the new one works on both
 - Level: contract
 - Execution group: Provider contract tests
@@ -504,7 +504,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - State: covered
 - Purpose: rule protection, specialized protection
 - Source: issues #62 and #74, [ADR-0030](docs/adr/0030-account-page-avatar-activity.md) decision 2, [ADR-0026](docs/adr/0026-signup-email-and-phone.md)
-- Representative input: `PATCH /admin/api/auth/account` six times with a wrong current password and once with none; blank, 200-character and malformed name, email and phone values, a 101-character department, an empty body and the name or department it already has; no CSRF token and no session; then all three at once with surrounding blanks, a new department and a blank one that clears it, only the phone, and an email it already holds; a new sign-in; the auditor's own details
+- Representative input: `PATCH /admin/api/auth/account` four times with a wrong current password (below the limit of five in a row, TEST-AUTH-029) and once with none; blank, 200-character and malformed name, email and phone values, a 101-character department, an empty body and the name or department it already has; no CSRF token and no session; then all three at once with surrounding blanks, a new department and a blank one that clears it, only the phone, and an email it already holds; a new sign-in; the auditor's own details
 - Observable expectation: A wrong password gets `401 invalid_credentials` and leaves `failed_count` at 0, a missing one `422 invalid_body`; every bad or unchanged value gets `400 validation_error`; after all refusals `version`, name and contact are untouched; no CSRF token gets `403 csrf_invalid` and no session `401`; the full change answers `200` with `no-store`, trimmed values, the unchanged login ID, bumps `version` once and stores the contact sealed (no email or phone text in the column); changing only the phone keeps the email and the name; an already held value is `400`; `/auth/me` shows the new name after a new sign-in; the department starts as the one given at bootstrap, takes a trimmed new value and is cleared by a blank one (clearing an empty one is `400`); each change writes one `admin.account.update` whose metadata has only the four `…Changed` booleans and no value anywhere in `audit_logs`; the auditor's details did not move; the change appears in the account's own activity
 - Level: contract
 - Execution group: Provider contract tests
@@ -528,6 +528,96 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test node: `test_auth_028_activity_details_are_an_allowlist_of_the_audit_metadata`
 - Command: `cargo test -p adehone-contract-tests --test admin_account`
 - Evidence: Exit 0 — passed (2026-12-14)
+
+### TEST-AUTH-029 — Five Wrong Current Passwords Lock the Console's Password Checks
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #74, [ADR-0033](docs/adr/0033-console-current-password-lock.md), [ADR-0024](docs/adr/0024-console-own-password-change.md) decision 5
+- Representative input: One account answers wrong current passwords across `PATCH /admin/api/auth/account`, `POST /admin/api/auth/reauth` and `POST /admin/api/auth/password` (four, then a fifth); then the right password on all three; 600 s later; the console session and a new console login; another account's own change; 301 s more (the lock has run out); one wrong answer, a right one, four more wrong ones; an account locked and then reset by an administrator
+- Observable expectation: The first four wrong answers get `401 invalid_credentials` with `details.failedAttempts` 1 to 4 of `maxAttempts` 5, the fifth `429 too_many_attempts` with `Retry-After: 900`, `details.retryAfterSeconds` 900 and `failedAttempts` 5; `failed_count` and `locked_until` of the app lock stay untouched; while locked the right password is refused on all three with the time left (300), the details and version are unchanged, the console session and a new login still work and another account is unaffected; each wrong answer is one `admin.password_check` audit entry with result `FAILURE` and no password in its metadata, shown in the account's own activity; after the lock runs out one wrong answer counts as one, a right answer clears the count and four more wrong ones do not lock; `GET /admin/api/auth/account` reports `passwordCheckLockedSeconds` (300 after 600 of the 900 s) while locked, nothing for another account and nothing once the time ran out; an administrator's password reset clears the lock of the account it resets
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers with `ManualClock` on SQLite
+- Test file: `tests/contract/tests/admin_account.rs`
+- Test node: `test_auth_029_five_wrong_current_passwords_lock_the_console_checks`
+- Command: `cargo test -p adehone-contract-tests --test admin_account`
+- Evidence: Exit 0 — passed (2026-12-15)
+
+### TEST-AUTH-030 — A Console Password Change Makes the Linked Client Sign In Again
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #74, [ADR-0024](docs/adr/0024-console-own-password-change.md) decision 3, [ADR-0032](docs/adr/0032-own-details-change-console-only.md) decision 3, `docs/client-integration-auth.md` §8
+- Representative input: An account with an app session and a console session, another account with an app session; the first account changes its password in the console; the old access token and the old refresh token are used; the old password and the new one sign in to the app; the other account refreshes
+- Observable expectation: The old access token gets `401 session_revoked` before and after the new sign-in; refreshing with the old refresh token gets `401 session_revoked` and issues no token; the old password gets `401`; the new password issues a different, working access and refresh token pair; the other account's refresh still answers `200`
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers with `ManualClock` on SQLite
+- Test file: `tests/contract/tests/admin_password_change.rs`
+- Test node: `test_auth_030_console_password_change_makes_the_app_sign_in_again`
+- Command: `cargo test -p adehone-contract-tests --test admin_password_change`
+- Evidence: Exit 0 — passed (2026-12-15)
+
+### TEST-AUTH-031 — Profile Changes Show in the User's Flow by Field Name
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #74, [ADR-0034](docs/adr/0034-profile-changes-in-the-users-flow.md), [ADR-0030](docs/adr/0030-account-page-avatar-activity.md) decision 2
+- Representative input: An administrator fills in an auditor's email and phone through `PATCH /admin/api/users/{id}`; the auditor changes the name and department with the current password after a wrong password and an unchanged name were refused; the administrator changes the department through the API; `GET /admin/api/approvals/history/user/{id}` for the auditor and for an account never changed
+- Observable expectation: `profileChanges` lists, oldest first, `email,phone` by the administrator, `name,department` by the auditor (the actor is the account itself) and `department` by the administrator, and nothing for the refused attempts; `entries` is exactly what it was; the list holds no email, phone, department or password value; an account never changed has no `profileChanges` key
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers with `ManualClock` on SQLite
+- Test file: `tests/contract/tests/admin_account.rs`
+- Test node: `test_auth_031_profile_changes_show_in_the_users_flow_by_field_name`
+- Command: `cargo test -p adehone-contract-tests --test admin_account`
+- Evidence: Exit 0 — passed (2026-12-15)
+
+### TEST-UI-040 — Profile Changes Among a Flow's Steps
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #74, [ADR-0034](docs/adr/0034-profile-changes-in-the-users-flow.md), `docs/design-console.md` §7 (flow timeline)
+- Representative input: A user's flow with a signup request, an approval and two detail changes (by an administrator and by the holder); the same flow folded and expanded in the user detail; a flow with no decision left; a flow with one step and no change; the English language
+- Observable expectation: The steps and changes are in time order with `정보 변경`, the changed field names (`바뀐 항목 이메일, 전화번호`) and `이름(아이디)`, none of them red and none with a value; folded, the flow shows the approval and not the later change, and expanding shows all with the count including changes; with no decision the latest change shows; a one-step flow offers no expand button; the English words are `Details changed` and `Changed Phone`
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: Vitest jsdom with a stubbed API client
+- Test file: `console/src/components/DecisionTimeline.test.tsx`, `console/src/components/DecisionFlow.test.tsx`
+- Test node: `puts detail changes among the steps by time, with names of fields and who changed them`, `words a detail change in English`, `DecisionFlow`
+- Command: `npm --prefix console test`
+- Evidence: Exit 0 — passed (2026-12-15)
+
+### TEST-UI-041 — Locked Password Checks Switch the Profile and Password Buttons Off With a Reason on Hover
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #74, [ADR-0033](docs/adr/0033-console-current-password-lock.md) decisions 7–8, `docs/design-console.md` §7 (`계정`)
+- Representative input: `설정 > 계정` of an account whose `GET /admin/api/auth/account` reports 720 s of lock; hovering and focusing the buttons, pressing them, pressing Escape; an account with no lock; a refused save in the profile dialog that answers `429` with 900 s, then cancel, then 901 s on a fake clock; the same refusal in the password dialog
+- Observable expectation: Both buttons are `aria-disabled` and dimmed but not `disabled`, the pencil loses its native title, pressing opens no dialog; hovering or focusing shows a `role="tooltip"` reading `현재 비밀번호를 여러 번 잘못 입력해 잠겼습니다. 12분 뒤에 다시 시도할 수 있습니다.` that the button points to with `aria-describedby`, leaving or Escape removes it; with no lock the buttons are plain, keep their title, show no tip and open the dialogs; a `429` inside a dialog switches its save button off and both page buttons off when it closes, and the buttons switch back on by themselves when the time is up
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: Vitest jsdom with a fake `fetch` and fake timers
+- Test file: `console/src/Account.test.tsx`, `console/src/PasswordChange.test.tsx`
+- Test node: `switches the profile and password buttons off while the checks are locked, and says why on hover`, `has the buttons on and no tip when nothing is locked`, `switches both buttons off at once when a try inside the dialog reaches the lock, and back on when it ends`, `writes the lock under the fields with 5/5, the time left and that the sign-in stays`
+- Command: `npm --prefix console test`
+- Evidence: Exit 0 — 253 passed across the console suite (2026-12-15)
+
+### TEST-UI-042 — Dialogs Are Drawn on the Page's Top Layer, so Their Dimming Covers the Settings Menu
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: owner's report 2026-12-15 (issue #74 review), `docs/design-console.md` §7 (`계정`)
+- Representative input: `설정 > 계정` with the profile dialog opened, cancelled, and the password dialog opened
+- Observable expectation: Each dialog is a direct child of the document body with the full-window overlay classes, not inside the settings page, whose entry animation holds its end state and makes it the frame of a fixed overlay; so the dimming covers the settings menu beside the page and the menu cannot be pressed while a dialog is open. The same holds for the other dialogs (confirmation, avatar, temporary password, terms editor), which are drawn the same way
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: Vitest jsdom with a fake `fetch`
+- Test file: `console/src/Account.test.tsx`
+- Test node: `draws its dialogs on the page's top layer, so the dimming covers the settings menu too`
+- Command: `npm --prefix console test`
+- Evidence: Exit 0 — passed (2026-12-15)
 
 ### TEST-AUTH-021 — Signup Requires an Email Address and a Phone Number
 
@@ -2425,7 +2515,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: rule protection, specialized protection
 - Source: issue #45, [ADR-0024](docs/adr/0024-console-own-password-change.md), `docs/design-console.md` §7 (settings)
 - Representative input: Each role and a deputy opening the settings; an Auditor opening `설정 > 계정`, pressing `비밀번호 변경` and filling the dialog with a mismatched and then a matching confirmation and pressing the button; each field's eye button pressed twice, then all three shown and the change confirmed; a deputy pressing Enter; a wrong current password; a common new password
-- Observable expectation: Every account sees `계정` first in the settings menu and no `비밀번호 변경` menu item (issue #62, ADR-0030); the dialog has no last-change line and does not ask for it, only three password fields, the current one empty with `autocomplete="off"`, read-only until focused and marked for password managers to skip, the new ones `new-password` and the policy under the new one; each eye button (`현재 비밀번호 보기` and so on, `aria-pressed`) shows only its own field as plain text and hides it again (`… 숨기기`) without sending anything, and a confirmed change hides all three; the button stays off until all three are filled and match, and a mismatch shows `새 비밀번호와 확인이 일치하지 않습니다.`; it sends only `POST /admin/api/auth/password {currentPassword, newPassword}`, then empties the fields, with no success words, no time and the console still signed in, and the current field is read-only again; a wrong current password shows `비밀번호를 바꾸지 못했습니다.` with `현재 비밀번호가 올바르지 않습니다.` (not the sign-in wording), keeps the typed values and stays signed in; a policy refusal says `흔히 쓰이는 비밀번호는 쓸 수 없습니다.`
+- Observable expectation: Every account sees `계정` first in the settings menu and no `비밀번호 변경` menu item (issue #62, ADR-0030); the dialog has no last-change line and does not ask for it, only three password fields, the current one empty with `autocomplete="off"`, read-only until focused and marked for password managers to skip, the new ones `new-password` and the policy under the new one; each eye button (`현재 비밀번호 보기` and so on, `aria-pressed`) shows only its own field as plain text and hides it again (`… 숨기기`) without sending anything, and a confirmed change hides all three; the button stays off until all three are filled and match, and a mismatch shows `새 비밀번호와 확인이 일치하지 않습니다.`; it sends only `POST /admin/api/auth/password {currentPassword, newPassword}`, then empties the fields, with no success words, no time and the console still signed in, and the current field is read-only again; a wrong current password shows `비밀번호를 바꾸지 못했습니다.` with `현재 비밀번호가 올바르지 않습니다.` (not the sign-in wording), keeps the typed values and stays signed in; a policy refusal says `흔히 쓰이는 비밀번호는 쓸 수 없습니다.` ; a warning note above the first field says the linked client must sign in again and the other console sessions end (issue #74); a wrong current password is written in red under the fields of the dialog with `(2/5)`, not in the notice at the top, and goes away when the password is typed again; a `429 too_many_attempts` is written there too with `(5/5)`, the minutes left and that the sign-in stays, keeping the dialog and what was typed (ADR-0033); any other refusal still goes to the notice at the top
 - Level: unit
 - Execution group: Consumer contract tests
 - Boundary: Vitest jsdom with a fake `fetch`

@@ -33,6 +33,7 @@ use crate::pagination::{
     decode_cursor, encode_cursor, merge_pages, parse_choice, parse_timestamp, Keyed, KeyedPage,
     QueueSearch, PAGE_SIZE,
 };
+use crate::password_check::verify_current_password;
 use crate::skill_review::{record_skill_deletion_tx, ReviewAction};
 use crate::state::AppState;
 use crate::SERVER_VERSION;
@@ -331,6 +332,8 @@ async fn own_avatar(state: &AppState, user_id: &str) -> Result<String, ApiError>
 }
 
 /// Re-authenticates the admin's password for 5 minutes before destructive actions.
+///
+/// Wrong passwords are counted with the other current-password checks (ADR-0033).
 #[utoipa::path(
     post,
     path = "/admin/api/auth/reauth",
@@ -338,7 +341,8 @@ async fn own_avatar(state: &AppState, user_id: &str) -> Result<String, ApiError>
     request_body = AdminReauthRequest,
     responses(
         (status = 204, description = "Re-authentication verified for 5 minutes"),
-        (status = 401, description = "Invalid password", body = ErrorBody)
+        (status = 401, description = "Invalid password", body = ErrorBody),
+        (status = 429, description = "Locked for 15 minutes after five wrong current passwords in a row (`too_many_attempts`, `Retry-After`); shared with the other two current-password checks and kept apart from the app's login lock", body = ErrorBody)
     )
 )]
 pub async fn admin_auth_reauth(
@@ -346,22 +350,7 @@ pub async fn admin_auth_reauth(
     admin: AdminAuth,
     ApiJson(req): ApiJson<AdminReauthRequest>,
 ) -> Result<StatusCode, ApiError> {
-    let (pw_hash_opt,): (Option<String>,) =
-        sqlx::query_as("SELECT password_hash FROM users WHERE id = ?")
-            .bind(&admin.user_id)
-            .fetch_one(&state.db)
-            .await
-            .map_err(|_| ApiError::internal("reauth user lookup"))?;
-
-    let hash_ref = pw_hash_opt
-        .as_deref()
-        .unwrap_or(state.dummy_password_hash.as_str());
-    if !verify_password(&req.password, hash_ref) {
-        return Err(ApiError::unauthorized(
-            "invalid_credentials",
-            "Password verification failed",
-        ));
-    }
+    verify_current_password(&state, &admin.user_id, &req.password).await?;
 
     let now_unix = state.clock.now_unix();
     sqlx::query("UPDATE admin_sessions SET reauth_at = ? WHERE id = ?")
@@ -531,7 +520,8 @@ pub async fn admin_auth_password_status(
 /// Changes the signed-in account's own password (issue #45). The password is the account's one
 /// password, so it also applies to the app. This console session stays; the account's other
 /// console sessions and all its app sessions end. A wrong current password is answered like
-/// `reauth`: it is not counted toward the app's login lock, which the console login does not use.
+/// `reauth`: it is counted with the other current-password checks, five in a row lock them for 15
+/// minutes (ADR-0033), and it is not counted toward the app's login lock.
 #[utoipa::path(
     post,
     path = "/admin/api/auth/password",
@@ -541,7 +531,8 @@ pub async fn admin_auth_password_status(
         (status = 200, description = "Password changed; other sessions ended", body = AdminPasswordStatusResponse),
         (status = 400, description = "Password policy violation or unchanged password", body = ErrorBody),
         (status = 401, description = "Wrong current password (`invalid_credentials`), or admin session missing or expired", body = ErrorBody),
-        (status = 403, description = "Missing or invalid CSRF token", body = ErrorBody)
+        (status = 403, description = "Missing or invalid CSRF token", body = ErrorBody),
+        (status = 429, description = "Locked for 15 minutes after five wrong current passwords in a row (`too_many_attempts`, `Retry-After`); shared with the other two current-password checks and kept apart from the app's login lock", body = ErrorBody)
     )
 )]
 pub async fn admin_auth_password_change(
@@ -549,27 +540,7 @@ pub async fn admin_auth_password_change(
     admin: AdminAuth,
     ApiJson(req): ApiJson<AdminPasswordChangeRequest>,
 ) -> Result<Json<AdminPasswordStatusResponse>, ApiError> {
-    let (pw_hash_opt,): (Option<String>,) =
-        sqlx::query_as("SELECT password_hash FROM users WHERE id = ?")
-            .bind(&admin.user_id)
-            .fetch_one(&state.db)
-            .await
-            .map_err(|_| ApiError::internal("password change user lookup"))?;
-    let hash_ref = pw_hash_opt
-        .as_deref()
-        .unwrap_or(state.dummy_password_hash.as_str());
-    if !verify_password(&req.current_password, hash_ref) {
-        return Err(ApiError::unauthorized(
-            "invalid_credentials",
-            "Current password is incorrect",
-        ));
-    }
-    let Some(old_hash) = pw_hash_opt else {
-        return Err(ApiError::unauthorized(
-            "invalid_credentials",
-            "Current password is incorrect",
-        ));
-    };
+    let old_hash = verify_current_password(&state, &admin.user_id, &req.current_password).await?;
     if req.current_password == req.new_password {
         return Err(ApiError::bad_request(
             "validation_error",
@@ -595,6 +566,7 @@ pub async fn admin_auth_password_change(
         r#"UPDATE users
            SET password_hash = ?, password_changed_at = ?, must_change_password = 0,
                temp_password_expires_at = NULL, failed_count = 0, locked_until = NULL,
+               reauth_failed_count = 0, reauth_locked_until = NULL,
                version = version + 1
            WHERE id = ? AND password_hash = ?"#,
     )
@@ -757,14 +729,16 @@ async fn load_own_account(
     state: &AppState,
     user_id: &str,
 ) -> Result<AdminAccountResponse, ApiError> {
-    let (login_id, name, department, sealed, avatar): (
+    let (login_id, name, department, sealed, avatar, locked_until): (
         String,
         String,
         Option<String>,
         Option<String>,
         String,
+        Option<String>,
     ) = sqlx::query_as(
-        "SELECT login_id, name, department, contact_sealed, avatar FROM users WHERE id = ?",
+        "SELECT login_id, name, department, contact_sealed, avatar, reauth_locked_until \
+         FROM users WHERE id = ?",
     )
     .bind(user_id)
     .fetch_one(&state.db)
@@ -781,15 +755,21 @@ async fn load_own_account(
         phone: own.phone.clone(),
         avatar,
         groups: Vec::new(),
+        password_check_locked_seconds: locked_until
+            .as_deref()
+            .and_then(|s| s.parse::<i64>().ok())
+            .map(|until| until - state.clock.now_unix())
+            .filter(|left| *left > 0)
+            .map(|left| left as u64),
     })
 }
 
 /// Changes the signed-in account's own name, email, phone number or department (issues #62 and
-/// #74). The
-/// current password is checked first, answered like `reauth` and not counted toward the app's
-/// login lock; values follow the signup rules; email and phone are sealed again together. It bumps
-/// `version` so an administrator's concurrent edit is refused, and writes `admin.account.update`
-/// with which fields changed, never their values.
+/// #74). The current password is checked first and counted like `reauth`'s (five wrong in a row
+/// lock the check for 15 minutes, ADR-0033), not toward the app's login lock. Values follow the
+/// signup rules; email and phone are sealed again together. It bumps `version` so an
+/// administrator's concurrent edit is refused, and writes `admin.account.update` with which
+/// fields changed, never their values.
 #[utoipa::path(
     patch,
     path = "/admin/api/auth/account",
@@ -800,7 +780,8 @@ async fn load_own_account(
         (status = 400, description = "A value breaks the signup rules, or nothing changes", body = ErrorBody),
         (status = 401, description = "Wrong current password (`invalid_credentials`), or admin session missing or expired", body = ErrorBody),
         (status = 403, description = "Missing or invalid CSRF token", body = ErrorBody),
-        (status = 409, description = "Changed elsewhere meanwhile", body = ErrorBody)
+        (status = 409, description = "Changed elsewhere meanwhile", body = ErrorBody),
+        (status = 429, description = "Locked for 15 minutes after five wrong current passwords in a row (`too_many_attempts`, `Retry-After`); shared with the other two current-password checks and kept apart from the app's login lock", body = ErrorBody)
     )
 )]
 pub async fn admin_auth_account_update(
@@ -808,21 +789,7 @@ pub async fn admin_auth_account_update(
     admin: AdminAuth,
     ApiJson(req): ApiJson<AdminAccountUpdateRequest>,
 ) -> Result<Json<AdminAccountResponse>, ApiError> {
-    let (pw_hash_opt,): (Option<String>,) =
-        sqlx::query_as("SELECT password_hash FROM users WHERE id = ?")
-            .bind(&admin.user_id)
-            .fetch_one(&state.db)
-            .await
-            .map_err(|_| ApiError::internal("account update user lookup"))?;
-    let hash_ref = pw_hash_opt
-        .as_deref()
-        .unwrap_or(state.dummy_password_hash.as_str());
-    if !verify_password(&req.current_password, hash_ref) || pw_hash_opt.is_none() {
-        return Err(ApiError::unauthorized(
-            "invalid_credentials",
-            "Current password is incorrect",
-        ));
-    }
+    verify_current_password(&state, &admin.user_id, &req.current_password).await?;
 
     let valid_name = req.name.as_deref().map(validate_name).transpose()?;
     let valid_email = req.email.as_deref().map(validate_email).transpose()?;
@@ -2457,6 +2424,8 @@ pub async fn admin_user_password_reset(
                temp_password_expires_at = ?,
                failed_count = 0,
                locked_until = NULL,
+               reauth_failed_count = 0,
+               reauth_locked_until = NULL,
                version = version + 1
            WHERE id = ? AND status != 'DELETED'"#,
     )

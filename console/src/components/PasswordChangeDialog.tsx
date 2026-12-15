@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useCallback, useEffect, useState } from "react";
 import { X } from "lucide-react";
 import type { AdminApiClient } from "../lib/api-client";
@@ -8,6 +9,10 @@ import { PasswordSettings } from "./PasswordSettings";
 export interface PasswordChangeDialogProps {
   api: AdminApiClient;
   lang?: ConsoleLanguage;
+  /** The password checks are locked (ADR-0033): the form cannot be sent until the lock ends. */
+  locked?: boolean;
+  /** A refusal said the checks are locked for this many seconds. */
+  onLocked?: (seconds: number) => void;
   onError: (failure: Failure) => void;
   /** The server confirmed the change; the dialog closes right after. */
   onChanged?: () => void;
@@ -21,6 +26,8 @@ export interface PasswordChangeDialogProps {
 export function PasswordChangeDialog({
   api,
   lang = "ko",
+  locked = false,
+  onLocked,
   onError,
   onChanged,
   onClose,
@@ -39,7 +46,7 @@ export function PasswordChangeDialog({
     return () => window.removeEventListener("keydown", onKey);
   }, [tryClose]);
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -65,9 +72,17 @@ export function PasswordChangeDialog({
             <X className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
           </button>
         </div>
+        <p
+          role="note"
+          className="mb-4 rounded-[var(--radius-sm)] border border-[var(--status-warn)] bg-[var(--status-warn-soft)] px-3 py-2 text-[12px] text-[var(--text-primary)]"
+        >
+          {t.account.passwordSessionsEndNote}
+        </p>
         <PasswordSettings
           api={api}
           lang={lang}
+          locked={locked}
+          onLocked={onLocked}
           onError={onError}
           onChanged={() => {
             onChanged?.();
@@ -77,6 +92,7 @@ export function PasswordChangeDialog({
           onBusyChange={setBusy}
         />
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

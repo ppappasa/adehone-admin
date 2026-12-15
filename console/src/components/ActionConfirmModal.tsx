@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useState, type ReactNode } from "react";
 import { OctagonAlert, X } from "lucide-react";
 import { getMessages, type ConsoleLanguage } from "../lib/i18n";
@@ -60,7 +61,7 @@ export function ActionConfirmModal({
     await onConfirm({ reason: reason.trim(), reauthPassword });
   }
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -197,6 +198,7 @@ export function ActionConfirmModal({
           </BusyButton>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

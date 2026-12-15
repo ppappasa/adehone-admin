@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useCallback, useEffect, useState } from "react";
 import { ChevronDown, ChevronRight, Trash2, X } from "lucide-react";
 import {
@@ -444,7 +445,7 @@ function TermsEditor({
   const common = getMessages(lang).common;
   const editing = draft.terms !== undefined;
   const ready = isValidTermsVersion(draft.version) && isValidTermsText(draft.text);
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -554,6 +555,7 @@ function TermsEditor({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

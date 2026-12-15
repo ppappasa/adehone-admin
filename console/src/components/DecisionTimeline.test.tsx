@@ -110,4 +110,73 @@ describe("DecisionTimeline", () => {
     expect(screen.getByText("Auto-rejected")).toBeTruthy();
     expect(screen.getByText("System")).toBeTruthy();
   });
+  it("puts detail changes among the steps by time, with names of fields and who changed them", () => {
+    render(
+      <DecisionTimeline
+        targetType="user"
+        entries={[
+          { id: "a1", action: "REQUESTED", createdAt: "2026-12-09T01:00:00Z" },
+          {
+            id: "a2",
+            action: "APPROVED",
+            actorLoginId: "root",
+            actorName: "Root Admin",
+            createdAt: "2026-12-09T02:00:00Z",
+          },
+        ]}
+        profileChanges={[
+          {
+            id: "aud_1",
+            createdAt: "2026-12-09T03:00:00Z",
+            fields: ["email", "phone"],
+            actorLoginId: "root",
+            actorName: "Root Admin",
+          },
+          {
+            id: "aud_2",
+            createdAt: "2026-12-11T09:00:00Z",
+            fields: ["name", "department"],
+            actorLoginId: "alice.dev",
+            actorName: "Alice",
+          },
+        ]}
+      />,
+    );
+    const rows = screen.getAllByRole("listitem");
+    expect(rows).toHaveLength(4);
+    const title = (li: HTMLElement) =>
+      (li.querySelector("span.font-semibold") as HTMLElement).textContent;
+    expect(rows.map(title)).toEqual(["가입 신청", "승인", "정보 변경", "정보 변경"]);
+    // Only the names of what changed, in the console's words, and who did it.
+    expect(rows[2].textContent).toContain("바뀐 항목 이메일, 전화번호");
+    expect(rows[2].textContent).toContain("Root Admin(root)");
+    expect(rows[3].textContent).toContain("바뀐 항목 이름, 부서");
+    expect(rows[3].textContent).toContain("Alice(alice.dev)");
+    // A change is not a negative result, so it is never red.
+    expect(rows[2].innerHTML).not.toContain("status-danger");
+    // One line and one dot per row, joined by lines except after the last.
+    expect(screen.getAllByTestId("timeline-dot")).toHaveLength(4);
+  });
+
+  it("words a detail change in English", () => {
+    render(
+      <DecisionTimeline
+        lang="en"
+        targetType="user"
+        entries={[]}
+        profileChanges={[
+          {
+            id: "aud_1",
+            createdAt: "2026-12-09T03:00:00Z",
+            fields: ["phone"],
+            actorLoginId: "alice.dev",
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByText("Details changed")).toBeTruthy();
+    expect(
+      screen.getByText((_, el) => el?.tagName === "P" && el.textContent === "Changed Phone"),
+    ).toBeTruthy();
+  });
 });
