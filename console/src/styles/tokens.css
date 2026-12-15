@@ -10,32 +10,80 @@
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   /* Surfaces */
-  --surface-canvas: #eceff3;
-  --surface-rail: #f3f5f8;
+  --surface-canvas: #ececec;
+  --surface-rail: #f3f3f3;
   --surface-sheet: #ffffff;
-  --surface-subtle: #f7f8fa;
-  --surface-hover: #f0f3f7;
+  --surface-subtle: #f8f8f8;
+  --surface-hover: #ebebec;
 
   /* Borders */
-  --border-default: #dce1e8;
-  --border-strong: #bcc6d4;
-  --border-soft: #e9edf2;
+  --border-default: #e1e1e1;
+  --border-strong: #c9c9c9;
+  --border-soft: #ececec;
   /* One step fainter than soft: the rules between entries of a long list. */
-  --border-faint: #f0f3f6;
+  --border-faint: #f2f2f2;
 
   /* Typography */
-  --text-primary: #1b2028;
-  --text-secondary: #4a5462;
-  --text-muted: #6e7988;
+  --text-primary: #171717;
+  --text-secondary: #4a4a4a;
+  --text-muted: #6e6e6e;
   /* Between secondary and muted: the lighter text of lists that carry a lot of lines. */
-  --text-soft: #5d6877;
+  --text-soft: #5c5c5c;
 
-  /* Single Signal Orange Accent */
-  --accent-primary: #e85d04;
-  --accent-primary-hover: #cf5203;
+  /*
+   * Key colour (issue #81). Light mode is neutral grey with an ink-black key colour: it fills
+   * the important button (`.btn-primary`), the brand mark and the selected-row bar.
+   */
+  --accent-primary: #171717;
+  --accent-primary-hover: #3a3a3a;
+  --accent-primary-active: #000000;
   --accent-primary-fg: #ffffff;
-  --accent-soft: #fff1e8;
-  --accent-ink: #b34400;
+  --accent-soft: #f0f0f0;
+  --accent-ink: #171717;
+
+  /* Default (outline) button: hover and pressed faces. Border is --border-default. */
+  --btn-hover: #f3f3f3;
+  --btn-active: #e7e7e7;
+  /* Danger button: outline in red, solid red for the final confirming step. */
+  --danger-border: #e2a9a2;
+  --danger-hover: #fdf1f0;
+  --danger-active: #fbe0dd;
+  --status-danger-hover: #a93226;
+  --status-danger-active: #922b21;
+
+  /* Rail navigation: selected item (face + edge). Hover uses --surface-hover. */
+  --nav-selected: #e7e7e7;
+  --nav-selected-border: #dcdcdc;
+
+  /* Selected row of every list: the 3px bar at its left edge. Hanwha orange (R243 G115 B33). */
+  --row-bar: #f37321;
+
+  /* The waiting-count badge on the rail menu (ink black with white digits). */
+  --count-bg: #171717;
+  --count-fg: #ffffff;
+
+  /*
+   * Pills (issue #81, ADR-0038): the kind of a request and the state or detail of a row.
+   * ok = positive, warn = needs a look, danger = negative; neutral, muted and outline carry
+   * information only.
+   */
+  --pill-ok-bg: #e5efea;
+  --pill-ok-border: #accfbd;
+  --pill-ok-fg: #0c723e;
+  --pill-warn-bg: #fff3e6;
+  --pill-warn-border: #ffd5a0;
+  --pill-warn-fg: #b94b08;
+  --pill-danger-bg: #fce5e8;
+  --pill-danger-border: #f5a4ab;
+  --pill-danger-fg: #c8101f;
+  --pill-neutral-bg: #f3f3f3;
+  --pill-neutral-fg: #191919;
+  --pill-muted-bg: #f3f3f3;
+  --pill-muted-border: #e1e1e1;
+  --pill-muted-fg: #646464;
+  --pill-outline-bg: #ffffff;
+  --pill-outline-border: #eaeaea;
+  --pill-outline-fg: #5e5e5e;
 
   /* Dark Monolith (server status card & plaintext script viewer) */
   --monolith-bg: #1a1f28;
@@ -43,7 +91,7 @@
   --monolith-text: #e8edf5;
   --monolith-muted: #98a4b8;
   /* Lifts a card that opens over the page (explanation card), so it reads as on top. */
-  --shadow-popover: 0 8px 24px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.08);
+  --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.08);
 
   /* Semantic Statuses */
   --status-ok: #157347;
@@ -61,9 +109,9 @@
   /* Backdrop, Switch & Geometry */
   --overlay-backdrop: rgba(17, 20, 26, 0.56);
   /* Speech-bubble tip over a control (HoverTip): dark bubble, white text */
-  --tooltip-bg: #14171d;
-  --tooltip-fg: #f4f6f8;
-  --switch-track-off: #cbd3de;
+  --tooltip-bg: #171717;
+  --tooltip-fg: #f5f5f5;
+  --switch-track-off: #cccccc;
   --switch-track-on: var(--text-primary);
   --switch-thumb: #ffffff;
   --radius-sm: 0.375rem;
@@ -134,9 +182,43 @@
 
   --accent-primary: #f07b32;
   --accent-primary-hover: #e06a22;
+  --accent-primary-active: #cf5c17;
   --accent-primary-fg: #14100c;
   --accent-soft: #312319;
   --accent-ink: #f7a56e;
+
+  --btn-hover: #262c36;
+  --btn-active: #2e3542;
+  --danger-border: #6b3a3c;
+  --danger-hover: #2a1819;
+  --danger-active: #3a1f20;
+  --status-danger-hover: #e66a60;
+  --status-danger-active: #d95a50;
+
+  --nav-selected: #1c2027;
+  --nav-selected-border: #2e3542;
+  --row-bar: #f07b32;
+
+  --count-bg: #eceff4;
+  --count-fg: #171717;
+
+  --pill-ok-bg: #172b20;
+  --pill-ok-border: #2f6b47;
+  --pill-ok-fg: #5bd18b;
+  --pill-warn-bg: #2d2415;
+  --pill-warn-border: #6b5320;
+  --pill-warn-fg: #f0b45a;
+  --pill-danger-bg: #321a1b;
+  --pill-danger-border: #6b3a3c;
+  --pill-danger-fg: #f27b72;
+  --pill-neutral-bg: #262c36;
+  --pill-neutral-fg: #eceff4;
+  --pill-muted-bg: #222730;
+  --pill-muted-border: #2e3542;
+  --pill-muted-fg: #aab3c0;
+  --pill-outline-bg: #1c2027;
+  --pill-outline-border: #2e3542;
+  --pill-outline-fg: #aab3c0;
 
   --monolith-bg: #11141a;
   --monolith-border: #2a3140;
@@ -361,6 +443,23 @@ button[aria-busy="true"]:disabled {
   text-overflow: clip;
 }
 
+/*
+ * Safety net for every list: a group of pills or tags in a cell never wraps (a wrapped second line
+ * would make that row taller than its neighbours), and a button holding a name ends in "…" like
+ * the plain-text cells do. `.ledger-keep` cells (checkboxes, action buttons) are left whole.
+ */
+.ledger-pane td .flex-wrap {
+  flex-wrap: nowrap;
+}
+
+.ledger-pane td:not(.ledger-keep) > button {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 /* An inline checkbox sits on the text baseline, a few pixels above the row's middle; as a block
  * it follows the cell's vertical centering like the icons and text beside it. */
 .ledger-pane td > input[type="checkbox"] {
@@ -406,7 +505,82 @@ button[aria-busy="true"]:disabled {
 
 .ledger-row-selected {
   background-color: var(--accent-soft);
-  box-shadow: inset 3px 0 0 0 var(--accent-primary);
+  box-shadow: inset 3px 0 0 0 var(--row-bar);
+}
+
+/*
+ * Button colours (issue #81). Size, padding and type stay on each button; these classes carry only
+ * the face, edge and the hover / pressed / focus states, so every button of one kind looks and
+ * reacts the same.
+ *
+ *   .btn-outline       the default button: white face, thin edge
+ *   .btn-primary       the important button: one per area (the confirming action)
+ *   .btn-danger        a risky action before it is confirmed: red edge, white face
+ *   .btn-danger-solid  the final confirming step of a destructive flow
+ *
+ * Hover and pressed faces are skipped while a button is disabled or busy.
+ */
+.btn-outline,
+.btn-primary,
+.btn-danger,
+.btn-danger-solid {
+  transition: background-color 120ms, border-color 120ms;
+}
+
+.btn-outline:focus-visible,
+.btn-primary:focus-visible,
+.btn-danger:focus-visible,
+.btn-danger-solid:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+.btn-outline {
+  border: 1px solid var(--border-default);
+  background-color: var(--surface-sheet);
+  color: var(--text-primary);
+}
+.btn-outline:hover:not(:disabled) {
+  background-color: var(--btn-hover);
+}
+.btn-outline:active:not(:disabled) {
+  background-color: var(--btn-active);
+}
+
+.btn-primary {
+  border: 1px solid transparent;
+  background-color: var(--accent-primary);
+  color: var(--accent-primary-fg);
+}
+.btn-primary:hover:not(:disabled) {
+  background-color: var(--accent-primary-hover);
+}
+.btn-primary:active:not(:disabled) {
+  background-color: var(--accent-primary-active);
+}
+
+.btn-danger {
+  border: 1px solid var(--danger-border);
+  background-color: var(--surface-sheet);
+  color: var(--status-danger);
+}
+.btn-danger:hover:not(:disabled) {
+  background-color: var(--danger-hover);
+}
+.btn-danger:active:not(:disabled) {
+  background-color: var(--danger-active);
+}
+
+.btn-danger-solid {
+  border: 1px solid transparent;
+  background-color: var(--status-danger);
+  color: var(--status-danger-fg);
+}
+.btn-danger-solid:hover:not(:disabled) {
+  background-color: var(--status-danger-hover);
+}
+.btn-danger-solid:active:not(:disabled) {
+  background-color: var(--status-danger-active);
 }
 
 /*

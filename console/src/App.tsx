@@ -3,7 +3,6 @@ import {
   ChevronsLeft,
   ChevronsRight,
   CircleHelp,
-  Clock,
   FileClock,
   History,
   LogOut,
@@ -14,7 +13,6 @@ import {
   ShieldCheck,
   UserCheck,
   Users,
-  UserX,
   X,
 } from "lucide-react";
 import {
@@ -50,7 +48,7 @@ import { useIdleSignOut } from "./lib/idle-sign-out";
 import { isImeComposing } from "./lib/ime";
 import { ActionConfirmModal } from "./components/ActionConfirmModal";
 import { BusyButton } from "./components/BusyButton";
-import { WARN_CHIP } from "./components/chips";
+import { DANGER_CHIP, OK_CHIP, WARN_CHIP } from "./components/chips";
 import { ContactRows } from "./components/ContactRows";
 import { DecisionFlow } from "./components/DecisionFlow";
 import { FilterMenu } from "./components/FilterMenu";
@@ -99,7 +97,9 @@ const ALL_TIME: Period = { kind: "all" };
 const AUDIT_DEFAULT_PERIOD: Period = { kind: "30d" };
 
 /** The user list's status filter, `""` for every status. */
-const USER_STATUS_FILTERS = ["", "ACTIVE", "PENDING", "REJECTED", "REVOKED"] as const;
+// The user list holds accounts that were approved at least once (ADR-0039): pending and rejected
+// signups are decided on the approval screen and read in the history.
+const USER_STATUS_FILTERS = ["", "ACTIVE", "REVOKED", "DELETED"] as const;
 
 const RAIL_MIN_WIDTH = 200;
 const RAIL_MAX_WIDTH = 360;
@@ -116,6 +116,13 @@ const SUMMARY_POLL_MS = 60_000;
 
 /** The user approval queue's request kinds; `""` lists signups and resubmissions together. */
 type PendingKind = "" | "signup" | "resubmit" | "deletion";
+
+/** The pill of each request kind: a signup is positive, a resubmission needs a look, a deletion is negative. */
+const PENDING_KIND_CHIP: Record<Exclude<PendingKind, "">, string> = {
+  signup: OK_CHIP,
+  resubmit: WARN_CHIP,
+  deletion: DANGER_CHIP,
+};
 
 /**
  * One row of the user queue. The "all" view lists account deletion requests among sign-ups,
@@ -277,6 +284,8 @@ function Console({
   const [selectedPendingIds, setSelectedPendingIds] = useState<Set<string>>(new Set());
   const [selectedPendingDetail, setSelectedPendingDetail] =
     useState<AdminUserDetailResponse | null>(null);
+  // Whether the chosen request is a resubmission; the detail itself does not say, the list row does.
+  const [selectedPendingResubmitted, setSelectedPendingResubmitted] = useState(false);
   const [users, setUsers] = useState<AdminUserListItemDto[]>([]);
   const [userSearch, setUserSearch] = useState("");
   // The search runs on Enter or `조회`; typing alone does not reload the list.
@@ -573,6 +582,7 @@ function Console({
           status: statusFilter || undefined,
           q: userQuery || undefined,
           skillAccess: skillAccessFilter || undefined,
+          managed: true,
           cursor,
         });
       const cursor = await usersPager.cursorUpTo(index, fetchPage);
@@ -1011,7 +1021,7 @@ function Console({
               disabled={loggingIn || !loginId.trim() || !loginPassword}
               busy={loggingIn}
               busyText={t.login.submitting}
-              className="w-full rounded-[var(--radius-md)] bg-[var(--accent-primary)] px-4 py-2 text-[13px] font-semibold text-[var(--accent-primary-fg)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
+              className="btn-outline w-full rounded-[var(--radius-md)] px-4 py-2 text-[13px] font-semibold disabled:opacity-40"
             >
               {t.login.submit}
             </BusyButton>
@@ -1184,14 +1194,14 @@ function Console({
                         aria-current={active ? "page" : undefined}
                         className={`relative flex w-full items-center justify-between rounded-[var(--radius-md)] px-2.5 py-2 text-[12.5px] ${
                           active
-                            ? "border border-[var(--border-default)] bg-[var(--surface-sheet)] font-semibold text-[var(--text-primary)]"
+                            ? "border border-[var(--nav-selected-border)] bg-[var(--nav-selected)] font-semibold text-[var(--text-primary)]"
                             : "border border-transparent font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
                         }`}
                       >
                         <span className="flex min-w-0 items-center gap-2">
                           <Icon
                             className={`h-4 w-4 shrink-0 ${
-                              active ? "text-[var(--accent-primary)]" : "text-[var(--text-muted)]"
+                              active ? "text-[var(--text-primary)]" : "text-[var(--text-muted)]"
                             }`}
                             strokeWidth={2}
                             aria-hidden="true"
@@ -1202,7 +1212,7 @@ function Console({
                           <span
                             data-testid="pending-badge"
                             aria-hidden="true"
-                            className="tabular-nums rounded-full bg-[var(--accent-soft)] px-1.5 py-0.5 text-[11px] font-bold text-[var(--accent-ink)]"
+                            className="tabular-nums min-w-5 rounded-full bg-[var(--count-bg)] px-1.5 py-0.5 text-center text-[11px] font-bold leading-[16px] text-[var(--count-fg)]"
                           >
                             {waiting}
                           </span>
@@ -1245,7 +1255,7 @@ function Console({
                   <span className="min-w-0">
                     <span className="block truncate text-[12.5px] font-semibold text-[var(--text-primary)]">
                       {admin.name}
-                      <span className="font-normal text-[var(--text-muted)]">({admin.loginId})</span>
+                      <span className="text-[var(--text-muted)]">({admin.loginId})</span>
                     </span>
                     <span
                       data-testid="rail-permissions"
@@ -1315,7 +1325,7 @@ function Console({
                   <BusyButton
                     {...whileRunning("bulk-approve")}
                     onClick={handleBulkApprove}
-                    className="rounded-[var(--radius-md)] bg-[var(--accent-primary)] px-3.5 py-1.5 text-[12px] font-semibold text-[var(--accent-primary-fg)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
+                    className="btn-outline rounded-[var(--radius-md)] px-3.5 py-1.5 text-[12px] font-semibold disabled:opacity-40"
                     disabled={
                       selectedPendingIds.size + checkedPendingDeletions.size === 0 ||
                       running !== null
@@ -1334,7 +1344,14 @@ function Console({
                   options={(pendingUserDeletionCount != null
                     ? (["", "signup", "resubmit", "deletion"] as const)
                     : (["", "signup", "resubmit"] as const)
-                  ).map((value) => ({ value, label: pendingKindLabel(value) }))}
+                  ).map((value) => ({
+                    value,
+                    label: pendingKindLabel(value),
+                    // The kinds read in the menu as the pills they are in the list; `전체` stays text.
+                    content: value ? (
+                      <span className={PENDING_KIND_CHIP[value]}>{pendingKindLabel(value)}</span>
+                    ) : undefined,
+                  }))}
                   onChange={(value) => {
                     setSelectedPendingIds(new Set());
                     setCheckedPendingDeletions(new Set());
@@ -1401,8 +1418,8 @@ function Console({
                               {t.pending.colSelect}
                             </th>
                             <th className="px-4 py-2">{t.pending.colLoginId}</th>
-                            <th className="px-4 py-2">{t.pending.colKind}</th>
                             <th className="px-4 py-2">{t.pending.colName}</th>
+                            <th className="w-[14%] px-4 py-2">{t.pending.colKind}</th>
                             <th className="px-4 py-2">{t.pending.colDepartment}</th>
                             <th className="px-4 py-2">{t.pending.colRequestedAt}</th>
                           </tr>
@@ -1452,20 +1469,13 @@ function Console({
                                       />
                                     </td>
                                     <td className="px-4 py-2.5 font-mono text-[12px] text-[var(--text-primary)]">
-                                      <span className="inline-flex items-center gap-1.5">
-                                        <UserX
-                                          className="h-3.5 w-3.5 shrink-0 text-[var(--status-danger)]"
-                                          strokeWidth={2.1}
-                                          aria-hidden="true"
-                                        />
-                                        <span>{r.loginId}</span>
-                                      </span>
-                                    </td>
-                                    <td className="whitespace-nowrap px-4 py-2.5">
-                                      <span className={WARN_CHIP}>{pendingKindLabel("deletion")}</span>
+                                      {r.loginId}
                                     </td>
                                     <td className="px-4 py-2.5 font-medium text-[var(--text-primary)]">
                                       {r.name || "-"}
+                                    </td>
+                                    <td className="ledger-keep whitespace-nowrap px-4 py-2.5">
+                                      <span className={DANGER_CHIP}>{pendingKindLabel("deletion")}</span>
                                     </td>
                                     <td className="px-4 py-2.5 text-[var(--text-secondary)]">
                                       {r.department ?? "-"}
@@ -1483,6 +1493,7 @@ function Console({
                                   key={u.id}
                                   onClick={() => {
                                     setSelectedPendingDeletion(null);
+                                    setSelectedPendingResubmitted(Boolean(u.resubmitted));
                                     openUserDetail(u.id, t.common.detailLoadFailed(u.loginId), setSelectedPendingDetail);
                                   }}
                                   className={`h-[44px] cursor-pointer border-b border-[var(--border-soft)] ${
@@ -1506,20 +1517,15 @@ function Console({
                                     />
                                   </td>
                                   <td className="px-4 py-2.5 font-mono text-[12px] text-[var(--text-primary)]">
-                                    <span className="inline-flex items-center gap-1.5">
-                                      <Clock
-                                        className="h-3.5 w-3.5 shrink-0 text-[var(--status-warn)]"
-                                        strokeWidth={2.1}
-                                        aria-hidden="true"
-                                      />
-                                      <span>{u.loginId}</span>
-                                    </span>
-                                  </td>
-                                  <td className="whitespace-nowrap px-4 py-2.5 text-[var(--text-secondary)]">
-                                    {pendingKindLabel(u.resubmitted ? "resubmit" : "signup")}
+                                    {u.loginId}
                                   </td>
                                   <td className="px-4 py-2.5 font-medium text-[var(--text-primary)]">
                                     {u.name}
+                                  </td>
+                                  <td className="ledger-keep whitespace-nowrap px-4 py-2.5">
+                                    <span className={u.resubmitted ? WARN_CHIP : OK_CHIP}>
+                                      {pendingKindLabel(u.resubmitted ? "resubmit" : "signup")}
+                                    </span>
                                   </td>
                                   <td className="px-4 py-2.5 text-[var(--text-secondary)]">
                                     {u.department ?? "-"}
@@ -1559,11 +1565,20 @@ function Console({
                     <InspectorPane
                       header={
                         <div>
-                          <UserStatusInline
-                            status={selectedPendingDetail.status}
-                            locked={isDetailLocked(selectedPendingDetail)}
-                            lang={language}
-                          />
+                          {/* The kind of the request, as in the list; a locked account also says so. */}
+                          <span className="inline-flex flex-wrap items-center gap-1.5">
+                            <span className={selectedPendingResubmitted ? WARN_CHIP : OK_CHIP}>
+                              {pendingKindLabel(selectedPendingResubmitted ? "resubmit" : "signup")}
+                            </span>
+                            {isDetailLocked(selectedPendingDetail) && (
+                              <UserStatusInline
+                                status={selectedPendingDetail.status}
+                                locked
+                                lang={language}
+                                pill
+                              />
+                            )}
+                          </span>
                           <h2 className="mt-1.5 text-[15.5px] font-bold tracking-[-0.015em] text-[var(--text-primary)]">
                             {selectedPendingDetail.name}
                           </h2>
@@ -1577,7 +1592,7 @@ function Console({
                           <BusyButton
                             {...whileRunning(`approve:${selectedPendingDetail.id}`)}
                             onClick={() => void handleApprove(selectedPendingDetail)}
-                            className="w-full rounded-[var(--radius-md)] bg-[var(--accent-primary)] px-3.5 py-2 text-[12.5px] font-semibold text-[var(--accent-primary-fg)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
+                            className="btn-outline w-full rounded-[var(--radius-md)] px-3.5 py-2 text-[12.5px] font-semibold disabled:opacity-40"
                           >
                             {t.pending.approveConfirm}
                           </BusyButton>
@@ -1592,7 +1607,7 @@ function Console({
                               setModalError(null);
                               setModalAction({ kind: "reject", user: matched });
                             }}
-                            className="w-full rounded-[var(--radius-md)] border border-[var(--status-danger)] bg-[var(--status-danger-soft)] px-3.5 py-2 text-[12.5px] font-semibold text-[var(--status-danger)] disabled:opacity-40"
+                            className="btn-danger w-full rounded-[var(--radius-md)] px-3.5 py-2 text-[12.5px] font-semibold disabled:opacity-40"
                           >
                             {t.pending.rejectReasonBtn}
                           </button>
@@ -1896,7 +1911,7 @@ function Console({
                                   )
                                 )
                               }
-                              className="w-full rounded-[var(--radius-md)] bg-[var(--accent-primary)] px-3 py-1.5 text-[12px] font-semibold text-[var(--accent-primary-fg)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
+                              className="btn-outline w-full rounded-[var(--radius-md)] px-3 py-1.5 text-[12px] font-semibold disabled:opacity-40"
                             >
                               {t.users.reinstate}
                             </BusyButton>
@@ -1909,7 +1924,7 @@ function Console({
                                   resetPassword(selectedUser.id, selectedUser.loginId)
                                 )
                               }
-                              className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] disabled:opacity-40"
+                              className="btn-outline rounded-[var(--radius-md)] px-2.5 py-1.5 text-[12px] font-medium disabled:opacity-40"
                             >
                               {t.users.resetPassword}
                             </BusyButton>
@@ -1924,7 +1939,7 @@ function Console({
                                   )
                                 )
                               }
-                              className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] disabled:opacity-40"
+                              className="btn-outline rounded-[var(--radius-md)] px-2.5 py-1.5 text-[12px] font-medium disabled:opacity-40"
                             >
                               {t.users.revokeSessions}
                             </BusyButton>
@@ -1941,7 +1956,7 @@ function Console({
                                   )
                                 )
                               }
-                              className="w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)] disabled:opacity-40"
+                              className="btn-outline w-full rounded-[var(--radius-md)] px-2.5 py-1.5 text-[12px] font-medium disabled:opacity-40"
                             >
                               {t.users.unlock}
                             </BusyButton>
@@ -1957,7 +1972,7 @@ function Console({
                                   allowed: !selectedUser.skillAccess,
                                 });
                               }}
-                              className="w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
+                              className="btn-outline w-full rounded-[var(--radius-md)] px-2.5 py-1.5 text-[12px] font-medium"
                             >
                               {selectedUser.skillAccess ? t.users.skillAccessOff : t.users.skillAccessOn}
                             </button>

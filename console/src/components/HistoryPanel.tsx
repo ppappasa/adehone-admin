@@ -428,7 +428,7 @@ export function HistoryPanel({
       <button
         type="button"
         onClick={() => open(target.targetId)}
-        className="w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3.5 py-2 text-[12.5px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
+        className="btn-outline w-full rounded-[var(--radius-md)] px-3.5 py-2 text-[12.5px] font-medium"
       >
         {target.targetType === "skill" ? t.history.openSkill : t.history.openUser}
       </button>
@@ -601,7 +601,7 @@ export function HistoryPanel({
                             setDeleteError(null);
                             setDeleting(detail);
                           }}
-                          className="w-full rounded-[var(--radius-md)] border border-[var(--status-danger)] bg-[var(--status-danger-soft)] px-3.5 py-2 text-[12.5px] font-semibold text-[var(--status-danger)] disabled:opacity-40"
+                          className="btn-danger w-full rounded-[var(--radius-md)] px-3.5 py-2 text-[12.5px] font-semibold disabled:opacity-40"
                         >
                           {t.history.deleteButton}
                         </button>

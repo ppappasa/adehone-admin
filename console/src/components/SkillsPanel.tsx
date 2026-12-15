@@ -19,7 +19,7 @@ import {
 } from "../lib/i18n";
 import { isImeComposing } from "../lib/ime";
 import { ActionConfirmModal } from "./ActionConfirmModal";
-import { DANGER_CHIP, MUTED_CHIP, WARN_CHIP } from "./chips";
+import { MUTED_CHIP, OUTLINE_CHIP, WARN_CHIP } from "./chips";
 import { DecisionFlow } from "./DecisionFlow";
 import { FilterMenu } from "./FilterMenu";
 import { Pager, useCursorPager } from "./Pager";
@@ -45,7 +45,7 @@ type SkillAction =
   | { kind: "delete"; skill: AdminSkillSummaryDto };
 
 const OUTLINE_BUTTON =
-  "rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-2.5 py-1 text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] disabled:opacity-40";
+  "btn-outline rounded-[var(--radius-sm)] px-2.5 py-1 text-[12px] font-medium disabled:opacity-40";
 const DANGER_BUTTON =
   "rounded-[var(--radius-sm)] border border-[var(--status-danger)] bg-[var(--status-danger-soft)] px-2.5 py-1 text-[12px] font-semibold text-[var(--status-danger)] disabled:opacity-40";
 
@@ -129,11 +129,12 @@ export function SkillsPanel({
     async function loadPage(index = 0): Promise<void> {
       const seq = ++listSeq.current;
       try {
-        // The summary counts every skill, whatever the list's filters and page.
+        // The list and the summary hold skills that have had an approved version (ADR-0039), whatever the filters and page.
         const fetchPage = (cursor: string | undefined) =>
           api.listSkills({
             q: filters.q || undefined,
             status: filters.status || undefined,
+            managed: true,
             cursor,
           });
         const cursor = await pager.cursorUpTo(index, fetchPage);
@@ -361,9 +362,9 @@ export function SkillsPanel({
               <table className="w-full border-collapse text-left text-[12.5px]">
                 <thead className="sticky top-0 z-10 border-b border-[var(--border-default)] bg-[var(--surface-subtle)] text-[11.5px] font-semibold text-[var(--text-muted)]">
                   <tr className="h-[38px]">
-                    <th className="px-4 py-2">{t.skills.colName}</th>
-                    <th className="px-4 py-2">{t.skills.colOwner}</th>
-                    <th className="w-[120px] px-4 py-2">{t.skills.colVersion}</th>
+                    <th className="w-[36%] px-4 py-2">{t.skills.colName}</th>
+                    <th className="w-[30%] px-4 py-2">{t.skills.colOwner}</th>
+                    <th className="w-[34%] px-4 py-2">{t.skills.colVersion}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -389,10 +390,6 @@ export function SkillsPanel({
                       >
                         <td className="px-4 py-2.5">
                           <div className="flex items-center gap-2">
-                            <SkillBundleIcon
-                              status={s.status}
-                              blockedVersionCount={s.blockedVersionCount}
-                            />
                             <button
                               type="button"
                               onClick={(e) => {
@@ -410,24 +407,35 @@ export function SkillsPanel({
                             {s.status === "ACTIVE" && s.approvedVersionCount === 0 && (
                               <span className={MUTED_CHIP}>{t.skills.unapprovedChip}</span>
                             )}
-                            {s.pendingVersionCount > 0 && (
-                              <span className={WARN_CHIP}>
-                                <Clock className="h-3 w-3" strokeWidth={2.1} aria-hidden="true" />
-                                <span>{t.skills.pendingChip}</span>
-                              </span>
-                            )}
                           </div>
                         </td>
-                        <td className="px-4 py-2.5 font-mono text-[12px] text-[var(--text-secondary)]">
-                          {s.ownerLoginId}
+                        <td className="px-4 py-2.5 text-[12px] text-[var(--text-secondary)]">
+                          {/* `이름 (아이디)`; the login ID alone when there is no name. */}
+                          {s.ownerName ? (
+                            <>
+                              <span className="text-[var(--text-primary)]">{s.ownerName}</span>{" "}
+                              <span className="font-mono text-[var(--text-muted)]">({s.ownerLoginId})</span>
+                            </>
+                          ) : (
+                            <span className="font-mono">{s.ownerLoginId}</span>
+                          )}
                         </td>
                         <td className="tabular-nums px-4 py-2.5 text-[12px] text-[var(--text-primary)]">
                           <span className="inline-flex items-center gap-2">
                             <span>{s.versionCount}</span>
                             {s.blockedVersionCount > 0 && (
-                              <span className={DANGER_CHIP}>
+                              <span className={`${OUTLINE_CHIP} ledger-badge`}>
                                 <OctagonAlert className="h-3 w-3" strokeWidth={2.1} aria-hidden="true" />
                                 <span>{t.skills.blockedBadge(s.blockedVersionCount)}</span>
+                              </span>
+                            )}
+                            {s.pendingVersionCount > 0 && (
+                              <span
+                                className={`${OUTLINE_CHIP} ledger-badge`}
+                                title={t.skills.pendingChipTip(s.pendingVersionCount)}
+                              >
+                                <Clock className="h-3 w-3" strokeWidth={2.1} aria-hidden="true" />
+                                <span>{t.skills.pendingChip(s.pendingVersionCount)}</span>
                               </span>
                             )}
                           </span>
@@ -561,7 +569,7 @@ export function SkillsPanel({
                             <SkillVersionStatusInline status={v.status} lang={lang} />
                           </span>
                           {v.isContribution && (
-                            <span className={WARN_CHIP}>{t.skills.contributionBadge}</span>
+                            <span className={MUTED_CHIP}>{t.skills.contributionBadge}</span>
                           )}
                         </div>
                         <p className="tabular-nums mt-0.5 text-[11.5px] text-[var(--text-muted)]">
@@ -677,7 +685,7 @@ export function SkillsPanel({
                                   type="button"
                                   onClick={() => void openFile(v.id, bundled.name, f.path)}
                                   aria-label={t.skills.viewFileAria(bundled.name, f.path)}
-                                  className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
+                                  className="btn-outline inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-2 py-0.5 text-[11px] font-medium"
                                 >
                                   <Eye className="h-3 w-3" aria-hidden="true" />
                                   <span>{t.skills.viewFile}</span>

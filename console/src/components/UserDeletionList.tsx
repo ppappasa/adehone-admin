@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { UserX } from "lucide-react";
 import {
   ApiClientError,
   type AdminApiClient,
@@ -21,7 +20,7 @@ import {
 import { localDayBoundary, periodRange, type Period } from "../lib/datetime";
 import { ActionConfirmModal } from "./ActionConfirmModal";
 import { BusyButton } from "./BusyButton";
-import { WARN_CHIP } from "./chips";
+import { DANGER_CHIP } from "./chips";
 import { FilterMenu } from "./FilterMenu";
 import { Pager, useCursorPager } from "./Pager";
 import { InspectorPane } from "./InspectorPane";
@@ -164,7 +163,7 @@ export function UserDeletionDetail({
       <InspectorPane
         header={
           <div>
-            <span className={WARN_CHIP}>{p.kindDeletion}</span>
+            <span className={DANGER_CHIP}>{p.kindDeletion}</span>
             <h2 className="mt-1.5 text-[15.5px] font-bold tracking-[-0.015em] text-[var(--text-primary)]">
               {item.name || item.loginId}
             </h2>
@@ -178,7 +177,7 @@ export function UserDeletionDetail({
               busy={false}
               busyText={t.common.processing}
               onClick={() => openApprove(item)}
-              className="w-full rounded-[var(--radius-md)] border border-[var(--status-danger)] bg-[var(--status-danger-soft)] px-3.5 py-2 text-[12.5px] font-semibold text-[var(--status-danger)] disabled:opacity-40"
+              className="btn-danger w-full rounded-[var(--radius-md)] px-3.5 py-2 text-[12.5px] font-semibold disabled:opacity-40"
             >
               {p.deletionApprove}
             </BusyButton>
@@ -189,7 +188,7 @@ export function UserDeletionDetail({
                 setModalError(null);
                 setRejecting(item);
               }}
-              className="w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3.5 py-2 text-[12.5px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-hover)] disabled:opacity-40"
+              className="btn-outline w-full rounded-[var(--radius-md)] px-3.5 py-2 text-[12.5px] font-semibold disabled:opacity-40"
             >
               {p.rejectReasonBtn}
             </button>
@@ -458,14 +457,7 @@ export function UserDeletionList({
                           </td>
                         )}
                         <td className="px-4 py-2.5 font-mono text-[12px] text-[var(--text-primary)]">
-                          <span className="inline-flex items-center gap-1.5">
-                            <UserX
-                              className="h-3.5 w-3.5 shrink-0 text-[var(--status-danger)]"
-                              strokeWidth={2.1}
-                              aria-hidden="true"
-                            />
-                            <span>{item.loginId}</span>
-                          </span>
+                          {item.loginId}
                         </td>
                         <td className="whitespace-nowrap px-4 py-2.5 font-medium text-[var(--text-primary)]">
                           {item.name || "-"}

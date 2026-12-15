@@ -277,6 +277,11 @@ describe("Approval inbox navigation", () => {
     // The ledger page is empty here: the badge must come from the count endpoint.
     expect((await screen.findByTestId("pending-badge")).textContent).toBe("73");
     expect(screen.getByRole("button", { name: "사용자 결재, 대기 73건" })).toBeTruthy();
+    // The badge is ink black with white digits (tokens), not a white pill with an edge.
+    const badgeClass = screen.getByTestId("pending-badge").className;
+    expect(badgeClass).toContain("bg-[var(--count-bg)]");
+    expect(badgeClass).toContain("text-[var(--count-fg)]");
+    expect(badgeClass).not.toContain("border");
 
     // A narrow desktop window folds the rail to a strip: no menu shows until it floats open.
     view.unmount();
@@ -498,10 +503,12 @@ describe("User status filter", () => {
     fireEvent.click(filter);
     const menu = screen.getByRole("menu", { name: "상태 필터" });
     const items = within(menu).getAllByRole("menuitemradio");
-    expect(items.map((i) => i.textContent)).toEqual(["전체", "사용 승인", "승인 대기", "반려됨", "승인 철회"]);
+    // Pending and rejected signups were never approved: they are decided on the approval screen
+    // and read in the history, so the list has no filter for them (ADR-0039).
+    expect(items.map((i) => i.textContent)).toEqual(["전체", "사용 승인", "승인 철회", "삭제됨"]);
     // Each status reads with its icon, as in the list.
-    expect(items[4]?.querySelector("svg")).toBeTruthy();
-    fireEvent.click(items[4]!);
+    expect(items[2]?.querySelector("svg")).toBeTruthy();
+    fireEvent.click(items[2]!);
     expect(screen.queryByRole("menu")).toBeNull();
     expect(filter.textContent).toBe("상태:승인 철회");
     await waitFor(() =>
@@ -509,6 +516,10 @@ describe("User status filter", () => {
         true
       )
     );
+    // Every list request asks for the accounts approved at least once.
+    const listCalls = calls.filter((u) => u.startsWith("/admin/api/users?") && !u.includes("status=PENDING"));
+    expect(listCalls.length).toBeGreaterThan(0);
+    for (const u of listCalls) expect(u).toContain("managed=true");
   });
 });
 

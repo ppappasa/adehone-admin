@@ -214,7 +214,7 @@ export function PasswordSettings({
               type="button"
               onClick={onCancel}
               disabled={saving}
-              className="rounded-[var(--radius-md)] border border-[var(--border-default)] px-3.5 py-1.5 text-[12.5px] font-semibold text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] disabled:opacity-40"
+              className="btn-outline rounded-[var(--radius-md)] px-3.5 py-1.5 text-[12.5px] font-semibold disabled:opacity-40"
             >
               {t.common.cancel}
             </button>
@@ -224,7 +224,7 @@ export function PasswordSettings({
             disabled={!canSubmit}
             busy={saving}
             busyText={t.common.processing}
-            className="rounded-[var(--radius-md)] bg-[var(--accent-primary)] px-3.5 py-1.5 text-[12.5px] font-semibold text-[var(--accent-primary-fg)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
+            className="btn-outline rounded-[var(--radius-md)] px-3.5 py-1.5 text-[12.5px] font-semibold disabled:opacity-40"
           >
             {s.passwordSubmit}
           </BusyButton>

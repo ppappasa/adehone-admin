@@ -19,7 +19,7 @@ import {
 import { localDayBoundary, periodRange, type Period } from "../lib/datetime";
 import { ActionConfirmModal } from "./ActionConfirmModal";
 import { BusyButton } from "./BusyButton";
-import { WARN_CHIP } from "./chips";
+import { DANGER_CHIP } from "./chips";
 import { Pager, useCursorPager } from "./Pager";
 import { InspectorPane } from "./InspectorPane";
 import { ResizableSplit } from "./ResizableSplit";
@@ -150,7 +150,7 @@ export function SkillDeletionDetail({
       <InspectorPane
         header={
           <div>
-            <span className={WARN_CHIP}>{t.reviews.kindDeletion}</span>
+            <span className={DANGER_CHIP}>{t.reviews.kindDeletion}</span>
             <h2 className="mt-1.5 break-all font-mono text-[15.5px] font-bold tracking-[-0.015em] text-[var(--text-primary)]">
               {item.skillName}
             </h2>
@@ -166,7 +166,7 @@ export function SkillDeletionDetail({
                 setModalError(null);
                 setApproving(item);
               }}
-              className="w-full rounded-[var(--radius-md)] border border-[var(--status-danger)] bg-[var(--status-danger-soft)] px-3.5 py-2 text-[12.5px] font-semibold text-[var(--status-danger)] disabled:opacity-40"
+              className="btn-danger w-full rounded-[var(--radius-md)] px-3.5 py-2 text-[12.5px] font-semibold disabled:opacity-40"
             >
               {t.reviews.deletionApprove}
             </BusyButton>
@@ -177,7 +177,7 @@ export function SkillDeletionDetail({
                 setModalError(null);
                 setRejecting(item);
               }}
-              className="w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3.5 py-2 text-[12.5px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-hover)] disabled:opacity-40"
+              className="btn-outline w-full rounded-[var(--radius-md)] px-3.5 py-2 text-[12.5px] font-semibold disabled:opacity-40"
             >
               {t.reviews.reject}
             </button>
@@ -454,6 +454,7 @@ export function SkillDeletionList({
                                 e.stopPropagation();
                                 setSelected(item);
                               }}
+                              title={item.skillName}
                               className="cursor-pointer whitespace-nowrap text-left font-mono text-[12.5px] font-medium text-[var(--text-primary)]"
                             >
                               {item.skillName}

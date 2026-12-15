@@ -29,6 +29,7 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Stage 0: OpenAPI spec & test client harness | contract | critical path | Contract validation, Provider contract tests | None | `tests/contract/tests/contract_suite.rs` | required |
 | Console account page: own details, avatar, own activity, lock after five wrong current passwords (`/admin/api/auth/account`, `/avatar`, `/activity`, `/password`, `/reauth`) | contract | rule protection, specialized protection | Provider contract tests | None | `tests/contract/tests/admin_account.rs` | required |
 | Console account page UI and avatar drawing | unit | rule protection, specialized protection | Consumer contract tests | None | `console/src/Account.test.tsx`, `console/src/ActivityGroups.test.tsx`, `console/src/RailFooter.test.tsx` | required |
+| Console light theme tone (neutral greys, ink-black key colour), shared button classes and pills (issue #81, ADR-0037, ADR-0038) | unit | rule protection | Consumer contract tests | None (reads `tokens.css` off disk) | `console/src/ButtonTone.test.tsx` | required |
 | Stage 0: `storage` SQLite WAL & `LocalFsBlobStore` | integration | rule protection | Default server tests | SQLite + tempdir | `server/crates/storage/src/lib.rs` | required |
 | Stage 0–1: `domain` state machine & RBAC guards | unit | rule protection | Default server tests | None | `server/crates/domain/src/lib.rs` | required |
 | Stage 1: Auth, session rotation, admin cookie/CSRF HTTP API | integration, contract | rule protection, critical path | Provider contract tests | SQLite tempdir | `tests/contract/tests/stage1_user_approval.rs`, `tests/contract/tests/auth_hardening.rs` | required |
@@ -618,6 +619,21 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test node: `draws its dialogs on the page's top layer, so the dimming covers the settings menu too`
 - Command: `npm --prefix console test`
 - Evidence: Exit 0 — passed (2026-12-15)
+
+### TEST-UI-043 — Light Theme Is Neutral Grey With an Ink-Black Key Colour; Buttons and Pills Share Colour Classes
+
+- State: covered
+- Purpose: rule protection
+- Source: owner's request 2026-12-15 (issue #81), ADR-0037, ADR-0038, `docs/design-console.md` §4
+- Representative input: `console/src/styles/tokens.css` and the console component sources
+- Observable expectation: Every light surface, border, text and rail token is neutral (channels within one step); `--accent-primary` is `#171717` with hover `#3a3a3a` and pressed `#000000`, and no accent token keeps its old orange; the rail, selected-item and hover tokens equal the reference image values; the dark theme defines every new button and rail token; `btn-outline`, `btn-primary`, `btn-danger` and `btn-danger-solid` each define a hover and a pressed face that skip disabled buttons, and a focus ring; no component carries its own `hover:bg-[var(--accent-primary-hover)]`; the pill tokens match the reference colours, every pill text keeps 4.5:1 contrast in both themes, and the chip classes are fully round and use only pill tokens. In the user approval list a signup reads `신규` in a green pill and a resubmission `재신청` in an orange one; in the skill approval list and detail a change reads `변경` in an orange pill, a contribution badge is a grey outlined pill, and the status in the detail header is an orange pill while pending. The `구분` column of the approval lists is a percentage share (not fixed pixels) whose pill is never clipped, review pills never wrap, and a skill-name button ends in an ellipsis with the full name as its tooltip. The skill list reads 스킬명, 소유자 (`이름 (아이디)`), 버전 with no icon before the name, and shows `변경 대기 N건` (tooltip) and `차단 N` as the same outlined pills as the review result beside the version count.
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: Vitest jsdom; the stylesheet is read from disk because Vitest does not load CSS
+- Test file: `console/src/ButtonTone.test.tsx`, `console/src/UserDeletion.test.tsx`, `console/src/SkillReview.test.tsx`, `console/src/ListFilters.test.tsx`, `console/src/SkillDeletion.test.tsx`, `console/src/SkillGovernance.test.tsx`
+- Test node: `takes its greys from neutral values, with no blue cast`, `uses an ink-black key colour and no orange`, `matches the reference rail: grey rail, grey selected item with an edge, lighter hover`, `gives the dark theme the same set of button and rail tokens`, `defines hover and pressed faces that skip disabled buttons`, `keeps the black important button for the account sign-out alone; every other action is a default button`, `is used by every button, so none carries its own accent hover face`, `marks the selected row of every list with a Hanwha-orange bar, not the ink key colour`, `takes the reference colours for the three meanings`, `keeps the text of every pill readable (4.5:1) in both themes`, `is drawn by the shared chip classes as a fully round pill on the pill tokens`, `heads a signup's detail with the request kind, as in the list, instead of its status`, `tells signups from resubmissions and filters by kind` (including the column order 선택·아이디·이름·구분·부서·신청 시각, no icon before the login ID, and the pills of the kind menu), `filter skill requests by kind and period`, `lists deletion requests among share requests under 전체 and decides them there (issue #61)`, `draws the request kind as pills in the list and the detail header: a change needs a look, a contribution is only information` (the contribution is said in the header and a note, not as a list chip), `lists 선택, 스킬, 게시자, 구분, 요청 시각, 검토 결과, with the publisher as name (ID) and the review as plain pills`, `shows a dash in the review column when a request has no scripts and no warnings`
+- Command: `npm --prefix console test`
+- Evidence: Exit 0 — 268 passed across the console suite (2026-12-15)
 
 ### TEST-AUTH-021 — Signup Requires an Email Address and a Phone Number
 
@@ -2021,7 +2037,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: rule protection, regression protection
 - Source: `docs/user-approval.md` §9 (admin API), `docs/design-console.md` §3; the user screen counted only the loaded page and the user list showed deleted accounts
 - Representative input: Active (locked, expired lock, unlocked), revoked (one locked), pending, rejected and deleted accounts; status and search filters; 120 seeded users and audit logs; 62 pending skill versions; 56 skills; 121 decisions
-- Observable expectation: Every admin list (users, audit logs, decision history, skill queue, skills) states the same `total` on each page, counting the filters but not the cursor; the default user list leaves deleted accounts out; `GET /admin/api/users/summary` returns total 8, active 4 (locked included), revoked 2, locked 1 (active and locked now only), ignores filters and needs a session; `GET /admin/api/skills/summary` counts all 56 seeded skills with the same per-skill numbers as the list rows and drops deleted skills
+- Observable expectation: Every admin list (users, audit logs, decision history, skill queue, skills) states the same `total` on each page, counting the filters but not the cursor; the default user list leaves deleted accounts out; `GET /admin/api/users/summary` returns total 6 (accounts approved at least once that are not deleted), active 4 (locked included), revoked 2, locked 1 (active and locked now only), ignores filters and needs a session; `GET /admin/api/skills/summary` counts the 56 seeded skills that have an approved version with the same per-skill numbers as the list rows and drops deleted skills
 - Level: integration, contract
 - Execution group: Provider contract tests
 - Boundary: Real handlers on SQLite tempdir
@@ -2059,6 +2075,21 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test node: `test_list_003_user_and_audit_filters`, the skill queue pagination test
 - Command: `cargo test -p adehone-contract-tests`
 - Evidence: Exit 0 — 113 passed across the server workspace (2026-12-08)
+
+### TEST-LIST-004 — The User and Skill Lists Hold Only What Has Been Approved at Least Once
+
+- State: covered
+- Purpose: rule protection
+- Source: owner's decision 2026-12-15 (issue #81), ADR-0039, `docs/user-approval.md` §9, `docs/skill-registry-design.md` §9
+- Representative input: Accounts that are active, revoked, locked, pending, rejected, deleted after approval and deleted before approval; skills approved, waiting for a first approval, approved with a second version waiting, and approved then blocked
+- Observable expectation: `GET /admin/api/users?managed=true` lists the approved-at-least-once accounts (the deleted one that was approved among them) and not the pending, rejected or never-approved ones, with `status=PENDING` or `REJECTED` empty; without `managed` the list and the approval queue read as before; `GET /admin/api/skills?managed=true` lists the skills that have had an `ACTIVE` or `BLOCKED` version and leaves out the one waiting for its first approval; the summaries count the same items, skills `approved` counts those with an `ACTIVE` version (2 of 2, then 1 after the only version of one is blocked). The console always asks with `managed=true`, and the user status filter offers `전체`, `사용 승인`, `승인 철회`, `삭제됨`
+- Level: integration, contract, unit
+- Execution group: Provider contract tests, Consumer contract tests
+- Boundary: Real handlers on SQLite tempdir; Vitest jsdom with a fake `fetch`
+- Test file: `tests/contract/tests/list_pagination.rs`, `tests/contract/tests/skill_catalog.rs`, `tests/contract/tests/stage3_skill_governance.rs`, `console/src/ApprovalInbox.test.tsx`, `console/src/SkillGovernance.test.tsx`
+- Test node: `test_list_002_user_totals_and_summary`, `test_skl_008_managed_skill_list_and_summary`, `test_skill_005_listing_pagination_and_user_disposal`, `uses the history filter button, sits before the search, and reloads on a choice`, `lists only skills that have had an approved version (ADR-0039)`
+- Command: `cargo test -p adehone-contract-tests`, `npm --prefix console test`
+- Evidence: Exit 0 — 205 passed across the server workspace and 274 passed across the console suite; simulator acceptance scenarios 25 passed, 0 failed (2026-12-15)
 
 ### TEST-UI-015 — Every List Has the Same Toolbar
 

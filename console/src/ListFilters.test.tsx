@@ -116,7 +116,16 @@ describe("List toolbars", () => {
     await waitFor(() => lastQuery(calls, "/admin/api/approvals/skill-queue"));
     expectToolbarOrder(["구분", "기간"]);
     expect(filterButton("기간").textContent).toBe("기간:전체");
-    pick("구분", "새 버전");
+    fireEvent.click(filterButton("구분"));
+    const items = within(screen.getByRole("menu")).getAllByRole("menuitemradio");
+    const pillOf = (name: string) =>
+      items.find((o) => o.textContent === name)!.querySelector("span[class*='rounded-full']")?.className ?? "";
+    // A skill manager sees no 폐기 here; the deletion pill is checked where deletions are on.
+    expect(items.map((o) => o.textContent)).toEqual(["전체", "신규", "변경"]);
+    expect(pillOf("신규")).toContain("--pill-ok-");
+    expect(pillOf("변경")).toContain("--pill-warn-");
+    expect(pillOf("전체")).toBe("");
+    fireEvent.click(items.find((o) => o.textContent === "변경")!);
     await waitFor(() =>
       expect(lastQuery(calls, "/admin/api/approvals/skills").get("kind")).toBe("new_version")
     );

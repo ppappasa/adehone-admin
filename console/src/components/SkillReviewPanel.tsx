@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Eye, Lock, ShieldAlert, Terminal, Trash2 } from "lucide-react";
+import { Eye, Info, ShieldAlert, Terminal } from "lucide-react";
 import {
   ApiClientError,
   type AdminApiClient,
+  type ApiSkillRequestKind,
   type AdminSkillDetailResponse,
   type AdminSkillDeletionRequestDto,
   type AdminSkillFileContentResponse,
@@ -20,7 +21,7 @@ import { localDayBoundary, periodRange, type Period } from "../lib/datetime";
 import { diffAgainstApproved, type FileChange } from "../lib/skill-diff";
 import { ActionConfirmModal } from "./ActionConfirmModal";
 import { BusyButton } from "./BusyButton";
-import { DANGER_CHIP, MUTED_CHIP, OK_CHIP, WARN_CHIP } from "./chips";
+import { DANGER_CHIP, MUTED_CHIP, OK_CHIP, OUTLINE_CHIP, WARN_CHIP } from "./chips";
 import { PlaintextViewer } from "./PlaintextViewer";
 import { InspectorPane } from "./InspectorPane";
 import { ResizableSplit } from "./ResizableSplit";
@@ -31,6 +32,20 @@ import { ListToolbar, ToolbarSearch } from "./ToolbarSearch";
 import { SkillDeletionDetail, SkillDeletionList } from "./SkillDeletionList";
 import { SkillVersionStatusInline } from "./StatusIndicator";
 import { Timestamp } from "./Timestamp";
+
+/** A person as `이름 (아이디)`; with no name, the login ID alone. */
+function PersonLabel({ name, loginId }: { name?: string | null; loginId: string }) {
+  if (!name) return <span className="font-mono">{loginId}</span>;
+  return (
+    <>
+      <span className="text-[var(--text-primary)]">{name}</span>{" "}
+      <span className="font-mono text-[var(--text-muted)]">({loginId})</span>
+    </>
+  );
+}
+
+/** New skills read as positive; a change to an approved skill needs a look at the comparison. */
+const kindChip = (kind: ApiSkillRequestKind) => (kind === "NEW_SKILL" ? OK_CHIP : WARN_CHIP);
 
 export interface SkillReviewPanelProps {
   api: AdminApiClient;
@@ -453,7 +468,16 @@ export function SkillReviewPanel({
       <InspectorPane
         header={
           <div>
-            <SkillVersionStatusInline status={target.status} lang={lang} />
+            {/* The kind of the request, as in the list; a version no longer waiting also says what became of it. */}
+            <span className="inline-flex flex-wrap items-center gap-1.5">
+              <span className={kindChip(selected?.requestKind ?? "NEW_SKILL")}>
+                {skillRequestKindLabel(selected?.requestKind ?? "NEW_SKILL", lang)}
+              </span>
+              {contribution && <span className={MUTED_CHIP}>{t.reviews.contributionBadge}</span>}
+              {target.status !== "PENDING" && (
+                <SkillVersionStatusInline status={target.status} lang={lang} pill />
+              )}
+            </span>
             <h2 className="mt-1.5 break-all font-mono text-[15.5px] font-bold tracking-[-0.015em] text-[var(--text-primary)]">
               {detail.skill.name}
             </h2>
@@ -471,7 +495,7 @@ export function SkillReviewPanel({
                 busy={approvingThis}
                 busyText={t.common.processing}
                 onClick={() => void approve(current)}
-                className="w-full rounded-[var(--radius-md)] bg-[var(--accent-primary)] px-3.5 py-2 text-[12.5px] font-semibold text-[var(--accent-primary-fg)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
+                className="btn-outline w-full rounded-[var(--radius-md)] px-3.5 py-2 text-[12.5px] font-semibold disabled:opacity-40"
               >
                 {t.reviews.approve}
               </BusyButton>
@@ -482,7 +506,7 @@ export function SkillReviewPanel({
                   setModalError(null);
                   setRejecting(current);
                 }}
-                className="w-full rounded-[var(--radius-md)] border border-[var(--status-danger)] bg-[var(--status-danger-soft)] px-3.5 py-2 text-[12.5px] font-semibold text-[var(--status-danger)] disabled:opacity-40"
+                className="btn-danger w-full rounded-[var(--radius-md)] px-3.5 py-2 text-[12.5px] font-semibold disabled:opacity-40"
               >
                 {t.reviews.reject}
               </button>
@@ -490,6 +514,15 @@ export function SkillReviewPanel({
         }
       >
         <div className="space-y-4">
+          {contribution && (
+            <p
+              data-testid="contribution-note"
+              className="flex items-start gap-2 rounded-[var(--radius-md)] border border-[var(--pill-outline-border)] bg-[var(--surface-subtle)] px-2.5 py-2 text-[12px] text-[var(--text-secondary)]"
+            >
+              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" strokeWidth={2.1} aria-hidden="true" />
+              <span>{t.reviews.contributionNote(detail.skill.ownerName, detail.skill.ownerLoginId)}</span>
+            </p>
+          )}
           <dl className="grid grid-cols-[80px_minmax(0,1fr)] gap-y-1.5 border-b border-[var(--border-default)] pb-3 text-[12px]">
             <dt className="text-[var(--text-muted)]">{t.reviews.publisherLabel}</dt>
             <dd className="break-all text-[var(--text-primary)]">
@@ -509,11 +542,6 @@ export function SkillReviewPanel({
                 </dd>
               </>
             )}
-            <dt className="text-[var(--text-muted)]">{t.reviews.kindLabel}</dt>
-            <dd className="text-[var(--text-secondary)]">
-              {skillRequestKindLabel(selected?.requestKind ?? "NEW_SKILL", lang)}
-              {contribution && <span className={`${WARN_CHIP} ml-2`}>{t.reviews.contributionBadge}</span>}
-            </dd>
             {baseVersionId && (
               <>
                 <dt className="text-[var(--text-muted)]">{t.reviews.baseLabel}</dt>
@@ -635,7 +663,7 @@ export function SkillReviewPanel({
                         type="button"
                         onClick={() => void openFile(current, bundled.name, f.path)}
                         aria-label={t.skills.viewFileAria(bundled.name, f.path)}
-                        className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
+                        className="btn-outline inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-2 py-0.5 text-[11px] font-medium"
                       >
                         <Eye className="h-3 w-3" aria-hidden="true" />
                         <span>{t.skills.viewFile}</span>
@@ -703,7 +731,7 @@ export function SkillReviewPanel({
               busy={bulkApproving}
               busyText={t.common.processing}
               onClick={bulkApprove}
-              className="rounded-[var(--radius-md)] bg-[var(--accent-primary)] px-3.5 py-1.5 text-[12px] font-semibold text-[var(--accent-primary-fg)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
+              className="btn-outline rounded-[var(--radius-md)] px-3.5 py-1.5 text-[12px] font-semibold disabled:opacity-40"
               disabled={checked.size + checkedDeletions.size === 0 || busy}
             >
               {t.reviews.bulkApprove(checked.size + checkedDeletions.size)}
@@ -719,15 +747,17 @@ export function SkillReviewPanel({
           options={(deletionsEnabled
             ? (["", "new_skill", "new_version", "deletion"] as const)
             : (["", "new_skill", "new_version"] as const)
-          ).map((value) => ({
-            value,
-            label:
+          ).map((value) => {
+            const label =
               value === ""
                 ? t.reviews.kindAll
                 : value === "deletion"
                   ? t.reviews.kindDeletion
-                  : skillRequestKindLabel(value === "new_skill" ? "NEW_SKILL" : "NEW_VERSION", lang),
-          }))}
+                  : skillRequestKindLabel(value === "new_skill" ? "NEW_SKILL" : "NEW_VERSION", lang);
+            // The kinds read in the menu as the pills they are in the list; `전체` stays text.
+            const chip = value === "" ? null : value === "deletion" ? DANGER_CHIP : value === "new_skill" ? OK_CHIP : WARN_CHIP;
+            return { value, label, content: chip ? <span className={chip}>{label}</span> : undefined };
+          })}
           onChange={(value) => {
             clearSelection();
             setChecked(new Set());
@@ -793,11 +823,11 @@ export function SkillReviewPanel({
                       <th className="w-16 min-w-16 whitespace-nowrap px-4 py-2">
                         {t.reviews.colSelect}
                       </th>
-                      <th className="px-4 py-2">{t.reviews.colName}</th>
-                      <th className="px-4 py-2">{t.reviews.colPublisher}</th>
-                      <th className="whitespace-nowrap px-4 py-2">{t.reviews.colKind}</th>
-                      <th className="whitespace-nowrap px-4 py-2">{t.reviews.colScripts}</th>
+                      <th className="w-[30%] px-4 py-2">{t.reviews.colName}</th>
+                      <th className="w-[22%] px-4 py-2">{t.reviews.colPublisher}</th>
+                      <th className="w-[14%] whitespace-nowrap px-4 py-2">{t.reviews.colKind}</th>
                       <th className="whitespace-nowrap px-4 py-2">{t.reviews.colRequestedAt}</th>
+                      <th className="w-[34%] whitespace-nowrap px-4 py-2">{t.reviews.colScripts}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -841,35 +871,37 @@ export function SkillReviewPanel({
                                 />
                               </td>
                               <td className="px-4 py-2.5">
-                                <div className="flex items-center gap-2">
-                                  <Trash2
-                                    className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]"
-                                    strokeWidth={2.1}
-                                    aria-hidden="true"
-                                  />
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      selectDeletion(item);
-                                    }}
-                                    className="cursor-pointer whitespace-nowrap text-left font-mono text-[12.5px] font-medium text-[var(--text-primary)]"
-                                  >
-                                    {item.skillName}
-                                  </button>
-                                </div>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    selectDeletion(item);
+                                  }}
+                                  title={item.skillName}
+                                  className="block max-w-full cursor-pointer truncate text-left font-mono text-[12.5px] font-medium text-[var(--text-primary)]"
+                                >
+                                  {item.skillName}
+                                </button>
                               </td>
-                              <td className="whitespace-nowrap px-4 py-2.5 font-mono text-[12px] text-[var(--text-secondary)]">
-                                {item.requestedByLoginId ?? item.ownerLoginId}
+                              <td className="whitespace-nowrap px-4 py-2.5 text-[12px] text-[var(--text-secondary)]">
+                                {/* The request names only the requester's login ID; the name is the owner's, so it is shown when they are the same. */}
+                                <PersonLabel
+                                  name={
+                                    !item.requestedByLoginId || item.requestedByLoginId === item.ownerLoginId
+                                      ? item.ownerName
+                                      : null
+                                  }
+                                  loginId={item.requestedByLoginId ?? item.ownerLoginId}
+                                />
                               </td>
-                              <td className="whitespace-nowrap px-4 py-2.5">
-                                <span className={WARN_CHIP}>{t.reviews.kindDeletion}</span>
-                              </td>
-                              <td className="px-4 py-2.5">
-                                <span className="text-[var(--text-muted)]">-</span>
+                              <td className="ledger-keep whitespace-nowrap px-4 py-2.5">
+                                <span className={DANGER_CHIP}>{t.reviews.kindDeletion}</span>
                               </td>
                               <td className="tabular-nums whitespace-nowrap px-4 py-2.5 text-[12px] text-[var(--text-muted)]">
                                 <Timestamp value={item.requestedAt} />
+                              </td>
+                              <td className="px-4 py-2.5">
+                                <span className="text-[var(--text-muted)]">-</span>
                               </td>
                             </tr>
                           );
@@ -903,44 +935,43 @@ export function SkillReviewPanel({
                             />
                           </td>
                           <td className="px-4 py-2.5">
-                            <div className="flex items-center gap-2">
-                              <Lock
-                                className="h-3.5 w-3.5 shrink-0 text-[var(--status-info)]"
-                                strokeWidth={2.1}
-                                aria-hidden="true"
-                              />
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  select(item);
-                                }}
-                                className="cursor-pointer whitespace-nowrap text-left font-mono text-[12.5px] font-medium text-[var(--text-primary)]"
-                              >
-                                {item.skillName}
-                              </button>
-                            </div>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                select(item);
+                              }}
+                              title={item.skillName}
+                              className="block max-w-full cursor-pointer truncate text-left font-mono text-[12.5px] font-medium text-[var(--text-primary)]"
+                            >
+                              {item.skillName}
+                            </button>
                           </td>
-                          <td className="whitespace-nowrap px-4 py-2.5 font-mono text-[12px] text-[var(--text-secondary)]">
-                            {item.publisherLoginId ?? item.ownerLoginId}
+                          <td className="whitespace-nowrap px-4 py-2.5 text-[12px] text-[var(--text-secondary)]">
+                            <PersonLabel
+                              name={item.publisherLoginId ? item.publisherName : item.ownerName}
+                              loginId={item.publisherLoginId ?? item.ownerLoginId}
+                            />
                           </td>
-                          <td className="whitespace-nowrap px-4 py-2.5 text-[var(--text-secondary)]">
-                            {skillRequestKindLabel(item.requestKind, lang)}
-                            {item.isContribution && (
-                              <span className={`${WARN_CHIP} ml-2`}>{t.reviews.contributionBadge}</span>
-                            )}
+                          <td className="ledger-keep whitespace-nowrap px-4 py-2.5">
+                            <span className={kindChip(item.requestKind)}>
+                              {skillRequestKindLabel(item.requestKind, lang)}
+                            </span>
+                          </td>
+                          <td className="tabular-nums whitespace-nowrap px-4 py-2.5 text-[12px] text-[var(--text-muted)]">
+                            <Timestamp value={item.requestedAt} />
                           </td>
                           <td className="px-4 py-2.5">
                             {item.hasScripts || item.scanWarningCount > 0 ? (
-                              <span className="inline-flex flex-wrap gap-1">
+                              <span className="inline-flex gap-1">
                                 {item.hasScripts && (
-                                  <span className={WARN_CHIP}>
+                                  <span className={`${OUTLINE_CHIP} ledger-badge`}>
                                     <Terminal className="h-3 w-3" strokeWidth={2.1} aria-hidden="true" />
                                     <span>{t.reviews.scriptsBadge}</span>
                                   </span>
                                 )}
                                 {item.scanWarningCount > 0 && (
-                                  <span className={WARN_CHIP}>
+                                  <span className={`${OUTLINE_CHIP} ledger-badge`}>
                                     <ShieldAlert className="h-3 w-3" strokeWidth={2.1} aria-hidden="true" />
                                     <span>{t.reviews.scanWarningBadge(item.scanWarningCount)}</span>
                                   </span>
@@ -949,9 +980,6 @@ export function SkillReviewPanel({
                             ) : (
                               <span className="text-[var(--text-muted)]">-</span>
                             )}
-                          </td>
-                          <td className="tabular-nums whitespace-nowrap px-4 py-2.5 text-[12px] text-[var(--text-muted)]">
-                            <Timestamp value={item.requestedAt} />
                           </td>
                         </tr>
                         );

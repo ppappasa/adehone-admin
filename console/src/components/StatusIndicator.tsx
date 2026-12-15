@@ -23,6 +23,7 @@ import {
   userStatusLabel,
   type ConsoleLanguage,
 } from "../lib/i18n";
+import { CHIP_BY_TONE, type ChipTone } from "./chips";
 
 const ICON_CLASS = "h-3.5 w-3.5 shrink-0";
 
@@ -101,16 +102,44 @@ export function userStatusMeta(
   }
 }
 
+function userStatusTone(status: ApiUserStatus | string, locked?: boolean): ChipTone {
+  if (locked) return "danger";
+  switch (status) {
+    case "ACTIVE":
+      return "ok";
+    case "PENDING":
+      return "warn";
+    case "REVOKED":
+    case "REJECTED":
+      return "danger";
+    default:
+      return "neutral";
+  }
+}
+
 export function UserStatusInline({
   status,
   locked,
   lang = "ko",
+  pill = false,
 }: {
   status: ApiUserStatus | string;
   locked?: boolean;
   lang?: ConsoleLanguage;
+  /** Draw the status as a pill (detail panel headers) instead of coloured text. */
+  pill?: boolean;
 }) {
   const meta = userStatusMeta(status, locked, lang);
+  if (pill) {
+    return (
+      <span className={CHIP_BY_TONE[userStatusTone(status, locked)]}>
+        <span className="[&>svg]:h-3 [&>svg]:w-3 flex">
+          <UserStatusIcon status={status} locked={locked} />
+        </span>
+        <span>{meta.label}</span>
+      </span>
+    );
+  }
   return (
     <span className={`inline-flex items-center gap-1.5 font-medium ${meta.toneClass}`}>
       <UserStatusIcon status={status} locked={locked} />
@@ -262,14 +291,33 @@ const SKILL_VERSION_STYLE: Record<ApiSkillVersionStatus, { Icon: typeof Ban; ton
   BLOCKED: { Icon: OctagonAlert, tone: DANGER_TONE.tone },
 };
 
+const SKILL_VERSION_PILL_TONE: Record<ApiSkillVersionStatus, ChipTone> = {
+  PENDING: "warn",
+  ACTIVE: "ok",
+  REJECTED: "danger",
+  WITHDRAWN: "neutral",
+  BLOCKED: "danger",
+};
+
 export function SkillVersionStatusInline({
   status,
   lang = "ko",
+  pill = false,
 }: {
   status: ApiSkillVersionStatus;
   lang?: ConsoleLanguage;
+  /** Draw the status as a pill (detail panel headers) instead of coloured text. */
+  pill?: boolean;
 }) {
   const { Icon, tone } = SKILL_VERSION_STYLE[status];
+  if (pill) {
+    return (
+      <span className={CHIP_BY_TONE[SKILL_VERSION_PILL_TONE[status]]}>
+        <Icon className="h-3 w-3 shrink-0" strokeWidth={2.1} aria-hidden="true" />
+        <span>{skillVersionStatusLabel(status, lang)}</span>
+      </span>
+    );
+  }
   return (
     <span className={`inline-flex items-center gap-1.5 whitespace-nowrap font-medium ${tone}`}>
       <Icon className={ICON_CLASS} strokeWidth={2.1} aria-hidden="true" />

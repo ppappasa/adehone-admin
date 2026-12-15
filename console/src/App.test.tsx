@@ -168,7 +168,7 @@ describe("Console security and Stage 1 UX invariants", () => {
     // Decisions are made in the detail; the list has no per-row buttons.
     expect(screen.queryByRole("button", { name: "승인" })).toBeNull();
     expect(screen.queryByRole("columnheader", { name: "처리" })).toBeNull();
-    fireEvent.click(screen.getByText("alice.kim", { selector: "td span" }));
+    fireEvent.click(screen.getByText("alice.kim", { selector: "td.font-mono" }));
     fireEvent.click(await screen.findByRole("button", { name: "승인 확정" }));
 
     // Before server resolves, confirmed notice MUST NOT appear

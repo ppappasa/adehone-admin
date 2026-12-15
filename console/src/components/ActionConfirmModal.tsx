@@ -190,8 +190,8 @@ export function ActionConfirmModal({
             busyText={t.common.processing}
             className={
               destructive
-                ? "rounded-[var(--radius-md)] border border-[var(--status-danger)] bg-[var(--status-danger-soft)] px-3.5 py-1.5 text-[12.5px] font-semibold text-[var(--status-danger)] disabled:opacity-40"
-                : "rounded-[var(--radius-md)] bg-[var(--accent-primary)] px-3.5 py-1.5 text-[12.5px] font-semibold text-[var(--accent-primary-fg)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
+                ? "btn-danger-solid rounded-[var(--radius-md)] px-3.5 py-1.5 text-[12.5px] font-semibold disabled:opacity-40"
+                : "btn-outline rounded-[var(--radius-md)] px-3.5 py-1.5 text-[12.5px] font-semibold disabled:opacity-40"
             }
           >
             {confirmLabel}

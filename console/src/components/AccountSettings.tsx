@@ -39,7 +39,7 @@ export interface AccountSettingsProps {
 }
 
 const SECONDARY_BUTTON =
-  "rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3 py-1.5 text-[12px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-hover)]";
+  "btn-outline rounded-[var(--radius-md)] px-3 py-1.5 text-[12px] font-semibold";
 
 /**
  * 설정 > 계정 (issue #62): the profile on the left, what the account has done on the right, with
@@ -325,7 +325,7 @@ export function AccountSettings({
               disabled={signingOut}
               busy={signingOut}
               busyText={t.common.processing}
-              className="inline-flex items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3 py-1.5 text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] disabled:opacity-60"
+              className="btn-primary inline-flex items-center gap-1.5 rounded-[var(--radius-md)] px-3 py-1.5 text-[12px] font-semibold disabled:opacity-60"
             >
               {!signingOut && (
                 <LogOut

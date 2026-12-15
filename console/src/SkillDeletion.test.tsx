@@ -213,7 +213,15 @@ describe("Skill deletion requests in the approval screen", () => {
     expect(screen.getByRole("button", { name: /^구분:/ }).textContent).toBe("구분:전체");
     const name = await screen.findByRole("button", { name: "corp.guard" });
     const row = name.closest("tr")!;
-    expect(within(row).getByText("폐기")).toBeTruthy();
+    expect(within(row).getByText("폐기").className).toContain("--pill-danger-");
+    // The kind menu draws 폐기 as the same red pill, and 신규 as a green one.
+    fireEvent.click(screen.getByRole("button", { name: /^구분:/ }));
+    const kindMenu = screen.getByRole("menu");
+    const menuPill = (name: string) =>
+      within(kindMenu).getByRole("menuitemradio", { name }).querySelector("span[class*='rounded-full']")?.className ?? "";
+    expect(menuPill("폐기")).toContain("--pill-danger-");
+    expect(menuPill("신규")).toContain("--pill-ok-");
+    fireEvent.keyDown(kindMenu, { key: "Escape" });
     // Deletion requests can be ticked for bulk approval too (ADR-0028).
     expect(within(row).getByRole("checkbox", { name: "corp.guard 선택" })).toBeTruthy();
     expect(api.calls.some((c) => c.url.startsWith("/admin/api/approvals/skill-queue"))).toBe(true);
