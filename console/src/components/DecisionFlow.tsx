@@ -106,7 +106,7 @@ export function DecisionFlow({
         ) : (
           <div
             data-testid="decision-flow-scroll"
-            className={expanded ? "max-h-[320px] overflow-y-auto pr-1" : undefined}
+            className={expanded ? "scroll-on-hover max-h-[320px] overflow-y-auto pr-1" : undefined}
           >
             <DecisionTimeline
               entries={shown}

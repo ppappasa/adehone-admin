@@ -580,12 +580,12 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: rule protection, specialized protection
 - Source: issue #74, [ADR-0034](docs/adr/0034-profile-changes-in-the-users-flow.md), `docs/design-console.md` §7 (flow timeline)
 - Representative input: A user's flow with a signup request, an approval and two detail changes (by an administrator and by the holder); the same flow folded and expanded in the user detail; a flow with no decision left; a flow with one step and no change; the English language
-- Observable expectation: The steps and changes are in time order with `정보 변경`, the changed field names (`바뀐 항목 이메일, 전화번호`) and `이름(아이디)`, none of them red and none with a value; folded, the flow shows the approval and not the later change, and expanding shows all with the count including changes; with no decision the latest change shows; a one-step flow offers no expand button; the English words are `Details changed` and `Changed Phone`
+- Observable expectation: The steps and changes are in time order with `정보 변경`, the changed field names (`바뀐 항목 이메일, 전화번호`) and `이름(아이디)`, none of them red and none with a value; folded, the flow shows the approval and not the later change, and expanding shows all with the count including changes; with no decision the latest change shows; a one-step flow offers no expand button; the English words are `Details changed` and `Changed Phone`; an expanded flow taller than its box scrolls inside it with the `scroll-on-hover` class, so its scrollbar shows only while the pointer is over the flow (issue #84; the look is checked by eye on the test board)
 - Level: unit
 - Execution group: Consumer contract tests
-- Boundary: Vitest jsdom with a stubbed API client
-- Test file: `console/src/components/DecisionTimeline.test.tsx`, `console/src/components/DecisionFlow.test.tsx`
-- Test node: `puts detail changes among the steps by time, with names of fields and who changed them`, `words a detail change in English`, `DecisionFlow`
+- Boundary: Vitest jsdom with a stubbed API client; checks the class, not the real scrollbar
+- Test file: `console/src/components/DecisionTimeline.test.tsx`, `console/src/components/DecisionFlow.test.tsx`, `console/src/ApprovalInbox.test.tsx`
+- Test node: `puts detail changes among the steps by time, with names of fields and who changed them`, `words a detail change in English`, `DecisionFlow`, the expanded user flow check in `ApprovalInbox`
 - Command: `npm --prefix console test`
 - Evidence: Exit 0 — passed (2026-12-15)
 
