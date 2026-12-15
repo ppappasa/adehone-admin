@@ -65,6 +65,12 @@ export function PasswordChangeDialog({
             <X className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
           </button>
         </div>
+        <p
+          role="note"
+          className="mb-4 rounded-[var(--radius-sm)] border border-[var(--status-warn)] bg-[var(--status-warn-soft)] px-3 py-2 text-[12px] text-[var(--text-primary)]"
+        >
+          {t.account.passwordSessionsEndNote}
+        </p>
         <PasswordSettings
           api={api}
           lang={lang}

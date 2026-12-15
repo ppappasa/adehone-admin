@@ -951,6 +951,7 @@ export interface ConsoleMessages {
     profileEditPasswordHelp: string;
     passwordChangeButton: string;
     passwordDialogTitle: string;
+    passwordSessionsEndNote: string;
     permissionsTitle: string;
     permissionsNone: string;
     groupsTitle: string;
@@ -1791,6 +1792,8 @@ const KO_MESSAGES: ConsoleMessages = {
     profileEditPasswordHelp: "저장하려면 현재 비밀번호를 입력하세요.",
     passwordChangeButton: "비밀번호 변경",
     passwordDialogTitle: "비밀번호 변경",
+    passwordSessionsEndNote:
+      "비밀번호가 변경되면 연계 클라이언트에서 다시 로그인해야 합니다. 이 화면을 뺀 다른 콘솔 로그인도 모두 끝납니다.",
     permissionsTitle: "부여된 권한",
     permissionsNone: "부여된 권한이 없습니다.",
     groupsTitle: "속한 그룹",
@@ -2682,6 +2685,8 @@ const EN_MESSAGES: ConsoleMessages = {
     profileEditPasswordHelp: "Enter your current password to save.",
     passwordChangeButton: "Change password",
     passwordDialogTitle: "Change Password",
+    passwordSessionsEndNote:
+      "Once the password changes, sign in again in the linked client. Your other console sessions also end.",
     permissionsTitle: "Permissions",
     permissionsNone: "No permissions granted.",
     groupsTitle: "Groups",

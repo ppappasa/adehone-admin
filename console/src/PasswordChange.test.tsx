@@ -224,6 +224,25 @@ describe("Password change dialog", () => {
     expect(screen.queryByRole("button", { name: "로그인" })).toBeNull();
   });
 
+  it("warns above the form that the linked client must sign in again", async () => {
+    const api = fakeServer();
+    render(<App client={api.client} initialAdmin={signedIn(["SYSTEM_ADMIN"])} />);
+    await openPasswordSettings();
+
+    const dialog = screen.getByRole("dialog");
+    const note = within(dialog).getByRole("note");
+    expect(note.textContent).toBe(
+      "비밀번호가 변경되면 연계 클라이언트에서 다시 로그인해야 합니다. 이 화면을 뺀 다른 콘솔 로그인도 모두 끝납니다.",
+    );
+    // Above the first field, so it is read before the password is typed.
+    const first = within(dialog).getByLabelText("현재 비밀번호");
+    expect(
+      note.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // Nothing is sent by opening the dialog.
+    expect(api.calls.some((c) => c.url === "/admin/api/auth/password")).toBe(false);
+  });
+
   it("says the check is locked and keeps what was typed and the session", async () => {
     const api = fakeServer({
       refuse: [

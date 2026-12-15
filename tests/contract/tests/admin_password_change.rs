@@ -336,3 +336,72 @@ async fn test_auth_020_console_password_change_ends_the_accounts_other_sessions(
         Some(format_unix_utc(START + 300))
     );
 }
+
+/// TEST-AUTH-030: after the console password change an app session cannot come back by refreshing
+/// (`401 session_revoked`, the linked client goes to its sign-in screen), and signing in again
+/// with the new password issues a new, working token pair. A session of another account refreshes
+/// as before.
+#[tokio::test]
+async fn test_auth_030_console_password_change_makes_the_app_sign_in_again() {
+    let server = installation().await;
+    let here = console(&server, "sysadmin", PASSWORD).await;
+    let login: AuthLoginResponse = app_login(&server, "sysadmin", PASSWORD).await.json();
+    let old = login.session;
+    let other: AuthLoginResponse = app_login(&server, "auditor", PASSWORD).await.json();
+
+    assert_eq!(
+        change(&here, PASSWORD, NEW_PASSWORD).await.status,
+        StatusCode::OK
+    );
+
+    // The old access token and the refresh token are both refused, and nothing is issued.
+    let stale = server.client().with_bearer(old.access_token.clone());
+    assert_error(
+        &stale.get("/v1/adehone/me").await,
+        StatusCode::UNAUTHORIZED,
+        "session_revoked",
+    );
+    let refreshed = server
+        .client()
+        .post_json(
+            "/v1/adehone/auth/refresh",
+            &RefreshRequest {
+                refresh_token: old.refresh_token.clone(),
+            },
+        )
+        .await;
+    assert_error(&refreshed, StatusCode::UNAUTHORIZED, "session_revoked");
+    assert!(
+        !String::from_utf8_lossy(&refreshed.body).contains("accessToken"),
+        "a refused refresh issues no token"
+    );
+
+    // The old password no longer signs in; the new one issues a new, different, working pair.
+    assert_eq!(
+        app_login(&server, "sysadmin", PASSWORD).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    let again: AuthLoginResponse = app_login(&server, "sysadmin", NEW_PASSWORD).await.json();
+    assert_ne!(again.session.access_token, old.access_token);
+    assert_ne!(again.session.refresh_token, old.refresh_token);
+    let fresh = server.client().with_bearer(again.session.access_token);
+    assert_eq!(fresh.get("/v1/adehone/me").await.status, StatusCode::OK);
+    // The old pair stays dead after the new sign-in.
+    assert_error(
+        &stale.get("/v1/adehone/me").await,
+        StatusCode::UNAUTHORIZED,
+        "session_revoked",
+    );
+
+    // Another account's session refreshes as before.
+    let theirs = server
+        .client()
+        .post_json(
+            "/v1/adehone/auth/refresh",
+            &RefreshRequest {
+                refresh_token: other.session.refresh_token,
+            },
+        )
+        .await;
+    assert_eq!(theirs.status, StatusCode::OK);
+}

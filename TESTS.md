@@ -544,6 +544,21 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `cargo test -p adehone-contract-tests --test admin_account`
 - Evidence: Exit 0 — passed (2026-12-15)
 
+### TEST-AUTH-030 — A Console Password Change Makes the Linked Client Sign In Again
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #74, [ADR-0024](docs/adr/0024-console-own-password-change.md) decision 3, [ADR-0032](docs/adr/0032-own-details-change-console-only.md) decision 3, `docs/client-integration-auth.md` §8
+- Representative input: An account with an app session and a console session, another account with an app session; the first account changes its password in the console; the old access token and the old refresh token are used; the old password and the new one sign in to the app; the other account refreshes
+- Observable expectation: The old access token gets `401 session_revoked` before and after the new sign-in; refreshing with the old refresh token gets `401 session_revoked` and issues no token; the old password gets `401`; the new password issues a different, working access and refresh token pair; the other account's refresh still answers `200`
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers with `ManualClock` on SQLite
+- Test file: `tests/contract/tests/admin_password_change.rs`
+- Test node: `test_auth_030_console_password_change_makes_the_app_sign_in_again`
+- Command: `cargo test -p adehone-contract-tests --test admin_password_change`
+- Evidence: Exit 0 — passed (2026-12-15)
+
 ### TEST-AUTH-021 — Signup Requires an Email Address and a Phone Number
 
 - State: covered
@@ -2440,7 +2455,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: rule protection, specialized protection
 - Source: issue #45, [ADR-0024](docs/adr/0024-console-own-password-change.md), `docs/design-console.md` §7 (settings)
 - Representative input: Each role and a deputy opening the settings; an Auditor opening `설정 > 계정`, pressing `비밀번호 변경` and filling the dialog with a mismatched and then a matching confirmation and pressing the button; each field's eye button pressed twice, then all three shown and the change confirmed; a deputy pressing Enter; a wrong current password; a common new password
-- Observable expectation: Every account sees `계정` first in the settings menu and no `비밀번호 변경` menu item (issue #62, ADR-0030); the dialog has no last-change line and does not ask for it, only three password fields, the current one empty with `autocomplete="off"`, read-only until focused and marked for password managers to skip, the new ones `new-password` and the policy under the new one; each eye button (`현재 비밀번호 보기` and so on, `aria-pressed`) shows only its own field as plain text and hides it again (`… 숨기기`) without sending anything, and a confirmed change hides all three; the button stays off until all three are filled and match, and a mismatch shows `새 비밀번호와 확인이 일치하지 않습니다.`; it sends only `POST /admin/api/auth/password {currentPassword, newPassword}`, then empties the fields, with no success words, no time and the console still signed in, and the current field is read-only again; a wrong current password shows `비밀번호를 바꾸지 못했습니다.` with `현재 비밀번호가 올바르지 않습니다.` (not the sign-in wording), keeps the typed values and stays signed in; a policy refusal says `흔히 쓰이는 비밀번호는 쓸 수 없습니다.`
+- Observable expectation: Every account sees `계정` first in the settings menu and no `비밀번호 변경` menu item (issue #62, ADR-0030); the dialog has no last-change line and does not ask for it, only three password fields, the current one empty with `autocomplete="off"`, read-only until focused and marked for password managers to skip, the new ones `new-password` and the policy under the new one; each eye button (`현재 비밀번호 보기` and so on, `aria-pressed`) shows only its own field as plain text and hides it again (`… 숨기기`) without sending anything, and a confirmed change hides all three; the button stays off until all three are filled and match, and a mismatch shows `새 비밀번호와 확인이 일치하지 않습니다.`; it sends only `POST /admin/api/auth/password {currentPassword, newPassword}`, then empties the fields, with no success words, no time and the console still signed in, and the current field is read-only again; a wrong current password shows `비밀번호를 바꾸지 못했습니다.` with `현재 비밀번호가 올바르지 않습니다.` (not the sign-in wording), keeps the typed values and stays signed in; a policy refusal says `흔히 쓰이는 비밀번호는 쓸 수 없습니다.` ; a warning note above the first field says the linked client must sign in again and the other console sessions end (issue #74); a `429 too_many_attempts` keeps the dialog and what was typed, states the minutes left and that the sign-in stays (ADR-0033)
 - Level: unit
 - Execution group: Consumer contract tests
 - Boundary: Vitest jsdom with a fake `fetch`
