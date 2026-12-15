@@ -22,8 +22,12 @@ pub const CSRF_HEADER_NAME: &str = "x-csrf-token";
 /// (`users.console_idle_minutes`, default 30). There is no "no limit" choice (ADR-0023).
 pub const CONSOLE_IDLE_PRESETS_MINUTES: [u32; 5] = [15, 30, 60, 180, 360];
 pub const ADMIN_REAUTH_WINDOW_SECONDS: i64 = 5 * 60; // 5 minutes
+/// Approval records are kept 90 days by default, read notifications 30 and unread ones 90
+/// (ADR-0008, ADR-0019, ADR-0036). Every period is a whole number of days from 1 to 365.
 pub const DEFAULT_RETENTION_DAYS: u32 = 90;
-pub const MAX_RETENTION_DAYS: u32 = 3650;
+pub const DEFAULT_READ_NOTIFICATION_DAYS: u32 = 30;
+pub const DEFAULT_UNREAD_NOTIFICATION_DAYS: u32 = 90;
+pub const MAX_RETENTION_DAYS: u32 = 365;
 
 /// Authenticated desktop app context (`/v1/adehone/*`).
 /// Verified against DB on every request (`users.status == 'ACTIVE'`, non-revoked session).
@@ -452,7 +456,10 @@ pub async fn load_settings(db: &SqlitePool) -> Result<AdminSettingsDto, ApiError
         signup_enabled: true,
         max_pending_signups: 500,
         auto_delete_enabled: true,
-        retention_days: DEFAULT_RETENTION_DAYS,
+        user_approval_retention_days: DEFAULT_RETENTION_DAYS,
+        skill_approval_retention_days: DEFAULT_RETENTION_DAYS,
+        read_notification_retention_days: DEFAULT_READ_NOTIFICATION_DAYS,
+        unread_notification_retention_days: DEFAULT_UNREAD_NOTIFICATION_DAYS,
     })
 }
 
@@ -468,16 +475,35 @@ pub async fn load_published_terms(db: &SqlitePool) -> Result<(String, String), A
     .ok_or_else(|| ApiError::internal("no terms in force"))
 }
 
-/// Settings saved by an earlier version lack the retention fields. They are filled with the
-/// defaults so that every other saved value survives the upgrade.
+/// Settings saved by an earlier version lack newer fields. They are filled so that every other
+/// saved value survives the upgrade and no period changes:
+///
+/// - The single `retentionDays` of the first retention release becomes both approval periods.
+/// - Notification periods take the values that used to be fixed in code (ADR-0019).
+/// - A period saved above the new limit of 365 days is held to it, which keeps the stored value
+///   valid for the next update.
 fn parse_stored_settings(raw: &str) -> Option<AdminSettingsDto> {
     let mut value: Value = serde_json::from_str(raw).ok()?;
     let fields = value.as_object_mut()?;
     fields
         .entry("autoDeleteEnabled")
         .or_insert(Value::Bool(true));
-    fields
-        .entry("retentionDays")
-        .or_insert(Value::from(DEFAULT_RETENTION_DAYS));
+    let legacy = fields
+        .remove("retentionDays")
+        .and_then(|v| v.as_u64())
+        .map_or(DEFAULT_RETENTION_DAYS, |days| {
+            days.clamp(1, u64::from(MAX_RETENTION_DAYS)) as u32
+        });
+    for (key, default) in [
+        ("userApprovalRetentionDays", legacy),
+        ("skillApprovalRetentionDays", legacy),
+        ("readNotificationRetentionDays", DEFAULT_READ_NOTIFICATION_DAYS),
+        ("unreadNotificationRetentionDays", DEFAULT_UNREAD_NOTIFICATION_DAYS),
+    ] {
+        let field = fields.entry(key).or_insert(Value::from(default));
+        if let Some(days) = field.as_u64() {
+            *field = Value::from(days.clamp(1, u64::from(MAX_RETENTION_DAYS)));
+        }
+    }
     serde_json::from_value(value).ok()
 }

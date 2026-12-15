@@ -1,7 +1,9 @@
 //! Retention of rejected and unprocessed requests (`docs/user-approval.md` §9, ADR-0008):
 //! signups that were never approved, rejected or withdrawn skill versions, and rejected or
-//! withdrawn skill and account deletion requests (ADR-0018, ADR-0027). Notifications have their
-//! own fixed periods (ADR-0019).
+//! withdrawn skill and account deletion requests (ADR-0018, ADR-0027). User approval records
+//! (signups, account deletion requests) and skill approval records (versions, skill deletion
+//! requests) have their own periods. Notifications follow their own periods whether or not
+//! automatic deletion is on (ADR-0019, ADR-0036).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -42,11 +44,6 @@ const EXPIRED_DELETION_REQUEST: &str = r#"
     status IN ('REJECTED', 'WITHDRAWN') AND closed_at <= ?1
 "#;
 
-/// Read notifications are kept 30 days after reading, unread ones 90 days after creation,
-/// whatever the retention settings say (design 7, ADR-0019).
-const READ_NOTIFICATION_DAYS: i64 = 30;
-const UNREAD_NOTIFICATION_DAYS: i64 = 90;
-
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct RetentionReport {
     pub signups_deleted: usize,
@@ -83,15 +80,24 @@ pub fn spawn(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
 /// together with its audit entry, so a failure leaves that target untouched.
 pub async fn run_once(state: &AppState) -> Result<RetentionReport, ApiError> {
     let now_unix = state.clock.now_unix();
+    let settings = load_settings(&state.db).await?;
     let mut report = RetentionReport {
-        notifications_deleted: delete_expired_notifications(state, now_unix).await?,
+        notifications_deleted: delete_expired_notifications(
+            state,
+            now_unix,
+            settings.read_notification_retention_days,
+            settings.unread_notification_retention_days,
+        )
+        .await?,
         ..RetentionReport::default()
     };
-    let settings = load_settings(&state.db).await?;
     if !settings.auto_delete_enabled {
         return Ok(report);
     }
-    let cutoff = format_unix_utc(now_unix - i64::from(settings.retention_days) * SECONDS_PER_DAY);
+    let user_days = settings.user_approval_retention_days;
+    let skill_days = settings.skill_approval_retention_days;
+    let cutoff = format_unix_utc(now_unix - i64::from(user_days) * SECONDS_PER_DAY);
+    let skill_cutoff = format_unix_utc(now_unix - i64::from(skill_days) * SECONDS_PER_DAY);
 
     let candidates: Vec<(String,)> =
         sqlx::query_as(&format!("SELECT id FROM users WHERE {EXPIRED_SIGNUP}"))
@@ -139,7 +145,7 @@ pub async fn run_once(state: &AppState) -> Result<RetentionReport, ApiError> {
             Some(&json!({
                 "scope": "signup",
                 "status": status,
-                "retentionDays": settings.retention_days,
+                "retentionDays": user_days,
             })),
         )
         .await?;
@@ -149,12 +155,11 @@ pub async fn run_once(state: &AppState) -> Result<RetentionReport, ApiError> {
         report.signups_deleted += 1;
     }
     report.skill_versions_deleted =
-        delete_expired_skill_versions(state, now_unix, &cutoff, settings.retention_days).await?;
+        delete_expired_skill_versions(state, now_unix, &skill_cutoff, skill_days).await?;
     report.deletion_requests_deleted =
-        delete_expired_deletion_requests(state, now_unix, &cutoff, settings.retention_days).await?;
+        delete_expired_deletion_requests(state, now_unix, &skill_cutoff, skill_days).await?;
     report.user_deletion_requests_deleted =
-        delete_expired_user_deletion_requests(state, now_unix, &cutoff, settings.retention_days)
-            .await?;
+        delete_expired_user_deletion_requests(state, now_unix, &cutoff, user_days).await?;
     Ok(report)
 }
 
@@ -237,10 +242,16 @@ async fn delete_expired_user_deletion_requests(
 }
 
 /// Deletes notifications past their period in one transaction, with one audit entry carrying
-/// the count when anything was deleted.
-async fn delete_expired_notifications(state: &AppState, now_unix: i64) -> Result<usize, ApiError> {
-    let read_cutoff = format_unix_utc(now_unix - READ_NOTIFICATION_DAYS * SECONDS_PER_DAY);
-    let unread_cutoff = format_unix_utc(now_unix - UNREAD_NOTIFICATION_DAYS * SECONDS_PER_DAY);
+/// the count when anything was deleted. Read ones are counted from reading, unread ones from
+/// creation.
+async fn delete_expired_notifications(
+    state: &AppState,
+    now_unix: i64,
+    read_days: u32,
+    unread_days: u32,
+) -> Result<usize, ApiError> {
+    let read_cutoff = format_unix_utc(now_unix - i64::from(read_days) * SECONDS_PER_DAY);
+    let unread_cutoff = format_unix_utc(now_unix - i64::from(unread_days) * SECONDS_PER_DAY);
     let mut tx = state
         .db
         .begin()
@@ -271,8 +282,8 @@ async fn delete_expired_notifications(state: &AppState, now_unix: i64) -> Result
         "SUCCESS",
         Some(&json!({
             "count": deleted,
-            "readDays": READ_NOTIFICATION_DAYS,
-            "unreadDays": UNREAD_NOTIFICATION_DAYS,
+            "readDays": read_days,
+            "unreadDays": unread_days,
         })),
     )
     .await?;

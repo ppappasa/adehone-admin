@@ -1044,16 +1044,16 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 
 - State: covered
 - Purpose: rule protection, regression protection
-- Source: `docs/user-approval.md` §9, `docs/adr/0008-retention-and-decision-history-deletion.md`
-- Representative input: Fresh install; settings stored without the retention fields; periods 0 and 3651; a PUT omitting a field; UserAdmin session
-- Observable expectation: Defaults are on and 90 days; every older saved value survives the upgrade; invalid or partial updates change nothing; changes are audited; only SystemAdmin writes
+- Source: `docs/user-approval.md` §9, `docs/adr/0008-retention-and-decision-history-deletion.md`, `docs/adr/0036-separate-retention-periods.md`
+- Representative input: Fresh install; settings stored without the retention fields; settings with the old single `retentionDays` (180, and 3650); each of the four periods at 0, 366 and 3650 and missing; a PUT carrying only the old field; a PUT omitting `autoDeleteEnabled`; UserAdmin session
+- Observable expectation: Defaults are on, 90 and 90 days for user and skill approval, 30 and 90 days for read and unread notifications; every older saved value survives the upgrade; the old single period feeds both approval periods and a value above 365 is held to 365; each period is validated on its own (1 to 365) and invalid, missing or partial updates change nothing; the four periods save independently and are audited; only SystemAdmin writes
 - Level: integration, contract
 - Execution group: Provider contract tests
 - Boundary: Real handlers on SQLite tempdir
 - Test file: `tests/contract/tests/stage6_retention.rs`
 - Test node: `test_ret_001_retention_settings_defaults_upgrade_and_validation`
 - Command: `cargo test -p adehone-contract-tests --test stage6_retention`
-- Evidence: Exit 0 — passed (2026-12-03)
+- Evidence: Exit 0 — passed (2026-12-15)
 
 ### TEST-RET-002 — Automatic Cleanup Removes Only Expired Unapproved Signups
 
@@ -1105,8 +1105,8 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - State: covered
 - Purpose: rule protection, specialized protection
 - Source: `docs/design-console.md` §7, §8
-- Representative input: Switches; typed, composing and unfinished numbers; window switch; empty, zero, oversized and fractional periods; shorter and longer periods, cancel and confirm; terms edited across two fields; quick successive changes; delayed and refused responses; deletion as UserAdmin and SystemAdmin; pending and own targets
-- Observable expectation: There is no save button; a change is applied only once finished; invalid input is not sent and is restored; widening deletion asks for confirmation; terms are sent together; changes are serialized on the returned version and dropped after a refusal, whose notice counts the unsent ones; success is not announced; deletion needs reason and password and states how many history entries go with it; no completion copy before the server confirms
+- Representative input: Switches; typed, composing and unfinished numbers; window switch; empty, zero, oversized (366, 3650) and fractional periods; each of the four periods (user approval, skill approval, read and unread notifications) shortened and lengthened, cancel and confirm; the switch turned off and on again; terms edited across two fields; quick successive changes; delayed and refused responses; deletion as UserAdmin and SystemAdmin; pending and own targets
+- Observable expectation: Approval records (switch and two periods) and always-applied notifications (two periods, no switch) are separate areas; turning the switch off disables only the approval periods; there is no save button; a change is applied only once finished and only its field differs; invalid input (outside 1 to 365) is not sent and is restored; widening deletion (switch on, any shorter period) asks for confirmation that names what goes, and a shorter approval period with the switch off asks nothing; terms are sent together; changes are serialized on the returned version and dropped after a refusal, whose notice counts the unsent ones; success is not announced; deletion needs reason and password and states how many history entries go with it; no completion copy before the server confirms
 - Level: unit
 - Execution group: Consumer contract tests
 - Boundary: Vitest jsdom with a fake `fetch`. A manual headless Chrome pass against a debug build changed switches, numbers and terms and confirmed a shorter period with no console errors (2026-12-04)
@@ -2434,20 +2434,20 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `cargo test -p adehone-contract-tests --test skill_notifications`
 - Evidence: Exit 0 — passed (2026-12-10)
 
-### TEST-NTF-006 — Notification Retention Runs on Fixed Periods
+### TEST-NTF-006 — Notification Retention Runs on Its Own Periods
 
 - State: covered
 - Purpose: rule protection, specialized protection
 - Source: `docs/skill-registry-design.md` §7, ADR-0019
-- Representative input: Notifications read 31 and 29 days ago, unread ones made 91 and 89 days ago, automatic deletion switched off; a second pass; the clock moved two days
-- Observable expectation: Only notifications read more than 30 days ago or unread for more than 90 days go, whatever the retention settings; a pass that deletes leaves one system `notification.auto_delete` entry with the count, an empty pass leaves none
+- Representative input: Notifications read 31 and 29 days ago, unread ones made 91 and 89 days ago, automatic deletion switched off; a second pass; the clock moved two days; then the read period cut to 5 days and the unread period to 30 days, and both approval periods cut to 1
+- Observable expectation: By default only notifications read more than 30 days ago or unread for more than 90 days go, whatever the switch says; a pass that deletes leaves one system `notification.auto_delete` entry with the count and the periods applied, an empty pass leaves none; each notification period applies on its own to notifications already stored; the approval periods do not touch notifications
 - Level: contract
 - Execution group: Provider contract tests
 - Boundary: Retention pass on the real database, manual clock
 - Test file: `tests/contract/tests/skill_notifications.rs`
 - Test node: `test_ntf_006_notification_retention`
 - Command: `cargo test -p adehone-contract-tests --test skill_notifications`
-- Evidence: Exit 0 — passed (2026-12-10)
+- Evidence: Exit 0 — passed (2026-12-15)
 
 ### TEST-RET-007 — Automatic Cleanup of Closed Deletion Requests
 
@@ -2463,6 +2463,21 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test node: `test_ret_007_closed_deletion_requests_are_deleted`
 - Command: `cargo test -p adehone-contract-tests --test skill_notifications`
 - Evidence: Exit 0 — passed (2026-12-10)
+
+### TEST-RET-008 — Approval Records Follow Their Own Periods
+
+- State: covered
+- Purpose: rule protection
+- Source: `docs/user-approval.md` §9, `docs/adr/0036-separate-retention-periods.md`
+- Representative input: A rejected signup 40 days old and a rejected skill version 40 days old; the user period 1, 30 and 365 days, the skill period 1, 30 and 365 days, notification periods 1 day; the switch turned off and on
+- Observable expectation: A signup goes only by the user approval period and a skill version only by the skill approval period, whatever the other approval period and the notification periods say; the switch gates both; the system audit entry records the period that applied
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Retention pass on the real database, real HTTP server, manual clock
+- Test file: `tests/contract/tests/stage6_retention.rs`, `tests/contract/tests/stage6_skill_approval.rs`
+- Test node: `test_ret_008_signups_follow_the_user_approval_period`, `test_ret_008_skill_records_follow_the_skill_approval_period`
+- Command: `cargo test -p adehone-contract-tests --test stage6_retention --test stage6_skill_approval`
+- Evidence: Exit 0 — passed (2026-12-15)
 
 ### TEST-UI-022 — Console Lists and Decides Deletion Requests
 

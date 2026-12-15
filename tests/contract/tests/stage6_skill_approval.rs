@@ -1426,14 +1426,73 @@ async fn test_ret_005_expired_skill_requests_are_deleted() {
 }
 
 async fn settings(admin: &TestClient, auto_delete: bool) -> AdminSettingsDto {
+    change_settings(admin, |body| body["autoDeleteEnabled"] = json!(auto_delete)).await
+}
+
+/// Saves the current settings with `change` applied to the request body.
+async fn change_settings(admin: &TestClient, change: impl FnOnce(&mut Value)) -> AdminSettingsDto {
     let current: AdminSettingsDto = admin.get("/admin/api/settings").await.json();
     let mut body: Value = serde_json::to_value(&current).unwrap();
-    body["autoDeleteEnabled"] = json!(auto_delete);
+    change(&mut body);
     expect(
         admin.put_json("/admin/api/settings", &body).await,
         StatusCode::OK,
     )
     .json()
+}
+
+/// TEST-RET-008 (skill side): skill versions and skill deletion requests follow the skill approval
+/// period alone; the user approval period and the notification periods do not touch them.
+#[tokio::test]
+async fn test_ret_008_skill_records_follow_the_skill_approval_period() {
+    let w = world().await;
+    let kept = request_share(&w.server, &w.alice, "corp.kept", None).await;
+    w.server.clock.advance(1);
+    expect(approve(&w.admin, &kept).await, StatusCode::OK);
+    let rejected = request_share(&w.server, &w.alice, "corp.kept", Some(&kept.skill_id)).await;
+    reject(&w.server, &w.admin, &rejected, "no").await;
+
+    // 40 days old: the user approval period is far shorter and the notifications shorter still,
+    // but the skill period (90 by default) has not passed. The console session does not outlive
+    // the wait, so each wait ends with a new sign-in.
+    w.server.clock.advance(40 * DAY);
+    let admin = console_login(&w.server, "sysadmin", ADMIN_PASSWORD).await;
+    change_settings(&admin, |body| {
+        body["userApprovalRetentionDays"] = json!(1);
+        body["readNotificationRetentionDays"] = json!(1);
+        body["unreadNotificationRetentionDays"] = json!(1);
+    })
+    .await;
+    assert_eq!(w.server.run_retention().await.skill_versions_deleted, 0);
+
+    // Lengthening the user period changes nothing for skills either.
+    change_settings(&admin, |body| body["userApprovalRetentionDays"] = json!(365)).await;
+    assert_eq!(w.server.run_retention().await.skill_versions_deleted, 0);
+
+    // Only the skill period decides, and the audit entry records the period that applied.
+    let saved = change_settings(&admin, |body| body["skillApprovalRetentionDays"] = json!(30)).await;
+    assert_eq!(saved.skill_approval_retention_days, 30);
+    assert_eq!(saved.user_approval_retention_days, 365);
+    assert_eq!(w.server.run_retention().await.skill_versions_deleted, 1);
+    let (metadata,): (String,) = sqlx::query_as(
+        "SELECT metadata_json FROM audit_logs WHERE action = 'approval_history.auto_delete'",
+    )
+    .fetch_one(&w.server.db)
+    .await
+    .unwrap();
+    let metadata: Value = serde_json::from_str(&metadata).unwrap();
+    assert_eq!(metadata["retentionDays"], 30);
+
+    // The switch still gates the skill period.
+    let alice = app_login(&w.server, "alice.dev", ALICE_PASSWORD).await;
+    let second = request_share(&w.server, &alice, "corp.kept", Some(&kept.skill_id)).await;
+    reject(&w.server, &admin, &second, "no").await;
+    w.server.clock.advance(31 * DAY);
+    let admin = console_login(&w.server, "sysadmin", ADMIN_PASSWORD).await;
+    settings(&admin, false).await;
+    assert_eq!(w.server.run_retention().await.skill_versions_deleted, 0);
+    settings(&admin, true).await;
+    assert_eq!(w.server.run_retention().await.skill_versions_deleted, 1);
 }
 
 /// TEST-RET-006: a system administrator deletes a skill's decision history after re-entering the
