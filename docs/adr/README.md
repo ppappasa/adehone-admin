@@ -33,3 +33,4 @@
 | [0029](0029-terms-versions.md) | Manage privacy terms as versions, number them when they are published, and freeze them once published | accepted | 2026-12-14 |
 | [0030](0030-account-page-avatar-activity.md) | Give every console account an account page with a fixed-list avatar and its own activity stream | accepted | 2026-12-14 |
 | [0031](0031-console-rail-fold-and-float.md) | Fold the console rail to a strip that floats open on hover | accepted | 2026-12-14 |
+| [0032](0032-own-details-change-console-only.md) | Let console accounts change their own details now, and leave the same change in the linked client for later | accepted | 2026-12-15 |
