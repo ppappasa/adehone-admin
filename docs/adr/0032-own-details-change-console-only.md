@@ -17,6 +17,10 @@ Issue #74 asked how an account holder changes their own name, email, phone numbe
 3. **What the change does to sessions is fixed now.** Changing the name, email, phone or department keeps every console and app session. Changing the password ends the account's other console sessions and all its app sessions (ADR-0024), so a linked client signs in again after it. The server answers `401 session_revoked` without a reason, and the client takes the path in `docs/client-integration-auth.md` §8 to its sign-in screen.
 4. **A changed name shows everywhere as the current name.** The decision history, user lists and approval screens read `users.name` when they are shown, so they follow a change. Audit entries name the actor by ID and are unaffected, and the copies of signup submissions (ADR-0016) keep the values as they were submitted.
 
+## Amendment (2026-12-15)
+
+[ADR-0035](0035-signup-on-a-server-web-form.md) reduces the linked client to sign-in and links to the server's web pages. Decision 2 is therefore not a plan any more: no `PATCH /v1/adehone/me` is to be added. A user's own details are to be changed on the server's web pages once ordinary users can sign in to them (planned, not designed). Until then an app user asks an administrator, as in decision 1. Decisions 3 and 4 stand.
+
 ## Alternatives Considered
 
 ### Alternative 1: Add `PATCH /v1/adehone/me` together with the console endpoint
