@@ -17,7 +17,10 @@ Three console endpoints ask the signed-in account for its current password: `POS
 3. **No session is ended.** The lock does not sign the holder out of the console or the linked client, so a mistyped password never costs the holder their work. A person who only holds a stolen session still cannot get the password from it.
 4. **A right answer, a password change, an administrator's password reset or the time running out clears it.** The first wrong answer after a lock has run out counts as one. The count is raised in the database, so parallel guesses are all counted. The password check itself runs outside any transaction.
 5. **Each wrong answer is audited** as `admin.password_check` with result `FAILURE` and the number of wrong answers in a row and whether it locked, never the password. The account's own activity list shows it as `비밀번호 확인 실패`.
-6. **The console says it plainly.** The two forms that take the password (own details, own password) explain that the current password was entered wrongly too many times, how many minutes remain, and that the holder stays signed in. Every other place that re-asks the password shows the generic `too_many_attempts` text, now in minutes.
+6. **A refusal counts the tries.** The `401 invalid_credentials` of a wrong answer and the `429 too_many_attempts` carry `details.failedAttempts` (which wrong answer in a row, the limit at the lock) and `details.maxAttempts` (5); the `429` also carries `retryAfterSeconds`. A holder sees `2/5` and knows how many tries are left.
+7. **The two forms that take the password show the refusal in the dialog.** The password change and the details change write a wrong or locked current password in red under their fields, above the buttons, with the count (`현재 비밀번호가 올바르지 않습니다. 다시 입력해 주세요. (2/5)`) or, locked, the minutes left and that the sign-in stays. It goes away when the current password is typed again. It is not repeated in the failure notice at the top of the page (ADR-0010); every other refusal, such as a rule the new value breaks, still is. Every other place that re-asks the password shows the generic `too_many_attempts` text, in minutes.
+
+8. **The buttons that would ask for the password are switched off while it is locked.** `GET /admin/api/auth/account` carries `passwordCheckLockedSeconds`, the seconds left, when there is a lock. On `설정 > 계정` the profile-edit and password-change buttons are then `aria-disabled` and dimmed (not `disabled`, so the pointer and the keyboard still reach them), pressing them does nothing, and hovering or focusing one opens a small tip with the reason and the minutes left. A `429` inside a dialog does the same to both buttons and switches that dialog's save button off. The buttons come back on by themselves when the time is up. The other places that re-ask the password (approvals, deletions) are not switched off; they answer with the `429` text when tried.
 
 ## Alternatives Considered
 
@@ -40,6 +43,11 @@ Three console endpoints ask the signed-in account for its current password: `POS
 - **Pros**: A second session of the same account is not blocked by the first.
 - **Cons**: A new session or a second one resets the guesses.
 - **Why not**: The password belongs to the account, so the count does too.
+
+### Alternative 5: Let the buttons open the dialogs and refuse only on saving
+- **Pros**: No new field; one place says it.
+- **Cons**: The holder fills in a form that cannot be sent.
+- **Why not**: The owner asked for the buttons to be off with the reason on hover (2026-12-15).
 
 ## Consequences
 

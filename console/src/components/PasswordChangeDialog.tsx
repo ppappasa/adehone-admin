@@ -9,6 +9,10 @@ import { PasswordSettings } from "./PasswordSettings";
 export interface PasswordChangeDialogProps {
   api: AdminApiClient;
   lang?: ConsoleLanguage;
+  /** The password checks are locked (ADR-0033): the form cannot be sent until the lock ends. */
+  locked?: boolean;
+  /** A refusal said the checks are locked for this many seconds. */
+  onLocked?: (seconds: number) => void;
   onError: (failure: Failure) => void;
   /** The server confirmed the change; the dialog closes right after. */
   onChanged?: () => void;
@@ -22,6 +26,8 @@ export interface PasswordChangeDialogProps {
 export function PasswordChangeDialog({
   api,
   lang = "ko",
+  locked = false,
+  onLocked,
   onError,
   onChanged,
   onClose,
@@ -75,6 +81,8 @@ export function PasswordChangeDialog({
         <PasswordSettings
           api={api}
           lang={lang}
+          locked={locked}
+          onLocked={onLocked}
           onError={onError}
           onChanged={() => {
             onChanged?.();

@@ -535,7 +535,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: rule protection, specialized protection
 - Source: issue #74, [ADR-0033](docs/adr/0033-console-current-password-lock.md), [ADR-0024](docs/adr/0024-console-own-password-change.md) decision 5
 - Representative input: One account answers wrong current passwords across `PATCH /admin/api/auth/account`, `POST /admin/api/auth/reauth` and `POST /admin/api/auth/password` (four, then a fifth); then the right password on all three; 600 s later; the console session and a new console login; another account's own change; 301 s more (the lock has run out); one wrong answer, a right one, four more wrong ones; an account locked and then reset by an administrator
-- Observable expectation: The first four wrong answers get `401 invalid_credentials`, the fifth `429 too_many_attempts` with `Retry-After: 900` and `details.retryAfterSeconds` 900; `failed_count` and `locked_until` of the app lock stay untouched; while locked the right password is refused on all three with the time left (300), the details and version are unchanged, the console session and a new login still work and another account is unaffected; each wrong answer is one `admin.password_check` audit entry with result `FAILURE` and no password in its metadata, shown in the account's own activity; after the lock runs out one wrong answer counts as one, a right answer clears the count and four more wrong ones do not lock; an administrator's password reset clears the lock of the account it resets
+- Observable expectation: The first four wrong answers get `401 invalid_credentials` with `details.failedAttempts` 1 to 4 of `maxAttempts` 5, the fifth `429 too_many_attempts` with `Retry-After: 900`, `details.retryAfterSeconds` 900 and `failedAttempts` 5; `failed_count` and `locked_until` of the app lock stay untouched; while locked the right password is refused on all three with the time left (300), the details and version are unchanged, the console session and a new login still work and another account is unaffected; each wrong answer is one `admin.password_check` audit entry with result `FAILURE` and no password in its metadata, shown in the account's own activity; after the lock runs out one wrong answer counts as one, a right answer clears the count and four more wrong ones do not lock; `GET /admin/api/auth/account` reports `passwordCheckLockedSeconds` (300 after 600 of the 900 s) while locked, nothing for another account and nothing once the time ran out; an administrator's password reset clears the lock of the account it resets
 - Level: contract
 - Execution group: Provider contract tests
 - Boundary: Real handlers with `ManualClock` on SQLite
@@ -574,7 +574,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `cargo test -p adehone-contract-tests --test admin_account`
 - Evidence: Exit 0 — passed (2026-12-15)
 
-### TEST-UI-032 — Profile Changes Among a Flow's Steps
+### TEST-UI-040 — Profile Changes Among a Flow's Steps
 
 - State: covered
 - Purpose: rule protection, specialized protection
@@ -588,6 +588,21 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test node: `puts detail changes among the steps by time, with names of fields and who changed them`, `words a detail change in English`, `DecisionFlow`
 - Command: `npm --prefix console test`
 - Evidence: Exit 0 — passed (2026-12-15)
+
+### TEST-UI-041 — Locked Password Checks Switch the Profile and Password Buttons Off With a Reason on Hover
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #74, [ADR-0033](docs/adr/0033-console-current-password-lock.md) decisions 7–8, `docs/design-console.md` §7 (`계정`)
+- Representative input: `설정 > 계정` of an account whose `GET /admin/api/auth/account` reports 720 s of lock; hovering and focusing the buttons, pressing them, pressing Escape; an account with no lock; a refused save in the profile dialog that answers `429` with 900 s, then cancel, then 901 s on a fake clock; the same refusal in the password dialog
+- Observable expectation: Both buttons are `aria-disabled` and dimmed but not `disabled`, the pencil loses its native title, pressing opens no dialog; hovering or focusing shows a `role="tooltip"` reading `현재 비밀번호를 여러 번 잘못 입력해 잠겼습니다. 12분 뒤에 다시 시도할 수 있습니다.` that the button points to with `aria-describedby`, leaving or Escape removes it; with no lock the buttons are plain, keep their title, show no tip and open the dialogs; a `429` inside a dialog switches its save button off and both page buttons off when it closes, and the buttons switch back on by themselves when the time is up
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: Vitest jsdom with a fake `fetch` and fake timers
+- Test file: `console/src/Account.test.tsx`, `console/src/PasswordChange.test.tsx`
+- Test node: `switches the profile and password buttons off while the checks are locked, and says why on hover`, `has the buttons on and no tip when nothing is locked`, `switches both buttons off at once when a try inside the dialog reaches the lock, and back on when it ends`, `writes the lock under the fields with 5/5, the time left and that the sign-in stays`
+- Command: `npm --prefix console test`
+- Evidence: Exit 0 — 253 passed across the console suite (2026-12-15)
 
 ### TEST-UI-042 — Dialogs Are Drawn on the Page's Top Layer, so Their Dimming Covers the Settings Menu
 
@@ -2500,7 +2515,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: rule protection, specialized protection
 - Source: issue #45, [ADR-0024](docs/adr/0024-console-own-password-change.md), `docs/design-console.md` §7 (settings)
 - Representative input: Each role and a deputy opening the settings; an Auditor opening `설정 > 계정`, pressing `비밀번호 변경` and filling the dialog with a mismatched and then a matching confirmation and pressing the button; each field's eye button pressed twice, then all three shown and the change confirmed; a deputy pressing Enter; a wrong current password; a common new password
-- Observable expectation: Every account sees `계정` first in the settings menu and no `비밀번호 변경` menu item (issue #62, ADR-0030); the dialog has no last-change line and does not ask for it, only three password fields, the current one empty with `autocomplete="off"`, read-only until focused and marked for password managers to skip, the new ones `new-password` and the policy under the new one; each eye button (`현재 비밀번호 보기` and so on, `aria-pressed`) shows only its own field as plain text and hides it again (`… 숨기기`) without sending anything, and a confirmed change hides all three; the button stays off until all three are filled and match, and a mismatch shows `새 비밀번호와 확인이 일치하지 않습니다.`; it sends only `POST /admin/api/auth/password {currentPassword, newPassword}`, then empties the fields, with no success words, no time and the console still signed in, and the current field is read-only again; a wrong current password shows `비밀번호를 바꾸지 못했습니다.` with `현재 비밀번호가 올바르지 않습니다.` (not the sign-in wording), keeps the typed values and stays signed in; a policy refusal says `흔히 쓰이는 비밀번호는 쓸 수 없습니다.` ; a warning note above the first field says the linked client must sign in again and the other console sessions end (issue #74); a `429 too_many_attempts` keeps the dialog and what was typed, states the minutes left and that the sign-in stays (ADR-0033)
+- Observable expectation: Every account sees `계정` first in the settings menu and no `비밀번호 변경` menu item (issue #62, ADR-0030); the dialog has no last-change line and does not ask for it, only three password fields, the current one empty with `autocomplete="off"`, read-only until focused and marked for password managers to skip, the new ones `new-password` and the policy under the new one; each eye button (`현재 비밀번호 보기` and so on, `aria-pressed`) shows only its own field as plain text and hides it again (`… 숨기기`) without sending anything, and a confirmed change hides all three; the button stays off until all three are filled and match, and a mismatch shows `새 비밀번호와 확인이 일치하지 않습니다.`; it sends only `POST /admin/api/auth/password {currentPassword, newPassword}`, then empties the fields, with no success words, no time and the console still signed in, and the current field is read-only again; a wrong current password shows `비밀번호를 바꾸지 못했습니다.` with `현재 비밀번호가 올바르지 않습니다.` (not the sign-in wording), keeps the typed values and stays signed in; a policy refusal says `흔히 쓰이는 비밀번호는 쓸 수 없습니다.` ; a warning note above the first field says the linked client must sign in again and the other console sessions end (issue #74); a wrong current password is written in red under the fields of the dialog with `(2/5)`, not in the notice at the top, and goes away when the password is typed again; a `429 too_many_attempts` is written there too with `(5/5)`, the minutes left and that the sign-in stays, keeping the dialog and what was typed (ADR-0033); any other refusal still goes to the notice at the top
 - Level: unit
 - Execution group: Consumer contract tests
 - Boundary: Vitest jsdom with a fake `fetch`

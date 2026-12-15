@@ -729,14 +729,16 @@ async fn load_own_account(
     state: &AppState,
     user_id: &str,
 ) -> Result<AdminAccountResponse, ApiError> {
-    let (login_id, name, department, sealed, avatar): (
+    let (login_id, name, department, sealed, avatar, locked_until): (
         String,
         String,
         Option<String>,
         Option<String>,
         String,
+        Option<String>,
     ) = sqlx::query_as(
-        "SELECT login_id, name, department, contact_sealed, avatar FROM users WHERE id = ?",
+        "SELECT login_id, name, department, contact_sealed, avatar, reauth_locked_until \
+         FROM users WHERE id = ?",
     )
     .bind(user_id)
     .fetch_one(&state.db)
@@ -753,6 +755,12 @@ async fn load_own_account(
         phone: own.phone.clone(),
         avatar,
         groups: Vec::new(),
+        password_check_locked_seconds: locked_until
+            .as_deref()
+            .and_then(|s| s.parse::<i64>().ok())
+            .map(|until| until - state.clock.now_unix())
+            .filter(|left| *left > 0)
+            .map(|left| left as u64),
     })
 }
 

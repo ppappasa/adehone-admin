@@ -7058,6 +7058,13 @@
           "name": {
             "type": "string"
           },
+          "passwordCheckLockedSeconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds left of the lock that five wrong current passwords in a row put on the console's\npassword checks (ADR-0033); absent when there is none. The console disables the buttons\nthat would ask for the password until then.",
+            "nullable": true,
+            "minimum": 0
+          },
           "phone": {
             "type": "string",
             "description": "Absent for accounts made before the phone number was collected, or by `bootstrap-admin`.",

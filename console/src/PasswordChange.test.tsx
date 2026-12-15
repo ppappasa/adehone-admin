@@ -207,21 +207,40 @@ describe("Password change dialog", () => {
     await waitFor(() => expect(api.posts()).toHaveLength(1));
   });
 
-  it("says the current password was wrong and keeps what was typed", async () => {
+  it("writes a wrong current password in red under the fields, with which try it was", async () => {
     const api = fakeServer({
-      refuse: [401, "invalid_credentials", "Current password is incorrect"],
+      refuse: [
+        401,
+        "invalid_credentials",
+        "Current password is incorrect",
+        { failedAttempts: 2, maxAttempts: 5 },
+      ],
     });
     render(<App client={api.client} initialAdmin={signedIn(["SYSTEM_ADMIN"])} />);
     await openPasswordSettings();
     fill("Wrong-Current-Pass-1", "Fresh-Harbor-Lantern-9", "Fresh-Harbor-Lantern-9");
     fireEvent.click(submitButton());
 
-    expect(await screen.findByText("비밀번호를 바꾸지 못했습니다.")).toBeTruthy();
-    expect(screen.getByText("현재 비밀번호가 올바르지 않습니다.")).toBeTruthy();
+    const dialog = screen.getByRole("dialog");
+    const message = await within(dialog).findByRole("alert");
+    expect(message.textContent).toBe("현재 비밀번호가 올바르지 않습니다. 다시 입력해 주세요. (2/5)");
+    expect(message.className).toContain("text-[var(--status-danger)]");
+    // Under the fields and above the buttons, not in the notice at the top of the page.
+    expect(
+      field("새 비밀번호 확인").compareDocumentPosition(message) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      message.compareDocumentPosition(submitButton()) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.queryByText("비밀번호를 바꾸지 못했습니다.")).toBeNull();
     expect(screen.queryByText("아이디 또는 비밀번호가 올바르지 않습니다.")).toBeNull();
     expect(field("새 비밀번호").value).toBe("Fresh-Harbor-Lantern-9");
     // A refused change is not a lost session.
     expect(screen.queryByRole("button", { name: "로그인" })).toBeNull();
+
+    // Typing the current password again takes the message away.
+    fireEvent.change(field("현재 비밀번호"), { target: { value: "Another-Pass-1" } });
+    expect(within(dialog).queryByRole("alert")).toBeNull();
   });
 
   it("warns above the form that the linked client must sign in again", async () => {
@@ -243,13 +262,13 @@ describe("Password change dialog", () => {
     expect(api.calls.some((c) => c.url === "/admin/api/auth/password")).toBe(false);
   });
 
-  it("says the check is locked and keeps what was typed and the session", async () => {
+  it("writes the lock under the fields with 5/5, the time left and that the sign-in stays", async () => {
     const api = fakeServer({
       refuse: [
         429,
         "too_many_attempts",
         "Too many attempts; please retry later",
-        { retryAfterSeconds: 300 },
+        { retryAfterSeconds: 300, failedAttempts: 5, maxAttempts: 5 },
       ],
     });
     render(<App client={api.client} initialAdmin={signedIn(["SYSTEM_ADMIN"])} />);
@@ -257,11 +276,38 @@ describe("Password change dialog", () => {
     fill("Whatever-Pass-1", "Fresh-Harbor-Lantern-9", "Fresh-Harbor-Lantern-9");
     fireEvent.click(submitButton());
 
-    expect(await screen.findByText("비밀번호를 바꾸지 못했습니다.")).toBeTruthy();
-    expect(screen.getByText("현재 비밀번호를 여러 번 잘못 입력해 잠겼습니다.")).toBeTruthy();
-    expect(screen.getByText("5분 뒤에 다시 시도해 주세요.")).toBeTruthy();
+    const message = await within(screen.getByRole("dialog")).findByRole("alert");
+    expect(message.textContent).toBe(
+      "현재 비밀번호를 여러 번 잘못 입력해 잠겼습니다 (5/5). 5분 뒤에 다시 시도해 주세요. 로그인은 유지되며 다른 화면은 그대로 쓸 수 있습니다.",
+    );
+    expect(message.className).toContain("text-[var(--status-danger)]");
+    expect(screen.queryByText("비밀번호를 바꾸지 못했습니다.")).toBeNull();
     expect(field("새 비밀번호").value).toBe("Fresh-Harbor-Lantern-9");
     expect(screen.queryByRole("button", { name: "로그인" })).toBeNull();
+    // Sending again is off while the lock lasts, and the button behind the dialog is off too.
+    expect(submitButton().disabled).toBe(true);
+    // The dialog cannot be closed while a request runs; cancel works once that has settled.
+    await waitFor(() => {
+      const dialog = screen.queryByRole("dialog");
+      if (dialog) fireEvent.click(within(dialog).getByRole("button", { name: "취소" }));
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(
+      screen.getByRole("button", { name: "비밀번호 변경" }).getAttribute("aria-disabled"),
+    ).toBe("true");
+  });
+
+  it("still sends any other refusal to the notice at the top", async () => {
+    const api = fakeServer({
+      refuse: [400, "validation_error", "Invalid password: password is too common"],
+    });
+    render(<App client={api.client} initialAdmin={signedIn(["SYSTEM_ADMIN"])} />);
+    await openPasswordSettings();
+    fill("Old-Harbor-Lantern-1", "password1234", "password1234");
+    fireEvent.click(submitButton());
+
+    expect(await screen.findByText("비밀번호를 바꾸지 못했습니다.")).toBeTruthy();
+    expect(within(screen.getByRole("dialog")).queryByRole("alert")).toBeNull();
   });
 
   it("explains a password the policy refuses", async () => {

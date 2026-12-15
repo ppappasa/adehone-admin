@@ -784,6 +784,11 @@ pub struct AdminAccountResponse {
     pub avatar: String,
     /// Groups the account belongs to. Always empty until groups exist (architecture D20).
     pub groups: Vec<AdminAccountGroupDto>,
+    /// Seconds left of the lock that five wrong current passwords in a row put on the console's
+    /// password checks (ADR-0033); absent when there is none. The console disables the buttons
+    /// that would ask for the password until then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password_check_locked_seconds: Option<u64>,
 }
 
 /// The account holder changes their own name, email, phone number or department (issues #62 and

@@ -854,27 +854,23 @@ async fn test_auth_029_five_wrong_current_passwords_lock_the_console_checks() {
     let admin = console(&server, "sysadmin").await;
     let (version, name, _, _) = row(&server, "sysadmin").await;
 
-    // Wrong answers across the three checks share one count; the fifth is already refused.
-    assert_error(
-        &wrong_edit(&admin).await,
-        StatusCode::UNAUTHORIZED,
-        "invalid_credentials",
-    );
-    assert_error(
-        &wrong_reauth(&admin).await,
-        StatusCode::UNAUTHORIZED,
-        "invalid_credentials",
-    );
-    assert_error(
-        &wrong_password_change(&admin).await,
-        StatusCode::UNAUTHORIZED,
-        "invalid_credentials",
-    );
-    assert_error(
-        &wrong_edit(&admin).await,
-        StatusCode::UNAUTHORIZED,
-        "invalid_credentials",
-    );
+    // Wrong answers across the three checks share one count, and each refusal says which wrong
+    // answer in a row it was; the fifth is already refused.
+    for (n, resp) in [
+        wrong_edit(&admin).await,
+        wrong_reauth(&admin).await,
+        wrong_password_change(&admin).await,
+        wrong_edit(&admin).await,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_error(&resp, StatusCode::UNAUTHORIZED, "invalid_credentials");
+        assert_eq!(
+            resp.json::<ErrorBody>().details,
+            Some(json!({ "failedAttempts": n + 1, "maxAttempts": 5 }))
+        );
+    }
     assert_eq!(counts(&server, "sysadmin").await, (4, None, 0, None));
     let fifth = wrong_reauth(&admin).await;
     assert_error(&fifth, StatusCode::TOO_MANY_REQUESTS, "too_many_attempts");
@@ -887,7 +883,7 @@ async fn test_auth_029_five_wrong_current_passwords_lock_the_console_checks() {
     );
     assert_eq!(
         fifth.json::<ErrorBody>().details,
-        Some(json!({ "retryAfterSeconds": 900 }))
+        Some(json!({ "retryAfterSeconds": 900, "failedAttempts": 5, "maxAttempts": 5 }))
     );
     let (count, lock, app_count, app_lock) = counts(&server, "sysadmin").await;
     assert_eq!(count, 5);
@@ -911,7 +907,7 @@ async fn test_auth_029_five_wrong_current_passwords_lock_the_console_checks() {
     assert_error(&resp, StatusCode::TOO_MANY_REQUESTS, "too_many_attempts");
     assert_eq!(
         resp.json::<ErrorBody>().details,
-        Some(json!({ "retryAfterSeconds": 300 })),
+        Some(json!({ "retryAfterSeconds": 300, "failedAttempts": 5, "maxAttempts": 5 })),
         "the time left, not the whole lock"
     );
     let resp = admin
@@ -924,6 +920,16 @@ async fn test_auth_029_five_wrong_current_passwords_lock_the_console_checks() {
     let (now_version, now_name, _, _) = row(&server, "sysadmin").await;
     assert_eq!((now_version, now_name), (version, name));
 
+    // The account page learns of the lock without trying: the time left comes with the account.
+    let held = account(&admin).await;
+    assert_eq!(held.password_check_locked_seconds, Some(300));
+    assert_eq!(
+        account(&console(&server, "auditor").await)
+            .await
+            .password_check_locked_seconds,
+        None,
+        "another account is not locked"
+    );
     // The lock ends no session and does not touch the console login or other accounts.
     assert_eq!(admin.get(ACCOUNT_PATH).await.status, StatusCode::OK);
     let again = console(&server, "sysadmin").await;
@@ -967,6 +973,7 @@ async fn test_auth_029_five_wrong_current_passwords_lock_the_console_checks() {
 
     // The time running out ends the lock; the first wrong answer after it counts as one again.
     server.clock.advance(301);
+    assert_eq!(account(&admin).await.password_check_locked_seconds, None);
     assert_error(
         &wrong_edit(&admin).await,
         StatusCode::UNAUTHORIZED,
@@ -1019,6 +1026,10 @@ async fn test_auth_029_five_wrong_current_passwords_lock_the_console_checks() {
             &format!("/admin/api/users/{auditor_id}/password-reset"),
             &json!({}),
         )
+        .await;
+    assert_eq!(reset.status, StatusCode::OK);
+    assert_eq!(counts(&server, "auditor").await, (0, None, 0, None));
+}
 
 /// The decision flow of `login_id` as an administrator reads it.
 async fn flow(
@@ -1150,8 +1161,4 @@ async fn test_auth_031_profile_changes_show_in_the_users_flow_by_field_name() {
         !String::from_utf8_lossy(&raw.body).contains("profileChanges"),
         "no list is sent when there is nothing to show"
     );
-}
-        .await;
-    assert_eq!(reset.status, StatusCode::OK);
-    assert_eq!(counts(&server, "auditor").await, (0, None, 0, None));
 }

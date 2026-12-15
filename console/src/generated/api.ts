@@ -1811,6 +1811,13 @@ export interface components {
             id: string;
             loginId: string;
             name: string;
+            /**
+             * Format: int64
+             * @description Seconds left of the lock that five wrong current passwords in a row put on the console's
+             *     password checks (ADR-0033); absent when there is none. The console disables the buttons
+             *     that would ask for the password until then.
+             */
+            passwordCheckLockedSeconds?: number | null;
             /** @description Absent for accounts made before the phone number was collected, or by `bootstrap-admin`. */
             phone?: string | null;
         };

@@ -5,7 +5,8 @@
 //! `users.reauth_failed_count`, apart from the app's login lock (`failed_count`,
 //! `locked_until`), so a wrong guess at the console never locks the holder out of the linked
 //! client. The fifth wrong answer in a row locks the three checks for 15 minutes; sessions are
-//! left alone.
+//! left alone. A refusal says how many wrong answers in a row there are (`details.failedAttempts`
+//! of `details.maxAttempts`), so the holder knows how many tries are left.
 
 use adehone_crypto::verify_password;
 use adehone_domain::format_unix_utc;
@@ -20,8 +21,19 @@ const MAX_FAILURES: i64 = 5;
 /// How long the check stays locked, in seconds.
 const LOCK_SECONDS: i64 = 15 * 60;
 
-fn wrong_password() -> ApiError {
+/// `401 invalid_credentials` that says which wrong answer in a row this was.
+fn wrong_password(attempts: i64) -> ApiError {
     ApiError::unauthorized("invalid_credentials", "Current password is incorrect")
+        .with_details(json!({ "failedAttempts": attempts, "maxAttempts": MAX_FAILURES }))
+}
+
+/// `429 too_many_attempts` for a lock with `seconds` left; the count is the limit it reached.
+fn locked(seconds: u64) -> ApiError {
+    ApiError::too_many_attempts(seconds).with_details(json!({
+        "retryAfterSeconds": seconds,
+        "failedAttempts": MAX_FAILURES,
+        "maxAttempts": MAX_FAILURES,
+    }))
 }
 
 /// Checks `password` against the account's current one and returns the verified password hash.
@@ -45,7 +57,7 @@ pub async fn verify_current_password(
     let now_unix = state.clock.now_unix();
     if let Some(lock_unix) = locked_until.as_deref().and_then(|s| s.parse::<i64>().ok()) {
         if lock_unix > now_unix {
-            return Err(ApiError::too_many_attempts((lock_unix - now_unix) as u64));
+            return Err(locked((lock_unix - now_unix) as u64));
         }
     }
 
@@ -109,7 +121,6 @@ async fn record_failure(
             .fetch_one(&mut *tx)
             .await
             .map_err(|_| ApiError::internal("read password check count"))?;
-    let locked = locked_until.is_some();
     record_audit_tx(
         &mut tx,
         now_unix,
@@ -121,7 +132,7 @@ async fn record_failure(
         "FAILURE",
         Some(&json!({
             "attempts": attempts,
-            "locked": locked,
+            "locked": locked_until.is_some(),
             "lockedUntil": locked_until.as_deref().and_then(|s| s.parse::<i64>().ok()).map(format_unix_utc),
         })),
     )
@@ -130,8 +141,8 @@ async fn record_failure(
         .await
         .map_err(|_| ApiError::internal("commit password check count"))?;
 
-    if locked {
-        return Err(ApiError::too_many_attempts(LOCK_SECONDS as u64));
+    if locked_until.is_some() {
+        return Err(locked(LOCK_SECONDS as u64));
     }
-    Err(wrong_password())
+    Err(wrong_password(attempts))
 }

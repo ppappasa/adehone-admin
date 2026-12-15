@@ -14,12 +14,13 @@ import type {
 } from "../lib/api-client";
 import { activityDetailRows } from "../lib/activity-details";
 import { groupActivityByDay } from "../lib/activity-groups";
-import { describeFailure, type Failure } from "../lib/admin-errors";
+import { describeFailure, type Failure, passwordLockHint } from "../lib/admin-errors";
 import { formatDateTimeDetail, formatTimeOfDay } from "../lib/datetime";
 import { getMessages, permissionLabels, type ConsoleLanguage } from "../lib/i18n";
 import { Avatar } from "./Avatar";
 import { AvatarPickerDialog } from "./AvatarPickerDialog";
 import { BusyButton } from "./BusyButton";
+import { HoverTip } from "./HoverTip";
 import { PasswordChangeDialog } from "./PasswordChangeDialog";
 import { ProfileEditDialog } from "./ProfileEditDialog";
 
@@ -67,6 +68,19 @@ export function AccountSettings({
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  // When the lock on the password checks ends, as a time on this browser's clock (ADR-0033); the
+  // buttons that would ask for the current password are off until then.
+  const [lockedUntil, setLockedUntil] = useState<number | null>(null);
+  const locked = lockedUntil !== null;
+  const lockFor = useCallback((seconds: number) => setLockedUntil(Date.now() + seconds * 1000), []);
+  useEffect(() => {
+    if (lockedUntil === null) return;
+    // A timer cannot be longer than about 24 days; a lock is 15 minutes.
+    const timer = window.setTimeout(() => setLockedUntil(null), Math.max(0, lockedUntil - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [lockedUntil]);
+  const lockText = () =>
+    passwordLockHint(Math.max(1, Math.ceil(((lockedUntil ?? 0) - Date.now()) / 1000)), lang);
   // Days the account folded away; every day starts open, and a day stays folded when a later page
   // adds entries to it.
   const [foldedDays, setFoldedDays] = useState<ReadonlySet<string>>(new Set());
@@ -76,7 +90,11 @@ export function AccountSettings({
   useEffect(() => {
     let active = true;
     api.getAccount().then(
-      (res) => active && setAccount(res),
+      (res) => {
+        if (!active) return;
+        setAccount(res);
+        if (res.passwordCheckLockedSeconds) lockFor(res.passwordCheckLockedSeconds);
+      },
       (e) => active && onError(describeFailure(e, a.loadFailed, lang)),
     );
     api.listActivity().then(
@@ -91,7 +109,7 @@ export function AccountSettings({
     return () => {
       active = false;
     };
-  }, [api, lang, onError, a.loadFailed, a.activityLoadFailed]);
+  }, [api, lang, onError, lockFor, a.loadFailed, a.activityLoadFailed]);
 
   const showMore = useCallback(async () => {
     if (fetching.current || cursor === null) return;
@@ -162,12 +180,22 @@ export function AccountSettings({
             {a.profileTitle}
           </h2>
           {account && (
+            <HoverTip active={locked} text={lockText}>
+              {(tip) => (
             <button
               type="button"
-              onClick={() => setEditing(true)}
+              {...tip}
+              onClick={() => {
+                if (!locked) setEditing(true);
+              }}
+              aria-disabled={locked || undefined}
               aria-label={a.profileEdit}
-              title={a.profileEdit}
-              className="rounded-[var(--radius-sm)] p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)]"
+              title={locked ? undefined : a.profileEdit}
+              className={`rounded-[var(--radius-sm)] p-1.5 text-[var(--text-muted)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)] ${
+                locked
+                  ? "cursor-not-allowed opacity-40"
+                  : "hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+              }`}
             >
               <Pencil
                 className="h-3.5 w-3.5"
@@ -175,6 +203,8 @@ export function AccountSettings({
                 aria-hidden="true"
               />
             </button>
+              )}
+            </HoverTip>
           )}
         </div>
 
@@ -219,13 +249,23 @@ export function AccountSettings({
                 </dt>
                 <dd className="flex items-center justify-between gap-3 text-[13px] text-[var(--text-primary)]">
                   <span aria-hidden="true">••••••••</span>
-                  <button
-                    type="button"
-                    onClick={() => setPasswordOpen(true)}
-                    className={SECONDARY_BUTTON}
-                  >
-                    {a.passwordChangeButton}
-                  </button>
+                  <HoverTip active={locked} text={lockText}>
+                    {(tip) => (
+                      <button
+                        type="button"
+                        {...tip}
+                        onClick={() => {
+                          if (!locked) setPasswordOpen(true);
+                        }}
+                        aria-disabled={locked || undefined}
+                        className={`${SECONDARY_BUTTON} ${
+                          locked ? "cursor-not-allowed opacity-40 hover:bg-transparent" : ""
+                        }`}
+                      >
+                        {a.passwordChangeButton}
+                      </button>
+                    )}
+                  </HoverTip>
                 </dd>
               </div>
             </dl>
@@ -448,6 +488,8 @@ export function AccountSettings({
           api={api}
           account={account}
           lang={lang}
+          locked={locked}
+          onLocked={lockFor}
           onError={onError}
           onSaved={(saved) => {
             setAccount(saved);
@@ -478,6 +520,8 @@ export function AccountSettings({
         <PasswordChangeDialog
           api={api}
           lang={lang}
+          locked={locked}
+          onLocked={lockFor}
           onError={onError}
           onChanged={() => void refreshActivity()}
           onClose={() => setPasswordOpen(false)}
