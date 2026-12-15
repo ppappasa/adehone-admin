@@ -2944,11 +2944,18 @@ pub async fn admin_settings_update(
     ApiJson(req): ApiJson<AdminSettingsUpdateRequest>,
 ) -> Result<Json<AdminSettingsDto>, ApiError> {
     admin.require_role(&[AdminRole::SystemAdmin])?;
-    if !(1..=MAX_RETENTION_DAYS).contains(&req.retention_days) {
-        return Err(ApiError::bad_request(
-            "validation_error",
-            "retentionDays must be between 1 and 3650",
-        ));
+    for (field, days) in [
+        ("userApprovalRetentionDays", req.user_approval_retention_days),
+        ("skillApprovalRetentionDays", req.skill_approval_retention_days),
+        ("readNotificationRetentionDays", req.read_notification_retention_days),
+        ("unreadNotificationRetentionDays", req.unread_notification_retention_days),
+    ] {
+        if !(1..=MAX_RETENTION_DAYS).contains(&days) {
+            return Err(ApiError::bad_request(
+                "validation_error",
+                format!("{field} must be between 1 and {MAX_RETENTION_DAYS}"),
+            ));
+        }
     }
 
     let now_unix = state.clock.now_unix();
@@ -2991,7 +2998,10 @@ pub async fn admin_settings_update(
         signup_enabled: req.signup_enabled,
         max_pending_signups: req.max_pending_signups.clamp(1, 10_000),
         auto_delete_enabled: req.auto_delete_enabled,
-        retention_days: req.retention_days,
+        user_approval_retention_days: req.user_approval_retention_days,
+        skill_approval_retention_days: req.skill_approval_retention_days,
+        read_notification_retention_days: req.read_notification_retention_days,
+        unread_notification_retention_days: req.unread_notification_retention_days,
     };
     let val_json =
         serde_json::to_string(&dto).map_err(|_| ApiError::internal("encode settings"))?;
@@ -3022,7 +3032,10 @@ pub async fn admin_settings_update(
         Some(&json!({
             "signupEnabled": dto.signup_enabled,
             "autoDeleteEnabled": dto.auto_delete_enabled,
-            "retentionDays": dto.retention_days,
+            "userApprovalRetentionDays": dto.user_approval_retention_days,
+            "skillApprovalRetentionDays": dto.skill_approval_retention_days,
+            "readNotificationRetentionDays": dto.read_notification_retention_days,
+            "unreadNotificationRetentionDays": dto.unread_notification_retention_days,
         })),
     )
     .await?;

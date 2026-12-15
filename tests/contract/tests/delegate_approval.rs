@@ -384,7 +384,9 @@ async fn admitted(client: &TestClient, history_target: &str) -> BTreeSet<String>
         "assetDisposition": "dispose", "ownerLoginId": "probe.user", "kind": "user",
         "loginId": "probe.user", "signupEnabled": true,
         "maxPendingSignups": 10, "revision": 1, "text": "t",
-        "autoDeleteEnabled": true, "retentionDays": 90, "active": true, "scope": "org", "allowed": false,
+        "autoDeleteEnabled": true, "userApprovalRetentionDays": 90,
+        "skillApprovalRetentionDays": 90, "readNotificationRetentionDays": 30,
+        "unreadNotificationRetentionDays": 90, "active": true, "scope": "org", "allowed": false,
         "pattern": "probe", "sample": "probe",
     })
     .to_string();

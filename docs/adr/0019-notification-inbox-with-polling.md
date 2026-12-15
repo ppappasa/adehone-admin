@@ -1,7 +1,7 @@
 # ADR-0019: Provide notifications as a per-user inbox that clients poll
 
 **Date**: 2026-12-09
-**Status**: accepted
+**Status**: accepted. [ADR-0036](0036-separate-retention-periods.md) turns the fixed notification periods into settings.
 **Deciders**: adehone-admin project owner and design (`docs/skill-registry-design.md` §5.10, §7)
 
 ## Context

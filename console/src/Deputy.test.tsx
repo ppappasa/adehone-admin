@@ -107,7 +107,10 @@ function fakeApi(
         signupEnabled: true,
         maxPendingSignups: 100,
         autoDeleteEnabled: true,
-        retentionDays: 90,
+        userApprovalRetentionDays: 90,
+        skillApprovalRetentionDays: 90,
+        readNotificationRetentionDays: 30,
+        unreadNotificationRetentionDays: 90,
       });
     }
     return json({ items: [] });
@@ -344,7 +347,10 @@ describe("Deputy console", () => {
           signupEnabled: true,
           maxPendingSignups: 100,
           autoDeleteEnabled: true,
-          retentionDays: 90,
+          userApprovalRetentionDays: 90,
+          skillApprovalRetentionDays: 90,
+          readNotificationRetentionDays: 30,
+          unreadNotificationRetentionDays: 90,
         });
       }
       return json({ items: [] });

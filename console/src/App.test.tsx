@@ -414,7 +414,10 @@ describe("Console security and Stage 1 UX invariants", () => {
             termsVersion: "2026-01",
             termsText: "약관",
             autoDeleteEnabled: true,
-            retentionDays: 90,
+            userApprovalRetentionDays: 90,
+            skillApprovalRetentionDays: 90,
+            readNotificationRetentionDays: 30,
+            unreadNotificationRetentionDays: 90,
           }),
           { status: 200, headers: { "Content-Type": "application/json" } }
         );

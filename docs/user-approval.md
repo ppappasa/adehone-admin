@@ -248,8 +248,13 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 
 | 항목 | 기본값 | 규칙 |
 |---|---|---|
-| 자동 삭제 | 켜짐 | 끄면 아무것도 자동으로 지우지 않는다. 보존 기간 값은 유지한다 |
-| 보존 기간 | 90일 | 1~3650일의 정수 |
+| 자동 삭제 | 켜짐 | 끄면 결재 기록을 자동으로 지우지 않는다. 결재 기록 보존 기간 값은 유지한다. 사용자 알림에는 영향이 없다 |
+| 사용자 결재 보존 기간 | 90일 | 1~365일의 정수. 가입 신청과 계정 폐기 신청에 적용한다 |
+| 스킬 결재 보존 기간 | 90일 | 1~365일의 정수. 스킬 버전과 스킬 폐기 요청에 적용한다 |
+| 읽은 알림 보존 기간 | 30일 | 1~365일의 정수. 읽은 때부터 센다. 자동 삭제 스위치와 관계없이 적용한다 |
+| 읽지 않은 알림 보존 기간 | 90일 | 1~365일의 정수. 받은 때부터 센다. 자동 삭제 스위치와 관계없이 적용한다 |
+
+콘솔은 결재 기록(자동 삭제 스위치와 두 보존 기간)과 사용자 알림(두 기간, 스위치 없음)을 나눠 보여 준다. 알림은 지우지 않으면 사용자 수만큼 계속 쌓이므로 끌 수 없다. 결정 배경은 [ADR-0036](adr/0036-separate-retention-periods.md).
 
 | 자동 삭제 대상 | 기간의 기준 시각 | 지우는 것 |
 |---|---|---|
@@ -260,11 +265,13 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | 반려·취소된 계정 폐기 신청(`REJECTED`, `WITHDRAWN`) | 반려·취소 시각 | 신청(이력 단계는 신청 행에서 만들므로 함께 없어진다). 계정은 남는다 |
 
 - 대기 중인 스킬 요청과 폐기 요청·폐기 신청, 승인된 사용자(이후 철회·삭제 포함), 승인되었거나 차단된 스킬 버전과 그 이력, 승인된 폐기 요청은 자동으로 지우지 않는다.
-- **사용자 알림**은 위 설정과 관계없이 읽은 알림은 읽은 지 30일, 읽지 않은 알림은 만든 지 90일 뒤 지운다. 한 번 정리할 때 지운 것이 있으면 건수를 담은 감사 로그 `notification.auto_delete`를 1건 남긴다([ADR-0019](adr/0019-notification-inbox-with-polling.md)).
+- 기간은 대상 종류별로 따로 적용한다. 가입 신청과 계정 폐기 신청은 사용자 결재 보존 기간, 스킬 버전과 스킬 폐기 요청은 스킬 결재 보존 기간을 쓰고, 감사 로그 `approval_history.auto_delete`의 `retentionDays`에는 실제로 적용한 기간을 적는다.
+- **사용자 알림**은 자동 삭제 스위치와 관계없이 읽은 알림은 읽은 때부터 읽은 알림 보존 기간(기본 30일), 읽지 않은 알림은 만든 때부터 읽지 않은 알림 보존 기간(기본 90일)이 지나면 지운다. 한 번 정리할 때 지운 것이 있으면 건수와 적용한 기간(`readDays`, `unreadDays`)을 담은 감사 로그 `notification.auto_delete`를 1건 남긴다([ADR-0019](adr/0019-notification-inbox-with-polling.md), [ADR-0036](adr/0036-separate-retention-periods.md)).
 - 자동 삭제로 스킬에 남은 버전이 없으면 스킬과 남은 이력도 지우고 이름을 풀어 준다. 그 스킬에 열려 있던 업로드 예약은 닫는다.
 - 정리는 서버 시작 때와 1시간마다 실행한다. 대상마다 하나의 트랜잭션에서 상태와 기간을 다시 확인한 뒤 삭제하고 감사 로그를 남긴다.
 - 보존 기간 설정이 없는 이전 버전의 저장값에는 기본값(켜짐, 90일)이 적용된다. 따라서 업그레이드 후 첫 시작 때 90일이 지난 반려·미처리 신청이 삭제된다.
-- 설정을 켜거나 보존 기간을 줄이면 이미 기간이 지난 데이터가 다음 정리에서 삭제된다. 콘솔은 적용하기 전에 이를 확인받는다.
+- 보존 기간이 하나(`retentionDays`)였던 이전 버전의 저장값은 읽을 때 그 값을 사용자 결재·스킬 결재 보존 기간 둘에 그대로 옮기고, 알림 기간에는 기존 고정값(30일·90일)을 넣는다. 그래서 업그레이드 뒤에도 삭제 동작이 바뀌지 않는다. 365일을 넘던 값은 365일로 맞춘다. DB 마이그레이션은 없고, 다음 저장 때 새 필드로 다시 쓴다.
+- 자동 삭제를 켜거나 결재 기록 보존 기간을 줄이면 이미 기간이 지난 데이터가 다음 정리에서 삭제된다. 알림 보존 기간을 줄이면 자동 삭제 스위치와 관계없이 이미 기간이 지난 알림이 다음 정리에서 삭제된다. 콘솔은 적용하기 전에 이를 확인받는다.
 
 **이력 삭제** (처리 이력 상세 패널, 시스템 관리자)
 
@@ -289,7 +296,7 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 - 이미 만든 백업에는 삭제한 데이터가 남아 있다.
 
 **인수 기준** (시험 클라이언트로 확인)
-1. 설치 직후 설정은 자동 삭제 켜짐, 90일이다.
+1. 설치 직후 설정은 자동 삭제 켜짐, 사용자 결재·스킬 결재 90일, 읽은 알림 30일, 읽지 않은 알림 90일이다.
 2. 보존 기간이 지난 대상만 삭제하고, 기간 전의 대상과 승인된 사용자·스킬은 남는다.
 3. 자동 삭제를 끄면 기간이 지나도 삭제하지 않는다.
 4. 시스템 관리자가 아니거나 재확인·사유가 없으면 이력을 삭제할 수 없다.
@@ -456,7 +463,7 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | GET `/approvals/history/{targetType}/{targetId}` | 대상 하나의 전체 흐름. 공통 필드에 `user` 또는 `skill` 정보를 담는다. 신청 내용의 이메일·전화번호는 가린 값만 담는다. 사용자 흐름에는 `profileChanges[]`(`{id, createdAt, fields[], actorId?, actorLoginId?, actorName?}`, 오래된 순, 비면 생략)가 함께 온다. 본인 또는 관리자가 이름·이메일·전화번호·부서를 바꾼 기록(`audit_logs`의 `admin.account.update`·`user.update`, 성공만)이며 바뀐 항목 이름만 담고 값은 담지 않는다. 결재 단계가 아니므로 `entries`·목록·필터·삭제 대상에는 들어가지 않고, 처리 이력을 지워도 남는다([ADR-0034](adr/0034-profile-changes-in-the-users-flow.md)) |
 | POST `/approvals/history/user/{userId}/applications/{requestId}/contact` | 신청 내용 하나의 이메일·전화번호 전체 값. 감사 `user.contact_view`(`{source:"application", requestId}`). 사용자 처리 이력을 읽을 수 있는 사람(감사자, 사용자 승인 대리자 포함), CSRF 필요 |
 | DELETE `/approvals/history/{targetType}/{targetId}` | 대상의 처리 이력 삭제 `{version, reason}`(사유 1~500자). 시스템 관리자, 재확인 필요. `version`은 상세 응답의 값 |
-| GET·PUT `/settings` | 정책. `signupEnabled`, `maxPendingSignups`, `autoDeleteEnabled`(기본 `true`), `retentionDays`(기본 `90`, 1~3650)를 담는다. PUT은 모든 필드가 필요하다. 약관은 담지 않는다([ADR-0029](adr/0029-terms-versions.md)) |
+| GET·PUT `/settings` | 정책. `signupEnabled`, `maxPendingSignups`, `autoDeleteEnabled`(기본 `true`), `userApprovalRetentionDays`·`skillApprovalRetentionDays`(기본 `90`), `readNotificationRetentionDays`(기본 `30`), `unreadNotificationRetentionDays`(기본 `90`)를 담는다. 모든 기간은 1~365일의 정수이고 범위를 벗어나면 `400 validation_error`다. PUT은 모든 필드가 필요하다. 약관은 담지 않는다([ADR-0029](adr/0029-terms-versions.md)) |
 | GET `/terms` | 약관 버전 목록(시스템 관리자). 배포 중인 약관, 배포 전(작성 최신 순), 이력(배포 순번 내림차순). 각 항목: `id`, `version`, `text`, `seq?`, `status`(`UNPUBLISHED`·`PUBLISHED`·`RETIRED`), `createdAt`, `createdByLoginId?`, `createdByName?`, `updatedAt`, `publishedAt?`, `retiredAt?`, `revision` |
 | POST `/terms` | 약관 추가 `{version, text}`. 배포 전 상태로 저장. 이름은 대소문자 무시 중복 불가(`409 terms_version_exists`). 감사 `terms.create` |
 | PATCH `/terms/{id}` | 배포 전 약관 편집 `{version, text, revision}`. 배포한 약관은 `409 terms_not_editable`. 감사 `terms.update`(이전·새 이름, 본문 변경 여부) |
@@ -532,7 +539,7 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | 응답의 캐시 저장 | 모든 `/admin/api/*`, `/v1/adehone/*` 응답에 `Cache-Control: no-store` |
 | 오류 응답의 입력값 노출 | 읽을 수 없는 본문도 `{code, message}`로 답하고 보낸 값을 되풀이하지 않는다 |
 | 서버 위장 | TLS 인증서 검증 |
-| 장기 보관 | 반려·미처리 신청과 반려·취소된 스킬 버전은 기본 90일 뒤 삭제(설정에서 끄거나 기간 변경, 9장) |
+| 장기 보관 | 반려·미처리 신청과 반려·취소된 스킬 버전은 기본 90일 뒤 삭제(설정에서 끄거나 사용자·스킬별 기간 변경, 사용자 알림 기간도 따로 설정, 9장) |
 | 문제 사용자의 스킬 반출 | 스킬 사용 권한을 꺼 새 요청을 거부, 내려받기마다 감사 로그. 이미 받은 평문은 회수할 수 없음([ADR-0011](adr/0011-plaintext-delivery-and-skill-access-permission.md)) |
 | 대리 권한의 남용·확대 | 승인 전용 API만 허용, 지정·해제는 시스템 관리자와 재확인, 대리자 계정은 사용자 관리자가 변경 불가, 모든 처리를 처리자와 함께 기록([ADR-0009](adr/0009-deputy-approvers.md)) |
 

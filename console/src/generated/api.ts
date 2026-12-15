@@ -1964,19 +1964,39 @@ export interface components {
         };
         AdminSettingsDto: {
             /**
-             * @description Whether rejected and unprocessed signups, rejected or withdrawn skill versions, and
-             *     rejected or withdrawn skill deletion requests are deleted once the retention period
-             *     passes. Pending requests, approved users and versions, and audit logs are never deleted.
+             * @description Whether approval records are deleted once their retention period passes: rejected and
+             *     unprocessed signups, rejected or withdrawn account deletion requests, rejected or withdrawn
+             *     skill versions and skill deletion requests. Pending requests, approved users and versions,
+             *     and audit logs are never deleted. Notifications are not affected by this switch.
              */
             autoDeleteEnabled: boolean;
             /** Format: int32 */
             maxPendingSignups: number;
             /**
              * Format: int32
-             * @description Retention period in days (1 to 3650).
+             * @description Days after which a read notification is deleted, counted from reading (1 to 365). Applies
+             *     whatever `autoDeleteEnabled` says.
              */
-            retentionDays: number;
+            readNotificationRetentionDays: number;
             signupEnabled: boolean;
+            /**
+             * Format: int32
+             * @description Retention period of skill approval records (skill versions and skill deletion requests),
+             *     in days (1 to 365).
+             */
+            skillApprovalRetentionDays: number;
+            /**
+             * Format: int32
+             * @description Days after which an unread notification is deleted, counted from creation (1 to 365).
+             *     Applies whatever `autoDeleteEnabled` says.
+             */
+            unreadNotificationRetentionDays: number;
+            /**
+             * Format: int32
+             * @description Retention period of user approval records (signups and account deletion requests), in
+             *     days (1 to 365).
+             */
+            userApprovalRetentionDays: number;
             /** Format: int64 */
             version: number;
         };
@@ -1985,8 +2005,14 @@ export interface components {
             /** Format: int32 */
             maxPendingSignups: number;
             /** Format: int32 */
-            retentionDays: number;
+            readNotificationRetentionDays: number;
             signupEnabled: boolean;
+            /** Format: int32 */
+            skillApprovalRetentionDays: number;
+            /** Format: int32 */
+            unreadNotificationRetentionDays: number;
+            /** Format: int32 */
+            userApprovalRetentionDays: number;
             /** Format: int64 */
             version: number;
         };

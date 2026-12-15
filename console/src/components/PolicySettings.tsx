@@ -2,7 +2,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { AdminApiClient, AdminSettingsDto } from "../lib/api-client";
 import { describeFailure, explainFailure, type Failure } from "../lib/admin-errors";
 import { getMessages, type ConsoleLanguage } from "../lib/i18n";
-import { isValidRetentionDays, widensDeletion } from "../lib/retention";
+import {
+  isValidRetentionDays,
+  RETENTION_DAY_FIELDS,
+  wideningOf,
+  type RetentionDayField,
+} from "../lib/retention";
 import { ActionConfirmModal } from "./ActionConfirmModal";
 import { RetentionSettings } from "./RetentionSettings";
 import { ToggleSwitch } from "./ToggleSwitch";
@@ -65,9 +70,11 @@ export function PolicySettings({ api, section, lang = "ko", onError }: PolicySet
   }
 
   function problemWith(patch: Patch): string | null {
-    const { retentionDays: days } = patch;
-    if (days !== undefined && !isValidRetentionDays(days)) return t.settings.invalidRetention;
-    return null;
+    const invalid = RETENTION_DAY_FIELDS.some((f) => {
+      const days = patch[f];
+      return days !== undefined && !isValidRetentionDays(days);
+    });
+    return invalid ? t.settings.invalidRetention : null;
   }
 
   /** Applies a finished change, unless it changes nothing, is invalid, or needs confirmation. */
@@ -80,7 +87,7 @@ export function PolicySettings({ api, section, lang = "ko", onError }: PolicySet
       onError(explainFailure(failedTitle(patch), problem));
       return;
     }
-    if (widensDeletion(current, { ...current, ...patch })) {
+    if (wideningOf(current, { ...current, ...patch })) {
       setConfirming(patch);
       return;
     }
@@ -156,22 +163,23 @@ export function PolicySettings({ api, section, lang = "ko", onError }: PolicySet
       )}
       {section === "retention" && (
         <RetentionSettings
-          enabled={draft.autoDeleteEnabled}
-          days={draft.retentionDays}
+          values={draft}
           lang={lang}
           onToggle={(next) => {
             edit({ autoDeleteEnabled: next });
             commit({ autoDeleteEnabled: next });
           }}
-          onDaysChange={(days) => edit({ retentionDays: days })}
-          onDaysCommit={() => commit({ retentionDays: draft.retentionDays })}
+          onDaysChange={(field: RetentionDayField, days) => edit({ [field]: days })}
+          onDaysCommit={(field: RetentionDayField) => commit({ [field]: draft[field] })}
         />
       )}
 
-      {confirming && (
+      {confirming && intended.current && (
         <ActionConfirmModal
           title={t.retention.confirmTitle}
-          description={t.retention.confirmDesc(confirming.retentionDays ?? draft.retentionDays)}
+          description={t.retention.confirmDesc(
+            wideningOf(intended.current, { ...intended.current, ...confirming }) ?? {}
+          )}
           confirmLabel={t.retention.confirmButton}
           destructive
           submitting={false}

@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { AdminApiClient, type AdminMeResponse, type ApiAdminRole } from "./lib/api-client";
-import { widensDeletion } from "./lib/retention";
+import { wideningOf, widensDeletion } from "./lib/retention";
 import { json } from "./testing/json";
 import { withSession } from "./testing/session";
 
@@ -21,7 +21,10 @@ const SETTINGS = {
   signupEnabled: true,
   maxPendingSignups: 100,
   autoDeleteEnabled: true,
-  retentionDays: 90,
+  userApprovalRetentionDays: 90,
+  skillApprovalRetentionDays: 90,
+  readNotificationRetentionDays: 30,
+  unreadNotificationRetentionDays: 90,
 };
 
 function decision(targetId: string, loginId: string) {
@@ -109,33 +112,50 @@ describe("Server policy settings apply without a save button", () => {
     // Changes apply at once without saying so on the page.
     expect(screen.queryByText("변경하면 바로 적용됩니다.")).toBeNull();
     // Fields of the other page are not on the screen.
-    const days = screen.queryByLabelText("보존 기간 (일)") as HTMLInputElement;
+    const field = (label: string) => screen.queryByLabelText(label) as HTMLInputElement;
+    const days = field("사용자 결재 보존 기간");
+    const skillDays = field("스킬 결재 보존 기간");
+    const readDays = field("읽은 알림");
+    const unreadDays = field("읽지 않은 알림");
     const toggle = screen.queryByRole("switch", { name: "자동 삭제" }) as HTMLElement;
     const signup = screen.queryByRole("switch", { name: "신규 가입 접수" }) as HTMLElement;
     if (page === "데이터 보존") {
-      expect(days).not.toBeNull();
+      for (const f of [days, skillDays, readDays, unreadDays]) expect(f).not.toBeNull();
       expect(toggle).not.toBeNull();
       expect(signup).toBeNull();
     } else {
       expect(signup).not.toBeNull();
-      expect(days).toBeNull();
+      for (const f of [days, skillDays, readDays, unreadDays]) expect(f).toBeNull();
       expect(toggle).toBeNull();
     }
     /** Real focus moves, flushed like any other user action. */
-    const focus = (field: HTMLElement) => act(() => field.focus());
-    const leave = (field: HTMLElement) => act(() => field.blur());
+    const focus = (el: HTMLElement) => act(() => el.focus());
+    const leave = (el: HTMLElement) => act(() => el.blur());
     /** Types a value and moves on, as finishing a field does. */
-    const finish = (field: HTMLInputElement, value: string) => {
-      focus(field);
-      fireEvent.change(field, { target: { value } });
-      leave(field);
+    const finish = (el: HTMLInputElement, value: string) => {
+      focus(el);
+      fireEvent.change(el, { target: { value } });
+      leave(el);
     };
-    return { ...api, days, toggle, signup, focus, leave, finish };
+    return { ...api, days, skillDays, readDays, unreadDays, toggle, signup, focus, leave, finish };
   }
+
+  it("groups approval records and always-applied notifications on the retention page", async () => {
+    await openSettings();
+    const approvals = screen.getByRole("region", { name: "결재 기록" });
+    expect(within(approvals).getByRole("switch", { name: "자동 삭제" })).toBeTruthy();
+    expect(within(approvals).getByLabelText("사용자 결재 보존 기간")).toBeTruthy();
+    expect(within(approvals).getByLabelText("스킬 결재 보존 기간")).toBeTruthy();
+    // Notifications sit apart, with no switch of their own.
+    const notices = screen.getByRole("region", { name: "사용자 알림 (항상 적용)" });
+    expect(within(notices).queryByRole("switch")).toBeNull();
+    expect((within(notices).getByLabelText("읽은 알림") as HTMLInputElement).value).toBe("30");
+    expect((within(notices).getByLabelText("읽지 않은 알림") as HTMLInputElement).value).toBe("90");
+  });
 
   it("applies a switch at once and shows nothing about it, neither saving nor success", async () => {
     let resolve: (r: Response) => void = () => {};
-    const { days, toggle, saves } = await openSettings({
+    const { days, skillDays, readDays, toggle, saves } = await openSettings({
       saveResponse: () => new Promise<Response>((r) => (resolve = r)),
     });
     expect(screen.queryByRole("button", { name: "설정 저장" })).toBeNull();
@@ -144,10 +164,17 @@ describe("Server policy settings apply without a save button", () => {
     // Turning deletion off cannot delete anything, so it needs no confirmation.
     fireEvent.click(toggle);
     await waitFor(() => expect(saves()).toHaveLength(1));
-    expect(saves()[0]?.body).toMatchObject({ autoDeleteEnabled: false, retentionDays: 90, version: 3 });
-    // The period is off with deletion, not locked by the save.
+    expect(saves()[0]?.body).toMatchObject({
+      autoDeleteEnabled: false,
+      userApprovalRetentionDays: 90,
+      skillApprovalRetentionDays: 90,
+      version: 3,
+    });
+    // The approval periods are off with deletion, not locked by the save; notifications go on.
     expect(days.disabled).toBe(true);
+    expect(skillDays.disabled).toBe(true);
     expect(days.value).toBe("90");
+    expect(readDays.disabled).toBe(false);
     expect(screen.queryByText("저장 중...")).toBeNull();
 
     await act(async () => resolve(json({ ...SETTINGS, autoDeleteEnabled: false, version: 4 })));
@@ -168,9 +195,9 @@ describe("Server policy settings apply without a save button", () => {
     fireEvent.change(days, { target: { value: "90" } });
     leave(days);
 
-    for (const invalid of ["", "0", "3651", "1.5"]) {
+    for (const invalid of ["", "0", "366", "3650", "1.5"]) {
       finish(days, invalid);
-      expect(await screen.findByText(/보존 기간은 1부터 3650까지/)).toBeTruthy();
+      expect(await screen.findByText(/보존 기간은 1부터 365까지/)).toBeTruthy();
       expect(days.value).toBe("90");
     }
     expect(saves()).toHaveLength(0);
@@ -182,7 +209,28 @@ describe("Server policy settings apply without a save button", () => {
     fireEvent.keyDown(days, { key: "Enter" });
     leave(days);
     await waitFor(() => expect(saves()).toHaveLength(1));
-    expect(saves()[0]?.body).toMatchObject({ retentionDays: 120 });
+    // Only the field that changed differs from what the server holds.
+    expect(saves()[0]?.body).toMatchObject({
+      userApprovalRetentionDays: 120,
+      skillApprovalRetentionDays: 90,
+      readNotificationRetentionDays: 30,
+      unreadNotificationRetentionDays: 90,
+    });
+  });
+
+  it("applies each period on its own field", async () => {
+    const { skillDays, readDays, unreadDays, finish, saves } = await openSettings();
+    // Lengthening needs no confirmation.
+    finish(skillDays, "120");
+    await waitFor(() => expect(saves()).toHaveLength(1));
+    expect(saves()[0]?.body).toMatchObject({ skillApprovalRetentionDays: 120, userApprovalRetentionDays: 90 });
+    finish(readDays, "45");
+    await waitFor(() => expect(saves()).toHaveLength(2));
+    expect(saves()[1]?.body).toMatchObject({ readNotificationRetentionDays: 45, skillApprovalRetentionDays: 120 });
+    finish(unreadDays, "100");
+    await waitFor(() => expect(saves()).toHaveLength(3));
+    expect(saves()[2]?.body).toMatchObject({ unreadNotificationRetentionDays: 100, readNotificationRetentionDays: 45 });
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("asks before widening deletion, and restores the value when cancelled", async () => {
@@ -190,6 +238,7 @@ describe("Server policy settings apply without a save button", () => {
     finish(days, "30");
     let dialog = screen.getByRole("dialog");
     expect(dialog.textContent).toContain("30일");
+    expect(dialog.textContent).toContain("가입 신청");
     expect(saves()).toHaveLength(0);
     fireEvent.click(within(dialog).getByRole("button", { name: "취소" }));
     expect(days.value).toBe("90");
@@ -199,13 +248,53 @@ describe("Server policy settings apply without a save button", () => {
     dialog = screen.getByRole("dialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "저장 확정" }));
     await waitFor(() => expect(saves()).toHaveLength(1));
-    expect(saves()[0]?.body).toMatchObject({ retentionDays: 30, version: 3 });
+    expect(saves()[0]?.body).toMatchObject({ userApprovalRetentionDays: 30, version: 3 });
 
     // Lengthening relative to the newly confirmed value needs no confirmation.
     finish(days, "60");
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => expect(saves()).toHaveLength(2));
-    expect(saves()[1]?.body).toMatchObject({ retentionDays: 60, version: 4 });
+    expect(saves()[1]?.body).toMatchObject({ userApprovalRetentionDays: 60, version: 4 });
+  });
+
+  it("names what each shortened period deletes", async () => {
+    const { skillDays, readDays, unreadDays, finish, saves } = await openSettings();
+    finish(skillDays, "10");
+    let dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).toContain("10일이 지난 반려·취소된 스킬 요청");
+    expect(dialog.textContent).not.toContain("가입 신청");
+    fireEvent.click(within(dialog).getByRole("button", { name: "취소" }));
+    expect(skillDays.value).toBe("90");
+
+    finish(readDays, "7");
+    dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).toContain("읽은 지 7일이 지난 알림");
+    fireEvent.click(within(dialog).getByRole("button", { name: "취소" }));
+    expect(readDays.value).toBe("30");
+
+    finish(unreadDays, "14");
+    dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).toContain("받은 지 14일이 지난 읽지 않은 알림");
+    fireEvent.click(within(dialog).getByRole("button", { name: "저장 확정" }));
+    await waitFor(() => expect(saves()).toHaveLength(1));
+    expect(saves()[0]?.body).toMatchObject({
+      unreadNotificationRetentionDays: 14,
+      readNotificationRetentionDays: 30,
+    });
+  });
+
+  it("asks before turning deletion on, naming both approval periods", async () => {
+    const { toggle, saves } = await openSettings();
+    fireEvent.click(toggle);
+    await waitFor(() => expect(saves()).toHaveLength(1));
+    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("false"));
+    fireEvent.click(toggle);
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).toContain("자동 삭제를 켜면");
+    expect(dialog.textContent).toContain("사용자 결재는 90일, 스킬 결재는 90일");
+    expect(saves()).toHaveLength(1);
+    fireEvent.click(within(dialog).getByRole("button", { name: "취소" }));
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
   });
 
   it("sends quick changes one after another, each on the version just returned", async () => {
@@ -249,13 +338,30 @@ describe("Server policy settings apply without a save button", () => {
   });
 
   it("treats enabling and shortening as widening deletion", () => {
-    const on = { autoDeleteEnabled: true, retentionDays: 90 };
-    const off = { autoDeleteEnabled: false, retentionDays: 90 };
+    const on = {
+      autoDeleteEnabled: true,
+      userApprovalRetentionDays: 90,
+      skillApprovalRetentionDays: 90,
+      readNotificationRetentionDays: 30,
+      unreadNotificationRetentionDays: 90,
+    };
+    const off = { ...on, autoDeleteEnabled: false };
     expect(widensDeletion(off, on)).toBe(true);
-    expect(widensDeletion(on, { ...on, retentionDays: 89 })).toBe(true);
-    expect(widensDeletion(on, { ...on, retentionDays: 91 })).toBe(false);
+    expect(widensDeletion(on, { ...on, userApprovalRetentionDays: 89 })).toBe(true);
+    expect(widensDeletion(on, { ...on, skillApprovalRetentionDays: 89 })).toBe(true);
+    expect(widensDeletion(on, { ...on, userApprovalRetentionDays: 91 })).toBe(false);
     expect(widensDeletion(on, off)).toBe(false);
     expect(widensDeletion(on, on)).toBe(false);
+    // Notifications are deleted whatever the switch says, so shortening them always counts.
+    expect(widensDeletion(on, { ...on, readNotificationRetentionDays: 29 })).toBe(true);
+    expect(widensDeletion(off, { ...off, unreadNotificationRetentionDays: 89 })).toBe(true);
+    expect(widensDeletion(on, { ...on, readNotificationRetentionDays: 31 })).toBe(false);
+    // With deletion off, a shorter approval period deletes nothing.
+    expect(widensDeletion(off, { ...off, userApprovalRetentionDays: 10 })).toBe(false);
+    expect(wideningOf(on, { ...on, skillApprovalRetentionDays: 10 })).toEqual({ skillDays: 10 });
+    expect(wideningOf(off, { ...on, userApprovalRetentionDays: 20 })).toEqual({
+      enabled: { userDays: 20, skillDays: 90 },
+    });
   });
 });
 

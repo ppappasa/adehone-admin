@@ -7404,26 +7404,47 @@
           "signupEnabled",
           "maxPendingSignups",
           "autoDeleteEnabled",
-          "retentionDays"
+          "userApprovalRetentionDays",
+          "skillApprovalRetentionDays",
+          "readNotificationRetentionDays",
+          "unreadNotificationRetentionDays"
         ],
         "properties": {
           "autoDeleteEnabled": {
             "type": "boolean",
-            "description": "Whether rejected and unprocessed signups, rejected or withdrawn skill versions, and\nrejected or withdrawn skill deletion requests are deleted once the retention period\npasses. Pending requests, approved users and versions, and audit logs are never deleted."
+            "description": "Whether approval records are deleted once their retention period passes: rejected and\nunprocessed signups, rejected or withdrawn account deletion requests, rejected or withdrawn\nskill versions and skill deletion requests. Pending requests, approved users and versions,\nand audit logs are never deleted. Notifications are not affected by this switch."
           },
           "maxPendingSignups": {
             "type": "integer",
             "format": "int32",
             "minimum": 0
           },
-          "retentionDays": {
+          "readNotificationRetentionDays": {
             "type": "integer",
             "format": "int32",
-            "description": "Retention period in days (1 to 3650).",
+            "description": "Days after which a read notification is deleted, counted from reading (1 to 365). Applies\nwhatever `autoDeleteEnabled` says.",
             "minimum": 0
           },
           "signupEnabled": {
             "type": "boolean"
+          },
+          "skillApprovalRetentionDays": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Retention period of skill approval records (skill versions and skill deletion requests),\nin days (1 to 365).",
+            "minimum": 0
+          },
+          "unreadNotificationRetentionDays": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Days after which an unread notification is deleted, counted from creation (1 to 365).\nApplies whatever `autoDeleteEnabled` says.",
+            "minimum": 0
+          },
+          "userApprovalRetentionDays": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Retention period of user approval records (signups and account deletion requests), in\ndays (1 to 365).",
+            "minimum": 0
           },
           "version": {
             "type": "integer",
@@ -7438,7 +7459,10 @@
           "signupEnabled",
           "maxPendingSignups",
           "autoDeleteEnabled",
-          "retentionDays"
+          "userApprovalRetentionDays",
+          "skillApprovalRetentionDays",
+          "readNotificationRetentionDays",
+          "unreadNotificationRetentionDays"
         ],
         "properties": {
           "autoDeleteEnabled": {
@@ -7449,13 +7473,28 @@
             "format": "int32",
             "minimum": 0
           },
-          "retentionDays": {
+          "readNotificationRetentionDays": {
             "type": "integer",
             "format": "int32",
             "minimum": 0
           },
           "signupEnabled": {
             "type": "boolean"
+          },
+          "skillApprovalRetentionDays": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "unreadNotificationRetentionDays": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "userApprovalRetentionDays": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
           },
           "version": {
             "type": "integer",

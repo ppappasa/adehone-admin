@@ -5,6 +5,7 @@ import type {
   ApiSkillRequestKind,
   ApiSkillVersionStatus,
 } from "./api-client";
+import type { DeletionWidening } from "./retention";
 
 export type ConsoleLanguage = "ko" | "en";
 
@@ -603,12 +604,23 @@ export interface ConsoleMessages {
     testFailed: string;
   };
   retention: {
+    approvalsTitle: string;
     autoDeleteLabel: string;
     autoDeleteHelp: string;
-    daysLabel: string;
-    daysHelp: string;
+    userApprovalLabel: string;
+    userApprovalHelp: string;
+    skillApprovalLabel: string;
+    skillApprovalHelp: string;
+    notificationsTitle: string;
+    notificationsHelp: string;
+    readLabel: string;
+    readHelp: string;
+    unreadLabel: string;
+    unreadHelp: string;
+    daysSuffix: string;
+    afterDaysSuffix: string;
     confirmTitle: string;
-    confirmDesc: (days: number) => string;
+    confirmDesc: (widening: DeletionWidening) => string;
     confirmButton: string;
   };
   tempPassword: {
@@ -1434,14 +1446,49 @@ const KO_MESSAGES: ConsoleMessages = {
     testFailed: "시험하지 못했습니다.",
   },
   retention: {
+    approvalsTitle: "결재 기록",
     autoDeleteLabel: "자동 삭제",
     autoDeleteHelp:
-      "반려되었거나 처리되지 않은 가입 신청과 반려되었거나 취소된 스킬 요청(공유·폐기)을 보존 기간이 지난 뒤 삭제합니다. 대기 중인 스킬 요청, 승인된 사용자와 스킬 버전, 감사 로그는 삭제하지 않습니다. 사용자 알림은 이 설정과 관계없이 읽은 지 30일, 읽지 않은 채 90일이 지나면 삭제합니다.",
-    daysLabel: "보존 기간 (일)",
-    daysHelp: "1일부터 3650일까지 입력합니다.",
-    confirmTitle: "자동 삭제 범위 확대",
-    confirmDesc: (days) =>
-      `저장하면 ${days}일이 지난 반려·미처리 가입 신청과 반려·취소된 스킬 요청이 다음 정리 때 삭제됩니다. 삭제한 데이터는 되돌릴 수 없습니다.`,
+      "반려되었거나 처리되지 않은 가입 신청, 반려되었거나 취소된 계정 폐기 신청과 스킬 요청(공유·폐기)을 아래 보존 기간이 지난 뒤 삭제합니다. 대기 중인 요청, 승인된 사용자와 스킬 버전, 감사 로그는 삭제하지 않습니다.",
+    userApprovalLabel: "사용자 결재 보존 기간",
+    userApprovalHelp: "가입 신청과 계정 폐기 신청에 적용합니다. 1일부터 365일까지 입력합니다.",
+    skillApprovalLabel: "스킬 결재 보존 기간",
+    skillApprovalHelp: "스킬 공유 요청과 폐기 요청에 적용합니다. 1일부터 365일까지 입력합니다.",
+    notificationsTitle: "사용자 알림 (항상 적용)",
+    notificationsHelp:
+      "자동 삭제 설정과 관계없이 지웁니다. 지우지 않으면 사용자 수만큼 계속 쌓이므로 끌 수 없습니다.",
+    readLabel: "읽은 알림",
+    readHelp: "읽은 때부터 센 기간입니다. 1일부터 365일까지 입력합니다.",
+    unreadLabel: "읽지 않은 알림",
+    unreadHelp: "받은 때부터 센 기간입니다. 1일부터 365일까지 입력합니다.",
+    daysSuffix: "일",
+    afterDaysSuffix: "일 뒤 삭제",
+    confirmTitle: "삭제 범위 확대",
+    confirmDesc: (w) => {
+      const parts: string[] = [];
+      if (w.enabled) {
+        parts.push(
+          `자동 삭제를 켜면 사용자 결재는 ${w.enabled.userDays}일, 스킬 결재는 ${w.enabled.skillDays}일이 지난 반려·미처리·취소된 기록이 다음 정리 때 삭제됩니다.`
+        );
+      }
+      if (w.userDays !== undefined) {
+        parts.push(
+          `${w.userDays}일이 지난 반려·미처리 가입 신청과 반려·취소된 계정 폐기 신청이 다음 정리 때 삭제됩니다.`
+        );
+      }
+      if (w.skillDays !== undefined) {
+        parts.push(
+          `${w.skillDays}일이 지난 반려·취소된 스킬 요청이 다음 정리 때 삭제됩니다.`
+        );
+      }
+      if (w.readDays !== undefined) {
+        parts.push(`읽은 지 ${w.readDays}일이 지난 알림이 다음 정리 때 삭제됩니다.`);
+      }
+      if (w.unreadDays !== undefined) {
+        parts.push(`받은 지 ${w.unreadDays}일이 지난 읽지 않은 알림이 다음 정리 때 삭제됩니다.`);
+      }
+      return `저장하면 ${parts.join(" ")} 삭제한 데이터는 되돌릴 수 없습니다.`;
+    },
     confirmButton: "저장 확정",
   },
   tempPassword: {
@@ -1743,7 +1790,7 @@ const KO_MESSAGES: ConsoleMessages = {
     themeDark: "다크 모드",
     signupEnabledLabel: "신규 가입 접수",
     signupEnabledHelp: "비활성화하면 신규 가입이 차단됩니다.",
-    invalidRetention: "보존 기간은 1부터 3650까지의 정수로 입력하세요. 저장하지 않았습니다.",
+    invalidRetention: "보존 기간은 1부터 365까지의 정수로 입력하세요. 저장하지 않았습니다.",
     loadFailed: "운영 정책 설정을 불러오지 못했습니다.",
     unsentNote: (count) => `이어서 바꾼 설정 ${count}건도 보내지 않았습니다.`,
     signupFailed: "신규 가입 접수 설정을 바꾸지 못했습니다.",
@@ -2328,14 +2375,49 @@ const EN_MESSAGES: ConsoleMessages = {
     testFailed: "Could not run the test.",
   },
   retention: {
+    approvalsTitle: "Approval Records",
     autoDeleteLabel: "Automatic Deletion",
     autoDeleteHelp:
-      "Deletes rejected and unprocessed signups, and rejected or withdrawn skill requests (sharing and deletion), once the retention period passes. Pending skill requests, approved users and skill versions, and audit logs are never deleted. Regardless of this setting, user notifications are deleted 30 days after being read, or 90 days after creation if unread.",
-    daysLabel: "Retention Period (days)",
-    daysHelp: "Enter a value from 1 to 3650.",
-    confirmTitle: "Widen Automatic Deletion",
-    confirmDesc: (days) =>
-      `Saving deletes rejected or unprocessed signups, and rejected or withdrawn skill requests, older than ${days} days on the next pass. Deleted data cannot be recovered.`,
+      "Deletes rejected and unprocessed signups, and rejected or withdrawn account deletion requests and skill requests (sharing and deletion), once the retention period below passes. Pending requests, approved users and skill versions, and audit logs are never deleted.",
+    userApprovalLabel: "User Approval Retention Period",
+    userApprovalHelp: "Applies to signups and account deletion requests. Enter a value from 1 to 365 days.",
+    skillApprovalLabel: "Skill Approval Retention Period",
+    skillApprovalHelp: "Applies to skill sharing and deletion requests. Enter a value from 1 to 365 days.",
+    notificationsTitle: "User Notifications (Always Applied)",
+    notificationsHelp:
+      "Deleted whatever the automatic deletion setting says. They cannot be switched off, because they would keep piling up with every user.",
+    readLabel: "Read Notifications",
+    readHelp: "Counted from when they were read. Enter a value from 1 to 365 days.",
+    unreadLabel: "Unread Notifications",
+    unreadHelp: "Counted from when they were received. Enter a value from 1 to 365 days.",
+    daysSuffix: "days",
+    afterDaysSuffix: "days, then deleted",
+    confirmTitle: "Widen Deletion",
+    confirmDesc: (w) => {
+      const parts: string[] = [];
+      if (w.enabled) {
+        parts.push(
+          `Turning automatic deletion on deletes rejected, unprocessed or withdrawn records older than ${w.enabled.userDays} days (user approval) and ${w.enabled.skillDays} days (skill approval) on the next pass.`
+        );
+      }
+      if (w.userDays !== undefined) {
+        parts.push(
+          `Rejected or unprocessed signups and rejected or withdrawn account deletion requests older than ${w.userDays} days are deleted on the next pass.`
+        );
+      }
+      if (w.skillDays !== undefined) {
+        parts.push(
+          `Rejected or withdrawn skill requests older than ${w.skillDays} days are deleted on the next pass.`
+        );
+      }
+      if (w.readDays !== undefined) {
+        parts.push(`Notifications read more than ${w.readDays} days ago are deleted on the next pass.`);
+      }
+      if (w.unreadDays !== undefined) {
+        parts.push(`Unread notifications received more than ${w.unreadDays} days ago are deleted on the next pass.`);
+      }
+      return `Saving applies this: ${parts.join(" ")} Deleted data cannot be recovered.`;
+    },
     confirmButton: "Confirm Save",
   },
   tempPassword: {
@@ -2638,7 +2720,7 @@ const EN_MESSAGES: ConsoleMessages = {
     themeDark: "Dark mode",
     signupEnabledLabel: "Allow New Signups",
     signupEnabledHelp: "When disabled, new signup requests are blocked.",
-    invalidRetention: "Enter a whole number of days from 1 to 3650. Not saved.",
+    invalidRetention: "Enter a whole number of days from 1 to 365. Not saved.",
     loadFailed: "Could not load the policy settings.",
     unsentNote: (count) => `${count} later change(s) were not sent either.`,
     signupFailed: "Could not change new signups.",

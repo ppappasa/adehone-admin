@@ -1105,12 +1105,23 @@ pub struct AdminSettingsDto {
     pub version: i64,
     pub signup_enabled: bool,
     pub max_pending_signups: u32,
-    /// Whether rejected and unprocessed signups, rejected or withdrawn skill versions, and
-    /// rejected or withdrawn skill deletion requests are deleted once the retention period
-    /// passes. Pending requests, approved users and versions, and audit logs are never deleted.
+    /// Whether approval records are deleted once their retention period passes: rejected and
+    /// unprocessed signups, rejected or withdrawn account deletion requests, rejected or withdrawn
+    /// skill versions and skill deletion requests. Pending requests, approved users and versions,
+    /// and audit logs are never deleted. Notifications are not affected by this switch.
     pub auto_delete_enabled: bool,
-    /// Retention period in days (1 to 3650).
-    pub retention_days: u32,
+    /// Retention period of user approval records (signups and account deletion requests), in
+    /// days (1 to 365).
+    pub user_approval_retention_days: u32,
+    /// Retention period of skill approval records (skill versions and skill deletion requests),
+    /// in days (1 to 365).
+    pub skill_approval_retention_days: u32,
+    /// Days after which a read notification is deleted, counted from reading (1 to 365). Applies
+    /// whatever `autoDeleteEnabled` says.
+    pub read_notification_retention_days: u32,
+    /// Days after which an unread notification is deleted, counted from creation (1 to 365).
+    /// Applies whatever `autoDeleteEnabled` says.
+    pub unread_notification_retention_days: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -1120,7 +1131,10 @@ pub struct AdminSettingsUpdateRequest {
     pub signup_enabled: bool,
     pub max_pending_signups: u32,
     pub auto_delete_enabled: bool,
-    pub retention_days: u32,
+    pub user_approval_retention_days: u32,
+    pub skill_approval_retention_days: u32,
+    pub read_notification_retention_days: u32,
+    pub unread_notification_retention_days: u32,
 }
 
 /// Where privacy terms stand. The status only moves forward: `UNPUBLISHED`, `PUBLISHED`, `RETIRED`.

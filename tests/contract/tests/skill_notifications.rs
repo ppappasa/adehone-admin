@@ -437,9 +437,22 @@ async fn set_auto_delete(admin: &TestClient, enabled: bool) {
     );
 }
 
-/// TEST-NTF-006: read notifications go 30 days after reading and unread ones 90 days after
-/// creation, even with automatic deletion switched off; a pass that deletes something leaves one
-/// system audit entry with the count, and an empty pass leaves none.
+/// Saves the current settings with `change` applied to the request body.
+async fn change_settings(admin: &TestClient, change: impl FnOnce(&mut Value)) {
+    let current: AdminSettingsDto =
+        expect(admin.get("/admin/api/settings").await, StatusCode::OK).json();
+    let mut body: Value = serde_json::to_value(&current).unwrap();
+    change(&mut body);
+    expect(
+        admin.put_json("/admin/api/settings", &body).await,
+        StatusCode::OK,
+    );
+}
+
+/// TEST-NTF-006: by default read notifications go 30 days after reading and unread ones 90 days
+/// after creation, even with automatic deletion switched off; a pass that deletes something leaves
+/// one system audit entry with the count, and an empty pass leaves none. The periods follow the
+/// settings, and shortening one applies to notifications already stored.
 #[tokio::test]
 async fn test_ntf_006_notification_retention() {
     let w = world().await;
@@ -484,6 +497,47 @@ async fn test_ntf_006_notification_retention() {
     w.server.clock.advance(2 * DAY);
     assert_eq!(w.server.run_retention().await.notifications_deleted, 2);
     assert!(remaining_notices(&w).await.is_empty());
+
+    // The periods are settings: each applies on its own, with deletion still switched off. The
+    // console session did not outlive the two days.
+    let admin = console_login(&w).await;
+    insert_notice(&w, "ntf_read_10", 100, Some(10)).await;
+    insert_notice(&w, "ntf_read_3", 100, Some(3)).await;
+    insert_notice(&w, "ntf_unread_40", 40, None).await;
+    insert_notice(&w, "ntf_unread_20", 20, None).await;
+    assert_eq!(w.server.run_retention().await.notifications_deleted, 0);
+    change_settings(&admin, |body| body["readNotificationRetentionDays"] = json!(5)).await;
+    assert_eq!(w.server.run_retention().await.notifications_deleted, 1);
+    assert_eq!(
+        remaining_notices(&w).await,
+        vec!["ntf_read_3", "ntf_unread_20", "ntf_unread_40"]
+    );
+    change_settings(&admin, |body| {
+        body["unreadNotificationRetentionDays"] = json!(30);
+    })
+    .await;
+    assert_eq!(w.server.run_retention().await.notifications_deleted, 1);
+    assert_eq!(
+        remaining_notices(&w).await,
+        vec!["ntf_read_3", "ntf_unread_20"]
+    );
+    let (metadata,): (String,) = sqlx::query_as(
+        "SELECT metadata_json FROM audit_logs WHERE action = 'notification.auto_delete' ORDER BY created_at DESC, rowid DESC LIMIT 1",
+    )
+    .fetch_one(&w.server.db)
+    .await
+    .unwrap();
+    let metadata: Value = serde_json::from_str(&metadata).unwrap();
+    assert_eq!(metadata["readDays"], 5);
+    assert_eq!(metadata["unreadDays"], 30);
+
+    // The approval periods do not touch notifications.
+    change_settings(&admin, |body| {
+        body["userApprovalRetentionDays"] = json!(1);
+        body["skillApprovalRetentionDays"] = json!(1);
+    })
+    .await;
+    assert_eq!(w.server.run_retention().await.notifications_deleted, 0);
 }
 
 async fn ask(w: &World, skill_id: &str) -> SkillDeletionRequestDto {
