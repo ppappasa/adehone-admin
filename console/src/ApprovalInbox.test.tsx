@@ -732,6 +732,8 @@ describe("Decision history screen", () => {
     expect(within(flow).queryByRole("button", { name: "연락처 보기" })).toBeNull();
     expect(within(flow).getByTestId("decision-flow-scroll").className).toContain("max-h-[320px]");
     expect(within(flow).getByTestId("decision-flow-scroll").className).toContain("overflow-y-auto");
+    // The scrollbar shows only while the pointer is over the flow (issue #84).
+    expect(within(flow).getByTestId("decision-flow-scroll").className).toContain("scroll-on-hover");
 
     fireEvent.click(within(flow).getByRole("button", { name: "접기" }));
     expect(within(flow).getAllByRole("listitem")).toHaveLength(1);

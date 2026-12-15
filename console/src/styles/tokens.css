@@ -226,6 +226,31 @@ body {
   background-color: var(--border-strong);
 }
 
+/*
+ * A scroll area whose scrollbar shows only while the pointer is over it (issue #84). The gutter
+ * stays reserved, so the content never shifts when the thumb appears. Chrome and Firefox use
+ * `scrollbar-color`; Safari uses the `::-webkit-scrollbar-thumb` rules.
+ */
+.scroll-on-hover {
+  scrollbar-color: transparent transparent;
+}
+
+.scroll-on-hover:hover {
+  scrollbar-color: var(--border-default) transparent;
+}
+
+.scroll-on-hover::-webkit-scrollbar-thumb {
+  background-color: transparent;
+}
+
+.scroll-on-hover:hover::-webkit-scrollbar-thumb {
+  background-color: var(--border-default);
+}
+
+.scroll-on-hover:hover::-webkit-scrollbar-thumb:hover {
+  background-color: var(--border-strong);
+}
+
 code,
 pre,
 .font-mono {
