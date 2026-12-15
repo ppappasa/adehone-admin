@@ -217,7 +217,7 @@ export function AccountSettings({
                 aria-label={a.avatarChange}
                 title={a.avatarChange}
                 data-testid="avatar-edit"
-                className="group relative shrink-0 rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-primary)]"
+                className="group relative flex h-[72px] w-[72px] shrink-0 rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-primary)]"
               >
                 <Avatar
                   avatar={account.avatar}
