@@ -77,12 +77,14 @@ export function userStatusLabel(
     PENDING: "승인 대기",
     REVOKED: "승인 철회",
     REJECTED: "반려됨",
+    DELETED: "삭제됨",
   };
   const en: Record<string, string> = {
     ACTIVE: "Active",
     PENDING: "Pending",
     REVOKED: "Revoked",
     REJECTED: "Rejected",
+    DELETED: "Deleted",
   };
   return (lang === "en" ? en : ko)[status] ?? status;
 }
@@ -176,8 +178,8 @@ export function permissionLabels(
 }
 
 export function skillRequestKindLabel(kind: ApiSkillRequestKind, lang: ConsoleLanguage): string {
-  if (kind === "NEW_SKILL") return lang === "en" ? "New skill" : "신규";
-  return lang === "en" ? "New version" : "새 버전";
+  if (kind === "NEW_SKILL") return lang === "en" ? "New" : "신규";
+  return lang === "en" ? "Change" : "변경";
 }
 
 export function auditResultLabel(result: string, lang: ConsoleLanguage): string {
@@ -398,6 +400,7 @@ export interface ConsoleMessages {
     reject: string;
     ownerInactive: (statusText: string) => string;
     contributionBadge: string;
+    contributionNote: (ownerName: string, ownerLoginId: string) => string;
     ownerLabel: string;
     baseLabel: string;
     baseValue: (number: number | null | undefined, id: string) => string;
@@ -820,7 +823,8 @@ export interface ConsoleMessages {
     deleteSkill: string;
     deletedSkillNotice: (deletedAt: string) => string;
     versionAria: (id: string) => string;
-    pendingChip: string;
+    pendingChip: (count: number) => string;
+    pendingChipTip: (count: number) => string;
     pendingNotice: string;
     unapprovedChip: string;
     rejectionReasonPrefix: (reason: string) => string;
@@ -1174,10 +1178,10 @@ const KO_MESSAGES: ConsoleMessages = {
     inspectorResizeLabel: "스킬 결재 상세 패널 너비 조절",
     searchAria: "스킬 이름 또는 게시자 검색",
     searchPlaceholder: "스킬 이름 또는 게시자 아이디 검색",
-    colName: "스킬",
+    colName: "스킬명",
     colPublisher: "게시자",
-    colKind: "요청 구분",
-    colScripts: "실행 파일",
+    colKind: "구분",
+    colScripts: "검토 결과",
     colRequestedAt: "요청 시각",
     empty: "대기 중인 공유 요청이 없습니다.",
     emptyAll: "대기 중인 요청이 없습니다.",
@@ -1203,6 +1207,8 @@ const KO_MESSAGES: ConsoleMessages = {
     ownerInactive: (statusText) =>
       `게시자가 활성 상태가 아니어서 승인할 수 없습니다 (${statusText}). 반려하거나 소유자를 변경하세요.`,
     contributionBadge: "소유자가 아닌 사용자의 버전",
+    contributionNote: (ownerName, ownerLoginId) =>
+      `소유자가 아닌 사용자가 올린 버전입니다. 소유자 ${ownerName || "-"} (${ownerLoginId})이(가) 기여를 허용한 스킬이라 소유자의 별도 승인 없이 관리자가 결정합니다.`,
     ownerLabel: "소유자",
     baseLabel: "기준 버전",
     baseValue: (number, id) => (number ? `v${number}` : id),
@@ -1557,7 +1563,7 @@ const KO_MESSAGES: ConsoleMessages = {
     kindFilterLabel: "구분",
     kindAria: "요청 구분 필터",
     kindAll: "전체",
-    kindSignup: "가입 신청",
+    kindSignup: "신규",
     kindResubmit: "재신청",
     kindDeletion: "폐기",
     colKind: "구분",
@@ -1671,7 +1677,7 @@ const KO_MESSAGES: ConsoleMessages = {
     filterAll: "전체",
     filterActive: "사용 중",
     filterDeleted: "삭제됨",
-    colName: "이름",
+    colName: "스킬명",
     colOwner: "소유자",
     colVersion: "버전",
     empty: "표시할 스킬이 없습니다.",
@@ -1699,7 +1705,9 @@ const KO_MESSAGES: ConsoleMessages = {
     deletedSkillNotice: (deletedAt) =>
       `${deletedAt}에 삭제된 스킬입니다. 파일 열람과 변경을 할 수 없습니다.`,
     versionAria: (id) => `버전 ${id}`,
-    pendingChip: "승인 대기",
+    pendingChip: (count) => `변경 대기 ${count}건`,
+    pendingChipTip: (count) =>
+      `지금 쓰는 버전은 그대로입니다. 변경 ${count}건이 스킬 결재를 기다리고 있습니다.`,
     pendingNotice: "결재함의 스킬 결재에서 처리합니다.",
     unapprovedChip: "미승인",
     rejectionReasonPrefix: (reason) => `반려 사유: ${reason}`,
@@ -2099,10 +2107,10 @@ const EN_MESSAGES: ConsoleMessages = {
     inspectorResizeLabel: "Resize skill approval detail panel",
     searchAria: "Search skill name or publisher",
     searchPlaceholder: "Search skill name or publisher login ID",
-    colName: "Skill",
+    colName: "Skill name",
     colPublisher: "Publisher",
-    colKind: "Request",
-    colScripts: "Executables",
+    colKind: "Kind",
+    colScripts: "Review",
     colRequestedAt: "Requested At",
     empty: "No share requests are waiting.",
     emptyAll: "No requests are waiting.",
@@ -2129,6 +2137,8 @@ const EN_MESSAGES: ConsoleMessages = {
     ownerInactive: (statusText) =>
       `The publisher is not active (${statusText}), so this cannot be approved. Reject it or change the owner.`,
     contributionBadge: "Version from someone other than the owner",
+    contributionNote: (ownerName, ownerLoginId) =>
+      `This version was posted by someone other than the owner. The owner, ${ownerName || "-"} (${ownerLoginId}), allows contributions to this skill; an administrator decides, with no separate approval from the owner.`,
     ownerLabel: "Owner",
     baseLabel: "Based on",
     baseValue: (number, id) => (number ? `v${number}` : id),
@@ -2486,7 +2496,7 @@ const EN_MESSAGES: ConsoleMessages = {
     kindFilterLabel: "Kind",
     kindAria: "Request kind filter",
     kindAll: "All",
-    kindSignup: "Signup",
+    kindSignup: "New",
     kindResubmit: "Resubmission",
     kindDeletion: "Deletion",
     colKind: "Kind",
@@ -2601,7 +2611,7 @@ const EN_MESSAGES: ConsoleMessages = {
     filterAll: "All",
     filterActive: "Active",
     filterDeleted: "Deleted",
-    colName: "Name",
+    colName: "Skill name",
     colOwner: "Owner",
     colVersion: "Versions",
     empty: "No skills to display.",
@@ -2629,7 +2639,9 @@ const EN_MESSAGES: ConsoleMessages = {
     deletedSkillNotice: (deletedAt) =>
       `Deleted at ${deletedAt}. File viewing and changes are disabled.`,
     versionAria: (id) => `Version ${id}`,
-    pendingChip: "Pending",
+    pendingChip: (count) => `${count} ${count === 1 ? "change" : "changes"} pending`,
+    pendingChipTip: (count) =>
+      `The current version stays in use. ${count} ${count === 1 ? "change awaits" : "changes await"} review in Skill Approvals.`,
     pendingNotice: "Decide it under Approvals, Skill Approvals.",
     unapprovedChip: "Unapproved",
     rejectionReasonPrefix: (reason) => `Rejection reason: ${reason}`,

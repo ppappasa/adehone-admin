@@ -850,7 +850,7 @@ export interface paths {
         };
         /**
          * Lists users with optional status and search query filters, newest first. Deleted accounts are
-         * @description left out unless asked for by status.
+         * @description left out unless asked for by status, or unless `managed` is on and they were approved.
          */
         get: operations["admin_users_list"];
         put?: never;
@@ -907,7 +907,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Counts accounts for the user screen's summary, over every account but deleted ones. */
+        /** Counts accounts for the user screen's summary, over accounts approved at least once. */
         get: operations["admin_users_summary"];
         put?: never;
         post?: never;
@@ -2059,13 +2059,13 @@ export interface components {
             versionId: string;
         };
         /**
-         * @description Counts for the skill screen's summary over every skill that is not deleted, independent of
-         *     the list's filters and pages.
+         * @description Counts for the skill screen's summary over the skills that have an approved version and are not
+         *     deleted, independent of the list's filters and pages.
          */
         AdminSkillCountsResponse: {
             /**
              * Format: int64
-             * @description Of those, skills with at least one approved version (`ACTIVE` or `BLOCKED`).
+             * @description Of those, skills with at least one version in `ACTIVE`, that is, not blocked throughout.
              */
             approved: number;
             /**
@@ -2075,7 +2075,7 @@ export interface components {
             blockedVersions: number;
             /**
              * Format: int64
-             * @description Skills that are not deleted.
+             * @description Skills that are not deleted and have had an approved version (`ACTIVE` or `BLOCKED`).
              */
             total: number;
             /**
@@ -2511,8 +2511,8 @@ export interface components {
             total: number;
         };
         /**
-         * @description Account counts for the user screen's summary, over every account but deleted ones and
-         *     independent of the list's filters and pages.
+         * @description Account counts for the user screen's summary, over the accounts approved at least once that
+         *     are not deleted, and independent of the list's filters and pages.
          */
         AdminUserSummaryResponse: {
             /**
@@ -2532,7 +2532,8 @@ export interface components {
             revoked: number;
             /**
              * Format: int64
-             * @description Every account that is not deleted, pending and rejected signups included.
+             * @description Every account approved at least once that is not deleted; pending and rejected signups,
+             *     which were never approved, are not counted.
              */
             total: number;
         };
@@ -5183,6 +5184,8 @@ export interface operations {
                 q?: string | null;
                 /** @description `ACTIVE` or `DELETED`; all when omitted */
                 status?: string | null;
+                /** @description `true` keeps only skills that have had an approved version, so skills still waiting for their first approval, or whose versions were all rejected, are left out; deleted skills that were approved stay (ADR-0039) */
+                managed?: boolean | null;
                 /** @description Opaque cursor from `nextCursor` */
                 cursor?: string | null;
             };
@@ -6406,6 +6409,8 @@ export interface operations {
                 skillAccess?: string | null;
                 /** @description `signup` (never rejected) or `resubmit` (resubmitted after a rejection); with `status=PENDING`, the kind of request waiting (ADR-0027) */
                 kind?: string | null;
+                /** @description `true` keeps only accounts approved at least once, so pending and rejected signups are left out; deleted accounts that were approved are then listed too when `status` is omitted (ADR-0039) */
+                managed?: boolean | null;
                 /** @description `nextCursor` of the previous page */
                 cursor?: string | null;
             };

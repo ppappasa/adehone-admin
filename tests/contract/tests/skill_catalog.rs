@@ -691,3 +691,90 @@ async fn test_skl_007_share_links_are_removed() {
     assert!(admin_json.get("shares").is_none());
     assert!(admin_json.get("versions").is_some());
 }
+
+/// TEST-SKL-008: the admin skill list and summary hold the skills that have had an approved
+/// version when asked for `managed=true`; a skill still waiting for its first approval is decided
+/// on the approval screen only (ADR-0039).
+#[tokio::test]
+async fn test_skl_008_managed_skill_list_and_summary() {
+    let w = world().await;
+    let alpha = publish_approved(&w, &w.alice, "corp.alpha", None).await;
+    // Waiting for its first approval: not managed yet.
+    let beta = publish(&w, &w.alice, "corp.beta", None).await;
+    // Approved once, with a second version still waiting: managed.
+    let gamma = publish_approved(&w, &w.bob, "corp.gamma", None).await;
+    publish(&w, &w.bob, "corp.gamma", Some(&gamma.skill_id)).await;
+
+    let names = |list: AdminSkillListResponse| -> Vec<String> {
+        let mut names: Vec<String> = list.items.into_iter().map(|s| s.name).collect();
+        names.sort_unstable();
+        names
+    };
+    let all: AdminSkillListResponse =
+        expect(w.admin.get("/admin/api/skills").await, StatusCode::OK).json();
+    assert_eq!(all.total, 3);
+    let managed: AdminSkillListResponse = expect(
+        w.admin.get("/admin/api/skills?managed=true").await,
+        StatusCode::OK,
+    )
+    .json();
+    assert_eq!(managed.total, 2);
+    assert_eq!(names(managed), ["corp.alpha", "corp.gamma"]);
+    assert!(
+        !all.items.iter().all(|s| s.id != beta.skill_id),
+        "the list without `managed` still holds the pending skill"
+    );
+
+    let summary: AdminSkillCountsResponse = expect(
+        w.admin.get("/admin/api/skills/summary").await,
+        StatusCode::OK,
+    )
+    .json();
+    // Two managed skills, both with an active version; their three versions, none blocked.
+    assert_eq!(
+        (
+            summary.total,
+            summary.approved,
+            summary.versions,
+            summary.blocked_versions
+        ),
+        (2, 2, 3, 0)
+    );
+
+    // Blocking the only approved version leaves the skill managed but not active.
+    let detail: AdminSkillDetailResponse = w
+        .admin
+        .get(&format!("/admin/api/skills/{}", alpha.skill_id))
+        .await
+        .json();
+    let version = detail
+        .versions
+        .iter()
+        .find(|v| v.id == alpha.version_id)
+        .unwrap()
+        .version;
+    expect(
+        w.admin
+            .post_json(
+                &format!(
+                    "/admin/api/skills/{}/versions/{}/block",
+                    alpha.skill_id, alpha.version_id
+                ),
+                &AdminStateTransitionRequest {
+                    version,
+                    reason: Some("test".into()),
+                },
+            )
+            .await,
+        StatusCode::OK,
+    );
+    let after: AdminSkillCountsResponse = expect(
+        w.admin.get("/admin/api/skills/summary").await,
+        StatusCode::OK,
+    )
+    .json();
+    assert_eq!(
+        (after.total, after.approved, after.blocked_versions),
+        (2, 1, 1)
+    );
+}

@@ -95,6 +95,10 @@ function fakeApi(
       return json({ items, total: items.length });
     }
     if (url.startsWith("/admin/api/users?status=ACTIVE")) return json({ items: [BOB], total: 1 });
+    if (method === "GET" && /^\/admin\/api\/users\/usr_[^/?]+$/.test(url)) {
+      const login = url.split("/usr_")[1]!;
+      return json({ ...pendingUser(login, login === "dave.again"), purpose: "", activeSessions: [] });
+    }
     if (url === "/admin/api/auth/reauth") {
       return options.reauthFails
         ? json({ code: "invalid_credentials", message: "x" }, 401)
@@ -243,19 +247,57 @@ describe("Account deletion requests in the user approval screen", () => {
     const api = fakeApi();
     render(<App client={api.client} initialAdmin={adminWith("SYSTEM_ADMIN")} />);
     const carol = await screen.findByText("carol.new");
-    expect(within(carol.closest("tr")!).getByText("가입 신청")).toBeTruthy();
+    // Columns run 선택, 아이디, 이름, 구분, 부서, 신청 시각, and the login ID has no icon before it.
+    const table = carol.closest("table")!;
+    expect([...table.querySelectorAll("thead th")].map((th) => th.textContent)).toEqual([
+      "선택",
+      "아이디",
+      "이름",
+      "구분",
+      "부서",
+      "신청 시각",
+    ]);
+    expect(carol.querySelector("svg")).toBeNull();
+    expect(carol.nextElementSibling?.textContent).not.toBe("신규");
+    // The kind column is a share of the width (not fixed pixels) and its pill is never clipped.
+    expect(table.querySelectorAll("thead th")[3]!.className).toMatch(/w-\[\d+%\]/);
+    expect(within(carol.closest("tr")!).getByText("신규").closest("td")!.className).toContain("ledger-keep");
+    // A new signup reads as positive (green), a resubmission needs a look (orange).
+    expect(within(carol.closest("tr")!).getByText("신규").className).toContain("--pill-ok-");
     const dave = screen.getByText("dave.again");
-    expect(within(dave.closest("tr")!).getByText("재신청")).toBeTruthy();
+    expect(within(dave.closest("tr")!).getByText("재신청").className).toContain("--pill-warn-");
 
     fireEvent.click(screen.getByRole("button", { name: /^구분:/ }));
     const options = within(screen.getByRole("menu"))
       .getAllByRole("menuitemradio")
       .map((o) => o.textContent);
-    expect(options).toEqual(["전체", "가입 신청", "재신청", "폐기"]);
+    expect(options).toEqual(["전체", "신규", "재신청", "폐기"]);
+    // The menu draws the kinds as the same pills as the list; `전체` stays plain text.
+    const items = within(screen.getByRole("menu")).getAllByRole("menuitemradio");
+    const pillOf = (name: string) =>
+      items.find((o) => o.textContent === name)!.querySelector("span[class*='rounded-full']")?.className ?? "";
+    expect(pillOf("신규")).toContain("--pill-ok-");
+    expect(pillOf("재신청")).toContain("--pill-warn-");
+    expect(pillOf("폐기")).toContain("--pill-danger-");
+    expect(pillOf("전체")).toBe("");
     fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitemradio", { name: "재신청" }));
     await waitFor(() =>
       expect(api.calls.some((c) => c.url.includes("status=PENDING") && c.url.includes("kind=resubmit"))).toBe(true)
     );
+  });
+
+  it("heads a signup's detail with the request kind, as in the list, instead of its status", async () => {
+    const api = fakeApi();
+    render(<App client={api.client} initialAdmin={adminWith("SYSTEM_ADMIN")} />);
+    fireEvent.click(await screen.findByText("carol.new"));
+    const header = await screen.findByTestId("inspector-header");
+    await waitFor(() => expect(within(header).getByRole("heading").textContent).toBe("Name carol.new"));
+    expect(within(header).getByText("신규").className).toContain("--pill-ok-");
+    expect(within(header).queryByText("승인 대기")).toBeNull();
+
+    fireEvent.click(screen.getByText("dave.again"));
+    await waitFor(() => expect(within(screen.getByTestId("inspector-header")).getByRole("heading").textContent).toBe("Name dave.again"));
+    expect(within(screen.getByTestId("inspector-header")).getByText("재신청").className).toContain("--pill-warn-");
   });
 
   it("shows the request as inert text with what the account owns", async () => {

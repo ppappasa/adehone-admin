@@ -677,8 +677,15 @@ async fn apply_decision(
 pub struct AdminSkillsQuery {
     pub q: Option<String>,
     pub status: Option<String>,
+    /// Only skills that have had an approved version (issue #81, ADR-0039).
+    pub managed: Option<bool>,
     pub cursor: Option<String>,
 }
+
+/// A skill that has had a version approved (`ACTIVE`, or `BLOCKED` after having been approved),
+/// that is, one that is managed rather than only waiting for its first decision.
+const HAS_BEEN_APPROVED: &str = "EXISTS(SELECT 1 FROM skill_versions av
+                                         WHERE av.skill_id = s.id AND av.status IN ('ACTIVE', 'BLOCKED'))";
 
 #[derive(Debug, Deserialize)]
 pub struct AdminSkillFileQuery {
@@ -694,6 +701,7 @@ pub struct AdminSkillFileQuery {
     params(
         ("q" = Option<String>, Query, description = "Case-insensitive bundle name search"),
         ("status" = Option<String>, Query, description = "`ACTIVE` or `DELETED`; all when omitted"),
+        ("managed" = Option<bool>, Query, description = "`true` keeps only skills that have had an approved version, so skills still waiting for their first approval, or whose versions were all rejected, are left out; deleted skills that were approved stay (ADR-0039)"),
         ("cursor" = Option<String>, Query, description = "Opaque cursor from `nextCursor`")
     ),
     responses(
@@ -723,10 +731,16 @@ pub async fn admin_skills_list(
         .filter(|s| !s.is_empty())
         .map(|s| format!("%{}%", s.to_ascii_lowercase()));
     let (after_created, after_id) = decode_cursor(query.cursor.as_deref())?;
+    let managed = if query.managed.unwrap_or(false) {
+        HAS_BEEN_APPROVED
+    } else {
+        "1 = 1"
+    };
 
     let mut rows = sqlx::query_as::<_, SkillRow>(&format!(
         r#"{SKILL_SELECT}
-           WHERE (?1 IS NULL OR LOWER(s.name) LIKE ?1)
+           WHERE {managed}
+             AND (?1 IS NULL OR LOWER(s.name) LIKE ?1)
              AND (?2 IS NULL
                   OR (?2 = 'ACTIVE' AND s.deleted_at IS NULL)
                   OR (?2 = 'DELETED' AND s.deleted_at IS NOT NULL))
@@ -741,14 +755,15 @@ pub async fn admin_skills_list(
     .fetch_all(&state.db)
     .await
     .map_err(|_| ApiError::internal("admin list skills"))?;
-    let (total,): (i64,) = sqlx::query_as(
+    let (total,): (i64,) = sqlx::query_as(&format!(
         r#"SELECT COUNT(*) FROM skills s
            JOIN users u ON u.id = s.owner_id
-           WHERE (?1 IS NULL OR LOWER(s.name) LIKE ?1)
+           WHERE {managed}
+             AND (?1 IS NULL OR LOWER(s.name) LIKE ?1)
              AND (?2 IS NULL
                   OR (?2 = 'ACTIVE' AND s.deleted_at IS NULL)
-                  OR (?2 = 'DELETED' AND s.deleted_at IS NOT NULL))"#,
-    )
+                  OR (?2 = 'DELETED' AND s.deleted_at IS NOT NULL))"#
+    ))
     .bind(&q_like)
     .bind(status)
     .fetch_one(&state.db)
@@ -797,18 +812,18 @@ pub async fn admin_skills_summary(
     admin: AdminAuth,
 ) -> Result<Json<AdminSkillCountsResponse>, ApiError> {
     require_skill_admin(&admin)?;
-    let (total, approved, versions, blocked): (i64, i64, i64, i64) = sqlx::query_as(
+    let (total, approved, versions, blocked): (i64, i64, i64, i64) = sqlx::query_as(&format!(
         r#"SELECT COUNT(*),
                   COALESCE(SUM(EXISTS(SELECT 1 FROM skill_versions v
                                       WHERE v.skill_id = s.id
-                                        AND v.status IN ('ACTIVE', 'BLOCKED'))), 0),
+                                        AND v.status = 'ACTIVE')), 0),
                   COALESCE(SUM((SELECT COUNT(*) FROM skill_versions v
                                 WHERE v.skill_id = s.id)), 0),
                   COALESCE(SUM((SELECT COUNT(*) FROM skill_versions v
                                 WHERE v.skill_id = s.id AND v.status = 'BLOCKED')), 0)
            FROM skills s
-           WHERE s.deleted_at IS NULL"#,
-    )
+           WHERE s.deleted_at IS NULL AND {HAS_BEEN_APPROVED}"#
+    ))
     .fetch_one(&state.db)
     .await
     .map_err(|_| ApiError::internal("count skills"))?;

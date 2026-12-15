@@ -81,7 +81,7 @@ export function TempPasswordDialog({
             type="button"
             autoFocus
             onClick={() => void copy()}
-            className="inline-flex items-center gap-1.5 rounded-[var(--radius-md)] bg-[var(--accent-primary)] px-3.5 py-1.5 text-[12.5px] font-semibold text-[var(--accent-primary-fg)] hover:bg-[var(--accent-primary-hover)]"
+            className="btn-outline inline-flex items-center gap-1.5 rounded-[var(--radius-md)] px-3.5 py-1.5 text-[12.5px] font-semibold"
           >
             <ClipboardCopy className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{t.common.copy}</span>

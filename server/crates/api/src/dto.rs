@@ -914,12 +914,13 @@ pub struct AdminUserListResponse {
     pub total: u64,
 }
 
-/// Account counts for the user screen's summary, over every account but deleted ones and
-/// independent of the list's filters and pages.
+/// Account counts for the user screen's summary, over the accounts approved at least once that
+/// are not deleted, and independent of the list's filters and pages.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminUserSummaryResponse {
-    /// Every account that is not deleted, pending and rejected signups included.
+    /// Every account approved at least once that is not deleted; pending and rejected signups,
+    /// which were never approved, are not counted.
     pub total: u64,
     /// Accounts in `ACTIVE`, locked or not.
     pub active: u64,
@@ -1533,14 +1534,14 @@ pub struct AdminSkillSummaryDto {
     pub deleted_at: Option<String>,
 }
 
-/// Counts for the skill screen's summary over every skill that is not deleted, independent of
-/// the list's filters and pages.
+/// Counts for the skill screen's summary over the skills that have an approved version and are not
+/// deleted, independent of the list's filters and pages.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminSkillCountsResponse {
-    /// Skills that are not deleted.
+    /// Skills that are not deleted and have had an approved version (`ACTIVE` or `BLOCKED`).
     pub total: u64,
-    /// Of those, skills with at least one approved version (`ACTIVE` or `BLOCKED`).
+    /// Of those, skills with at least one version in `ACTIVE`, that is, not blocked throughout.
     pub approved: u64,
     /// Versions of those skills, in any status.
     pub versions: u64,

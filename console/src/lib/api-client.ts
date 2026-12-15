@@ -322,6 +322,8 @@ export class AdminApiClient {
     skillAccess?: "allowed" | "blocked";
     /** A first signup, or a resubmission after a rejection (ADR-0027). */
     kind?: "signup" | "resubmit";
+    /** Only accounts approved at least once; deleted ones among them are listed too (ADR-0039). */
+    managed?: boolean;
     cursor?: string;
   } = {}): Promise<AdminUserListResponse> {
     const qs = new URLSearchParams();
@@ -331,6 +333,7 @@ export class AdminApiClient {
     if (params.to) qs.set("to", params.to);
     if (params.skillAccess) qs.set("skillAccess", params.skillAccess);
     if (params.kind) qs.set("kind", params.kind);
+    if (params.managed) qs.set("managed", "true");
     if (params.cursor) qs.set("cursor", params.cursor);
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return this.request<AdminUserListResponse>("GET", `/admin/api/users${suffix}`);
@@ -704,15 +707,19 @@ export class AdminApiClient {
     return this.request<AdminSystemStatusResponse>("GET", "/admin/api/system/status");
   }
 
-  /** Skill and version counts over every skill not deleted, whatever the list shows. */
+  /** Skill and version counts over the skills that have had an approved version and are not deleted, whatever the list shows. */
   async getSkillSummary(): Promise<AdminSkillCountsResponse> {
     return this.request<AdminSkillCountsResponse>("GET", "/admin/api/skills/summary");
   }
 
-  async listSkills(params: { q?: string; status?: string; cursor?: string } = {}): Promise<AdminSkillListResponse> {
+  /** `managed` keeps only skills that have had an approved version (ADR-0039). */
+  async listSkills(
+    params: { q?: string; status?: string; managed?: boolean; cursor?: string } = {}
+  ): Promise<AdminSkillListResponse> {
     const qs = new URLSearchParams();
     if (params.q) qs.set("q", params.q);
     if (params.status) qs.set("status", params.status);
+    if (params.managed) qs.set("managed", "true");
     if (params.cursor) qs.set("cursor", params.cursor);
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return this.request<AdminSkillListResponse>("GET", `/admin/api/skills${suffix}`);

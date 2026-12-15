@@ -1051,6 +1051,8 @@ pub struct AdminUsersQuery {
     pub skill_access: Option<String>,
     /// `signup` or `resubmit`: a first signup or a resubmission after a rejection.
     pub kind: Option<String>,
+    /// Only accounts approved at least once (issue #81, ADR-0039).
+    pub managed: Option<bool>,
     pub cursor: Option<String>,
 }
 
@@ -1060,9 +1062,21 @@ const RESUBMITTED: &str = "EXISTS(SELECT 1 FROM user_status_history rh
                                   WHERE rh.user_id = users.id AND rh.from_status = 'REJECTED')";
 
 /// The user list's filters; the list and its total share them.
-fn user_filters() -> String {
+///
+/// `managed` keeps the accounts approved at least once: it drops pending and rejected signups, and
+/// keeps deleted accounts that were approved, so they stay listed for the record.
+fn user_filters(managed: bool) -> String {
+    let (default_scope, managed_scope) = if managed {
+        (
+            "(status <> 'DELETED' OR approved_at IS NOT NULL)",
+            "approved_at IS NOT NULL",
+        )
+    } else {
+        ("status <> 'DELETED'", "1 = 1")
+    };
     format!(
-        r#"(status = ?1 OR (?1 IS NULL AND status <> 'DELETED'))
+        r#"(status = ?1 OR (?1 IS NULL AND {default_scope}))
+             AND {managed_scope}
              AND (?2 IS NULL OR LOWER(login_id) LIKE ?2 OR LOWER(COALESCE(name, '')) LIKE ?2)
              AND (?3 IS NULL OR created_at >= ?3)
              AND (?4 IS NULL OR created_at <= ?4)
@@ -1072,7 +1086,7 @@ fn user_filters() -> String {
 }
 
 /// Lists users with optional status and search query filters, newest first. Deleted accounts are
-/// left out unless asked for by status.
+/// left out unless asked for by status, or unless `managed` is on and they were approved.
 #[utoipa::path(
     get,
     path = "/admin/api/users",
@@ -1084,6 +1098,7 @@ fn user_filters() -> String {
         ("to" = Option<String>, Query, description = "Latest sign-up time, `YYYY-MM-DDTHH:MM:SSZ`"),
         ("skillAccess" = Option<String>, Query, description = "`allowed` or `blocked` skill access (ADR-0011)"),
         ("kind" = Option<String>, Query, description = "`signup` (never rejected) or `resubmit` (resubmitted after a rejection); with `status=PENDING`, the kind of request waiting (ADR-0027)"),
+        ("managed" = Option<bool>, Query, description = "`true` keeps only accounts approved at least once, so pending and rejected signups are left out; deleted accounts that were approved are then listed too when `status` is omitted (ADR-0039)"),
         ("cursor" = Option<String>, Query, description = "`nextCursor` of the previous page")
     ),
     responses(
@@ -1116,6 +1131,7 @@ pub async fn admin_users_list(
         status: query.status.as_deref(),
         skill_access,
         kind,
+        managed: query.managed.unwrap_or(false),
     };
     let page = list_users_page(&state, &search, &filter).await?;
     let (items, next_cursor, total) = merge_pages(vec![page]);
@@ -1134,6 +1150,8 @@ pub(crate) struct UserFilter<'a> {
     pub skill_access: Option<&'a str>,
     /// `signup` or `resubmit`.
     pub kind: Option<&'a str>,
+    /// Only accounts approved at least once.
+    pub managed: bool,
 }
 
 /// Users past the search's cursor, newest sign-up first, for the user list and the merged user
@@ -1145,7 +1163,7 @@ pub(crate) async fn list_users_page(
 ) -> Result<KeyedPage<AdminUserListItemDto>, ApiError> {
     let now_unix = state.clock.now_unix();
     let (cursor_created_at, cursor_id) = &search.cursor;
-    let filters = user_filters();
+    let filters = user_filters(filter.managed);
 
     #[allow(clippy::type_complexity)]
     let rows = sqlx::query_as::<
@@ -1254,7 +1272,7 @@ pub(crate) async fn list_users_page(
     })
 }
 
-/// Counts accounts for the user screen's summary, over every account but deleted ones.
+/// Counts accounts for the user screen's summary, over accounts approved at least once.
 #[utoipa::path(
     get,
     path = "/admin/api/users/summary",
@@ -1281,7 +1299,7 @@ pub async fn admin_users_summary(
                                AND locked_until IS NOT NULL
                                AND CAST(locked_until AS INTEGER) > ?1), 0)
            FROM users
-           WHERE status <> 'DELETED'"#,
+           WHERE status <> 'DELETED' AND approved_at IS NOT NULL"#,
     )
     .bind(now_unix)
     .fetch_one(&state.db)

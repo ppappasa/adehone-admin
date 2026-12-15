@@ -184,6 +184,60 @@ describe("Skill approval screen", () => {
     expect(first.counts).toEqual({ added: 3, changed: 0, removed: 0 });
   });
 
+  it("draws the request kind as pills in the list and the detail header: a change needs a look, a contribution is only information", async () => {
+    await openRequest(fakeApi({ request: CONTRIBUTION }));
+    await approveButton();
+    const row = screen.getByRole("button", { name: "corp.guard" }).closest("tr")!;
+    const kind = within(row).getByText("변경");
+    expect(kind.className).toContain("--pill-warn-");
+    expect(kind.className).toContain("rounded-full");
+    // The list carries no contribution chip; the detail says it in the header and in a note.
+    expect(within(row).queryByText("소유자가 아닌 사용자의 버전")).toBeNull();
+    const header = within(screen.getByTestId("inspector-header"));
+    expect(header.getByText("변경").className).toContain("--pill-warn-");
+    expect(header.getByText("소유자가 아닌 사용자의 버전").className).toContain("--pill-muted-");
+    expect(header.queryByText("승인 대기")).toBeNull();
+    expect(screen.getByTestId("contribution-note").textContent).toContain("소유자 Alice (alice.dev)");
+    expect(screen.getByTestId("contribution-note").textContent).toContain("소유자의 별도 승인 없이 관리자가 결정합니다");
+    // The old 요청 구분 row is gone: the kind is in the header.
+    expect(screen.queryByText("요청 구분")).toBeNull();
+  });
+
+  it("lists 선택, 스킬, 게시자, 구분, 요청 시각, 검토 결과, with the publisher as name (ID) and the review as plain pills", async () => {
+    await openRequest(fakeApi({ request: CONTRIBUTION }));
+    const name = screen.getByRole("button", { name: "corp.guard" });
+    const row = name.closest("tr")!;
+    const table = row.closest("table")!;
+    expect([...table.querySelectorAll("thead th")].map((th) => th.textContent)).toEqual([
+      "선택",
+      "스킬명",
+      "게시자",
+      "구분",
+      "요청 시각",
+      "검토 결과",
+    ]);
+    // No icon before the skill name; the publisher reads `이름 (아이디)`.
+    expect(name.closest("td")!.querySelector("svg")).toBeNull();
+    const cells = [...row.querySelectorAll("td")];
+    expect(cells[2]!.textContent).toBe("Bob (bob.dev)");
+    // The review column holds the scripts and warnings as plain outlined pills (the reference chip).
+    const scripts = within(cells[5] as HTMLElement).getByText("스크립트 포함");
+    expect(scripts.closest("span[class*='rounded-full']")?.className).toContain("--pill-outline-");
+    // The row keeps one height: the pills never wrap, a long skill name ends in "…" (full name as
+    // the tooltip) instead of being cut, and the kind column is a share of the width, not fixed.
+    expect(cells[5]!.querySelector("[class*='flex-wrap']")).toBeNull();
+    expect(scripts.closest("span[class*='rounded-full']")?.className).toContain("ledger-badge");
+    expect(name.className).toContain("truncate");
+    expect(name.getAttribute("title")).toBe("corp.guard");
+    expect(table.querySelectorAll("thead th")[3]!.className).toMatch(/w-\[\d+%\]/);
+  });
+
+  it("shows a dash in the review column when a request has no scripts and no warnings", async () => {
+    await openRequest(fakeApi({ request: { ...REQUEST, hasScripts: false, scanWarningCount: 0 } }));
+    const row = screen.getByRole("button", { name: "corp.guard" }).closest("tr")!;
+    expect([...row.querySelectorAll("td")][5]!.textContent).toBe("-");
+  });
+
   it("shows the count, the changes, the scope, and content as inert text on demand", async () => {
     const { container, calls } = await openRequest();
     await approveButton();
@@ -210,7 +264,7 @@ describe("Skill approval screen", () => {
     const body = screen.getByTestId("inspector-body");
     const footer = screen.getByTestId("inspector-footer");
     expect(within(header).getByRole("heading", { name: "corp.guard" })).toBeTruthy();
-    expect(within(header).getByText("승인 대기")).toBeTruthy();
+    expect(within(header).getByText("변경")).toBeTruthy();
     expect(footer.contains(approve)).toBe(true);
     expect(within(footer).getByRole("button", { name: "반려 사유 입력" })).toBeTruthy();
     // The facts, the changes and the scope scroll between them.
@@ -299,8 +353,9 @@ describe("Skill approval screen", () => {
   it("shows a contribution: its publisher, the owner, the base and a warning when it is outdated", async () => {
     await openRequest(fakeApi({ request: CONTRIBUTION }));
     expect((await screen.findAllByText("소유자가 아닌 사용자의 버전")).length).toBeGreaterThan(0);
-    expect(screen.getByText("(bob.dev)")).toBeTruthy();
-    expect(screen.getByText("(alice.dev)")).toBeTruthy();
+    const body = within(await screen.findByTestId("inspector-body"));
+    expect(body.getByText("(bob.dev)")).toBeTruthy();
+    expect(body.getAllByText("(alice.dev)").length).toBeGreaterThan(0);
     expect(screen.getByText("v1")).toBeTruthy();
     expect(screen.getByRole("note").textContent).toContain("기준 버전(v1)이 최신 승인 버전(v3)과 다릅니다");
   });

@@ -88,6 +88,11 @@ describe("Sidebar footer", () => {
     ).toBe("face-04");
     // Name and login ID on one line, then what the account was granted.
     expect(profile.textContent).toContain("Console Admin(console.admin)");
+    // The login ID has the name's font and weight (semibold); only its colour is muted.
+    const idSpan = within(profile).getByText("(console.admin)");
+    expect(idSpan.className).not.toMatch(/font-(normal|mono|medium|light)/);
+    expect(idSpan.className).toContain("--text-muted");
+    expect(idSpan.parentElement!.className).toContain("font-semibold");
     expect(within(profile).getByTestId("rail-permissions").textContent).toBe(
       "시스템 관리자",
     );

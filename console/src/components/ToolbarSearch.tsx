@@ -45,7 +45,7 @@ export function ToolbarSearch({
       <button
         type="button"
         onClick={() => onSubmit(value.trim())}
-        className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-subtle)] px-3 py-1.5 text-[12px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
+        className="btn-outline rounded-[var(--radius-md)] px-3 py-1.5 text-[12px] font-semibold"
       >
         {t.common.query}
       </button>

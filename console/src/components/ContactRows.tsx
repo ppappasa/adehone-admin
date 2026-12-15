@@ -71,7 +71,7 @@ export function ContactRows({
             <button
               type="button"
               onClick={() => setRevealed(null)}
-              className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
+              className="btn-outline inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-2 py-0.5 text-[11.5px] font-medium"
             >
               <EyeOff className="h-3 w-3" strokeWidth={2.2} aria-hidden="true" />
               {t.common.contactHide}
@@ -82,7 +82,7 @@ export function ContactRows({
               busyText={t.common.processing}
               disabled={busy}
               onClick={() => void show()}
-              className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] disabled:opacity-60"
+              className="btn-outline inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-2 py-0.5 text-[11.5px] font-medium disabled:opacity-60"
             >
               {!busy && <Eye className="h-3 w-3" strokeWidth={2.2} aria-hidden="true" />}
               {t.common.contactReveal}

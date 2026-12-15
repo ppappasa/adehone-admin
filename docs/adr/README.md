@@ -38,3 +38,6 @@
 | [0034](0034-profile-changes-in-the-users-flow.md) | Show changes to an account's own details in the user's flow, as field names read from the audit log | accepted | 2026-12-15 |
 | [0035](0035-signup-on-a-server-web-form.md) | The linked client only signs in; signup is a web form on the admin server, reached by a link | accepted | 2026-12-15 |
 | [0036](0036-separate-retention-periods.md) | Set approval-record and notification retention periods separately | accepted | 2026-12-15 |
+| [0037](0037-neutral-light-theme-and-button-tiers.md) | Make the light theme neutral grey with an ink-black key colour, and give buttons three tiers | accepted | 2026-12-15 |
+| [0038](0038-pills-for-kind-and-state.md) | Draw the kind of a request and the state of a row as colour-coded pills | accepted | 2026-12-15 |
+| [0039](0039-lists-hold-only-managed-users-and-skills.md) | The user and skill lists hold only what has been approved at least once | accepted | 2026-12-15 |

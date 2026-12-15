@@ -33,7 +33,9 @@ The admin console (`/console`) is an embedded static React SPA served directly b
   - Row-oriented forms (`settings`): hide inspector and constrain sheet body to `max-w-[720px]`.
 - **Tokens only (`console/src/styles/tokens.css`)**:
   - Never hardcode hex/rgb values in TSX components; use the semantic CSS custom properties (`--surface-canvas`, `--surface-rail`, `--surface-sheet`, `--surface-subtle`, `--surface-hover`, `--border-default`, `--border-soft`, `--text-primary`, `--text-secondary`, `--text-muted`, `--accent-primary`, `--accent-soft`, `--accent-ink`, `--monolith-bg`, `--monolith-border`, `--status-ok/-warn/-danger/-info` and their `-soft` pairs).
-  - Restrict `--accent-primary` (`#E85D04` / dark `#F07B32`) strictly to the brand mark, selected table row 3px left bar, pending count badge, and the single primary confirming action per flow.
+  - Restrict `--accent-primary` (light ink `#171717` / dark `#F07B32`, ADR-0037) strictly to the brand mark and the single primary confirming action per flow (the selected table row 3px left bar is `--row-bar`, Hanwha orange `#F37321` / dark `#F07B32`); the pending count badge is a white pill with an edge.
+  - The kind of a request and the state or detail of a row are pills from `components/chips.ts` (`--pill-*` tokens, ADR-0038): green positive, orange needs a look, red negative, grey information. Never hand-write a chip.
+  - Buttons take their colours from `.btn-outline` (the default), `.btn-primary` (black, important; used only by the sign-out button of 설정 > 계정, every other action including approve, save and confirm is `.btn-outline`), `.btn-danger` and `.btn-danger-solid` in `tokens.css`; size and padding stay on the button. Never write per-button hover or pressed colours.
 - **Light & dark mode**: Every screen, dark monolith code viewer, modal, and inspector must work cleanly in both modes.
 - **Orca inline status icon language**:
   - Always place a `14px` `lucide-react` status icon inline before entity identifiers and status labels:

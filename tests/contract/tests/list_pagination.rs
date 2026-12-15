@@ -1,7 +1,8 @@
 //! TEST-LIST-001: keyset pagination over `created_at` ordered lists visits every row exactly once,
 //! even though server issued IDs are random and unrelated to creation order.
 //! TEST-LIST-002: each admin list states its total across pages, and the user screen's summary
-//! counts every account but deleted ones, independent of the list's filters.
+//! counts the accounts approved at least once but not deleted ones, independent of the list's
+//! filters.
 //! TEST-LIST-003: the filters of the user and audit log lists narrow both the rows and the
 //! total, and refuse values they do not know.
 
@@ -243,33 +244,36 @@ async fn test_list_001_app_skill_catalog_serves_every_row_once() {
 }
 
 /// TEST-LIST-002: the default user list leaves deleted accounts out and counts what it lists; the
-/// summary counts every account but deleted ones, active accounts locked or not, and locks only
-/// on active accounts that are locked right now.
+/// summary counts the accounts approved at least once but not deleted ones, active accounts locked
+/// or not, and locks only on active accounts that are locked right now. `managed=true` keeps the
+/// accounts approved at least once, deleted ones among them (ADR-0039).
 #[tokio::test]
 async fn test_list_002_user_totals_and_summary() {
     let server = TestServer::spawn().await;
     let admin = admin_login(&server).await;
-    // (id, status, locked_until); the bootstrap administrator is one more ACTIVE account.
+    // (id, status, locked_until, approved once); the bootstrap administrator is one more ACTIVE
+    // account that was approved. `usr_d2` was deleted before it was ever approved.
     let seeds = [
-        ("usr_a1", "ACTIVE", None),
-        ("usr_a2", "ACTIVE", Some("9999999999")),
-        ("usr_a3", "ACTIVE", Some("1")),
-        ("usr_r1", "REVOKED", None),
-        ("usr_r2", "REVOKED", Some("9999999999")),
-        ("usr_p1", "PENDING", None),
-        ("usr_j1", "REJECTED", None),
-        ("usr_d1", "DELETED", None),
-        ("usr_d2", "DELETED", None),
+        ("usr_a1", "ACTIVE", None, true),
+        ("usr_a2", "ACTIVE", Some("9999999999"), true),
+        ("usr_a3", "ACTIVE", Some("1"), true),
+        ("usr_r1", "REVOKED", None, true),
+        ("usr_r2", "REVOKED", Some("9999999999"), true),
+        ("usr_p1", "PENDING", None, false),
+        ("usr_j1", "REJECTED", None, false),
+        ("usr_d1", "DELETED", None, true),
+        ("usr_d2", "DELETED", None, false),
     ];
-    for (i, (id, status, locked_until)) in seeds.iter().enumerate() {
+    for (i, (id, status, locked_until, approved)) in seeds.iter().enumerate() {
         sqlx::query(
-            "INSERT INTO users (id, login_id, name, status, locked_until, created_at) \
-             VALUES (?, ?, 'Seed', ?, ?, ?)",
+            "INSERT INTO users (id, login_id, name, status, locked_until, approved_at, created_at) \
+             VALUES (?, ?, 'Seed', ?, ?, ?, ?)",
         )
         .bind(id)
         .bind(format!("seed.{id}"))
         .bind(status)
         .bind(locked_until)
+        .bind(approved.then_some("2026-10-01T00:00:00Z"))
         .bind(format!("2026-11-{:02}T00:00:00Z", i + 1))
         .execute(&server.db)
         .await
@@ -284,7 +288,7 @@ async fn test_list_002_user_totals_and_summary() {
             summary.revoked,
             summary.locked
         ),
-        (8, 4, 2, 1)
+        (6, 4, 2, 1)
     );
 
     let all: AdminUserListResponse = admin.get("/admin/api/users").await.json();
@@ -297,9 +301,43 @@ async fn test_list_002_user_totals_and_summary() {
     let found: AdminUserListResponse = admin.get("/admin/api/users?q=seed.usr_a").await.json();
     assert_eq!(found.total, 3);
 
+    // `managed=true` drops the pending and rejected signups, which were never approved, and lists
+    // the deleted account that was approved, but not the one deleted before approval.
+    let managed: AdminUserListResponse = admin.get("/admin/api/users?managed=true").await.json();
+    let mut ids: Vec<&str> = managed.items.iter().map(|u| u.login_id.as_str()).collect();
+    ids.sort_unstable();
+    assert_eq!(
+        ids,
+        [
+            "seed.usr_a1",
+            "seed.usr_a2",
+            "seed.usr_a3",
+            "seed.usr_d1",
+            "seed.usr_r1",
+            "seed.usr_r2",
+            "sysadmin"
+        ]
+    );
+    assert_eq!(managed.total, 7);
+    let managed_deleted: AdminUserListResponse = admin
+        .get("/admin/api/users?managed=true&status=DELETED")
+        .await
+        .json();
+    assert_eq!(managed_deleted.total, 1);
+    for status in ["PENDING", "REJECTED"] {
+        let none: AdminUserListResponse = admin
+            .get(&format!("/admin/api/users?managed=true&status={status}"))
+            .await
+            .json();
+        assert_eq!(none.total, 0, "{status} was never approved");
+    }
+    // Without `managed` the list is as before: the approval queue still reads pending accounts here.
+    let pending: AdminUserListResponse = admin.get("/admin/api/users?status=PENDING").await.json();
+    assert_eq!(pending.total, 1);
+
     // The summary ignores the list's filters.
     let again: AdminUserSummaryResponse = admin.get("/admin/api/users/summary").await.json();
-    assert_eq!(again.total, 8);
+    assert_eq!(again.total, 6);
     assert_eq!(
         server.client().get("/admin/api/users/summary").await.status,
         StatusCode::UNAUTHORIZED

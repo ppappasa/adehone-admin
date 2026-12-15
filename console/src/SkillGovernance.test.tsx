@@ -97,7 +97,8 @@ interface Call {
 
 function setup(
   onBlock: () => Promise<Response> = async () => json(detail),
-  shown: AdminSkillDetailResponse = detail
+  shown: AdminSkillDetailResponse = detail,
+  listed: AdminSkillSummaryDto = summary
 ) {
   const calls: Call[] = [];
   const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
@@ -121,7 +122,7 @@ function setup(
       return json({ total: 57, approved: 41, versions: 133, blockedVersions: 2 });
     }
     if (url.startsWith("/admin/api/skills/pkg_1")) return json(shown);
-    if (url.startsWith("/admin/api/skills")) return json({ items: [summary] });
+    if (url.startsWith("/admin/api/skills")) return json({ items: [listed] });
     if (url.startsWith("/admin/api/approvals/summary")) return json({ pendingSkills: 0 });
     if (url.startsWith("/admin/api/approvals/skill-queue")) return json({ items: [] });
     if (url.startsWith("/admin/api/approvals/skills")) return json({ items: [] });
@@ -171,6 +172,14 @@ describe("Skill summary", () => {
       ])
     );
     expect(calls.some((c) => c.url === "/admin/api/skills/summary")).toBe(true);
+  });
+
+  it("lists only skills that have had an approved version (ADR-0039)", async () => {
+    const { calls } = setup();
+    await screen.findByRole("button", { name: "corp.guard" });
+    const listCalls = calls.filter((c) => c.url.startsWith("/admin/api/skills?"));
+    expect(listCalls.length).toBeGreaterThan(0);
+    for (const c of listCalls) expect(c.url).toContain("managed=true");
   });
 });
 
@@ -300,8 +309,37 @@ describe("Stage 3 console skill governance", () => {
 
   it("opens skill detail when clicking anywhere on the row", async () => {
     setup();
-    const ownerCell = await screen.findByText("alice.dev");
+    const ownerCell = await screen.findByText("(alice.dev)");
     fireEvent.click(ownerCell);
     await screen.findByRole("button", { name: "버전 차단" });
+  });
+
+  it("lists 스킬명, 소유자 as name (ID) and 버전 with its blocked and pending pills, no icon before the name", async () => {
+    setup(undefined, undefined, { ...summary, versionCount: 3, blockedVersionCount: 1, pendingVersionCount: 2 });
+    const name = await screen.findByRole("button", { name: "corp.guard" });
+    const row = name.closest("tr")!;
+    expect([...row.closest("table")!.querySelectorAll("thead th")].map((th) => th.textContent)).toEqual([
+      "스킬명",
+      "소유자",
+      "버전",
+    ]);
+    // No icon before the skill name; the owner reads `이름 (아이디)`.
+    expect(row.querySelector("td")!.querySelector("svg")).toBeNull();
+    const cells = [...row.querySelectorAll("td")];
+    expect(cells[1]!.textContent).toBe("Alice (alice.dev)");
+    // The pending changes sit beside the version count as an outlined pill (like the review result) with a tooltip, on one line.
+    const versions = within(cells[2] as HTMLElement);
+    const pending = versions.getByText("변경 대기 2건").closest("span[class*='rounded-full']")!;
+    expect(pending.className).toContain("--pill-outline-");
+    expect(pending.className).toContain("ledger-badge");
+    expect(pending.getAttribute("title")).toContain("지금 쓰는 버전은 그대로입니다");
+    expect(versions.getByText("차단 1").closest("span[class*='rounded-full']")!.className).toContain("--pill-outline-");
+    expect(cells[0]!.textContent).not.toContain("변경 대기");
+  });
+
+  it("shows no pending pill when no change waits for approval", async () => {
+    setup();
+    const row = (await screen.findByRole("button", { name: "corp.guard" })).closest("tr")!;
+    expect(within(row).queryByText(/변경 대기/)).toBeNull();
   });
 });

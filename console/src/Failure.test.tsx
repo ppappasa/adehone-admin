@@ -106,7 +106,7 @@ describe("Failure banner", () => {
 
   /** Opens the signup's detail and approves it there; the list has no per-row decision. */
   async function approveFromDetail(loginId: string) {
-    fireEvent.click(await screen.findByText(loginId, { selector: "td span" }));
+    fireEvent.click(await screen.findByText(loginId, { selector: "td.font-mono" }));
     await waitFor(() =>
       expect(within(screen.getByTestId("inspector-header")).getAllByText(loginId).length).toBeGreaterThan(0)
     );
@@ -130,7 +130,7 @@ describe("Failure banner", () => {
     ]);
 
     // Choosing another row or screen does not take it away.
-    fireEvent.click(screen.getByText("bob.lee", { selector: "td span" }));
+    fireEvent.click(screen.getByText("bob.lee", { selector: "td.font-mono" }));
     fireEvent.click(screen.getByRole("button", { name: "감사 로그" }));
     fireEvent.click(screen.getByRole("button", { name: /^사용자 결재/ }));
     expect(screen.getByRole("alert")).toBeTruthy();

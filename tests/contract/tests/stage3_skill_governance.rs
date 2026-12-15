@@ -609,9 +609,20 @@ async fn test_skill_005_listing_pagination_and_user_disposal() {
     assert_eq!(second.next_cursor, None);
     // Every page states the whole list's size.
     assert_eq!((first.total, second.total), (56, 56));
-    // The summary counts all 56, not one page, with the same per-skill numbers as the rows.
+    // The summary counts the skills that have had an approved version, across the pages, with the
+    // same per-skill numbers as those rows. The 55 seeded skills have none (ADR-0039).
     let counts: AdminSkillCountsResponse = admin.get("/admin/api/skills/summary").await.json();
-    let rows: Vec<_> = first.items.iter().chain(&second.items).collect();
+    let rows: Vec<_> = first
+        .items
+        .iter()
+        .chain(&second.items)
+        .filter(|s| s.approved_version_count > 0)
+        .collect();
+    assert_eq!(
+        rows.len(),
+        1,
+        "only the published and approved skill is managed"
+    );
     assert_eq!(
         (
             counts.total,
@@ -620,12 +631,14 @@ async fn test_skill_005_listing_pagination_and_user_disposal() {
             counts.blocked_versions
         ),
         (
-            56,
-            rows.iter().filter(|s| s.approved_version_count > 0).count() as u64,
+            1,
+            1,
             rows.iter().map(|s| s.version_count as u64).sum(),
             rows.iter().map(|s| s.blocked_version_count as u64).sum()
         )
     );
+    let managed: AdminSkillListResponse = admin.get("/admin/api/skills?managed=true").await.json();
+    assert_eq!((managed.items.len(), managed.total), (1, 1));
     let ids: std::collections::HashSet<_> = first
         .items
         .iter()

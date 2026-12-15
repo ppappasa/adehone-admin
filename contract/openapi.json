@@ -2211,6 +2211,16 @@
             }
           },
           {
+            "name": "managed",
+            "in": "query",
+            "description": "`true` keeps only skills that have had an approved version, so skills still waiting for their first approval, or whose versions were all rejected, are left out; deleted skills that were approved stay (ADR-0039)",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "nullable": true
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "description": "Opaque cursor from `nextCursor`",
@@ -3756,7 +3766,7 @@
           "admin-users"
         ],
         "summary": "Lists users with optional status and search query filters, newest first. Deleted accounts are",
-        "description": "left out unless asked for by status.",
+        "description": "left out unless asked for by status, or unless `managed` is on and they were approved.",
         "operationId": "admin_users_list",
         "parameters": [
           {
@@ -3816,6 +3826,16 @@
             "required": false,
             "schema": {
               "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "managed",
+            "in": "query",
+            "description": "`true` keeps only accounts approved at least once, so pending and rejected signups are left out; deleted accounts that were approved are then listed too when `status` is omitted (ADR-0039)",
+            "required": false,
+            "schema": {
+              "type": "boolean",
               "nullable": true
             }
           },
@@ -3952,7 +3972,7 @@
         "tags": [
           "admin-users"
         ],
-        "summary": "Counts accounts for the user screen's summary, over every account but deleted ones.",
+        "summary": "Counts accounts for the user screen's summary, over accounts approved at least once.",
         "operationId": "admin_users_summary",
         "responses": {
           "200": {
@@ -7624,7 +7644,7 @@
       },
       "AdminSkillCountsResponse": {
         "type": "object",
-        "description": "Counts for the skill screen's summary over every skill that is not deleted, independent of\nthe list's filters and pages.",
+        "description": "Counts for the skill screen's summary over the skills that have an approved version and are not\ndeleted, independent of the list's filters and pages.",
         "required": [
           "total",
           "approved",
@@ -7635,7 +7655,7 @@
           "approved": {
             "type": "integer",
             "format": "int64",
-            "description": "Of those, skills with at least one approved version (`ACTIVE` or `BLOCKED`).",
+            "description": "Of those, skills with at least one version in `ACTIVE`, that is, not blocked throughout.",
             "minimum": 0
           },
           "blockedVersions": {
@@ -7647,7 +7667,7 @@
           "total": {
             "type": "integer",
             "format": "int64",
-            "description": "Skills that are not deleted.",
+            "description": "Skills that are not deleted and have had an approved version (`ACTIVE` or `BLOCKED`).",
             "minimum": 0
           },
           "versions": {
@@ -8883,7 +8903,7 @@
       },
       "AdminUserSummaryResponse": {
         "type": "object",
-        "description": "Account counts for the user screen's summary, over every account but deleted ones and\nindependent of the list's filters and pages.",
+        "description": "Account counts for the user screen's summary, over the accounts approved at least once that\nare not deleted, and independent of the list's filters and pages.",
         "required": [
           "total",
           "active",
@@ -8912,7 +8932,7 @@
           "total": {
             "type": "integer",
             "format": "int64",
-            "description": "Every account that is not deleted, pending and rejected signups included.",
+            "description": "Every account approved at least once that is not deleted; pending and rejected signups,\nwhich were never approved, are not counted.",
             "minimum": 0
           }
         }

@@ -43,7 +43,7 @@ export function TermsAgreement({ version, text, lang = "ko" }: TermsAgreementPro
           aria-expanded={open}
           aria-controls={panelId}
           aria-label={t.terms.viewAria(version)}
-          className="inline-flex shrink-0 items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
+          className="btn-outline inline-flex shrink-0 items-center gap-1 rounded-[var(--radius-sm)] px-2 py-0.5 text-[11px] font-medium"
         >
           <Eye className="h-3 w-3" aria-hidden="true" />
           <span>{t.terms.view}</span>

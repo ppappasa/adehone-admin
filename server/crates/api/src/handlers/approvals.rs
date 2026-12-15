@@ -559,6 +559,7 @@ pub async fn admin_approvals_user_queue(
         status: Some("PENDING"),
         skill_access: None,
         kind: None,
+        managed: false,
     };
     let signups = list_users_page(&state, &search, &filter).await?;
     let mut pages = vec![map_page(signups, |user| AdminUserQueueEntryDto {

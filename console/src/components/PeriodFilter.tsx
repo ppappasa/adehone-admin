@@ -204,14 +204,14 @@ export function PeriodFilter({
               <button
                 type="button"
                 onClick={() => setDraft({ from: "", to: "" })}
-                className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-2.5 py-1 text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
+                className="btn-outline rounded-[var(--radius-md)] px-2.5 py-1 text-[12px] font-medium"
               >
                 {t.common.periodClear}
               </button>
               <button
                 type="submit"
                 disabled={!canApply}
-                className="rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface-subtle)] px-2.5 py-1 text-[12px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-hover)] disabled:opacity-40"
+                className="btn-outline rounded-[var(--radius-md)] px-2.5 py-1 text-[12px] font-semibold disabled:opacity-40"
               >
                 {t.common.periodApply}
               </button>

@@ -97,13 +97,13 @@ export function SettingsNav({
                   collapsed ? "justify-center px-2" : "px-2.5"
                 } ${
                   current
-                    ? "border border-[var(--border-default)] bg-[var(--surface-sheet)] font-semibold text-[var(--text-primary)]"
+                    ? "border border-[var(--nav-selected-border)] bg-[var(--nav-selected)] font-semibold text-[var(--text-primary)]"
                     : "border border-transparent font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 <Icon
                   className={`h-4 w-4 shrink-0 ${
-                    current ? "text-[var(--accent-primary)]" : "text-[var(--text-muted)]"
+                    current ? "text-[var(--text-primary)]" : "text-[var(--text-muted)]"
                   }`}
                   strokeWidth={2}
                   aria-hidden="true"
