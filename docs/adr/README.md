@@ -36,3 +36,4 @@
 | [0032](0032-own-details-change-console-only.md) | Let console accounts change their own details now, and leave the same change in the linked client for later | accepted | 2026-12-15 |
 | [0033](0033-console-current-password-lock.md) | Lock the console's current-password checks for 15 minutes after five wrong answers in a row | accepted | 2026-12-15 |
 | [0034](0034-profile-changes-in-the-users-flow.md) | Show changes to an account's own details in the user's flow, as field names read from the audit log | accepted | 2026-12-15 |
+| [0035](0035-signup-on-a-server-web-form.md) | The linked client only signs in; signup is a web form on the admin server, reached by a link | accepted | 2026-12-15 |

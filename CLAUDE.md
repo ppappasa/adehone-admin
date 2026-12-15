@@ -17,7 +17,7 @@ Read these before designing or implementing features:
 - `docs/design-console.md` — Console design spec (layout, tokens, status icons, security checklist)
 - `docs/user-approval.md` — User lifecycle, auth/signup API, `/admin/api/*`, RBAC, acceptance criteria (§12)
 - `docs/content-sharing.md` — Artifact API, encryption at rest, plaintext delivery, skill share approval and skill access rules (its skill API section summarizes `skill-registry-design.md`)
-- `docs/client-integration-auth.md` — Linked-client signup, login and session rules, known server gaps (§10)
+- `docs/client-integration-auth.md` — Linked-client login and session rules and the signup API (signup itself is a server web form, ADR-0035), known server gaps (§10)
 - `docs/adr/README.md` — Architectural Decision Records
 - `TESTS.md` — Test asset map and required `TEST-*` points
 

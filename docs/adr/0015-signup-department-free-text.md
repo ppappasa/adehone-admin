@@ -4,6 +4,8 @@
 **Status**: accepted
 **Deciders**: adehone-admin project owner
 
+> **Amended by [ADR-0035](0035-signup-on-a-server-web-form.md) (2026-12-15):** the form is no longer drawn by the client. The linked client only signs in and links to a signup page on the admin server. The fields, rules, free-text department and removal of managed departments and `extra` below stand.
+
 Changes the signup contract of `docs/user-approval.md` §3–4 and the open question D20 in `docs/architecture.md`.
 
 ## Context

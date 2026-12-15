@@ -7,6 +7,8 @@
 - 설계 근거: [user-approval.md](user-approval.md) 3~8장, [architecture.md](architecture.md) 7장
 - 확인 기준: `develop`, 2026-12-11(가입 이메일·전화번호 필수 [ADR-0026](adr/0026-signup-email-and-phone.md), 계정 폐기 신청 [ADR-0027](adr/0027-user-account-deletion-request.md)). 2026-12-10에 10장 1·2번 수정을 반영했다. 처음 작성할 때(`fc9847a`, 2026-12-04) 주요 동작을 임시 서버로 확인했고, 이후 바뀐 동작은 계약 시험과 [연계 클라이언트 시뮬레이터](../tools/linked-client-sim/README.md)로 확인한다. 설계문서와 다르거나 보완이 필요한 점은 10장에 모았다.
 
+**가입은 클라이언트가 그리지 않는다.** 클라이언트는 로그인만 하고 관리자 서버의 가입 페이지로 가는 링크를 보여 준다. 링크를 누르면 서버가 주는 가입 웹 폼에서 사용자가 입력하고 승인을 요청한다([ADR-0035](adr/0035-signup-on-a-server-web-form.md)). 그래서 5장은 클라이언트가 구현할 화면이 아니라 **그 웹 폼과 API가 지킬 규칙**이고, 클라이언트가 지킬 것은 3·4장의 상태와 로그인 응답 처리다.
+
 범위는 가입, 로그인, 세션이다. 스킬 API와 클라이언트 동작은 [skill-registry-design.md](skill-registry-design.md)(10장이 클라이언트 개발 기준), 아티팩트 API는 [content-sharing.md](content-sharing.md)를 본다. 스킬과 아티팩트는 서버가 TLS로 평문을 내려주며 클라이언트는 콘텐츠 키를 다루지 않는다([ADR-0011](adr/0011-plaintext-delivery-and-skill-access-permission.md)).
 
 ## 1. 설치 시 제공할 값
@@ -48,7 +50,8 @@
 ## 3. 전체 흐름
 
 ```
-[가입]    GET signup-settings ─▶ POST signups ─▶ 202 PENDING
+[가입]    (클라이언트의 링크 ─▶ 서버의 가입 웹 폼, ADR-0035)
+          GET signup-settings ─▶ POST signups ─▶ 202 PENDING
                                               │ 관리자(또는 사용자 승인 대리자)가 콘솔에서 처리
                        ┌──────────────────────┴───────────────┐
                      반려                                    승인
@@ -61,7 +64,7 @@
 [종료]    POST auth/logout
 ```
 
-승인 결과를 알려 주는 알림 API는 없다. 사용자는 로그인을 시도해 `account_pending` 또는 `account_rejected`로 확인한다.
+승인 결과를 알려 주는 알림 API는 없다. 사용자는 클라이언트에서 로그인을 시도해 `account_pending`(승인 대기) 또는 `account_rejected`(반려 사유)로 확인하고, 클라이언트는 그 문구와 함께 가입 페이지 링크를 보여 준다. 링크에는 아이디·비밀번호·반려 사유를 담지 않는다. 반려 뒤 재신청(`signups/resubmit`)도 그 웹 폼에서 한다.
 
 ## 4. 계정 상태
 
@@ -79,7 +82,7 @@
 
 ### 5.1 `GET /v1/adehone/signup-settings` (인증 없음)
 
-가입 화면의 입력 칸은 클라이언트가 이 문서와 계약대로 직접 그린다. 서버는 관리자가 운영 중에 바꾸는 값만 내려 준다([ADR-0015](adr/0015-signup-department-free-text.md)).
+가입 웹 폼의 입력 칸은 이 문서와 계약대로 서버의 웹 페이지가 그린다(클라이언트는 그리지 않는다, [ADR-0035](adr/0035-signup-on-a-server-web-form.md)). 서버는 관리자가 운영 중에 바꾸는 값만 내려 준다([ADR-0015](adr/0015-signup-department-free-text.md)).
 
 ```json
 {
@@ -89,7 +92,7 @@
 }
 ```
 
-- `signupEnabled`가 `false`면 가입 화면을 열지 않고 접수 중지를 안내한다.
+- `signupEnabled`가 `false`면 가입 폼을 열지 않고 접수 중지를 안내한다.
 - `termsText`를 보여 주고 동의를 받은 뒤, 표시한 `termsVersion`을 그대로 보낸다. 동의 여부 자체는 보내지 않는다. 두 값은 관리자가 배포한 약관의 이름과 본문이며, 관리자가 새 약관을 배포하면 바뀐다([ADR-0029](adr/0029-terms-versions.md)). 이미 동의한 사용자에게 다시 동의를 받는 절차는 없다.
 - 입력 칸: 아이디, 비밀번호, 비밀번호 확인, 이름, 부서(선택), 이메일, 전화번호, 사용 목적, 약관 동의. 규칙은 5.2의 표를 따른다. **비밀번호 확인은 화면에서만 비교하고 보내지 않는다.**
 - 부서는 사용자가 직접 적는다. 서버는 부서 목록을 내려 주지 않으며, 사용자를 묶는 그룹은 관리자가 서버에서 정한다.
@@ -242,7 +245,7 @@
 
 `{id, loginId, name, department?, email?, phone?, status, approvedAt?, skillAccess}`. `email`·`phone`은 이 항목을 받기 전에 가입한 계정에는 없다. 본인에게는 가리지 않은 값을 준다. 클라이언트는 화면에 보여 줄 때만 쓰고 로그·진단 정보에 남기지 않는다.
 
-본인이 이름·이메일·전화번호·부서를 바꾸는 `PATCH /v1/adehone/me`는 **아직 없다**. 지금은 콘솔 계정만 바꿀 수 있고, 앱 사용자는 관리자에게 요청한다. 클라이언트에 내 정보 수정 화면이 생기면 같은 규칙으로 추가한다([ADR-0032](adr/0032-own-details-change-console-only.md)). 이름을 바꾸면 결재 이력 등에는 현재 이름이 보이고, 비밀번호를 바꾸면 모든 앱 세션이 끝나 다시 로그인한다(8장).
+본인이 이름·이메일·전화번호·부서를 바꾸는 `PATCH /v1/adehone/me`는 **만들지 않는다**. 클라이언트는 로그인과 링크만 두므로, 본인 정보 변경은 서버의 웹 페이지에서 하게 되며(사용자의 웹 로그인은 설계 전), 그때까지 앱 사용자는 관리자에게 요청한다([ADR-0035](adr/0035-signup-on-a-server-web-form.md), [ADR-0032](adr/0032-own-details-change-console-only.md)). 이름을 바꾸면 결재 이력 등에는 현재 이름이 보이고, 비밀번호를 바꾸면 모든 앱 세션이 끝나 다시 로그인한다(8장).
 
 ### 7.5 계정 폐기 신청 (`/v1/adehone/me/deletion-request`)
 
