@@ -1,7 +1,12 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import { ApiClientError, type AdminApiClient } from "../lib/api-client";
-import { describeFailure, explainFailure, type Failure } from "../lib/admin-errors";
+import {
+  describeFailure,
+  explainFailure,
+  passwordLockFailure,
+  type Failure,
+} from "../lib/admin-errors";
 import { getMessages, type ConsoleLanguage } from "../lib/i18n";
 import { isImeComposing } from "../lib/ime";
 import { BusyButton } from "./BusyButton";
@@ -76,7 +81,10 @@ export function PasswordSettings({
       if (e instanceof ApiClientError && e.body.code === "invalid_credentials") {
         onError(explainFailure(s.passwordChangeFailed, s.passwordCurrentWrong));
       } else {
-        onError(describeFailure(e, s.passwordChangeFailed, lang));
+        onError(
+          passwordLockFailure(e, s.passwordChangeFailed, lang) ??
+            describeFailure(e, s.passwordChangeFailed, lang)
+        );
       }
     } finally {
       setSaving(false);

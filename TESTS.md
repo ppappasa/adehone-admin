@@ -27,7 +27,7 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 |---|---|---|---|---|---|---|
 | Stage 0: `skill-package` Orca bundle verifier | unit, contract | rule protection, specialized protection | Default server tests | `contract/fixtures/skill-package/` | `server/crates/skill-package/tests/verifier_tests.rs` | required |
 | Stage 0: OpenAPI spec & test client harness | contract | critical path | Contract validation, Provider contract tests | None | `tests/contract/tests/contract_suite.rs` | required |
-| Console account page: own details, avatar, own activity (`/admin/api/auth/account`, `/avatar`, `/activity`) | contract | rule protection, specialized protection | Provider contract tests | None | `tests/contract/tests/admin_account.rs` | required |
+| Console account page: own details, avatar, own activity, lock after five wrong current passwords (`/admin/api/auth/account`, `/avatar`, `/activity`, `/password`, `/reauth`) | contract | rule protection, specialized protection | Provider contract tests | None | `tests/contract/tests/admin_account.rs` | required |
 | Console account page UI and avatar drawing | unit | rule protection, specialized protection | Consumer contract tests | None | `console/src/Account.test.tsx`, `console/src/ActivityGroups.test.tsx`, `console/src/RailFooter.test.tsx` | required |
 | Stage 0: `storage` SQLite WAL & `LocalFsBlobStore` | integration | rule protection | Default server tests | SQLite + tempdir | `server/crates/storage/src/lib.rs` | required |
 | Stage 0–1: `domain` state machine & RBAC guards | unit | rule protection | Default server tests | None | `server/crates/domain/src/lib.rs` | required |
@@ -339,7 +339,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - State: covered
 - Purpose: rule protection, specialized protection
 - Source: issue #45, [ADR-0024](docs/adr/0024-console-own-password-change.md) decisions 1, 2, 4, 5, `docs/user-approval.md` §9 (admin API)
-- Representative input: A SystemAdmin signed in; `POST /admin/api/auth/password` without the CSRF token, without a console session and with an app token; six wrong current passwords; the same password, one too short, one containing the login ID, a common one, 129 characters, a missing `newPassword`; then a valid change 90 seconds later; old and new passwords on the console and app sign-ins
+- Representative input: A SystemAdmin signed in; `POST /admin/api/auth/password` without the CSRF token, without a console session and with an app token; four wrong current passwords (below the limit of five in a row, TEST-AUTH-029); the same password, one too short, one containing the login ID, a common one, 129 characters, a missing `newPassword`; then a valid change 90 seconds later; old and new passwords on the console and app sign-ins
 - Observable expectation: `403 csrf_invalid`, `401 unauthorized` and `401` for the app token; wrong current passwords get `401 invalid_credentials` and leave `failed_count` at 0; policy refusals get `400 validation_error` (or `422`); after all refusals `version`, `password_changed_at`, the audit log and the session are untouched and `GET` answers `changedAt: null`; the change answers `changedAt` at the server time, bumps `version` once, writes one `admin.password_change` with `{endedConsoleSessions, endedAppSessions}` and no password in any audit record; the old password then fails on both sign-ins and the new one works on both
 - Level: contract
 - Execution group: Provider contract tests
@@ -504,7 +504,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - State: covered
 - Purpose: rule protection, specialized protection
 - Source: issues #62 and #74, [ADR-0030](docs/adr/0030-account-page-avatar-activity.md) decision 2, [ADR-0026](docs/adr/0026-signup-email-and-phone.md)
-- Representative input: `PATCH /admin/api/auth/account` six times with a wrong current password and once with none; blank, 200-character and malformed name, email and phone values, a 101-character department, an empty body and the name or department it already has; no CSRF token and no session; then all three at once with surrounding blanks, a new department and a blank one that clears it, only the phone, and an email it already holds; a new sign-in; the auditor's own details
+- Representative input: `PATCH /admin/api/auth/account` four times with a wrong current password (below the limit of five in a row, TEST-AUTH-029) and once with none; blank, 200-character and malformed name, email and phone values, a 101-character department, an empty body and the name or department it already has; no CSRF token and no session; then all three at once with surrounding blanks, a new department and a blank one that clears it, only the phone, and an email it already holds; a new sign-in; the auditor's own details
 - Observable expectation: A wrong password gets `401 invalid_credentials` and leaves `failed_count` at 0, a missing one `422 invalid_body`; every bad or unchanged value gets `400 validation_error`; after all refusals `version`, name and contact are untouched; no CSRF token gets `403 csrf_invalid` and no session `401`; the full change answers `200` with `no-store`, trimmed values, the unchanged login ID, bumps `version` once and stores the contact sealed (no email or phone text in the column); changing only the phone keeps the email and the name; an already held value is `400`; `/auth/me` shows the new name after a new sign-in; the department starts as the one given at bootstrap, takes a trimmed new value and is cleared by a blank one (clearing an empty one is `400`); each change writes one `admin.account.update` whose metadata has only the four `…Changed` booleans and no value anywhere in `audit_logs`; the auditor's details did not move; the change appears in the account's own activity
 - Level: contract
 - Execution group: Provider contract tests
@@ -528,6 +528,21 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test node: `test_auth_028_activity_details_are_an_allowlist_of_the_audit_metadata`
 - Command: `cargo test -p adehone-contract-tests --test admin_account`
 - Evidence: Exit 0 — passed (2026-12-14)
+
+### TEST-AUTH-029 — Five Wrong Current Passwords Lock the Console's Password Checks
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #74, [ADR-0033](docs/adr/0033-console-current-password-lock.md), [ADR-0024](docs/adr/0024-console-own-password-change.md) decision 5
+- Representative input: One account answers wrong current passwords across `PATCH /admin/api/auth/account`, `POST /admin/api/auth/reauth` and `POST /admin/api/auth/password` (four, then a fifth); then the right password on all three; 600 s later; the console session and a new console login; another account's own change; 301 s more (the lock has run out); one wrong answer, a right one, four more wrong ones; an account locked and then reset by an administrator
+- Observable expectation: The first four wrong answers get `401 invalid_credentials`, the fifth `429 too_many_attempts` with `Retry-After: 900` and `details.retryAfterSeconds` 900; `failed_count` and `locked_until` of the app lock stay untouched; while locked the right password is refused on all three with the time left (300), the details and version are unchanged, the console session and a new login still work and another account is unaffected; each wrong answer is one `admin.password_check` audit entry with result `FAILURE` and no password in its metadata, shown in the account's own activity; after the lock runs out one wrong answer counts as one, a right answer clears the count and four more wrong ones do not lock; an administrator's password reset clears the lock of the account it resets
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers with `ManualClock` on SQLite
+- Test file: `tests/contract/tests/admin_account.rs`
+- Test node: `test_auth_029_five_wrong_current_passwords_lock_the_console_checks`
+- Command: `cargo test -p adehone-contract-tests --test admin_account`
+- Evidence: Exit 0 — passed (2026-12-15)
 
 ### TEST-AUTH-021 — Signup Requires an Email Address and a Phone Number
 

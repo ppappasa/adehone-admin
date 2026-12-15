@@ -416,8 +416,9 @@ async fn test_auth_027_account_changes_its_own_details_with_the_current_password
     let (version, name, sealed, _) = row(&server, "sysadmin").await;
     assert_eq!(sealed, None, "bootstrap-admin collects no contact");
 
-    // A wrong current password: `401 invalid_credentials`, not counted toward the login lock.
-    for _ in 0..6 {
+    // A wrong current password: `401 invalid_credentials`, not counted toward the app's login
+    // lock. Four wrong answers stay below the console's own limit (TEST-AUTH-029).
+    for _ in 0..4 {
         assert_error(
             &edit(&admin, "Wrong-Current-Pass-1", json!({ "name": "Changed" })).await,
             StatusCode::UNAUTHORIZED,
@@ -806,4 +807,219 @@ async fn test_auth_028_activity_details_are_an_allowlist_of_the_audit_metadata()
         detail_pairs(&changes[0]),
         [("endedConsoleSessions", "1"), ("endedAppSessions", "0")]
     );
+}
+
+const REAUTH_PATH: &str = "/admin/api/auth/reauth";
+const PASSWORD_PATH: &str = "/admin/api/auth/password";
+const WRONG: &str = "Wrong-Current-Pass-1";
+
+async fn wrong_edit(client: &TestClient) -> TestResponse {
+    edit(client, WRONG, json!({ "name": "Changed" })).await
+}
+
+async fn wrong_reauth(client: &TestClient) -> TestResponse {
+    client
+        .post_json(REAUTH_PATH, &json!({ "password": WRONG }))
+        .await
+}
+
+async fn wrong_password_change(client: &TestClient) -> TestResponse {
+    client
+        .post_json(
+            PASSWORD_PATH,
+            &json!({ "currentPassword": WRONG, "newPassword": "Fresh-Harbor-Lantern-9" }),
+        )
+        .await
+}
+
+/// (console count, console lock, app count, app lock) of an account.
+async fn counts(server: &TestServer, login_id: &str) -> (i64, Option<String>, i64, Option<String>) {
+    sqlx::query_as(
+        "SELECT reauth_failed_count, reauth_locked_until, failed_count, locked_until \
+         FROM users WHERE login_id = ?",
+    )
+    .bind(login_id)
+    .fetch_one(&server.db)
+    .await
+    .unwrap()
+}
+
+/// TEST-AUTH-029: the fifth wrong current password in a row locks the three console checks (own
+/// details, own password, `reauth`) for 15 minutes. The three share one count apart from the
+/// app's login lock; the lock refuses even the right password, ends no session and clears with a
+/// right answer, a password change, an administrator's reset or the time running out.
+#[tokio::test]
+async fn test_auth_029_five_wrong_current_passwords_lock_the_console_checks() {
+    let server = installation().await;
+    let admin = console(&server, "sysadmin").await;
+    let (version, name, _, _) = row(&server, "sysadmin").await;
+
+    // Wrong answers across the three checks share one count; the fifth is already refused.
+    assert_error(
+        &wrong_edit(&admin).await,
+        StatusCode::UNAUTHORIZED,
+        "invalid_credentials",
+    );
+    assert_error(
+        &wrong_reauth(&admin).await,
+        StatusCode::UNAUTHORIZED,
+        "invalid_credentials",
+    );
+    assert_error(
+        &wrong_password_change(&admin).await,
+        StatusCode::UNAUTHORIZED,
+        "invalid_credentials",
+    );
+    assert_error(
+        &wrong_edit(&admin).await,
+        StatusCode::UNAUTHORIZED,
+        "invalid_credentials",
+    );
+    assert_eq!(counts(&server, "sysadmin").await, (4, None, 0, None));
+    let fifth = wrong_reauth(&admin).await;
+    assert_error(&fifth, StatusCode::TOO_MANY_REQUESTS, "too_many_attempts");
+    assert_eq!(
+        fifth
+            .headers
+            .get("retry-after")
+            .and_then(|v| v.to_str().ok()),
+        Some("900")
+    );
+    assert_eq!(
+        fifth.json::<ErrorBody>().details,
+        Some(json!({ "retryAfterSeconds": 900 }))
+    );
+    let (count, lock, app_count, app_lock) = counts(&server, "sysadmin").await;
+    assert_eq!(count, 5);
+    assert!(lock.is_some());
+    assert_eq!(
+        (app_count, app_lock),
+        (0, None),
+        "the app's login lock is a different lock"
+    );
+
+    // Locked: the right password is refused too, on all three, and nothing changes.
+    server.clock.advance(600);
+    assert_error(
+        &edit(&admin, PASSWORD, json!({ "name": "Changed" })).await,
+        StatusCode::TOO_MANY_REQUESTS,
+        "too_many_attempts",
+    );
+    let resp = admin
+        .post_json(REAUTH_PATH, &json!({ "password": PASSWORD }))
+        .await;
+    assert_error(&resp, StatusCode::TOO_MANY_REQUESTS, "too_many_attempts");
+    assert_eq!(
+        resp.json::<ErrorBody>().details,
+        Some(json!({ "retryAfterSeconds": 300 })),
+        "the time left, not the whole lock"
+    );
+    let resp = admin
+        .post_json(
+            PASSWORD_PATH,
+            &json!({ "currentPassword": PASSWORD, "newPassword": "Fresh-Harbor-Lantern-9" }),
+        )
+        .await;
+    assert_error(&resp, StatusCode::TOO_MANY_REQUESTS, "too_many_attempts");
+    let (now_version, now_name, _, _) = row(&server, "sysadmin").await;
+    assert_eq!((now_version, now_name), (version, name));
+
+    // The lock ends no session and does not touch the console login or other accounts.
+    assert_eq!(admin.get(ACCOUNT_PATH).await.status, StatusCode::OK);
+    let again = console(&server, "sysadmin").await;
+    assert_eq!(again.get(ACCOUNT_PATH).await.status, StatusCode::OK);
+    let auditor = console(&server, "auditor").await;
+    assert_eq!(
+        edit(&auditor, PASSWORD, json!({ "name": "Audrey" }))
+            .await
+            .status,
+        StatusCode::OK
+    );
+
+    // Every wrong answer is audited by number, never by value.
+    let mut checks = 0;
+    let mut cursor: Option<String> = None;
+    loop {
+        let page = activity(&admin, cursor.as_deref()).await;
+        checks += page
+            .items
+            .iter()
+            .filter(|i| i.action == "admin.password_check")
+            .count();
+        match page.next_cursor {
+            Some(next) => cursor = Some(next),
+            None => break,
+        }
+    }
+    assert_eq!(checks, 5);
+    let logged: Vec<(Option<String>, String)> = sqlx::query_as(
+        "SELECT metadata_json, result FROM audit_logs WHERE action = 'admin.password_check'",
+    )
+    .fetch_all(&server.db)
+    .await
+    .unwrap();
+    assert_eq!(logged.len(), 5);
+    for (metadata, result) in &logged {
+        assert_eq!(result, "FAILURE");
+        let metadata = metadata.as_deref().unwrap();
+        assert!(!metadata.contains(WRONG) && !metadata.contains(PASSWORD));
+    }
+
+    // The time running out ends the lock; the first wrong answer after it counts as one again.
+    server.clock.advance(301);
+    assert_error(
+        &wrong_edit(&admin).await,
+        StatusCode::UNAUTHORIZED,
+        "invalid_credentials",
+    );
+    assert_eq!(counts(&server, "sysadmin").await.0, 1);
+    // A right answer clears the count, so four more wrong ones after it do not lock.
+    assert_eq!(
+        edit(&admin, PASSWORD, json!({ "name": "After Lock" }))
+            .await
+            .status,
+        StatusCode::OK
+    );
+    assert_eq!(counts(&server, "sysadmin").await, (0, None, 0, None));
+    for _ in 0..4 {
+        assert_error(
+            &wrong_reauth(&admin).await,
+            StatusCode::UNAUTHORIZED,
+            "invalid_credentials",
+        );
+    }
+    assert_eq!(counts(&server, "sysadmin").await.0, 4);
+
+    // A password reset by an administrator clears the lock of the account it resets.
+    assert_error(
+        &wrong_edit(&auditor).await,
+        StatusCode::UNAUTHORIZED,
+        "invalid_credentials",
+    );
+    for _ in 0..3 {
+        wrong_reauth(&auditor).await;
+    }
+    let locked = wrong_reauth(&auditor).await;
+    assert_error(&locked, StatusCode::TOO_MANY_REQUESTS, "too_many_attempts");
+    let (auditor_id,): (String,) =
+        sqlx::query_as("SELECT id FROM users WHERE login_id = 'auditor'")
+            .fetch_one(&server.db)
+            .await
+            .unwrap();
+    server.clock.advance(60);
+    assert_eq!(
+        admin
+            .post_json(REAUTH_PATH, &json!({ "password": PASSWORD }))
+            .await
+            .status,
+        StatusCode::NO_CONTENT
+    );
+    let reset = admin
+        .post_json(
+            &format!("/admin/api/users/{auditor_id}/password-reset"),
+            &json!({}),
+        )
+        .await;
+    assert_eq!(reset.status, StatusCode::OK);
+    assert_eq!(counts(&server, "auditor").await, (0, None, 0, None));
 }

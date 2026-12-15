@@ -6,7 +6,12 @@ import {
   type AdminAccountUpdateRequest,
   type AdminApiClient,
 } from "../lib/api-client";
-import { describeFailure, explainFailure, type Failure } from "../lib/admin-errors";
+import {
+  describeFailure,
+  explainFailure,
+  passwordLockFailure,
+  type Failure,
+} from "../lib/admin-errors";
 import { getMessages, type ConsoleLanguage } from "../lib/i18n";
 import { isImeComposing } from "../lib/ime";
 import { BusyButton } from "./BusyButton";
@@ -81,7 +86,10 @@ export function ProfileEditDialog({
       if (e instanceof ApiClientError && e.body.code === "invalid_credentials") {
         onError(explainFailure(a.profileSaveFailed, t.settings.passwordCurrentWrong));
       } else {
-        onError(describeFailure(e, a.profileSaveFailed, lang));
+        onError(
+          passwordLockFailure(e, a.profileSaveFailed, lang) ??
+            describeFailure(e, a.profileSaveFailed, lang)
+        );
       }
       setSaving(false);
     }

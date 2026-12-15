@@ -973,7 +973,7 @@
           "admin-auth"
         ],
         "summary": "Changes the signed-in account's own name, email, phone number or department (issues #62 and",
-        "description": "#74). The\ncurrent password is checked first, answered like `reauth` and not counted toward the app's\nlogin lock; values follow the signup rules; email and phone are sealed again together. It bumps\n`version` so an administrator's concurrent edit is refused, and writes `admin.account.update`\nwith which fields changed, never their values.",
+        "description": "#74). The current password is checked first and counted like `reauth`'s (five wrong in a row\nlock the check for 15 minutes, ADR-0033), not toward the app's login lock. Values follow the\nsignup rules; email and phone are sealed again together. It bumps `version` so an\nadministrator's concurrent edit is refused, and writes `admin.account.update` with which\nfields changed, never their values.",
         "operationId": "admin_auth_account_update",
         "requestBody": {
           "content": {
@@ -1028,6 +1028,16 @@
           },
           "409": {
             "description": "Changed elsewhere meanwhile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Locked for 15 minutes after five wrong current passwords in a row (`too_many_attempts`, `Retry-After`); shared with the other two current-password checks and kept apart from the app's login lock",
             "content": {
               "application/json": {
                 "schema": {
@@ -1358,7 +1368,7 @@
           "admin-auth"
         ],
         "summary": "Changes the signed-in account's own password (issue #45). The password is the account's one",
-        "description": "password, so it also applies to the app. This console session stays; the account's other\nconsole sessions and all its app sessions end. A wrong current password is answered like\n`reauth`: it is not counted toward the app's login lock, which the console login does not use.",
+        "description": "password, so it also applies to the app. This console session stays; the account's other\nconsole sessions and all its app sessions end. A wrong current password is answered like\n`reauth`: it is counted with the other current-password checks, five in a row lock them for 15\nminutes (ADR-0033), and it is not counted toward the app's login lock.",
         "operationId": "admin_auth_password_change",
         "requestBody": {
           "content": {
@@ -1410,6 +1420,16 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Locked for 15 minutes after five wrong current passwords in a row (`too_many_attempts`, `Retry-After`); shared with the other two current-password checks and kept apart from the app's login lock",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         }
       }
@@ -1420,6 +1440,7 @@
           "admin-auth"
         ],
         "summary": "Re-authenticates the admin's password for 5 minutes before destructive actions.",
+        "description": "Wrong passwords are counted with the other current-password checks (ADR-0033).",
         "operationId": "admin_auth_reauth",
         "requestBody": {
           "content": {
@@ -1437,6 +1458,16 @@
           },
           "401": {
             "description": "Invalid password",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Locked for 15 minutes after five wrong current passwords in a row (`too_many_attempts`, `Retry-After`); shared with the other two current-password checks and kept apart from the app's login lock",
             "content": {
               "application/json": {
                 "schema": {

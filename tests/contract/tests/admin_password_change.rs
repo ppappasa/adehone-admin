@@ -152,8 +152,9 @@ async fn test_auth_019_console_account_changes_its_own_password() {
         StatusCode::UNAUTHORIZED
     );
 
-    // A wrong current password; it does not count toward the app's login lock.
-    for _ in 0..6 {
+    // A wrong current password; it does not count toward the app's login lock. Four stay below
+    // the console's own limit of five in a row (TEST-AUTH-029).
+    for _ in 0..4 {
         assert_error(
             &change(&admin, "Wrong-Current-Pass-1", NEW_PASSWORD).await,
             StatusCode::UNAUTHORIZED,

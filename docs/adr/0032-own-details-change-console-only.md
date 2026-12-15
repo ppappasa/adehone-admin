@@ -46,4 +46,4 @@ Issue #74 asked how an account holder changes their own name, email, phone numbe
 
 ### Risks
 - A client developer may expect a `PATCH /v1/adehone/me`. The linked-client document states that it does not exist (§7.4).
-- Details changed by the holder do not appear in the user's decision history, only in the audit log and the holder's own activity list. Showing them in the flow, and limiting wrong current passwords to five in a row before a 15-minute lock on the three password-checking console endpoints, are decided separately and recorded when they are built.
+- Details changed by the holder do not appear in the user's decision history, only in the audit log and the holder's own activity list. Showing them in the flow is decided separately and recorded when it is built. The limit on wrong current passwords (five in a row, then a 15-minute lock on the three password-checking console endpoints) is [ADR-0033](0033-console-current-password-lock.md).

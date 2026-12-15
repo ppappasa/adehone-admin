@@ -80,7 +80,7 @@ function fakeServer(
     activity?: AdminActivityItemDto[];
     refuseAvatar?: boolean;
     /** Answers the profile edit with this refusal. */
-    refuseEdit?: [number, string, string];
+    refuseEdit?: [number, string, string, unknown?];
     /** Refuses the sign-out request. */
     refuseLogout?: boolean;
     failActivityPage?: number;
@@ -111,8 +111,8 @@ function fakeServer(
     }
     if (url === "/admin/api/auth/account" && method === "PATCH") {
       if (options.refuseEdit) {
-        const [status, code, message] = options.refuseEdit;
-        return json({ code, message }, status);
+        const [status, code, message, details] = options.refuseEdit;
+        return json({ code, message, details }, status);
       }
       const { currentPassword: _drop, ...changes } = body ?? {};
       void _drop;
@@ -633,6 +633,39 @@ describe("Account page", () => {
         api.calls.filter((c) => c.url === "/admin/api/auth/activity"),
       ).toHaveLength(2),
     );
+  });
+
+  it("says the check is locked, for how long, and that the sign-in stays", async () => {
+    const api = fakeServer({
+      refuseEdit: [
+        429,
+        "too_many_attempts",
+        "Too many attempts; please retry later",
+        { retryAfterSeconds: 900 },
+      ],
+    });
+    await openAccount(signedIn(["SYSTEM_ADMIN"]), api);
+    fireEvent.click(screen.getByRole("button", { name: "프로필 편집" }));
+    fireEvent.change(screen.getByLabelText("전화번호"), {
+      target: { value: "+82 10-0000-0000" },
+    });
+    const password = screen.getByLabelText("현재 비밀번호");
+    fireEvent.focus(password);
+    fireEvent.change(password, { target: { value: "Whatever-Pass-1" } });
+    fireEvent.keyDown(password, { key: "Enter" });
+
+    expect(await screen.findByText("계정 정보를 바꾸지 못했습니다.")).toBeTruthy();
+    expect(screen.getByText("현재 비밀번호를 여러 번 잘못 입력해 잠겼습니다.")).toBeTruthy();
+    expect(screen.getByText("15분 뒤에 다시 시도해 주세요.")).toBeTruthy();
+    expect(
+      screen.getByText("로그인은 유지되며 다른 화면은 그대로 쓸 수 있습니다."),
+    ).toBeTruthy();
+    // Nothing is lost: the dialog stays open with what was typed, and the session is not ended.
+    expect((screen.getByLabelText("전화번호") as HTMLInputElement).value).toBe(
+      "+82 10-0000-0000",
+    );
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "로그인" })).toBeNull();
   });
 
   it("keeps the dialog and what was typed when the current password is wrong, and cancel drops it", async () => {

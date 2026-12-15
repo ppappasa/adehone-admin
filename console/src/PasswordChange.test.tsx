@@ -32,7 +32,7 @@ interface Call {
 }
 
 /** A server whose password endpoint answers with `refuse` when given, else records the change. */
-function fakeServer(options: { me?: AdminMeResponse; refuse?: [number, string, string] } = {}) {
+function fakeServer(options: { me?: AdminMeResponse; refuse?: [number, string, string, unknown?] } = {}) {
   const calls: Call[] = [];
   const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
     const url = String(input);
@@ -43,8 +43,8 @@ function fakeServer(options: { me?: AdminMeResponse; refuse?: [number, string, s
     if (url === "/admin/api/auth/password") {
       if (method === "POST") {
         if (options.refuse) {
-          const [status, code, message] = options.refuse;
-          return json({ code, message }, status);
+          const [status, code, message, details] = options.refuse;
+          return json({ code, message, details }, status);
         }
         return json({ changedAt: "2026-12-11T05:03:00Z" });
       }
@@ -221,6 +221,27 @@ describe("Password change dialog", () => {
     expect(screen.queryByText("아이디 또는 비밀번호가 올바르지 않습니다.")).toBeNull();
     expect(field("새 비밀번호").value).toBe("Fresh-Harbor-Lantern-9");
     // A refused change is not a lost session.
+    expect(screen.queryByRole("button", { name: "로그인" })).toBeNull();
+  });
+
+  it("says the check is locked and keeps what was typed and the session", async () => {
+    const api = fakeServer({
+      refuse: [
+        429,
+        "too_many_attempts",
+        "Too many attempts; please retry later",
+        { retryAfterSeconds: 300 },
+      ],
+    });
+    render(<App client={api.client} initialAdmin={signedIn(["SYSTEM_ADMIN"])} />);
+    await openPasswordSettings();
+    fill("Whatever-Pass-1", "Fresh-Harbor-Lantern-9", "Fresh-Harbor-Lantern-9");
+    fireEvent.click(submitButton());
+
+    expect(await screen.findByText("비밀번호를 바꾸지 못했습니다.")).toBeTruthy();
+    expect(screen.getByText("현재 비밀번호를 여러 번 잘못 입력해 잠겼습니다.")).toBeTruthy();
+    expect(screen.getByText("5분 뒤에 다시 시도해 주세요.")).toBeTruthy();
+    expect(field("새 비밀번호").value).toBe("Fresh-Harbor-Lantern-9");
     expect(screen.queryByRole("button", { name: "로그인" })).toBeNull();
   });
 
