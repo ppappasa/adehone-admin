@@ -939,6 +939,7 @@ async fn user_history_detail(
     let deleted = status == "DELETED";
     let mut entries = load_entries(state, Target::User, &target_id).await?;
     attach_applications(state, &target_id, &mut entries).await?;
+    let profile_changes = load_profile_changes(state, &target_id).await?;
 
     Ok(ApprovalHistoryDetailResponse {
         target_type: ApiApprovalTargetType::User,
@@ -955,7 +956,71 @@ async fn user_history_detail(
         }),
         skill: None,
         entries,
+        profile_changes,
     })
+}
+
+/// Changes to an account's own details, from the audit log (ADR-0034): the account holder's
+/// (`admin.account.update`) and an administrator's (`user.update`). Only the names of what changed
+/// are read from the entry's metadata; it holds no values. `audit_logs` is never deleted, so these
+/// stay when the account's decision history is deleted by hand.
+async fn load_profile_changes(
+    state: &AppState,
+    user_id: &str,
+) -> Result<Vec<ApprovalProfileChangeDto>, ApiError> {
+    #[allow(clippy::type_complexity)]
+    let rows = sqlx::query_as::<
+        _,
+        (
+            String,
+            String,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        ),
+    >(
+        r#"SELECT l.id, l.created_at, l.actor_id, l.metadata_json,
+                  CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.login_id END,
+                  CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.name END
+           FROM audit_logs l
+           LEFT JOIN users a ON a.id = l.actor_id
+           WHERE l.target_type = 'user' AND l.target_id = ?
+             AND l.action IN ('admin.account.update', 'user.update')
+             AND l.result = 'SUCCESS'
+           ORDER BY l.created_at ASC, l.rowid ASC"#,
+    )
+    .bind(user_id)
+    .fetch_all(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("load profile changes"))?;
+    Ok(rows
+        .into_iter()
+        .filter_map(
+            |(id, created_at, actor_id, metadata, actor_login_id, actor_name)| {
+                let metadata: serde_json::Value =
+                    serde_json::from_str(metadata.as_deref()?).ok()?;
+                let fields: Vec<ApiProfileField> = [
+                    ("nameChanged", ApiProfileField::Name),
+                    ("emailChanged", ApiProfileField::Email),
+                    ("phoneChanged", ApiProfileField::Phone),
+                    ("departmentChanged", ApiProfileField::Department),
+                ]
+                .into_iter()
+                .filter(|(flag, _)| metadata.get(*flag) == Some(&serde_json::Value::Bool(true)))
+                .map(|(_, field)| field)
+                .collect();
+                (!fields.is_empty()).then_some(ApprovalProfileChangeDto {
+                    id,
+                    created_at,
+                    fields,
+                    actor_id,
+                    actor_login_id,
+                    actor_name,
+                })
+            },
+        )
+        .collect())
 }
 
 /// Puts each submission on its request step and on the decision that followed it (ADR-0016).
@@ -1082,6 +1147,7 @@ async fn skill_history_detail(
             versions,
         }),
         entries,
+        profile_changes: Vec::new(),
     })
 }
 

@@ -1019,6 +1019,138 @@ async fn test_auth_029_five_wrong_current_passwords_lock_the_console_checks() {
             &format!("/admin/api/users/{auditor_id}/password-reset"),
             &json!({}),
         )
+
+/// The decision flow of `login_id` as an administrator reads it.
+async fn flow(
+    server: &TestServer,
+    admin: &TestClient,
+    login_id: &str,
+) -> ApprovalHistoryDetailResponse {
+    let (id,): (String,) = sqlx::query_as("SELECT id FROM users WHERE login_id = ?")
+        .bind(login_id)
+        .fetch_one(&server.db)
+        .await
+        .unwrap();
+    let resp = admin
+        .get(&format!("/admin/api/approvals/history/user/{id}"))
+        .await;
+    assert_eq!(resp.status, StatusCode::OK);
+    resp.json()
+}
+
+/// TEST-AUTH-031: changes to an account's name, email, phone number or department, made by the
+/// holder or by an administrator, show in the account's flow by field name and actor, never by
+/// value, and are not decision steps.
+#[tokio::test]
+async fn test_auth_031_profile_changes_show_in_the_users_flow_by_field_name() {
+    let server = installation().await;
+    let sysadmin = console(&server, "sysadmin").await;
+    let auditor = console(&server, "auditor").await;
+
+    // Setup: an administrator filled in the auditor's email and phone.
+    let before = flow(&server, &sysadmin, "auditor").await;
+    assert_eq!(before.profile_changes.len(), 1);
+    let first = &before.profile_changes[0];
+    assert_eq!(
+        first.fields,
+        vec![ApiProfileField::Email, ApiProfileField::Phone]
+    );
+    assert_eq!(first.actor_login_id.as_deref(), Some("sysadmin"));
+    assert_eq!(first.actor_name.as_deref(), Some("System Admin"));
+    assert_ne!(first.actor_id.as_deref(), None);
+
+    // The holder changes the name and the department; refused attempts leave nothing.
+    server.clock.advance(60);
+    assert_error(
+        &edit(&auditor, WRONG, json!({ "name": "Nope" })).await,
+        StatusCode::UNAUTHORIZED,
+        "invalid_credentials",
+    );
+    assert_error(
+        &edit(&auditor, PASSWORD, json!({ "name": "Auditor" })).await,
+        StatusCode::BAD_REQUEST,
+        "validation_error",
+    );
+    assert_eq!(
+        edit(
+            &auditor,
+            PASSWORD,
+            json!({ "name": "Audrey Changed", "department": "Compliance" })
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+
+    let after = flow(&server, &sysadmin, "auditor").await;
+    assert_eq!(after.profile_changes.len(), 2);
+    let own = &after.profile_changes[1];
+    assert_eq!(
+        own.fields,
+        vec![ApiProfileField::Name, ApiProfileField::Department]
+    );
+    assert_eq!(own.actor_login_id.as_deref(), Some("auditor"));
+    assert_eq!(
+        own.actor_id,
+        Some(after.target_id.clone()),
+        "the holder is the actor"
+    );
+    assert!(own.created_at > after.profile_changes[0].created_at);
+
+    // Not a decision step: the entries are exactly what they were, and no value is in the list.
+    assert_eq!(
+        serde_json::to_value(&after.entries).unwrap(),
+        serde_json::to_value(&before.entries).unwrap()
+    );
+    // The holder's current name appears as the actor, as it does on every step; what the name was
+    // changed to is not recorded anywhere in the list.
+    let shown = serde_json::to_string(&after.profile_changes).unwrap();
+    for value in [EMAIL, PHONE, "Compliance", PASSWORD, WRONG] {
+        assert!(!shown.contains(value), "{value} must not be in the list");
+    }
+
+    // An administrator's own edit through the API shows as theirs, and an account that was never
+    // changed has none.
+    let (id,): (String,) = sqlx::query_as("SELECT id FROM users WHERE login_id = 'auditor'")
+        .fetch_one(&server.db)
+        .await
+        .unwrap();
+    let detail: AdminUserDetailResponse =
+        sysadmin.get(&format!("/admin/api/users/{id}")).await.json();
+    server.clock.advance(60);
+    assert_eq!(
+        sysadmin
+            .patch_json(
+                &format!("/admin/api/users/{id}"),
+                &json!({ "version": detail.version, "department": "Audit" }),
+            )
+            .await
+            .status,
+        StatusCode::OK
+    );
+    let last = flow(&server, &sysadmin, "auditor").await;
+    assert_eq!(last.profile_changes.len(), 3);
+    assert_eq!(
+        last.profile_changes[2].fields,
+        vec![ApiProfileField::Department]
+    );
+    assert_eq!(
+        last.profile_changes[2].actor_login_id.as_deref(),
+        Some("sysadmin")
+    );
+    let untouched = flow(&server, &sysadmin, "sysadmin").await;
+    assert!(untouched.profile_changes.is_empty());
+    let raw = sysadmin
+        .get(&format!(
+            "/admin/api/approvals/history/user/{}",
+            untouched.target_id
+        ))
+        .await;
+    assert!(
+        !String::from_utf8_lossy(&raw.body).contains("profileChanges"),
+        "no list is sent when there is nothing to show"
+    );
+}
         .await;
     assert_eq!(reset.status, StatusCode::OK);
     assert_eq!(counts(&server, "auditor").await, (0, None, 0, None));

@@ -2206,6 +2206,40 @@ pub struct ApprovalHistoryDetailResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skill: Option<ApprovalSkillTargetDto>,
     pub entries: Vec<ApprovalHistoryEntryDto>,
+    /// Users only. Changes to the account's name, email, phone number or department, oldest
+    /// first, from the audit log (ADR-0034). They are not decisions, so they are not in
+    /// `entries` and do not count as the account's latest step or as history to delete.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub profile_changes: Vec<ApprovalProfileChangeDto>,
+}
+
+/// A profile detail an account change touched. Names only, never the values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum ApiProfileField {
+    Name,
+    Email,
+    Phone,
+    Department,
+}
+
+/// One change to an account's own details, made by the account holder or by an administrator.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalProfileChangeDto {
+    /// The audit entry's ID.
+    pub id: String,
+    pub created_at: String,
+    /// Which details changed, never their values.
+    pub fields: Vec<ApiProfileField>,
+    /// Who changed them; the account itself when the holder did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actor_id: Option<String>,
+    /// Absent once the actor's account is deleted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actor_login_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actor_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]

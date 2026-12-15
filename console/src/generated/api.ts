@@ -2540,6 +2540,11 @@ export interface components {
          */
         ApiDeletionRequestStatus: "PENDING" | "APPROVED" | "REJECTED" | "WITHDRAWN";
         /**
+         * @description A profile detail an account change touched. Names only, never the values.
+         * @enum {string}
+         */
+        ApiProfileField: "name" | "email" | "phone" | "department";
+        /**
          * @description Who rejected a version.
          * @enum {string}
          */
@@ -2612,6 +2617,12 @@ export interface components {
             entries: components["schemas"]["ApprovalHistoryEntryDto"][];
             /** @description The user's name (absent once deleted), or the skill's bundle name. */
             name?: string | null;
+            /**
+             * @description Users only. Changes to the account's name, email, phone number or department, oldest
+             *     first, from the audit log (ADR-0034). They are not decisions, so they are not in
+             *     `entries` and do not count as the account's latest step or as history to delete.
+             */
+            profileChanges?: components["schemas"]["ApprovalProfileChangeDto"][];
             skill?: components["schemas"]["ApprovalSkillTargetDto"] | null;
             targetDeleted: boolean;
             targetId: string;
@@ -2673,6 +2684,19 @@ export interface components {
              * @description Rows matching the filters across all pages, so the console can show `51–100 of 128`.
              */
             total: number;
+        };
+        /** @description One change to an account's own details, made by the account holder or by an administrator. */
+        ApprovalProfileChangeDto: {
+            /** @description Who changed them; the account itself when the holder did. */
+            actorId?: string | null;
+            /** @description Absent once the actor's account is deleted. */
+            actorLoginId?: string | null;
+            actorName?: string | null;
+            createdAt: string;
+            /** @description Which details changed, never their values. */
+            fields: components["schemas"]["ApiProfileField"][];
+            /** @description The audit entry's ID. */
+            id: string;
         };
         ApprovalSkillTargetDto: {
             department?: string | null;

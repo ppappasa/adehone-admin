@@ -8959,6 +8959,16 @@
           "WITHDRAWN"
         ]
       },
+      "ApiProfileField": {
+        "type": "string",
+        "description": "A profile detail an account change touched. Names only, never the values.",
+        "enum": [
+          "name",
+          "email",
+          "phone",
+          "department"
+        ]
+      },
       "ApiRejectSource": {
         "type": "string",
         "description": "Who rejected a version.",
@@ -9119,6 +9129,13 @@
             "type": "string",
             "description": "The user's name (absent once deleted), or the skill's bundle name.",
             "nullable": true
+          },
+          "profileChanges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApprovalProfileChangeDto"
+            },
+            "description": "Users only. Changes to the account's name, email, phone number or department, oldest\nfirst, from the audit log (ADR-0034). They are not decisions, so they are not in\n`entries` and do not count as the account's latest step or as history to delete."
           },
           "skill": {
             "allOf": [
@@ -9293,6 +9310,45 @@
             "format": "int64",
             "description": "Rows matching the filters across all pages, so the console can show `51–100 of 128`.",
             "minimum": 0
+          }
+        }
+      },
+      "ApprovalProfileChangeDto": {
+        "type": "object",
+        "description": "One change to an account's own details, made by the account holder or by an administrator.",
+        "required": [
+          "id",
+          "createdAt",
+          "fields"
+        ],
+        "properties": {
+          "actorId": {
+            "type": "string",
+            "description": "Who changed them; the account itself when the holder did.",
+            "nullable": true
+          },
+          "actorLoginId": {
+            "type": "string",
+            "description": "Absent once the actor's account is deleted.",
+            "nullable": true
+          },
+          "actorName": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApiProfileField"
+            },
+            "description": "Which details changed, never their values."
+          },
+          "id": {
+            "type": "string",
+            "description": "The audit entry's ID."
           }
         }
       },

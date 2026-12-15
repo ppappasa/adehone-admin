@@ -453,7 +453,7 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | POST `/users/deletion-requests/bulk-approve` | 계정 폐기 신청 일괄 승인 (`items:[{userId, requestId, version}]`, 50건까지, 최근 재확인 필요, 소유 스킬·아티팩트는 함께 폐기, 본인 계정은 건별 `self_action_forbidden`, 감사 `user.delete_bulk_approve`). 시스템 관리자만. [ADR-0028](adr/0028-bulk-approval-of-deletion-requests.md) |
 | POST `/skills/{id}/versions/{versionId}/reject` | 반려 `{version, reason}` |
 | GET `/approvals/history?targetType=&action=&q=&from=&to=&cursor=` | 처리 이력 목록. `targetType`은 `user`, `skill` |
-| GET `/approvals/history/{targetType}/{targetId}` | 대상 하나의 전체 흐름. 공통 필드에 `user` 또는 `skill` 정보를 담는다. 신청 내용의 이메일·전화번호는 가린 값만 담는다 |
+| GET `/approvals/history/{targetType}/{targetId}` | 대상 하나의 전체 흐름. 공통 필드에 `user` 또는 `skill` 정보를 담는다. 신청 내용의 이메일·전화번호는 가린 값만 담는다. 사용자 흐름에는 `profileChanges[]`(`{id, createdAt, fields[], actorId?, actorLoginId?, actorName?}`, 오래된 순, 비면 생략)가 함께 온다. 본인 또는 관리자가 이름·이메일·전화번호·부서를 바꾼 기록(`audit_logs`의 `admin.account.update`·`user.update`, 성공만)이며 바뀐 항목 이름만 담고 값은 담지 않는다. 결재 단계가 아니므로 `entries`·목록·필터·삭제 대상에는 들어가지 않고, 처리 이력을 지워도 남는다([ADR-0034](adr/0034-profile-changes-in-the-users-flow.md)) |
 | POST `/approvals/history/user/{userId}/applications/{requestId}/contact` | 신청 내용 하나의 이메일·전화번호 전체 값. 감사 `user.contact_view`(`{source:"application", requestId}`). 사용자 처리 이력을 읽을 수 있는 사람(감사자, 사용자 승인 대리자 포함), CSRF 필요 |
 | DELETE `/approvals/history/{targetType}/{targetId}` | 대상의 처리 이력 삭제 `{version, reason}`(사유 1~500자). 시스템 관리자, 재확인 필요. `version`은 상세 응답의 값 |
 | GET·PUT `/settings` | 정책. `signupEnabled`, `maxPendingSignups`, `autoDeleteEnabled`(기본 `true`), `retentionDays`(기본 `90`, 1~3650)를 담는다. PUT은 모든 필드가 필요하다. 약관은 담지 않는다([ADR-0029](adr/0029-terms-versions.md)) |

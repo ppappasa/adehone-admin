@@ -559,6 +559,36 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `cargo test -p adehone-contract-tests --test admin_password_change`
 - Evidence: Exit 0 — passed (2026-12-15)
 
+### TEST-AUTH-031 — Profile Changes Show in the User's Flow by Field Name
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #74, [ADR-0034](docs/adr/0034-profile-changes-in-the-users-flow.md), [ADR-0030](docs/adr/0030-account-page-avatar-activity.md) decision 2
+- Representative input: An administrator fills in an auditor's email and phone through `PATCH /admin/api/users/{id}`; the auditor changes the name and department with the current password after a wrong password and an unchanged name were refused; the administrator changes the department through the API; `GET /admin/api/approvals/history/user/{id}` for the auditor and for an account never changed
+- Observable expectation: `profileChanges` lists, oldest first, `email,phone` by the administrator, `name,department` by the auditor (the actor is the account itself) and `department` by the administrator, and nothing for the refused attempts; `entries` is exactly what it was; the list holds no email, phone, department or password value; an account never changed has no `profileChanges` key
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers with `ManualClock` on SQLite
+- Test file: `tests/contract/tests/admin_account.rs`
+- Test node: `test_auth_031_profile_changes_show_in_the_users_flow_by_field_name`
+- Command: `cargo test -p adehone-contract-tests --test admin_account`
+- Evidence: Exit 0 — passed (2026-12-15)
+
+### TEST-UI-032 — Profile Changes Among a Flow's Steps
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #74, [ADR-0034](docs/adr/0034-profile-changes-in-the-users-flow.md), `docs/design-console.md` §7 (flow timeline)
+- Representative input: A user's flow with a signup request, an approval and two detail changes (by an administrator and by the holder); the same flow folded and expanded in the user detail; a flow with no decision left; a flow with one step and no change; the English language
+- Observable expectation: The steps and changes are in time order with `정보 변경`, the changed field names (`바뀐 항목 이메일, 전화번호`) and `이름(아이디)`, none of them red and none with a value; folded, the flow shows the approval and not the later change, and expanding shows all with the count including changes; with no decision the latest change shows; a one-step flow offers no expand button; the English words are `Details changed` and `Changed Phone`
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: Vitest jsdom with a stubbed API client
+- Test file: `console/src/components/DecisionTimeline.test.tsx`, `console/src/components/DecisionFlow.test.tsx`
+- Test node: `puts detail changes among the steps by time, with names of fields and who changed them`, `words a detail change in English`, `DecisionFlow`
+- Command: `npm --prefix console test`
+- Evidence: Exit 0 — passed (2026-12-15)
+
 ### TEST-AUTH-021 — Signup Requires an Email Address and a Phone Number
 
 - State: covered

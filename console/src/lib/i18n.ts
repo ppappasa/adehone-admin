@@ -329,6 +329,8 @@ export interface ConsoleMessages {
     applicationWiped: string;
     flowShowAll: (count: number) => string;
     flowCollapse: string;
+    profileChangeLabel: string;
+    profileChangeFields: string;
     flowEmpty: string;
     deleteCount: (count: number) => string;
     actorLabel: string;
@@ -1117,6 +1119,8 @@ const KO_MESSAGES: ConsoleMessages = {
     applicationWiped: "삭제된 사용자라 신청 내용이 남아 있지 않습니다.",
     flowShowAll: (count) => `전체 보기 (${count}건)`,
     flowCollapse: "접기",
+    profileChangeLabel: "정보 변경",
+    profileChangeFields: "바뀐 항목",
     flowEmpty: "처리 이력이 없습니다.",
     deleteCount: (count) => `처리 이력 ${count}건이 함께 삭제됩니다.`,
     actorLabel: "처리자",
@@ -2005,6 +2009,8 @@ const EN_MESSAGES: ConsoleMessages = {
     applicationWiped: "The user was deleted, so the submitted details are gone.",
     flowShowAll: (count) => `Show all (${count})`,
     flowCollapse: "Collapse",
+    profileChangeLabel: "Details changed",
+    profileChangeFields: "Changed",
     flowEmpty: "No decisions yet.",
     deleteCount: (count) => `${count} history ${count === 1 ? "entry is" : "entries are"} deleted with it.`,
     actorLabel: "By",
