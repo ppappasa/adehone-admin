@@ -9,7 +9,13 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
-import { Avatar, avatarInitial } from "./components/Avatar";
+import {
+  AVATAR_IDS,
+  Avatar,
+  INITIAL_COLOR_COUNT,
+  avatarInitial,
+  initialColorNumber,
+} from "./components/Avatar";
 import {
   AdminApiClient,
   type AdminActivityItemDto,
@@ -501,8 +507,8 @@ describe("Account page", () => {
     fireEvent.click(screen.getByRole("button", { name: "아바타 변경" }));
     const dialog = within(screen.getByRole("dialog"));
     const options = dialog.getAllByRole("radio");
-    // The default plus eleven faces; the current one is chosen and saving it again is pointless.
-    expect(options).toHaveLength(12);
+    // The default plus twenty-three faces; the current one is chosen and saving it again is pointless.
+    expect(options).toHaveLength(24);
     expect(options[0].getAttribute("aria-checked")).toBe("true");
     expect(
       (dialog.getByRole("button", { name: "저장" }) as HTMLButtonElement)
@@ -987,8 +993,51 @@ describe("Avatar", () => {
     expect(text.textContent).toBe("C");
     // The letter is about 58% of the 40-unit drawing (it was about a third).
     expect(Number(text.getAttribute("font-size"))).toBeGreaterThanOrEqual(22);
-    expect(text.getAttribute("font-weight")).toBe("700");
-    expect(text.getAttribute("fill")).toBe("var(--accent-primary-fg)");
+    // Medium weight (it was bold, issue #87) on white.
+    expect(text.getAttribute("font-weight")).toBe("500");
+    expect(text.getAttribute("fill")).toBe("var(--avatar-initial-fg)");
+  });
+
+  it("gives the initial one of 30 colors by login ID: the same every time, spread over the palette", () => {
+    const color = (loginId: string) =>
+      (
+        render(<Avatar avatar="initial" loginId={loginId} size={32} />)
+          .container.querySelector<HTMLElement>("[data-avatar]")!
+      ).style.background;
+
+    const first = color("console.admin");
+    expect(first).toBe(`var(--avatar-initial-${initialColorNumber("console.admin")})`);
+    // Same ID, same color; spaces around it and the other normalization form do not matter.
+    expect(initialColorNumber("console.admin")).toBe(initialColorNumber("  console.admin "));
+    expect(initialColorNumber("정훈".normalize("NFD"))).toBe(initialColorNumber("정훈"));
+
+    const seen = new Set<number>();
+    for (let i = 0; i < 300; i++) {
+      const n = initialColorNumber(`user${i}`);
+      expect(n).toBeGreaterThanOrEqual(1);
+      expect(n).toBeLessThanOrEqual(INITIAL_COLOR_COUNT);
+      seen.add(n);
+    }
+    // 300 accounts reach nearly every one of the 30 colors.
+    expect(seen.size).toBeGreaterThanOrEqual(27);
+
+    // A face keeps its own pastel background, not the initial's color.
+    const face = render(<Avatar avatar="face-14" loginId="console.admin" size={32} />);
+    expect(
+      face.container.querySelector<HTMLElement>("[data-avatar]")!.style.background,
+    ).toBe("var(--avatar-bg-14)");
+  });
+
+  it("lists the default and twenty-three faces, each drawn and numbered without a gap", () => {
+    expect(AVATAR_IDS).toHaveLength(24);
+    expect(AVATAR_IDS[0]).toBe("initial");
+    expect(AVATAR_IDS.at(-1)).toBe("face-23");
+    for (const id of AVATAR_IDS.slice(1)) {
+      const { container, unmount } = render(<Avatar avatar={id} loginId="a" size={32} />);
+      expect(container.querySelector("[data-avatar]")!.getAttribute("data-avatar")).toBe(id);
+      expect(container.querySelector("text")).toBeNull();
+      unmount();
+    }
   });
 
   it("draws a face for a listed ID and the initial for anything else, from tokens only", () => {
@@ -1006,7 +1055,7 @@ describe("Avatar", () => {
     for (const color of colors.filter((c) => c && c !== "none")) {
       expect(color).toMatch(/^var\(--avatar-/);
     }
-    for (const bad of ["face-00", "face-12", "../x", "", "FACE-01"]) {
+    for (const bad of ["face-00", "face-24", "face-99", "../x", "", "FACE-01"]) {
       rerender(<Avatar avatar={bad} loginId="zed" size={32} />);
       expect(
         container.querySelector("[data-avatar]")!.getAttribute("data-avatar"),

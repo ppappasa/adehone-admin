@@ -627,10 +627,12 @@ pub async fn admin_auth_password_change(
 }
 
 /// The avatars an account may pick: the default (the first character of the login ID) and the
-/// eleven faces the console draws. The server keeps only the ID.
-const AVATAR_IDS: [&str; 12] = [
+/// twenty-three faces the console draws (`face-12` to `face-23` since issue #87). The server keeps
+/// only the ID.
+const AVATAR_IDS: [&str; 24] = [
     "initial", "face-01", "face-02", "face-03", "face-04", "face-05", "face-06", "face-07",
-    "face-08", "face-09", "face-10", "face-11",
+    "face-08", "face-09", "face-10", "face-11", "face-12", "face-13", "face-14", "face-15",
+    "face-16", "face-17", "face-18", "face-19", "face-20", "face-21", "face-22", "face-23",
 ];
 
 /// Activity entries per page of the account page.

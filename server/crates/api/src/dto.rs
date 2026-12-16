@@ -715,7 +715,7 @@ pub struct AdminMeResponse {
     /// Deputy approver appointments in effect; they are not roles.
     pub delegations: Vec<ApiApprovalTargetType>,
     pub csrf_token: String,
-    /// The account's avatar (`initial` or `face-01` to `face-11`), for the console's sidebar.
+    /// The account's avatar (`initial` or `face-01` to `face-23`), for the console's sidebar.
     /// The server always sends it; a missing value reads as `initial`.
     #[serde(default = "default_avatar")]
     pub avatar: String,
@@ -780,7 +780,7 @@ pub struct AdminAccountResponse {
     #[serde(default)]
     pub department: Option<String>,
     /// `initial` (the first character of the login ID) or one of the face IDs `face-01` to
-    /// `face-11`. The console draws them; the server stores only the ID.
+    /// `face-23`. The console draws them; the server stores only the ID.
     pub avatar: String,
     /// Groups the account belongs to. Always empty until groups exist (architecture D20).
     pub groups: Vec<AdminAccountGroupDto>,
@@ -820,7 +820,7 @@ pub struct AdminAccountGroupDto {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminAvatarUpdateRequest {
-    /// `initial` or `face-01` to `face-11`.
+    /// `initial` or `face-01` to `face-23`.
     pub avatar: String,
 }
 
