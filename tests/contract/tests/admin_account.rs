@@ -183,7 +183,8 @@ async fn test_auth_025_account_picks_an_avatar_from_the_fixed_list() {
     for bad in [
         "",
         "face-00",
-        "face-12",
+        "face-24",
+        "face-99",
         "FACE-01",
         "../face-01",
         "face-01 ",
@@ -230,7 +231,7 @@ async fn test_auth_025_account_picks_an_avatar_from_the_fixed_list() {
 
     // Every listed avatar works; the last one chosen stays.
     let mut listed = vec!["initial".to_owned()];
-    listed.extend((1..=11).map(|n| format!("face-{n:02}")));
+    listed.extend((1..=23).map(|n| format!("face-{n:02}")));
     for id in &listed {
         server.clock.advance(1);
         let resp = choose(&admin, id).await;
@@ -285,7 +286,7 @@ async fn test_auth_025_account_picks_an_avatar_from_the_fixed_list() {
     .fetch_one(&server.db)
     .await
     .unwrap();
-    assert_eq!(changes, 13);
+    assert_eq!(changes, 25);
     let last: Value = serde_json::from_str(&last.unwrap()).unwrap();
     assert_eq!(last["to"], "face-07");
 }

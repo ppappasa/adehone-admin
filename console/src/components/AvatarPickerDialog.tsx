@@ -63,7 +63,7 @@ export function AvatarPickerDialog({
       aria-labelledby="avatar-dialog-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--overlay-backdrop)] p-4"
     >
-      <div className="w-full max-w-md rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--surface-sheet)] p-5">
+      <div className="w-full max-w-lg rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--surface-sheet)] p-5">
         <div className="flex items-start justify-between gap-3">
           <h2
             id="avatar-dialog-title"
@@ -84,7 +84,7 @@ export function AvatarPickerDialog({
         </div>
         <p className="mt-1 text-[12px] text-[var(--text-muted)]">{a.avatarHelp}</p>
 
-        <div role="radiogroup" aria-label={a.avatarDialogTitle} className="my-4 grid grid-cols-6 gap-2.5">
+        <div role="radiogroup" aria-label={a.avatarDialogTitle} className="my-4 grid grid-cols-8 gap-2">
           {AVATAR_IDS.map((id) => {
             const selected = id === chosen;
             return (
