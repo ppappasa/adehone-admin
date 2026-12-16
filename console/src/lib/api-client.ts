@@ -227,7 +227,7 @@ export class AdminApiClient {
     return this.request<AdminAccountResponse>("PATCH", "/admin/api/auth/account", request);
   }
 
-  /** Picks this account's avatar: `initial` or `face-01` to `face-11`. */
+  /** Picks this account's avatar: `initial` or `01`–`23` in `face-`, `critter-`, `geo-`, `pixel-`. */
   async updateAvatar(avatar: string): Promise<{ avatar: string }> {
     return this.request<{ avatar: string }>("PUT", "/admin/api/auth/avatar", { avatar });
   }

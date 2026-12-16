@@ -188,6 +188,13 @@ async fn test_auth_025_account_picks_an_avatar_from_the_fixed_list() {
         "FACE-01",
         "../face-01",
         "face-01 ",
+        "critter-00",
+        "critter-24",
+        "geo-00",
+        "geo-24",
+        "pixel-00",
+        "pixel-24",
+        "face-+1",
         "initial2",
     ] {
         assert_error(
@@ -229,9 +236,12 @@ async fn test_auth_025_account_picks_an_avatar_from_the_fixed_list() {
         "unauthorized",
     );
 
-    // Every listed avatar works; the last one chosen stays.
+    // Every listed avatar across all four categories works; the last one chosen stays.
     let mut listed = vec!["initial".to_owned()];
-    listed.extend((1..=23).map(|n| format!("face-{n:02}")));
+    for prefix in ["face", "critter", "geo", "pixel"] {
+        listed.extend((1..=23).map(|n| format!("{prefix}-{n:02}")));
+    }
+    assert_eq!(listed.len(), 93);
     for id in &listed {
         server.clock.advance(1);
         let resp = choose(&admin, id).await;
@@ -240,12 +250,12 @@ async fn test_auth_025_account_picks_an_avatar_from_the_fixed_list() {
         assert_eq!(cache_control(&resp), Some("no-store"));
     }
     server.clock.advance(1);
-    assert_eq!(choose(&admin, "face-07").await.status, StatusCode::OK);
-    assert_eq!(account(&admin).await.avatar, "face-07");
+    assert_eq!(choose(&admin, "pixel-07").await.status, StatusCode::OK);
+    assert_eq!(account(&admin).await.avatar, "pixel-07");
 
     // The sidebar reads it from `/auth/me` and from the sign-in response.
     let me: AdminMeResponse = admin.get("/admin/api/auth/me").await.json();
-    assert_eq!(me.avatar, "face-07");
+    assert_eq!(me.avatar, "pixel-07");
     let login: AdminMeResponse = server
         .client()
         .post_json(
@@ -257,7 +267,7 @@ async fn test_auth_025_account_picks_an_avatar_from_the_fixed_list() {
         )
         .await
         .json();
-    assert_eq!(login.avatar, "face-07");
+    assert_eq!(login.avatar, "pixel-07");
     let other = console(&server, "auditor").await;
     let other_me: AdminMeResponse = other.get("/admin/api/auth/me").await.json();
     assert_eq!(other_me.avatar, "initial");
@@ -265,7 +275,7 @@ async fn test_auth_025_account_picks_an_avatar_from_the_fixed_list() {
     // It survives a new sign-in, belongs to this account only, and leaves `version` alone.
     assert_eq!(
         account(&console(&server, "sysadmin").await).await.avatar,
-        "face-07"
+        "pixel-07"
     );
     assert_eq!(
         account(&console(&server, "auditor").await).await.avatar,
@@ -286,9 +296,9 @@ async fn test_auth_025_account_picks_an_avatar_from_the_fixed_list() {
     .fetch_one(&server.db)
     .await
     .unwrap();
-    assert_eq!(changes, 25);
+    assert_eq!(changes, (listed.len() + 1) as i64);
     let last: Value = serde_json::from_str(&last.unwrap()).unwrap();
-    assert_eq!(last["to"], "face-07");
+    assert_eq!(last["to"], "pixel-07");
 }
 
 /// TEST-AUTH-026: the activity list holds only the signed-in account's own audit entries, newest

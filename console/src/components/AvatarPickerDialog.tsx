@@ -2,9 +2,17 @@ import { createPortal } from "react-dom";
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import type { AdminApiClient } from "../lib/api-client";
+import { presetAvatarLabel } from "../lib/activity-details";
 import { describeFailure, type Failure } from "../lib/admin-errors";
 import { getMessages, type ConsoleLanguage } from "../lib/i18n";
-import { AVATAR_IDS, Avatar } from "./Avatar";
+import {
+  AVATAR_CATEGORIES,
+  AVATAR_IDS,
+  Avatar,
+  avatarCategoryOf,
+  categoryAvatarIds,
+  type AvatarCategory,
+} from "./Avatar";
 import { BusyButton } from "./BusyButton";
 
 export interface AvatarPickerDialogProps {
@@ -18,7 +26,11 @@ export interface AvatarPickerDialogProps {
   onClose: () => void;
 }
 
-/** The first choice is the default (the login ID's first character); the rest are the faces. */
+/**
+ * Lets the account holder choose `initial` or a preset from four categories (`인물`, `동물`,
+ * `조형`, `레트로`). Every tab shows `initial` first followed by that category's 23 presets in an
+ * 8-column grid (24 choices).
+ */
 export function AvatarPickerDialog({
   api,
   loginId,
@@ -31,6 +43,7 @@ export function AvatarPickerDialog({
   const t = getMessages(lang);
   const a = t.account;
   const [chosen, setChosen] = useState(AVATAR_IDS.includes(current) ? current : "initial");
+  const [category, setCategory] = useState<AvatarCategory>(() => avatarCategoryOf(current));
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -54,7 +67,8 @@ export function AvatarPickerDialog({
   }
 
   const nameOf = (id: string) =>
-    id === "initial" ? a.avatarDefaultName : a.avatarFaceName(Number(id.slice(5)));
+    id === "initial" ? a.avatarDefaultName : (presetAvatarLabel(id, a) ?? id);
+  const visibleIds = categoryAvatarIds(category);
 
   return createPortal(
     <div
@@ -84,8 +98,35 @@ export function AvatarPickerDialog({
         </div>
         <p className="mt-1 text-[12px] text-[var(--text-muted)]">{a.avatarHelp}</p>
 
+        <div
+          role="tablist"
+          aria-label={a.avatarCategoryLabel}
+          className="mt-3 inline-flex rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-subtle)] p-0.5"
+        >
+          {AVATAR_CATEGORIES.map((cat) => {
+            const active = cat === category;
+            return (
+              <button
+                key={cat}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                disabled={saving}
+                onClick={() => setCategory(cat)}
+                className={`rounded-[var(--radius-sm)] px-3 py-1 text-[12px] transition-colors disabled:opacity-40 ${
+                  active
+                    ? "bg-[var(--surface-sheet)] font-semibold text-[var(--text-primary)]"
+                    : "font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                {a.avatarCategories[cat]}
+              </button>
+            );
+          })}
+        </div>
+
         <div role="radiogroup" aria-label={a.avatarDialogTitle} className="my-4 grid grid-cols-8 gap-2">
-          {AVATAR_IDS.map((id) => {
+          {visibleIds.map((id) => {
             const selected = id === chosen;
             return (
               <button
