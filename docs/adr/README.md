@@ -41,4 +41,5 @@
 | [0037](0037-neutral-light-theme-and-button-tiers.md) | Make the light theme neutral grey with an ink-black key colour, and give buttons three tiers | accepted | 2026-12-15 |
 | [0038](0038-pills-for-kind-and-state.md) | Draw the kind of a request and the state of a row as colour-coded pills | accepted | 2026-12-15 |
 | [0039](0039-lists-hold-only-managed-users-and-skills.md) | The user and skill lists hold only what has been approved at least once | accepted | 2026-12-15 |
-| [0040](0040-more-avatars-and-initial-colours.md) | Add twelve faces and give the initial avatar one of 30 colours by login ID | accepted | 2026-12-16 |
+| [0040](0040-more-avatars-and-initial-colours.md) | Add twelve faces and give the initial avatar one of 30 colours by login ID | accepted (amended by [0041](0041-categorized-avatars.md)) | 2026-12-16 |
+| [0041](0041-categorized-avatars.md) | Categorized avatars across People, Animals, Geometric, and Retro | accepted | 2026-12-16 |

@@ -959,8 +959,18 @@ export interface ConsoleMessages {
     avatarChange: string;
     avatarHelp: string;
     avatarDialogTitle: string;
+    avatarCategoryLabel: string;
+    avatarCategories: {
+      human: string;
+      critter: string;
+      geo: string;
+      pixel: string;
+    };
     avatarDefaultName: string;
     avatarFaceName: (n: number) => string;
+    avatarCritterName: (n: number) => string;
+    avatarGeoName: (n: number) => string;
+    avatarPixelName: (n: number) => string;
     avatarSave: string;
     avatarSaveFailed: string;
     profileEdit: string;
@@ -1839,10 +1849,20 @@ const KO_MESSAGES: ConsoleMessages = {
     passwordLabel: "비밀번호",
     notRegistered: "등록되지 않음",
     avatarChange: "아바타 변경",
-    avatarHelp: "기본은 아이디 첫 글자입니다.",
+    avatarHelp: "기본은 아이디 첫 글자이며, 아래에서 분류별 아바타를 고를 수 있습니다.",
     avatarDialogTitle: "아바타 변경",
+    avatarCategoryLabel: "아바타 분류",
+    avatarCategories: {
+      human: "인물",
+      critter: "동물",
+      geo: "조형",
+      pixel: "레트로",
+    },
     avatarDefaultName: "기본 (아이디 첫 글자)",
     avatarFaceName: (n) => `얼굴 ${n}`,
+    avatarCritterName: (n) => `동물 ${n}`,
+    avatarGeoName: (n) => `조형 ${n}`,
+    avatarPixelName: (n) => `레트로 ${n}`,
     avatarSave: "저장",
     avatarSaveFailed: "아바타를 바꾸지 못했습니다.",
     profileEdit: "프로필 편집",
@@ -2773,10 +2793,20 @@ const EN_MESSAGES: ConsoleMessages = {
     passwordLabel: "Password",
     notRegistered: "Not registered",
     avatarChange: "Change avatar",
-    avatarHelp: "The default is the first character of your login ID.",
+    avatarHelp: "The default is the first character of your login ID, or pick by category.",
     avatarDialogTitle: "Change avatar",
+    avatarCategoryLabel: "Avatar category",
+    avatarCategories: {
+      human: "People",
+      critter: "Animals",
+      geo: "Geometric",
+      pixel: "Retro",
+    },
     avatarDefaultName: "Default (first character of login ID)",
     avatarFaceName: (n) => `Face ${n}`,
+    avatarCritterName: (n) => `Animal ${n}`,
+    avatarGeoName: (n) => `Geometric ${n}`,
+    avatarPixelName: (n) => `Retro ${n}`,
     avatarSave: "Save",
     avatarSaveFailed: "Could not change the avatar.",
     profileEdit: "Edit profile",

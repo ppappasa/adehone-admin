@@ -7050,7 +7050,7 @@
         "properties": {
           "avatar": {
             "type": "string",
-            "description": "`initial` (the first character of the login ID) or one of the face IDs `face-01` to\n`face-23`. The console draws them; the server stores only the ID."
+            "description": "`initial` (the first character of the login ID) or `01` to `23` in one of `face-`,\n`critter-`, `geo-`, or `pixel-`. The console draws them; the server stores only the ID."
           },
           "department": {
             "type": "string",
@@ -7225,7 +7225,7 @@
         "properties": {
           "avatar": {
             "type": "string",
-            "description": "`initial` or `face-01` to `face-23`."
+            "description": "`initial` or `01` to `23` in one of `face-`, `critter-`, `geo-`, or `pixel-`."
           }
         }
       },
@@ -7294,7 +7294,7 @@
         "properties": {
           "avatar": {
             "type": "string",
-            "description": "The account's avatar (`initial` or `face-01` to `face-23`), for the console's sidebar.\nThe server always sends it; a missing value reads as `initial`."
+            "description": "The account's avatar (`initial`, or `01` to `23` in `face-`, `critter-`, `geo-`, `pixel-`),\nfor the console's sidebar. The server always sends it; a missing value reads as `initial`."
           },
           "csrfToken": {
             "type": "string"

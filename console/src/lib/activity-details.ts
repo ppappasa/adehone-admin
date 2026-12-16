@@ -1,9 +1,30 @@
+import { parsePresetAvatar, type AvatarCategory } from "../components/Avatar";
 import type { AdminActivityItemDto } from "./api-client";
 import { getMessages, type ConsoleLanguage } from "./i18n";
 
 export interface ActivityDetailRow {
   label: string;
   value: string;
+}
+
+const PRESET_LABEL_KEY: Record<
+  AvatarCategory,
+  "avatarFaceName" | "avatarCritterName" | "avatarGeoName" | "avatarPixelName"
+> = {
+  human: "avatarFaceName",
+  critter: "avatarCritterName",
+  geo: "avatarGeoName",
+  pixel: "avatarPixelName",
+};
+
+/** Formats a preset avatar ID (`face-01`, `critter-01`, `geo-01`, `pixel-01`) or returns `null`. */
+export function presetAvatarLabel(
+  id: string,
+  account: ReturnType<typeof getMessages>["account"],
+): string | null {
+  const parsed = parsePresetAvatar(id);
+  if (!parsed) return null;
+  return account[PRESET_LABEL_KEY[parsed.category]](parsed.number);
 }
 
 const FIELD_CODES = ["name", "email", "phone", "department"] as const;
@@ -42,8 +63,8 @@ export function activityDetailRows(
   if (from !== undefined && to !== undefined) {
     const word = (value: string): string => {
       if (item.action === "admin.avatar.update") {
-        const face = /^face-(\d{2})$/.exec(value);
-        if (face) return t.account.avatarFaceName(Number(face[1]));
+        const preset = presetAvatarLabel(value, t.account);
+        if (preset) return preset;
         return value === "initial" ? d.avatarDefault : value;
       }
       if (item.action === "admin.idle_timeout.update" && /^\d+$/.test(value)) {
