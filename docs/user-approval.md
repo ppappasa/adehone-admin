@@ -117,19 +117,19 @@
 | 비밀번호 | O | 10~128자, 아이디 포함 금지, 흔한 비밀번호 목록 차단 |
 | 비밀번호 확인 | O | **화면에서만** 비교하고 서버로 보내지 않는다 |
 | 부서 | 선택 | 사용자가 직접 적는다. 앞뒤 공백 제외 최대 100자. 승인 판단용 정보일 뿐이며 그룹 지정은 관리자가 서버에서 한다([ADR-0015](adr/0015-signup-department-free-text.md)) |
-| 이메일 | O | 앞뒤 공백 제외 최대 254자, `로컬@도메인.최상위` 형식(공백 없음, `@` 하나). 적은 그대로 저장하며 계정 간 중복을 허용한다([ADR-0026](adr/0026-signup-email-and-phone.md)) |
-| 전화번호 | O | 숫자·하이픈·공백·괄호와 맨 앞 `+`, 숫자 7~15자리, 최대 30자. 국제 형식 포함, 적은 그대로 저장([ADR-0026](adr/0026-signup-email-and-phone.md)) |
+| 이메일 | 선택 | 없거나 비우면 없음([ADR-0043](adr/0043-signup-email-phone-purpose-optional.md)). 적으면 앞뒤 공백 제외 최대 254자, `로컬@도메인.최상위` 형식(공백 없음, `@` 하나). 적은 그대로 저장하며 계정 간 중복을 허용한다([ADR-0026](adr/0026-signup-email-and-phone.md)) |
+| 전화번호 | 선택 | 없거나 비우면 없음. 적으면 숫자·하이픈·공백·괄호와 맨 앞 `+`, 숫자 7~15자리, 최대 30자. 국제 형식 포함, 적은 그대로 저장([ADR-0026](adr/0026-signup-email-and-phone.md)) |
 | 사용 목적 | O | 10~500자 |
 | 이름 | O [추가 제안] | 아이디만으로는 관리자가 신청자를 확인하기 어렵다 |
 | 개인정보 수집 동의 | O [추가 제안] | 동의한 약관 버전과 시각 저장. 문구와 보존 기간은 고객사 법무 확인 |
 
-입력 항목은 계약으로 고정하고 연계 버전이 화면을 직접 그린다. 서버는 운영 중 바뀌는 값(접수 여부, 배포 중인 약관의 이름과 본문)만 `signup-settings`로 내려 준다. 약관은 버전별로 관리자가 작성·배포한다([ADR-0029](adr/0029-terms-versions.md), 아래 "약관 버전"). 항목을 늘리려면 계약을 바꾸고 연계 버전을 다시 배포한다([ADR-0015](adr/0015-signup-department-free-text.md)).
+입력 항목은 계약으로 고정하고 서버의 가입 웹 페이지(`/signup`)가 화면을 그린다([ADR-0035](adr/0035-signup-on-a-server-web-form.md), [ADR-0042](adr/0042-signup-page-and-link.md)). 서버는 운영 중 바뀌는 값(접수 여부, 배포 중인 약관의 이름과 본문, 가입 페이지 주소)만 `signup-settings`로 내려 준다. 약관은 버전별로 관리자가 작성·배포한다([ADR-0029](adr/0029-terms-versions.md), 아래 "약관 버전"). 항목을 늘리려면 계약을 바꾸고 연계 버전을 다시 배포한다([ADR-0015](adr/0015-signup-department-free-text.md)).
 
 ## 6. 사용자 API
 
 | 메서드 · 경로 | 인증 | 요청 | 성공 |
 |---|---|---|---|
-| GET `/v1/adehone/signup-settings` | - | - | `{signupEnabled, termsVersion, termsText}` |
+| GET `/v1/adehone/signup-settings` | - | - | `{signupEnabled, termsVersion, termsText, links}` (`links`는 `{signup, resubmit}`, `ADEHONE_PUBLIC_URL`이 없으면 `null`. 가입 접수를 멈춰도 내려간다. [ADR-0044](adr/0044-open-account-pages-and-recovery.md)) |
 | POST `/v1/adehone/signups` | 멱등키 | `{loginId, password, name, department?, email, phone, purpose, termsVersion}` | 202 `{status:"PENDING"}` |
 | POST `/v1/adehone/signups/resubmit` | 아이디·비밀번호 | `{loginId, currentPassword, newPassword?, name, department?, email, phone, purpose, termsVersion}` (반려 상태만 가능) | 202 `{status:"PENDING"}` |
 | POST `/v1/adehone/auth/login` | - | `{loginId, password}` | 200 `{session}` |
@@ -408,7 +408,7 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 
 | 메서드 · 경로 (`/admin/api`) | 기능 |
 |---|---|
-| POST `/auth/login` · `/auth/logout` | 콘솔 쿠키 세션 발급·종료 (관리자 역할 필수) |
+| POST `/auth/login` · `/auth/logout` | 콘솔 쿠키 세션 발급·종료 (관리자 역할 필수). 비밀번호가 맞은 뒤에만 승인 전 계정의 상태를 알려 준다: `403 account_pending`, `account_rejected`(`details.reason`), `account_revoked`. 틀린 비밀번호와 없는 아이디는 같은 `401 invalid_credentials`이다. 콘솔 로그인 화면은 이 상태를 오류가 아니라 안내로 보여 주고, 반려면 `/signup/resubmit` 링크를 준다. 화면 아래에 아이디 찾기·비밀번호 찾기·회원가입 링크가, 위에 한국어·English 전환이 있으며, 비밀번호 아래의 "아이디 저장"을 고르면 아이디만(비밀번호는 아니다) 이 브라우저에 남긴다([ADR-0044](adr/0044-open-account-pages-and-recovery.md)) |
 | GET `/auth/me` | 현재 관리자 정보, 역할, 대리 승인 종류, 아바타(`avatar`, 사이드바용), CSRF 토큰. 로그인 응답도 같다 |
 | POST `/auth/reauth` | 민감 작업(삭제·역할 변경) 전 비밀번호 재확인. 틀린 비밀번호는 `/auth/password`·`PATCH /auth/account`와 함께 센다. 연달아 5회 틀리면 15분 동안 이 셋이 `429 too_many_attempts`(`Retry-After`, `details.retryAfterSeconds`)로 막히고 옳은 비밀번호도 거절한다. 세션은 끝내지 않는다. 앱 로그인 잠금과 별개의 횟수이다. 틀린 비밀번호의 `401 invalid_credentials`와 `429`의 `details`에 `failedAttempts`(연속 몇 번째 오답인지)와 `maxAttempts`(5)가 있다([ADR-0033](adr/0033-console-current-password-lock.md)) |
 | GET `/auth/session` | 현재 세션의 유휴 만료 시간(`idleMinutes`)과 남은 초(`remainingSeconds`). 조회는 사용으로 보지 않아 세션을 연장하지 않는다. 대리자를 포함한 모든 콘솔 세션 |

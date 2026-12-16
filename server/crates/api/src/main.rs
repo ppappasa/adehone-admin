@@ -12,6 +12,7 @@ use tracing::info;
 use tracing_subscriber::EnvFilter;
 
 const MASTER_KEY_FILE_ENV: &str = "ADEHONE_MASTER_KEY_FILE";
+const PUBLIC_URL_ENV: &str = "ADEHONE_PUBLIC_URL";
 const USAGE: &str = "Usage: adehone-admin [init | bootstrap-admin <loginId> <name> <password|-> [department] | backup <dir> | verify-backup <dir> | restore <dir> | version]\n  A password of `-` is read from standard input.";
 
 fn database_url() -> String {
@@ -167,6 +168,14 @@ async fn serve() -> anyhow::Result<()> {
         .await
         .context("refusing to start without the installation's keys")?;
     let state = AppState::new(db, blobs, keys, 4);
+    if let Some(raw) = std::env::var_os(PUBLIC_URL_ENV) {
+        let raw = raw.to_string_lossy();
+        state
+            .set_public_url(&raw)
+            .with_context(|| format!("invalid {PUBLIC_URL_ENV}"))?;
+    } else {
+        info!("{PUBLIC_URL_ENV} is not set; signup-settings will carry no signup link");
+    }
     let app = build_router(state.clone());
 
     let listener = TcpListener::bind(bind_addr).await?;

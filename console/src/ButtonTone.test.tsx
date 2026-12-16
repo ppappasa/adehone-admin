@@ -147,14 +147,20 @@ describe("Button colour classes", () => {
     }
   });
 
-  it("keeps the black important button for the account sign-out alone; every other action is a default button", () => {
+  it("keeps the black important button for the account sign-out and the sign-in button alone; every other action is a default button", () => {
     const black = Object.entries(sources)
       .filter(([, text]) => text.includes("btn-primary"))
-      .map(([file]) => file);
-    expect(black).toEqual(["./components/AccountSettings.tsx"]);
+      .map(([file]) => file)
+      .sort();
+    expect(black).toEqual(["./App.tsx", "./components/AccountSettings.tsx"]);
     const account = sources["./components/AccountSettings.tsx"]!;
     const logout = account.slice(account.indexOf("onClick={() => void signOut()}"), account.indexOf("{t.common.logout}"));
     expect(logout).toContain("btn-primary");
+    // In the console shell it is the sign-in button, once, and nothing else.
+    const app = sources["./App.tsx"]!;
+    expect(app.match(/btn-primary/g)).toHaveLength(1);
+    const login = app.slice(app.indexOf("onClick={() => void handleLoginSubmit()}"), app.indexOf("{t.login.submit}"));
+    expect(login).toContain("btn-primary");
   });
 
   it("is used by every button, so none carries its own accent hover face", () => {

@@ -49,6 +49,14 @@ import { isImeComposing } from "./lib/ime";
 import { ActionConfirmModal } from "./components/ActionConfirmModal";
 import { BusyButton } from "./components/BusyButton";
 import { DANGER_CHIP, OK_CHIP, WARN_CHIP } from "./components/chips";
+import { LANGUAGE_OPTIONS, LanguageSwitch } from "./components/LanguageSwitch";
+import { readRememberedLoginId, writeRememberedLoginId } from "./lib/remembered-login";
+import {
+  LoginLinks,
+  LoginNoticeCard,
+  loginNoticeOf,
+  type LoginNotice,
+} from "./components/LoginAccountParts";
 import { ContactRows } from "./components/ContactRows";
 import { DecisionFlow } from "./components/DecisionFlow";
 import { FilterMenu } from "./components/FilterMenu";
@@ -236,7 +244,10 @@ function Console({
 
   const [admin, setAdmin] = useState<AdminMeResponse | null>(initialAdmin ?? null);
   const [checkingSession, setCheckingSession] = useState(initialAdmin === undefined);
-  const [loginId, setLoginId] = useState("");
+  // A remembered login ID (never a password) fills the box and ticks "remember ID".
+  const [rememberedId] = useState(readRememberedLoginId);
+  const [loginId, setLoginId] = useState(rememberedId ?? "");
+  const [rememberId, setRememberId] = useState(rememberedId !== null);
   const [loginPassword, setLoginPassword] = useState("");
   /**
    * The sign-in password stays read-only until it is focused, so the browser does not fill a saved
@@ -245,6 +256,7 @@ function Console({
    */
   const [loginPasswordArmed, setLoginPasswordArmed] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
+  const [loginNotice, setLoginNotice] = useState<LoginNotice | null>(null);
   const [loggingIn, setLoggingIn] = useState(false);
 
   const [selectedTab, setTab] = useState<NavTab>("pending");
@@ -681,12 +693,23 @@ function Console({
     if (!loginId.trim() || !loginPassword || loggingIn) return;
     setLoggingIn(true);
     setLoginError(null);
+    setLoginNotice(null);
     try {
       const me = await api.login(loginId.trim(), loginPassword);
+      writeRememberedLoginId(rememberId ? loginId.trim() : null);
       setLoginPassword("");
       setAdmin(me);
     } catch (e) {
-      setLoginError(errorMessage(e, t.login.fallbackError, language));
+      // An account that is not approved is told so in words, not as a failure (ADR-0044).
+      const notice = e instanceof ApiClientError ? loginNoticeOf(e.body.code, e.body.details) : null;
+      if (notice) {
+        // The password matched, so the ID is a real one and may be kept as well.
+        writeRememberedLoginId(rememberId ? loginId.trim() : null);
+        setLoginPassword("");
+        setLoginNotice(notice);
+      } else {
+        setLoginError(errorMessage(e, t.login.fallbackError, language));
+      }
     } finally {
       setLoggingIn(false);
     }
@@ -940,91 +963,115 @@ function Console({
   if (!admin) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[var(--surface-canvas)] px-6">
-        <div className="w-full max-w-sm rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--surface-sheet)] p-6">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-md)] bg-[var(--accent-primary)] text-[var(--accent-primary-fg)]">
-              <ShieldCheck className="h-4 w-4" strokeWidth={2.2} aria-hidden="true" />
-            </span>
-            <div>
-              <h1 className="text-[16px] font-bold tracking-[-0.02em] text-[var(--text-primary)]">
-                {t.login.title}
-              </h1>
-              <p className="text-[12px] text-[var(--text-muted)]">{t.login.subtitle}</p>
-            </div>
+        <div className="w-full max-w-sm">
+          <div className="mb-3 flex justify-end">
+            <LanguageSwitch
+              value={language}
+              onChange={setLanguage}
+              label={t.settings.languageAria}
+              options={LANGUAGE_OPTIONS}
+            />
           </div>
-
-          <div className="mt-5 space-y-3.5">
-            {idleSignOut && (
-              <p
-                role="status"
-                className="rounded-[var(--radius-sm)] border border-[var(--status-info)] bg-[var(--status-info-soft)] px-3 py-2 text-[12px] text-[var(--text-primary)]"
-              >
-                {t.login.idleSignedOut}
-              </p>
-            )}
-            <div>
-              <label
-                htmlFor="admin-login-id"
-                className="block text-[12px] font-semibold text-[var(--text-primary)]"
-              >
-                {t.login.loginId}
-              </label>
-              <input
-                id="admin-login-id"
-                type="text"
-                autoComplete="username"
-                value={loginId}
-                onChange={(e) => setLoginId(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !isImeComposing(e)) void handleLoginSubmit();
-                }}
-                className="mt-1.5 w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3 py-2 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
-              />
-            </div>
-            <div>
-              <label
-                htmlFor="admin-login-password"
-                className="block text-[12px] font-semibold text-[var(--text-primary)]"
-              >
-                {t.login.password}
-              </label>
-              <input
-                id="admin-login-password"
-                type="password"
-                autoComplete="off"
-                readOnly={!loginPasswordArmed}
-                onFocus={() => setLoginPasswordArmed(true)}
-                data-1p-ignore
-                data-lpignore="true"
-                data-bwignore
-                data-form-type="other"
-                value={loginPassword}
-                onChange={(e) => setLoginPassword(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !isImeComposing(e)) void handleLoginSubmit();
-                }}
-                className="mt-1.5 w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3 py-2 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
-              />
+          <div className="w-full rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--surface-sheet)] p-6">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-md)] bg-[var(--accent-primary)] text-[var(--accent-primary-fg)]">
+                <ShieldCheck className="h-4 w-4" strokeWidth={2.2} aria-hidden="true" />
+              </span>
+              <div>
+                <h1 className="text-[16px] font-bold tracking-[-0.02em] text-[var(--text-primary)]">
+                  {t.login.title}
+                </h1>
+                <p className="text-[12px] text-[var(--text-muted)]">{t.login.subtitle}</p>
+              </div>
             </div>
 
-            {loginError && (
-              <p
-                role="alert"
-                className="rounded-[var(--radius-sm)] border border-[var(--status-danger)] bg-[var(--status-danger-soft)] px-3 py-2 text-[12px] text-[var(--status-danger)]"
-              >
-                {loginError}
-              </p>
-            )}
+            <div className="mt-5 space-y-3.5">
+              {idleSignOut && (
+                <p
+                  role="status"
+                  className="rounded-[var(--radius-sm)] border border-[var(--status-info)] bg-[var(--status-info-soft)] px-3 py-2 text-[12px] text-[var(--text-primary)]"
+                >
+                  {t.login.idleSignedOut}
+                </p>
+              )}
+              <div>
+                <label
+                  htmlFor="admin-login-id"
+                  className="block text-[12px] font-semibold text-[var(--text-primary)]"
+                >
+                  {t.login.loginId}
+                </label>
+                <input
+                  id="admin-login-id"
+                  type="text"
+                  autoComplete="username"
+                  value={loginId}
+                  onChange={(e) => setLoginId(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !isImeComposing(e)) void handleLoginSubmit();
+                  }}
+                  className="mt-1.5 w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3 py-2 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="admin-login-password"
+                  className="block text-[12px] font-semibold text-[var(--text-primary)]"
+                >
+                  {t.login.password}
+                </label>
+                <input
+                  id="admin-login-password"
+                  type="password"
+                  autoComplete="off"
+                  readOnly={!loginPasswordArmed}
+                  onFocus={() => setLoginPasswordArmed(true)}
+                  data-1p-ignore
+                  data-lpignore="true"
+                  data-bwignore
+                  data-form-type="other"
+                  value={loginPassword}
+                  onChange={(e) => setLoginPassword(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !isImeComposing(e)) void handleLoginSubmit();
+                  }}
+                  className="mt-1.5 w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3 py-2 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
+                />
+              </div>
+              <label className="flex items-center gap-2 text-[13px] text-[var(--text-primary)]">
+                <input
+                  type="checkbox"
+                  checked={rememberId}
+                  onChange={(e) => {
+                    setRememberId(e.target.checked);
+                    // Clearing the box forgets the ID at once, even if nobody signs in.
+                    if (!e.target.checked) writeRememberedLoginId(null);
+                  }}
+                />
+                {t.login.rememberId}
+              </label>
 
-            <BusyButton
-              onClick={() => void handleLoginSubmit()}
-              disabled={loggingIn || !loginId.trim() || !loginPassword}
-              busy={loggingIn}
-              busyText={t.login.submitting}
-              className="btn-outline w-full rounded-[var(--radius-md)] px-4 py-2 text-[13px] font-semibold disabled:opacity-40"
-            >
-              {t.login.submit}
-            </BusyButton>
+              {loginNotice && <LoginNoticeCard notice={loginNotice} t={t.login} />}
+              {loginError && (
+                <p
+                  role="alert"
+                  className="rounded-[var(--radius-sm)] border border-[var(--status-danger)] bg-[var(--status-danger-soft)] px-3 py-2 text-[12px] text-[var(--status-danger)]"
+                >
+                  {loginError}
+                </p>
+              )}
+
+              <BusyButton
+                onClick={() => void handleLoginSubmit()}
+                disabled={loggingIn || !loginId.trim() || !loginPassword}
+                busy={loggingIn}
+                busyText={t.login.submitting}
+                className="btn-primary w-full rounded-[var(--radius-md)] px-4 py-2 text-[13px] font-semibold disabled:opacity-40"
+              >
+                {t.login.submit}
+              </BusyButton>
+            </div>
+            <LoginLinks t={t.login} />
           </div>
         </div>
       </main>

@@ -45,8 +45,8 @@ fn signup_body(form: &SignupSettingsResponse, login_id: &str, name: &str) -> Sig
         password: USER_PASSWORD.into(),
         name: name.into(),
         department: Some("Engineering".into()),
-        email: "applicant@example.com".into(),
-        phone: "010-1234-5678".into(),
+        email: Some("applicant@example.com".into()),
+        phone: Some("010-1234-5678".into()),
         purpose: "Secret purpose text that history must not expose".into(),
         terms_version: form.terms_version.clone(),
     }

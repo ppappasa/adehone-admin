@@ -1232,7 +1232,7 @@
         "tags": [
           "admin-auth"
         ],
-        "summary": "Logs an administrator into the console, setting an `HttpOnly; Secure; SameSite=Strict` cookie.",
+        "summary": "Signs a user into the console, setting an `HttpOnly; Secure; SameSite=Strict` cookie.",
         "operationId": "admin_auth_login",
         "requestBody": {
           "content": {
@@ -1266,7 +1266,7 @@
             }
           },
           "403": {
-            "description": "Account lacks admin role or is not ACTIVE",
+            "description": "The password matched but the account is not approved (`account_pending`, `account_rejected` with `details.reason`, `account_revoked`), or it holds no administrator role",
             "content": {
               "application/json": {
                 "schema": {
@@ -5827,7 +5827,7 @@
           "adehone-auth"
         ],
         "summary": "Returns whether signups are open and the privacy terms to agree to.",
-        "description": "The signup form itself is fixed by the contract; only values administrators change at run time\ncome from the server (ADR-0015).",
+        "description": "The signup form itself is fixed by the contract; only values administrators change at run time\nand the address of the signup page come from the server (ADR-0015, ADR-0035).",
         "operationId": "v1_signup_settings",
         "responses": {
           "200": {
@@ -10523,14 +10523,30 @@
           }
         }
       },
+      "SignupLinks": {
+        "type": "object",
+        "description": "Links to the open account pages. Independent of `signupEnabled`.",
+        "required": [
+          "signup",
+          "resubmit"
+        ],
+        "properties": {
+          "resubmit": {
+            "type": "string",
+            "description": "The page where a rejected applicant sends the request again."
+          },
+          "signup": {
+            "type": "string",
+            "description": "The new signup page."
+          }
+        }
+      },
       "SignupRequest": {
         "type": "object",
         "required": [
           "loginId",
           "password",
           "name",
-          "email",
-          "phone",
           "purpose",
           "termsVersion"
         ],
@@ -10542,7 +10558,8 @@
           },
           "email": {
             "type": "string",
-            "description": "Email address. Required; at most 254 characters, stored as written after trimming, and\nnot required to be unique (ADR-0026)."
+            "description": "Email address. Optional (ADR-0043): absent or blank means none. When given: at most 254\ncharacters, stored as written after trimming, and not required to be unique (ADR-0026).",
+            "nullable": true
           },
           "loginId": {
             "type": "string"
@@ -10555,10 +10572,12 @@
           },
           "phone": {
             "type": "string",
-            "description": "Phone number. Required; digits, hyphens, spaces and parentheses with an optional leading\n`+`, holding 7 to 15 digits, at most 30 characters, stored as written after trimming\n(ADR-0026)."
+            "description": "Phone number. Optional (ADR-0043): absent or blank means none. When given: digits,\nhyphens, spaces and parentheses with an optional leading `+`, holding 7 to 15 digits, at\nmost 30 characters, stored as written after trimming (ADR-0026).",
+            "nullable": true
           },
           "purpose": {
-            "type": "string"
+            "type": "string",
+            "description": "Purpose of use. Required: 10 to 500 characters after trimming."
           },
           "termsVersion": {
             "type": "string"
@@ -10571,8 +10590,6 @@
           "loginId",
           "currentPassword",
           "name",
-          "email",
-          "phone",
           "purpose",
           "termsVersion"
         ],
@@ -10587,7 +10604,8 @@
           },
           "email": {
             "type": "string",
-            "description": "Email address. Required; at most 254 characters, stored as written after trimming, and\nnot required to be unique (ADR-0026)."
+            "description": "Email address. Optional (ADR-0043): absent or blank means none. When given: at most 254\ncharacters, stored as written after trimming, and not required to be unique (ADR-0026).",
+            "nullable": true
           },
           "loginId": {
             "type": "string"
@@ -10601,10 +10619,12 @@
           },
           "phone": {
             "type": "string",
-            "description": "Phone number. Required; digits, hyphens, spaces and parentheses with an optional leading\n`+`, holding 7 to 15 digits, at most 30 characters, stored as written after trimming\n(ADR-0026)."
+            "description": "Phone number. Optional (ADR-0043): absent or blank means none. When given: digits,\nhyphens, spaces and parentheses with an optional leading `+`, holding 7 to 15 digits, at\nmost 30 characters, stored as written after trimming (ADR-0026).",
+            "nullable": true
           },
           "purpose": {
-            "type": "string"
+            "type": "string",
+            "description": "Purpose of use. Required: 10 to 500 characters after trimming."
           },
           "termsVersion": {
             "type": "string"
@@ -10613,13 +10633,21 @@
       },
       "SignupSettingsResponse": {
         "type": "object",
-        "description": "Values the signup screen needs from the server. The client draws the signup form itself from\nthe contract; only values an administrator changes at run time come from here (ADR-0015).",
+        "description": "Values the signup web page and the client's signup link need from the server. The page draws\nthe form from the contract; only values an administrator or the installation sets come from\nhere (ADR-0015, ADR-0035).",
         "required": [
           "signupEnabled",
           "termsVersion",
           "termsText"
         ],
         "properties": {
+          "links": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SignupLinks"
+              }
+            ],
+            "nullable": true
+          },
           "signupEnabled": {
             "type": "boolean",
             "description": "`false` while an administrator has paused new signups."

@@ -292,7 +292,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Logs an administrator into the console, setting an `HttpOnly; Secure; SameSite=Strict` cookie. */
+        /** Signs a user into the console, setting an `HttpOnly; Secure; SameSite=Strict` cookie. */
         post: operations["admin_auth_login"];
         delete?: never;
         options?: never;
@@ -1479,7 +1479,7 @@ export interface paths {
         /**
          * Returns whether signups are open and the privacy terms to agree to.
          * @description The signup form itself is fixed by the contract; only values administrators change at run time
-         *     come from the server (ADR-0015).
+         *     and the address of the signup page come from the server (ADR-0015, ADR-0035).
          */
         get: operations["v1_signup_settings"];
         put?: never;
@@ -3112,6 +3112,13 @@ export interface components {
             requestId: string;
             submittedAt: string;
         };
+        /** @description Links to the open account pages. Independent of `signupEnabled`. */
+        SignupLinks: {
+            /** @description The page where a rejected applicant sends the request again. */
+            resubmit: string;
+            /** @description The new signup page. */
+            signup: string;
+        };
         SignupRequest: {
             /**
              * @description Department name as the user writes it. Optional, at most 100 characters after trimming.
@@ -3119,19 +3126,20 @@ export interface components {
              */
             department?: string | null;
             /**
-             * @description Email address. Required; at most 254 characters, stored as written after trimming, and
-             *     not required to be unique (ADR-0026).
+             * @description Email address. Optional (ADR-0043): absent or blank means none. When given: at most 254
+             *     characters, stored as written after trimming, and not required to be unique (ADR-0026).
              */
-            email: string;
+            email?: string | null;
             loginId: string;
             name: string;
             password: string;
             /**
-             * @description Phone number. Required; digits, hyphens, spaces and parentheses with an optional leading
-             *     `+`, holding 7 to 15 digits, at most 30 characters, stored as written after trimming
-             *     (ADR-0026).
+             * @description Phone number. Optional (ADR-0043): absent or blank means none. When given: digits,
+             *     hyphens, spaces and parentheses with an optional leading `+`, holding 7 to 15 digits, at
+             *     most 30 characters, stored as written after trimming (ADR-0026).
              */
-            phone: string;
+            phone?: string | null;
+            /** @description Purpose of use. Required: 10 to 500 characters after trimming. */
             purpose: string;
             termsVersion: string;
         };
@@ -3143,27 +3151,30 @@ export interface components {
              */
             department?: string | null;
             /**
-             * @description Email address. Required; at most 254 characters, stored as written after trimming, and
-             *     not required to be unique (ADR-0026).
+             * @description Email address. Optional (ADR-0043): absent or blank means none. When given: at most 254
+             *     characters, stored as written after trimming, and not required to be unique (ADR-0026).
              */
-            email: string;
+            email?: string | null;
             loginId: string;
             name: string;
             newPassword?: string | null;
             /**
-             * @description Phone number. Required; digits, hyphens, spaces and parentheses with an optional leading
-             *     `+`, holding 7 to 15 digits, at most 30 characters, stored as written after trimming
-             *     (ADR-0026).
+             * @description Phone number. Optional (ADR-0043): absent or blank means none. When given: digits,
+             *     hyphens, spaces and parentheses with an optional leading `+`, holding 7 to 15 digits, at
+             *     most 30 characters, stored as written after trimming (ADR-0026).
              */
-            phone: string;
+            phone?: string | null;
+            /** @description Purpose of use. Required: 10 to 500 characters after trimming. */
             purpose: string;
             termsVersion: string;
         };
         /**
-         * @description Values the signup screen needs from the server. The client draws the signup form itself from
-         *     the contract; only values an administrator changes at run time come from here (ADR-0015).
+         * @description Values the signup web page and the client's signup link need from the server. The page draws
+         *     the form from the contract; only values an administrator or the installation sets come from
+         *     here (ADR-0015, ADR-0035).
          */
         SignupSettingsResponse: {
+            links?: components["schemas"]["SignupLinks"] | null;
             /** @description `false` while an administrator has paused new signups. */
             signupEnabled: boolean;
             /** @description Text of the privacy terms the user agrees to. */
@@ -4370,7 +4381,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Account lacks admin role or is not ACTIVE */
+            /** @description The password matched but the account is not approved (`account_pending`, `account_rejected` with `details.reason`, `account_revoked`), or it holds no administrator role */
             403: {
                 headers: {
                     [name: string]: unknown;

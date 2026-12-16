@@ -43,20 +43,25 @@ struct SignupProfile {
 }
 
 impl SignupProfile {
-    /// Validates the fields in the order the client lays them out.
+    /// Validates the fields in the order the form lays them out. Email and phone are optional
+    /// (ADR-0043): absent or blank means none, anything else follows the same rules as before.
+    /// The purpose stays required.
     fn validate(
         name: &str,
         department: Option<&str>,
-        email: &str,
-        phone: &str,
+        email: Option<&str>,
+        phone: Option<&str>,
         purpose: &str,
     ) -> Result<Self, ApiError> {
+        fn given(value: Option<&str>) -> Option<&str> {
+            value.filter(|v| !v.trim().is_empty())
+        }
         Ok(Self {
             name: validate_name(name)?,
             department: validate_department(department)?,
             contact: Contact {
-                email: Some(validate_email(email)?),
-                phone: Some(validate_phone(phone)?),
+                email: given(email).map(validate_email).transpose()?,
+                phone: given(phone).map(validate_phone).transpose()?,
             },
             purpose: validate_purpose(purpose)?,
         })
@@ -166,7 +171,7 @@ fn refuse_while_locked(locked_until: Option<&str>, now_unix: i64) -> Result<(), 
 /// Returns whether signups are open and the privacy terms to agree to.
 ///
 /// The signup form itself is fixed by the contract; only values administrators change at run time
-/// come from the server (ADR-0015).
+/// and the address of the signup page come from the server (ADR-0015, ADR-0035).
 #[utoipa::path(
     get,
     path = "/v1/adehone/signup-settings",
@@ -184,7 +189,16 @@ pub async fn v1_signup_settings(
         signup_enabled: settings.signup_enabled,
         terms_version,
         terms_text,
+        links: signup_links(&state),
     }))
+}
+
+/// Links to the open account pages, or `None` while the public address is not set (ADR-0044).
+fn signup_links(state: &AppState) -> Option<SignupLinks> {
+    Some(SignupLinks {
+        signup: state.page_url(crate::state::SIGNUP_PAGE_PATH)?,
+        resubmit: state.page_url(crate::state::SIGNUP_RESUBMIT_PAGE_PATH)?,
+    })
 }
 
 /// Submits a new user signup request (`PENDING` until admin approval).
@@ -260,8 +274,8 @@ pub async fn v1_signups(
     let profile = SignupProfile::validate(
         &req.name,
         req.department.as_deref(),
-        &req.email,
-        &req.phone,
+        req.email.as_deref(),
+        req.phone.as_deref(),
         &req.purpose,
     )?;
     if req.terms_version != terms_version {
@@ -488,8 +502,8 @@ pub async fn v1_signups_resubmit(
     let profile = SignupProfile::validate(
         &req.name,
         req.department.as_deref(),
-        &req.email,
-        &req.phone,
+        req.email.as_deref(),
+        req.phone.as_deref(),
         &req.purpose,
     )?;
     if req.terms_version != terms_version {

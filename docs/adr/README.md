@@ -43,3 +43,6 @@
 | [0039](0039-lists-hold-only-managed-users-and-skills.md) | The user and skill lists hold only what has been approved at least once | accepted | 2026-12-15 |
 | [0040](0040-more-avatars-and-initial-colours.md) | Add twelve faces and give the initial avatar one of 30 colours by login ID | accepted (amended by [0041](0041-categorized-avatars.md)) | 2026-12-16 |
 | [0041](0041-categorized-avatars.md) | Categorized avatars across People, Animals, Geometric, and Retro | accepted | 2026-12-16 |
+| [0042](0042-signup-page-and-link.md) | Serve the signup page at `/signup` and give the client its link in `signup-settings` | accepted | 2026-12-16 |
+| [0043](0043-signup-email-phone-purpose-optional.md) | Make the signup email and phone number optional | accepted | 2026-12-16 |
+| [0044](0044-open-account-pages-and-recovery.md) | Open account pages live at four fixed paths, and recovery is by an administrator unless mail or SMS is set up | accepted | 2026-12-16 |

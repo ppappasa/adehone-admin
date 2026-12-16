@@ -273,6 +273,20 @@ export interface ConsoleMessages {
      * login screen next need not learn the account's setting.
      */
     idleSignedOut: string;
+    /** What the screen says when the password matched but the account is not approved (ADR-0044). */
+    notice: {
+      pendingTitle: string;
+      pendingBody: string;
+      rejectedTitle: string;
+      rejectedReason: (reason: string) => string;
+      resubmit: string;
+      revokedTitle: string;
+      revokedBody: string;
+    };
+    /** The box under the password that keeps the login ID, and only that, in this browser. */
+    rememberId: string;
+    /** Links under the sign-in to the server's open account pages. */
+    links: { label: string; signup: string; forgotPassword: string; forgotLoginId: string };
   };
   rail: {
     /** The question-mark icon at the foot of the rail; it shows nothing yet (issue #75). */
@@ -1088,6 +1102,22 @@ const KO_MESSAGES: ConsoleMessages = {
     submitting: "확인 중...",
     fallbackError: "로그인에 실패했습니다. 다시 시도해 주세요.",
     idleSignedOut: "세션 만료 시간이 초과되었습니다.",
+    rememberId: "아이디 저장",
+    notice: {
+      pendingTitle: "승인 대기 중입니다",
+      pendingBody: "관리자가 가입 신청을 확인하고 있습니다. 승인되면 로그인할 수 있습니다.",
+      rejectedTitle: "가입 신청이 반려되었습니다",
+      rejectedReason: (reason) => `반려 사유: ${reason}`,
+      resubmit: "다시 신청하기",
+      revokedTitle: "사용 승인이 철회되었습니다",
+      revokedBody: "자세한 내용은 관리자에게 문의하세요.",
+    },
+    links: {
+      label: "계정 도움말",
+      signup: "회원가입",
+      forgotPassword: "비밀번호 찾기",
+      forgotLoginId: "아이디 찾기",
+    },
   },
   rail: {
     info: "정보",
@@ -2021,12 +2051,28 @@ const EN_MESSAGES: ConsoleMessages = {
   login: {
     title: "adehone-admin Console Sign In",
     subtitle: "Sign in with an account assigned an administrator role.",
-    loginId: "Login ID",
+    loginId: "ID",
     password: "Password",
     submit: "Sign In",
     submitting: "Signing in...",
     fallbackError: "Sign in failed. Please try again.",
     idleSignedOut: "Your session timed out.",
+    rememberId: "Remember ID",
+    notice: {
+      pendingTitle: "Awaiting approval",
+      pendingBody: "An administrator is reviewing your signup request. You can sign in once it is approved.",
+      rejectedTitle: "Your signup request was rejected",
+      rejectedReason: (reason) => `Reason: ${reason}`,
+      resubmit: "Resubmit",
+      revokedTitle: "Your access approval was revoked",
+      revokedBody: "Contact an administrator for details.",
+    },
+    links: {
+      label: "Account help",
+      signup: "Sign up",
+      forgotPassword: "Forgot password",
+      forgotLoginId: "Forgot ID",
+    },
   },
   rail: {
     info: "Information",
@@ -2052,8 +2098,8 @@ const EN_MESSAGES: ConsoleMessages = {
     title: "Decision History",
     subtitle: "Review user and skill approvals, rejections, revocations, blocks, deletions, and skill access changes.",
     inspectorResizeLabel: "Resize decision history detail panel",
-    searchAria: "Search target login ID or name",
-    searchPlaceholder: "Search login ID, name, or skill",
+    searchAria: "Search target ID or name",
+    searchPlaceholder: "Search ID, name, or skill",
     actionFilterAria: "Decision type filter",
     actionFilterLabel: "Decision",
     targetFilterLabel: "Target",
@@ -2067,7 +2113,7 @@ const EN_MESSAGES: ConsoleMessages = {
     empty: "No decisions match these filters.",
     deletedAccount: "Deleted user",
     systemActor: "System",
-    loginIdLabel: "Login ID",
+    loginIdLabel: "ID",
     departmentLabel: "Department",
     timelineTitle: "Flow",
     selectedMarker: "Selected",
@@ -2097,7 +2143,7 @@ const EN_MESSAGES: ConsoleMessages = {
     deleteBlockedSelf: "You cannot delete the history of your own account.",
     deleteTitle: "Delete Decision History",
     deleteSignupDesc: (name) =>
-      `Deletes ${name}'s signup application together with its decision history. The login ID can be registered again. This cannot be undone.`,
+      `Deletes ${name}'s signup application together with its decision history. The ID can be registered again. This cannot be undone.`,
     deleteHistoryDesc: (name) =>
       `Deletes only the decision history of ${name}. The account is kept. This cannot be undone.`,
     deleteDeletedDesc: "Deletes the remaining decision history of a deleted user. This cannot be undone.",
@@ -2126,7 +2172,7 @@ const EN_MESSAGES: ConsoleMessages = {
     subtitle: "Review skill versions publishers asked to share, then approve or reject them.",
     inspectorResizeLabel: "Resize skill approval detail panel",
     searchAria: "Search skill name or publisher",
-    searchPlaceholder: "Search skill name or publisher login ID",
+    searchPlaceholder: "Search skill name or publisher ID",
     colName: "Skill name",
     colPublisher: "Publisher",
     colKind: "Kind",
@@ -2222,7 +2268,7 @@ const EN_MESSAGES: ConsoleMessages = {
     scanWarningMore: (count) => `and ${count} more`,
   },
   userSearch: {
-    placeholder: "Search by name or login ID",
+    placeholder: "Search by name or ID",
     listAria: (label) => `${label} results`,
     clearAria: (label) => `Clear ${label}`,
     searching: "Searching...",
@@ -2475,15 +2521,15 @@ const EN_MESSAGES: ConsoleMessages = {
   pending: {
     periodLabel: "Period",
     periodAria: "Period filter",
-    searchAria: "Search applicant login ID or name",
-    searchPlaceholder: "Search login ID or name",
+    searchAria: "Search applicant ID or name",
+    searchPlaceholder: "Search ID or name",
     title: "User Approvals",
     subtitle:
       "Check an applicant's identity and purpose, or a deletion request's reason and owned skills, before approving or rejecting with a reason.",
     bulkApprove: (count) => `Approve Selected (${count})`,
     inspectorResizeLabel: "Resize user approval detail panel",
     colSelect: "Select",
-    colLoginId: "Login ID",
+    colLoginId: "ID",
     colName: "Name",
     colDepartment: "Department",
     colRequestedAt: "Requested At",
@@ -2531,7 +2577,7 @@ const EN_MESSAGES: ConsoleMessages = {
     deletionAdminNote:
       "This account holds admin roles. Approving removes them and any deputy appointment too.",
     deletionNotice:
-      "Approving deletes the account for good. Its name, department and contact details are erased, and the login ID cannot be registered again.",
+      "Approving deletes the account for good. Its name, department and contact details are erased, and the ID cannot be registered again.",
     deletionApprove: "Approve Deletion",
     deletionApproveTitle: "Approve Account Deletion",
     deletionApproveDesc: (loginId) =>
@@ -2554,7 +2600,7 @@ const EN_MESSAGES: ConsoleMessages = {
     skillAccessFilterLabel: "Skill access",
     skillAccessFilterAria: "Skill access filter",
     skillAccessFilterAll: "All",
-    searchAria: "Search user login ID or name",
+    searchAria: "Search user ID or name",
     title: "Users",
     subtitle: "Inspect user states and admin roles, or revoke access and sessions.",
     inspectorResizeLabel: "Resize user detail panel",
@@ -2562,11 +2608,11 @@ const EN_MESSAGES: ConsoleMessages = {
     telemetryActive: "Active",
     telemetryLocked: "Locked",
     telemetryRevoked: "Revoked",
-    searchPlaceholder: "Search by login ID or name",
+    searchPlaceholder: "Search by ID or name",
     statusFilterAria: "Status filter",
     statusFilterLabel: "Status",
     statusAll: "All",
-    colLoginId: "Login ID",
+    colLoginId: "ID",
     colName: "Name",
     colStatus: "Status",
     colRoles: "Roles",
@@ -2652,8 +2698,8 @@ const EN_MESSAGES: ConsoleMessages = {
     autoRejectionTitle: (rulesVersion, total) =>
       `Rejected automatically by the secret scan (rules v${rulesVersion}, ${total} finding${total === 1 ? "" : "s"}). Matched values are never stored.`,
     autoRejectionMore: (hidden) => `and ${hidden} more`,
-    newOwnerPlaceholder: "New owner login ID",
-    newOwnerAria: "New owner login ID",
+    newOwnerPlaceholder: "New owner ID",
+    newOwnerAria: "New owner ID",
     changeOwner: "Transfer Owner",
     deleteSkill: "Delete Skill",
     deletedSkillNotice: (deletedAt) =>
@@ -2706,8 +2752,8 @@ const EN_MESSAGES: ConsoleMessages = {
     outcomeOther: "Other than success",
     periodLabel: "Period",
     periodAria: "Period filter",
-    searchAria: "Search actor login ID or target",
-    searchPlaceholder: "Search actor login ID or target ID",
+    searchAria: "Search actor ID or target",
+    searchPlaceholder: "Search actor ID or target ID",
     title: "Audit Logs",
     subtitle: "Chronological log of logins, approvals, key issuance, plaintext inspection, and revocations.",
     inspectorResizeLabel: "Resize audit log detail panel",
@@ -2769,7 +2815,7 @@ const EN_MESSAGES: ConsoleMessages = {
     passwordNewLabel: "New password",
     passwordConfirmLabel: "Confirm new password",
     passwordPolicyHelp:
-      "Use 10 to 128 characters. Passwords containing your login ID and common passwords are not allowed.",
+      "Use 10 to 128 characters. Passwords containing your ID and common passwords are not allowed.",
     passwordMismatch: "The new password and its confirmation do not match.",
     passwordSubmit: "Change password",
     passwordChangeFailed: "Could not change the password.",
@@ -2793,7 +2839,7 @@ const EN_MESSAGES: ConsoleMessages = {
     passwordLabel: "Password",
     notRegistered: "Not registered",
     avatarChange: "Change avatar",
-    avatarHelp: "The default is the first character of your login ID, or pick by category.",
+    avatarHelp: "The default is the first character of your ID, or pick by category.",
     avatarDialogTitle: "Change avatar",
     avatarCategoryLabel: "Avatar category",
     avatarCategories: {
@@ -2802,7 +2848,7 @@ const EN_MESSAGES: ConsoleMessages = {
       geo: "Geometric",
       pixel: "Retro",
     },
-    avatarDefaultName: "Default (first character of login ID)",
+    avatarDefaultName: "Default (first character of ID)",
     avatarFaceName: (n) => `Face ${n}`,
     avatarCritterName: (n) => `Animal ${n}`,
     avatarGeoName: (n) => `Geometric ${n}`,

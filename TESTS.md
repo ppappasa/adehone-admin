@@ -30,6 +30,9 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Console account page: own details, avatar, own activity, lock after five wrong current passwords (`/admin/api/auth/account`, `/avatar`, `/activity`, `/password`, `/reauth`) | contract | rule protection, specialized protection | Provider contract tests | None | `tests/contract/tests/admin_account.rs` | required |
 | Console account page UI and avatar drawing | unit | rule protection, specialized protection | Consumer contract tests | None | `console/src/Account.test.tsx`, `console/src/ActivityGroups.test.tsx`, `console/src/RailFooter.test.tsx` | required |
 | Console light theme tone (neutral greys, ink-black key colour), shared button classes and pills (issue #81, ADR-0037, ADR-0038) | unit | rule protection | Consumer contract tests | None (reads `tokens.css` off disk) | `console/src/ButtonTone.test.tsx` | required |
+| Open-page links: `links` from `ADEHONE_PUBLIC_URL`, bare origins only (issue #78, ADR-0042, ADR-0044) | unit, integration, contract | rule protection, specialized protection | Provider contract tests, Default server tests | SQLite tempdir | `server/crates/api/src/state.rs`, `tests/contract/tests/signup_department.rs` | required |
+| Console sign-in tells an unapproved account its state only after the password matched; the login screen's notices, resubmit link and account links; recovery guidance pages (ADR-0044) | integration, contract, unit, e2e | rule protection, specialized protection | Provider contract tests, Consumer contract tests, Default server tests | SQLite tempdir, jsdom, shipped binary | `tests/contract/tests/signup_contact.rs`, `console/src/App.test.tsx`, `console/src/Signup.test.tsx`, `server/crates/api/tests/e2e.rs` | required |
+| Signup web page at `/signup`: both forms, terms as plain text, field refusals in the page's words, idempotency key, language, embedding and headers (issue #78, ADR-0035, ADR-0042) | unit, e2e | rule protection, critical path, specialized protection | Consumer contract tests, Default server tests | jsdom, shipped binary | `console/src/Signup.test.tsx`, `server/crates/api/tests/e2e.rs` | required |
 | Stage 0: `storage` SQLite WAL & `LocalFsBlobStore` | integration | rule protection | Default server tests | SQLite + tempdir | `server/crates/storage/src/lib.rs` | required |
 | Stage 0–1: `domain` state machine & RBAC guards | unit | rule protection | Default server tests | None | `server/crates/domain/src/lib.rs` | required |
 | Stage 1: Auth, session rotation, admin cookie/CSRF HTTP API | integration, contract | rule protection, critical path | Provider contract tests | SQLite tempdir | `tests/contract/tests/stage1_user_approval.rs`, `tests/contract/tests/auth_hardening.rs` | required |
@@ -38,7 +41,7 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Stage 2: Skill upload, encrypted storage, plaintext delivery | integration, contract | critical path, rule protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/stage2_skill_sharing.rs` | required |
 | Skill access permission, download audit, upgrade of existing users, switches in decision history (ADR-0011, ADR-0014) | integration, contract | rule protection, critical path, regression protection | Provider contract tests, Default server tests | SQLite + blob tempdir | `tests/contract/tests/skill_access.rs`, `server/crates/storage/tests/upgrade_skill_access.rs`, `server/crates/storage/tests/upgrade_skill_access_history.rs` | required |
 | Signup settings, free-text department, removal of managed departments and `extra`, `users` rebuild with foreign keys checked (ADR-0015) | integration, contract | rule protection, regression protection | Provider contract tests, Default server tests | SQLite tempdir | `tests/contract/tests/signup_department.rs`, `server/crates/storage/tests/upgrade_signup_department_text.rs` | required |
-| Required signup email and phone, encrypted at rest, masked with an audited reveal, kept with each submission, wiped on deletion; no-store API responses and non-echoing body errors (ADR-0026) | unit, integration, contract | rule protection, specialized protection, regression protection | Default server tests, Provider contract tests, Consumer contract tests | SQLite tempdir, jsdom | `server/crates/domain/src/lib.rs`, `tests/contract/tests/signup_contact.rs`, `tests/contract/tests/api_hardening.rs`, `server/crates/storage/tests/upgrade_signup_contact.rs`, `console/src/SkillAccess.test.tsx` | required |
+| Signup email and phone (optional since ADR-0043, checked when given), encrypted at rest, masked with an audited reveal, kept with each submission, wiped on deletion; no-store API responses and non-echoing body errors (ADR-0026) | unit, integration, contract | rule protection, specialized protection, regression protection | Default server tests, Provider contract tests, Consumer contract tests | SQLite tempdir, jsdom | `server/crates/domain/src/lib.rs`, `tests/contract/tests/signup_contact.rs`, `tests/contract/tests/api_hardening.rs`, `server/crates/storage/tests/upgrade_signup_contact.rs`, `console/src/SkillAccess.test.tsx` | required |
 | Privacy terms by version (ADR-0029): lifecycle, publication number given on publishing, edit and delete rules, concurrent changes, signup follows the terms in force, audit; upgrade of saved settings | integration, contract | rule protection, critical path, specialized protection, regression protection | Provider contract tests, Default server tests | SQLite tempdir | `tests/contract/tests/terms_versions.rs`, `server/crates/storage/tests/upgrade_terms_versions.rs` | required |
 | Console terms management (issue #65) | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/Terms.test.tsx` | required |
 | Console skill access switch and list badge | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillAccess.test.tsx` | required |
@@ -416,7 +419,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: rule protection, regression protection
 - Source: `docs/adr/0015-signup-department-free-text.md`, `docs/client-integration-auth.md` §5.1
 - Representative input: `GET /v1/adehone/signup-settings` without authentication; the removed `GET /v1/adehone/signup-form` and `GET /admin/api/departments`
-- Observable expectation: The response holds exactly `signupEnabled`, `termsVersion` and `termsText`, matching the administrator settings; the removed routes answer `404`
+- Observable expectation: The response holds exactly `signupEnabled`, `links` (`null` without a configured public address), `termsVersion` and `termsText`, matching the administrator settings; the removed routes answer `404`
 - Level: integration, contract
 - Execution group: Provider contract tests
 - Boundary: Real signup and settings handlers on SQLite
@@ -575,6 +578,66 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `cargo test -p adehone-contract-tests --test admin_account`
 - Evidence: Exit 0 — passed (2026-12-15)
 
+### TEST-AUTH-032 — The Links Are the Public Origin Plus the Page Paths
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #78, [ADR-0042](docs/adr/0042-signup-page-and-link.md) decision 1, [ADR-0044](docs/adr/0044-open-account-pages-and-recovery.md) decision 4, [ADR-0035](docs/adr/0035-signup-on-a-server-web-form.md) decision 3
+- Representative input: `signup-settings` with no public address, then with `https://admin.corp.example/` set, then with signups paused; a second set; addresses carrying user info, a path, a query or a scheme other than http(s)
+- Observable expectation: `links` is `null` before and `{signup: https://admin.corp.example/signup, resubmit: https://admin.corp.example/signup/resubmit}` after, with no `signupUrl`; the links stay when signups are paused; the address is taken once; every address that could carry more than an origin is refused and leaves `links` `null`
+- Level: unit, contract
+- Execution group: Provider contract tests
+- Boundary: Real settings handler on SQLite; the origin check as a unit
+- Test file: `tests/contract/tests/signup_department.rs`, `server/crates/api/src/state.rs`
+- Test node: `test_auth_032_links_are_the_public_origin_plus_the_page_paths`, `accepts_a_bare_origin_and_drops_the_trailing_slash`, `refuses_anything_that_could_carry_more_than_an_origin`
+- Command: `cargo test -p adehone-contract-tests --test signup_department`, `cargo test -p adehone-api --lib public_origin`
+- Evidence: Exit 0 — passed (2026-12-16)
+
+### TEST-AUTH-033 — Email and Phone Are Optional at Signup, the Purpose Is Not
+
+- State: covered
+- Purpose: rule protection, regression protection
+- Source: issue #78, [ADR-0043](docs/adr/0043-signup-email-phone-purpose-optional.md), [ADR-0026](docs/adr/0026-signup-email-and-phone.md) decision 1
+- Representative input: Signups with neither email nor phone, with blanks, and with `null`; a signup without a purpose, with a blank one and with a short one; a malformed email and a 6-digit phone; a signup with only a phone; a full signup, rejected, then resubmitted without email and phone
+- Observable expectation: The first three are accepted and show no masked email or phone and an empty reveal; a missing purpose answers `422 invalid_body`, a blank or short one `400 validation_error` with `details.field` `purpose`; each malformed contact value answers `400 validation_error` naming its field without echoing the value; a phone alone is kept alone; the resubmission clears the contact while the first submission still shows its email
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real signup, resubmit, approval queue, admin user, decision history and reveal handlers on SQLite
+- Test file: `tests/contract/tests/signup_contact.rs`
+- Test node: `test_auth_033_email_and_phone_are_optional_and_the_purpose_is_not`
+- Command: `cargo test -p adehone-contract-tests --test signup_contact`
+- Evidence: Exit 0 — passed (2026-12-16)
+
+### TEST-AUTH-034 — Console Sign-In Tells an Unapproved Account Its State, After the Password
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: [ADR-0044](docs/adr/0044-open-account-pages-and-recovery.md) decision 5, `docs/user-approval.md` §6
+- Representative input: Console sign-in as an applicant (pending), then rejected with a reason, then another applicant approved and revoked; each with the right password; a wrong password; an unknown login ID
+- Observable expectation: The right password answers `403 account_pending`, `403 account_rejected` with `details.reason`, `403 account_revoked` and opens no session; a wrong password or unknown ID answers `401 invalid_credentials` whatever the state
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real console sign-in, user approval and revoke handlers on SQLite
+- Test file: `tests/contract/tests/signup_contact.rs`
+- Test node: `test_auth_034_console_sign_in_tells_an_unapproved_account_its_state`
+- Command: `cargo test -p adehone-contract-tests --test signup_contact`
+- Evidence: Exit 0 — passed (2026-12-16)
+
+### TEST-UI-045 — The Console Login Screen Tells an Unapproved Account Its State and Links to the Open Pages
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: [ADR-0044](docs/adr/0044-open-account-pages-and-recovery.md) decisions 1, 5 and 6
+- Representative input: The login screen against a fake server answering `account_pending`, `account_rejected` with a reason holding markup, `account_revoked` and `invalid_credentials`; the screen with no answer; the two recovery pages; the shipped binary asked for the recovery paths
+- Observable expectation: A pending account sees a status notice (no error alert, no link) and the password field is emptied; a rejected one sees the reason as plain text, nothing after it, and a "resubmit" link at the bottom right to `/signup/resubmit` with nothing in it; a revoked one sees its notice; a wrong password stays an alert with no notice; the screen has, in this order, links to `/recovery/login-id`, `/recovery/password` and `/signup` ("회원가입") under a rule that separates them from the sign-in button, the first at the left edge, the second centred and the third at the right edge, and a black sign-in button (`btn-primary`), a "remember ID" box under the password (off by default; after a sign-in with it ticked only the login ID is kept in browser storage, never the password; the next visit fills the ID and ticks the box; clearing the box forgets it at once; a wrong password or an unticked box keeps nothing) and a Korean/English control (the signup page's fixed-width segmented control) that shows Korean by default, switches the whole screen and is remembered with the console's own language; each recovery page points to an administrator, sends no request and links back to `/console/`, and can be read in English; the binary serves both recovery paths as the same page with no cookie and `no-referrer`, and `/recovery` and `/recovery/other` are `404`
+- Level: unit, e2e
+- Execution group: Consumer contract tests, Default server tests
+- Boundary: Vitest jsdom with a fake `fetch`; the shipped binary over HTTP
+- Test file: `console/src/App.test.tsx`, `console/src/Signup.test.tsx`, `server/crates/api/tests/e2e.rs`
+- Test node: `says a pending account awaits approval, in words and not as an error`, `shows a rejection's reason as plain text and offers to send the request again`, `tells a revoked account so, and keeps a wrong password an error with no state in it`, `has links to forgot login ID, forgot password and sign up, in that order, under a rule below the sign-in button`, `offers Korean and English on the login screen, Korean by default, and remembers the choice`, `shows the login screen in the language already chosen`, `is off by default, sits under the password and keeps nothing until someone signs in`, `keeps the login ID, never the password, after a successful sign-in with the box ticked`, `fills the ID and ticks the box on the next visit, and forgets it when the box is cleared`, `keeps nothing when the box is not ticked, and nothing after a wrong password`, `is in the language of the screen`, `point to an administrator, send nothing, and lead back to sign-in`, `offers English and remembers the choice like the signup page`, `test_pkg_003_install_serve_backup_restore_with_the_shipped_binary`
+- Command: `npm --prefix console test`, `ADEHONE_REQUIRE_CONSOLE=1 cargo test -p adehone-api --test e2e`
+- Evidence: Exit 0 — 312 console tests passed, e2e passed (2026-12-16)
+
 ### TEST-UI-040 — Profile Changes Among a Flow's Steps
 
 - State: covered
@@ -631,22 +694,22 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Execution group: Consumer contract tests
 - Boundary: Vitest jsdom; the stylesheet is read from disk because Vitest does not load CSS
 - Test file: `console/src/ButtonTone.test.tsx`, `console/src/UserDeletion.test.tsx`, `console/src/SkillReview.test.tsx`, `console/src/ListFilters.test.tsx`, `console/src/SkillDeletion.test.tsx`, `console/src/SkillGovernance.test.tsx`
-- Test node: `takes its greys from neutral values, with no blue cast`, `uses an ink-black key colour and no orange`, `matches the reference rail: grey rail, grey selected item with an edge, lighter hover`, `gives the dark theme the same set of button and rail tokens`, `defines hover and pressed faces that skip disabled buttons`, `keeps the black important button for the account sign-out alone; every other action is a default button`, `is used by every button, so none carries its own accent hover face`, `marks the selected row of every list with a Hanwha-orange bar, not the ink key colour`, `takes the reference colours for the three meanings`, `keeps the text of every pill readable (4.5:1) in both themes`, `is drawn by the shared chip classes as a fully round pill on the pill tokens`, `heads a signup's detail with the request kind, as in the list, instead of its status`, `tells signups from resubmissions and filters by kind` (including the column order 선택·아이디·이름·구분·부서·신청 시각, no icon before the login ID, and the pills of the kind menu), `filter skill requests by kind and period`, `lists deletion requests among share requests under 전체 and decides them there (issue #61)`, `draws the request kind as pills in the list and the detail header: a change needs a look, a contribution is only information` (the contribution is said in the header and a note, not as a list chip), `lists 선택, 스킬, 게시자, 구분, 요청 시각, 검토 결과, with the publisher as name (ID) and the review as plain pills`, `shows a dash in the review column when a request has no scripts and no warnings`
+- Test node: `takes its greys from neutral values, with no blue cast`, `uses an ink-black key colour and no orange`, `matches the reference rail: grey rail, grey selected item with an edge, lighter hover`, `gives the dark theme the same set of button and rail tokens`, `defines hover and pressed faces that skip disabled buttons`, `keeps the black important button for the account sign-out and the sign-in button alone; every other action is a default button`, `is used by every button, so none carries its own accent hover face`, `marks the selected row of every list with a Hanwha-orange bar, not the ink key colour`, `takes the reference colours for the three meanings`, `keeps the text of every pill readable (4.5:1) in both themes`, `is drawn by the shared chip classes as a fully round pill on the pill tokens`, `heads a signup's detail with the request kind, as in the list, instead of its status`, `tells signups from resubmissions and filters by kind` (including the column order 선택·아이디·이름·구분·부서·신청 시각, no icon before the login ID, and the pills of the kind menu), `filter skill requests by kind and period`, `lists deletion requests among share requests under 전체 and decides them there (issue #61)`, `draws the request kind as pills in the list and the detail header: a change needs a look, a contribution is only information` (the contribution is said in the header and a note, not as a list chip), `lists 선택, 스킬, 게시자, 구분, 요청 시각, 검토 결과, with the publisher as name (ID) and the review as plain pills`, `shows a dash in the review column when a request has no scripts and no warnings`
 - Command: `npm --prefix console test`
 - Evidence: Exit 0 — 268 passed across the console suite (2026-12-15)
 
-### TEST-AUTH-021 — Signup Requires an Email Address and a Phone Number
+### TEST-AUTH-021 — A Given Email Address and Phone Number Are Checked and Kept
 
 - State: covered
 - Purpose: rule protection
 - Source: `docs/adr/0026-signup-email-and-phone.md` decisions 1–4, `docs/client-integration-auth.md` §5.2–5.3, §7.4, `docs/user-approval.md` §5; issue #42
-- Representative input: Signups without `email` or `phone`, with blanks, and with `jane.doe`, `jane@corp`, `jane doe@corp.com`, `123456`, `010.1234.5678` and 16 digits; a padded valid signup and a second account with the same email; a resubmission without `email`, one with a 4-digit phone, and a valid one with new values; approval and `GET /me`
-- Observable expectation: Missing fields answer `422 invalid_body`, blank or malformed ones `400 validation_error` with `details.field` `email` or `phone` and without the submitted value, and none of them stores an account; values are kept trimmed as written; the same email is accepted twice; the user detail carries only `emailMasked`/`phoneMasked` and the reveal returns the full values; the resubmission must carry both and replaces them; each submission copy in the decision history keeps what it carried (masked, revealed per copy); `/me` returns the latest values in full
+- Representative input: Signups with `jane.doe`, `jane@corp`, `jane doe@corp.com`, `123456`, `010.1234.5678` and 16 digits; a padded valid signup and a second account with the same email; a resubmission with a 4-digit phone, and a valid one with new values; approval and `GET /me`
+- Observable expectation: Malformed ones answer `400 validation_error` with `details.field` `email` or `phone` and without the submitted value, and none of them stores an account; values are kept trimmed as written; the same email is accepted twice; the user detail carries only `emailMasked`/`phoneMasked` and the reveal returns the full values; the resubmission must carry both and replaces them; each submission copy in the decision history keeps what it carried (masked, revealed per copy); `/me` returns the latest values in full
 - Level: integration, contract
 - Execution group: Provider contract tests
 - Boundary: Real signup, resubmit, admin user, decision history, reveal and `/me` handlers on SQLite. The format and mask rules themselves are unit-tested in `adehone-domain` (`signup_email_rules`, `signup_phone_rules`, `contact_masks_keep_only_a_hint`)
 - Test file: `tests/contract/tests/signup_contact.rs`, `server/crates/domain/src/lib.rs`
-- Test node: `test_auth_021_signup_requires_email_and_phone`; `tests::signup_email_rules`, `tests::signup_phone_rules`, `tests::contact_masks_keep_only_a_hint`
+- Test node: `test_auth_021_given_email_and_phone_are_checked_and_kept`; `tests::signup_email_rules`, `tests::signup_phone_rules`, `tests::contact_masks_keep_only_a_hint`
 - Command: `cargo test -p adehone-contract-tests --test signup_contact`; `cargo test -p adehone-domain --lib`
 - Evidence: Exit 0 — passed (2026-12-11)
 
@@ -3064,6 +3127,21 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test node: `Console rail fold`
 - Command: `npm --prefix console test`
 - Evidence: Exit 0 — 241 passed across the console suite (2026-12-14)
+
+### TEST-UI-044 — The Signup Web Page Serves Both Forms, Shows Terms as Text and Never Echoes the Server
+
+- State: covered
+- Purpose: rule protection, critical path, specialized protection
+- Source: issue #78, [ADR-0035](docs/adr/0035-signup-on-a-server-web-form.md), [ADR-0042](docs/adr/0042-signup-page-and-link.md), [ADR-0044](docs/adr/0044-open-account-pages-and-recovery.md), `docs/client-integration-auth.md` §5
+- Representative input: The page, opened at `/signup` and at `/signup/resubmit`, against a fake server: terms with markup, a signup, a resubmission, `validation_error` for `email` with an echoing message, `login_id_unavailable`, `terms_version_mismatch`, a network failure then an edit, signups paused, settings unreadable; the links between the forms and the browser's back button; the shipped binary asked for `/signup`, `/signup/resubmit` and paths below them
+- Observable expectation: The terms are text with the version; the button stays off until login ID, password and its confirmation, name, purpose and the terms are all done (the terms alone, or a blank name, switch it off), and the email and phone are marked optional, checked only when written and left out of the request when empty, while the purpose is required and says "required" when left empty; a signup sends `credentials: omit`, one `Idempotency-Key` (kept for the same body, new after an edit), the shown `termsVersion` and no confirmation field, and the done screen holds no password; a resubmission sends the login ID, current password and `newPassword: null` with no key; mismatched passwords and a short purpose stop before sending; a refusal appears under its field in the page's wording and the server's message never reaches the page; the form is the one the path names and there is no toggle; the link to the other form keeps the login ID and drops every typed password, and back restores the other form; a taken ID asks for another and offers resubmission, until the ID is edited; resubmission stays open while new signups are paused; changed terms reload and clear the consent while keeping the typed values; paused signups show a notice instead of the form; English can be chosen and is remembered; a failed settings load can be retried. The binary serves `/signup` as HTML with `no-cache`, `Referrer-Policy: no-referrer`, the console CSP and no cookie, its script is served, `/signup/resubmit` is the same page with the same headers, `/signup/extra`, `/signup/resubmit/extra` and the reserved `/recovery/password` are `404`, and without an embedded console `/signup` and `/signup/resubmit` are `404`; `check:csp` finds no inline script or external URL in either page
+- Level: unit, e2e
+- Execution group: Consumer contract tests, Default server tests
+- Boundary: Vitest jsdom with a fake `fetch`; the shipped binary over HTTP
+- Test file: `console/src/Signup.test.tsx`, `server/crates/api/tests/e2e.rs`, `console/scripts/check-csp.mjs`
+- Test node: `shows the terms as plain text and keeps the button off until they are agreed to`, `switches the button on only when every required box and the terms are done`, `marks email and phone optional, sends only what is written, and keeps the purpose required`, `says a required box is required when it is left empty, and clears that on typing`, `sends the signup with the shown terms version and an Idempotency-Key, no cookie, no confirm field`, `catches mistakes before sending: mismatched passwords and a short purpose`, `checks values the way the server does`, `shows a server refusal under its field in words of its own, never the server's text`, `asks for another login ID when it is taken`, `reloads the terms and asks again when they changed, and keeps what was typed`, `reuses the key when the same body is sent again after a network failure, and not after an edit`, `tells a closed installation so and offers no form`, `resubmits with the login ID and current password, an optional new password and no confirm`, `opens the form its path names, with no toggle between them`, `moves between the forms by a link, keeps the login ID, and drops every typed password`, `follows the browser's back button between the forms`, `offers resubmission under a login ID the server says is unavailable`, `keeps resubmission open when new signups are paused`, `offers English, remembers the choice, and can show or hide a password`, `keeps both language buttons one fixed width, so choosing one does not resize the control`, `says so, and can try again, when the settings cannot be loaded`, `test_pkg_003_install_serve_backup_restore_with_the_shipped_binary`
+- Command: `npm --prefix console test`, `npm --prefix console run build && npm --prefix console run check:csp`, `ADEHONE_REQUIRE_CONSOLE=1 cargo test -p adehone-api --test e2e`
+- Evidence: Exit 0 — 307 console tests passed, CSP check OK, e2e passed (2026-12-16)
 
 ## 5. Manual Verification Exits
 

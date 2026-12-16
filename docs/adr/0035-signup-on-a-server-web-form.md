@@ -48,7 +48,7 @@ Amends [ADR-0015](0015-signup-department-free-text.md) (the form is no longer dr
 - The client shrinks to sign-in, session and the skill and artifact features.
 
 ### Not yet changed
-- The server has no signup page yet; the linked-client simulator's signup tab stays the stand-in for it, and its signup API tests stay valid because the page will call the same endpoints. Building the page is a separate task once the open items in decision 6 are settled.
+- *(Built for issue #78; items 1–3 and 5 of decision 6 are settled in [ADR-0042](0042-signup-page-and-link.md) and [ADR-0044](0044-open-account-pages-and-recovery.md), and the per-address limit and the private-CA question are tracked separately.)* The server had no signup page when this was decided; the linked-client simulator's signup tab stays the stand-in for it, and its signup API tests stay valid because the page will call the same endpoints. Building the page is a separate task once the open items in decision 6 are settled.
 
 ### Negative
 - Signup now needs a browser that trusts the server, and a public, unauthenticated page on the admin server to protect and keep up to date.

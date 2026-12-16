@@ -1,0 +1,469 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { SignupApi } from "./signup/api";
+import { RecoveryPage } from "./signup/RecoveryPage";
+import { SignupPage, checkValues } from "./signup/SignupPage";
+import { json } from "./testing/json";
+
+afterEach(() => {
+  cleanup();
+  window.localStorage.clear();
+  window.history.replaceState(null, "", "/");
+});
+
+const SETTINGS = {
+  signupEnabled: true,
+  termsVersion: "2026-12-v1",
+  termsText: "<b>약관</b> 본문\n둘째 줄",
+  links: null,
+};
+
+type Handler = (url: string, init: RequestInit) => Response | Promise<Response>;
+
+function page(
+  handlers: Record<string, Handler>,
+  language: "ko" | "en" = "ko",
+  path: "/signup" | "/signup/resubmit" = "/signup"
+) {
+  // The form is picked by the path the server served the page at (ADR-0044).
+  window.history.replaceState(null, "", path);
+  const calls: { url: string; init: RequestInit }[] = [];
+  const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
+    const url = String(input);
+    calls.push({ url, init: init ?? {} });
+    const handler = handlers[`${init?.method ?? "GET"} ${url}`];
+    if (!handler) throw new Error(`unexpected request ${init?.method} ${url}`);
+    return handler(url, init ?? {});
+  });
+  render(<SignupPage api={new SignupApi(fetchImpl)} language={language} />);
+  return calls;
+}
+
+const GET_SETTINGS = "GET /v1/adehone/signup-settings";
+const POST_SIGNUP = "POST /v1/adehone/signups";
+const POST_RESUBMIT = "POST /v1/adehone/signups/resubmit";
+
+function type(label: string | RegExp, value: string) {
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+}
+
+function fillNew() {
+  type("아이디", "jane.doe");
+  type("비밀번호", "StrongPass!2026");
+  type("비밀번호 확인", "StrongPass!2026");
+  type("이름", "제인");
+  type("부서 (선택)", "프론트엔드개발팀");
+  type("이메일 (선택)", "jane.doe@corp.example.com");
+  type("전화번호 (선택)", "010-1234-5678");
+  type("사용 목적", "프로젝트 개발에 사용합니다");
+  fireEvent.click(screen.getByLabelText("위 약관을 읽었으며 동의합니다."));
+}
+
+describe("Signup web page (issue #78, ADR-0035)", () => {
+  it("shows the terms as plain text and keeps the button off until they are agreed to", async () => {
+    page({ [GET_SETTINGS]: () => json(SETTINGS) });
+    const terms = await screen.findByTestId("terms-text");
+    expect(terms.textContent).toBe("<b>약관</b> 본문\n둘째 줄");
+    expect(terms.querySelector("b")).toBeNull();
+    expect(screen.getByText("개인정보·이용 약관 (2026-12-v1)")).toBeTruthy();
+    const submit = screen.getByRole("button", { name: "가입 신청" }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    // The terms alone do not switch the button on: the required boxes must be filled as well.
+    fireEvent.click(screen.getByLabelText("위 약관을 읽었으며 동의합니다."));
+    expect(submit.disabled).toBe(true);
+  });
+
+  it("switches the button on only when every required box and the terms are done", async () => {
+    page({ [GET_SETTINGS]: () => json(SETTINGS) });
+    await screen.findByTestId("terms-text");
+    const submit = screen.getByRole("button", { name: "가입 신청" }) as HTMLButtonElement;
+    fireEvent.click(screen.getByLabelText("위 약관을 읽었으며 동의합니다."));
+    type("아이디", "jane.doe");
+    type("비밀번호", "StrongPass!2026");
+    type("이름", "제인");
+    type("사용 목적", "프로젝트 개발에 사용합니다");
+    expect(submit.disabled).toBe(true); // the confirmation is still empty
+    type("비밀번호 확인", "StrongPass!2026");
+    expect(submit.disabled).toBe(false);
+    type("사용 목적", "  ");
+    expect(submit.disabled).toBe(true); // the purpose is required
+    type("사용 목적", "프로젝트 개발에 사용합니다");
+    type("이름", "   ");
+    expect(submit.disabled).toBe(true);
+    type("이름", "제인");
+    fireEvent.click(screen.getByLabelText("위 약관을 읽었으며 동의합니다."));
+    expect(submit.disabled).toBe(true);
+  });
+
+  it("marks email and phone optional, sends only what is written, and keeps the purpose required", async () => {
+    const calls = page({
+      [GET_SETTINGS]: () => json(SETTINGS),
+      [POST_SIGNUP]: () => json({ status: "PENDING" }, 202),
+    });
+    await screen.findByTestId("terms-text");
+    type("아이디", "jane.doe");
+    type("비밀번호", "StrongPass!2026");
+    type("비밀번호 확인", "StrongPass!2026");
+    type("이름", "제인");
+    type("사용 목적", "프로젝트 개발에 사용합니다");
+    fireEvent.click(screen.getByLabelText("위 약관을 읽었으며 동의합니다."));
+    fireEvent.click(screen.getByRole("button", { name: "가입 신청" }));
+    expect(await screen.findByText("신청이 접수되었습니다")).toBeTruthy();
+    const post = calls.find((c) => c.url === "/v1/adehone/signups")!;
+    expect(JSON.parse(String(post.init.body))).toEqual({
+      loginId: "jane.doe",
+      password: "StrongPass!2026",
+      name: "제인",
+      department: null,
+      purpose: "프로젝트 개발에 사용합니다",
+      termsVersion: "2026-12-v1",
+    });
+  });
+
+  it("sends the signup with the shown terms version and an Idempotency-Key, no cookie, no confirm field", async () => {
+    const calls = page({
+      [GET_SETTINGS]: () => json(SETTINGS),
+      [POST_SIGNUP]: () => json({ status: "PENDING" }, 202),
+    });
+    await screen.findByTestId("terms-text");
+    fillNew();
+    fireEvent.click(screen.getByRole("button", { name: "가입 신청" }));
+    expect(await screen.findByText("신청이 접수되었습니다")).toBeTruthy();
+
+    const post = calls.find((c) => c.url === "/v1/adehone/signups")!;
+    expect(post.init.credentials).toBe("omit");
+    const headers = post.init.headers as Headers;
+    expect(headers.get("Idempotency-Key")).toMatch(/^[0-9a-f-]{36}$/);
+    const body = JSON.parse(String(post.init.body));
+    expect(body).toEqual({
+      loginId: "jane.doe",
+      password: "StrongPass!2026",
+      name: "제인",
+      department: "프론트엔드개발팀",
+      email: "jane.doe@corp.example.com",
+      phone: "010-1234-5678",
+      purpose: "프로젝트 개발에 사용합니다",
+      termsVersion: "2026-12-v1",
+    });
+    // The done screen holds no password and no field.
+    expect(document.body.textContent).not.toContain("StrongPass!2026");
+    expect(screen.queryByLabelText("아이디")).toBeNull();
+  });
+
+  it("catches mistakes before sending: mismatched passwords and a short purpose", async () => {
+    const calls = page({ [GET_SETTINGS]: () => json(SETTINGS) });
+    await screen.findByTestId("terms-text");
+    fillNew();
+    type("비밀번호 확인", "Different!2026x");
+    type("사용 목적", "짧음");
+    fireEvent.click(screen.getByRole("button", { name: "가입 신청" }));
+    expect(await screen.findByText("비밀번호가 서로 다릅니다.")).toBeTruthy();
+    expect(screen.getByText("10~500자로 적어 주세요.", { selector: "p[role=alert]" })).toBeTruthy();
+    expect(calls.filter((c) => c.url === "/v1/adehone/signups")).toHaveLength(0);
+  });
+
+  it("says a required box is required when it is left empty, and clears that on typing", async () => {
+    page({ [GET_SETTINGS]: () => json(SETTINGS) });
+    await screen.findByTestId("terms-text");
+    const purpose = screen.getByLabelText("사용 목적");
+    fireEvent.blur(purpose);
+    expect(await screen.findByText("필수 항목입니다.")).toBeTruthy();
+    // The writing guide stays as a hint, and is not the error.
+    expect(screen.getByText("10~500자로 적어 주세요.", { selector: "p:not([role=alert])" })).toBeTruthy();
+    type("사용 목적", "프로젝트 개발에 사용합니다");
+    expect(screen.queryByText("필수 항목입니다.")).toBeNull();
+    // Optional boxes are never called required.
+    fireEvent.blur(screen.getByLabelText("이메일 (선택)"));
+    expect(screen.queryByText("필수 항목입니다.")).toBeNull();
+  });
+
+  it("checks values the way the server does", () => {
+    const ok = {
+      loginId: "Jane.Doe",
+      password: "StrongPass!2026",
+      passwordConfirm: "StrongPass!2026",
+      currentPassword: "",
+      newPassword: "",
+      name: "제인",
+      department: "",
+      email: "a@b.co",
+      phone: "010-1234-5678",
+      purpose: "프로젝트 개발에 사용합니다",
+    };
+    expect(checkValues("new", ok)).toEqual({});
+    expect(checkValues("new", { ...ok, email: "", phone: " " })).toEqual({});
+    expect(checkValues("new", { ...ok, purpose: "짧음" }).purpose).toBe("purposeLength");
+    // An empty purpose is "required", not a length problem; the guide text is not its error.
+    expect(checkValues("new", { ...ok, purpose: "  " }).purpose).toBe("required");
+    expect(checkValues("new", { ...ok, name: " " }).name).toBe("required");
+    expect(checkValues("new", { ...ok, loginId: "1abc" }).loginId).toBe("loginId");
+    expect(checkValues("new", { ...ok, password: "xjane.doex1234" }).password).toBe(
+      "passwordHasLoginId"
+    );
+    expect(checkValues("new", { ...ok, password: "short" }).password).toBe("passwordLength");
+    expect(checkValues("resubmit", { ...ok, currentPassword: "" }).currentPassword).toBe(
+      "required"
+    );
+    expect(checkValues("resubmit", { ...ok, currentPassword: "x", newPassword: "" })).toEqual({});
+  });
+
+  it("shows a server refusal under its field in words of its own, never the server's text", async () => {
+    page({
+      [GET_SETTINGS]: () => json(SETTINGS),
+      [POST_SIGNUP]: () =>
+        json(
+          { code: "validation_error", message: "Invalid email: SECRET-ECHO", details: { field: "email" } },
+          400
+        ),
+    });
+    await screen.findByTestId("terms-text");
+    fillNew();
+    fireEvent.click(screen.getByRole("button", { name: "가입 신청" }));
+    expect(await screen.findByText("이메일 형식이 맞지 않습니다.")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("SECRET-ECHO");
+    expect(screen.getByLabelText("이메일 (선택)").getAttribute("aria-invalid")).toBe("true");
+  });
+
+  it("asks for another login ID when it is taken", async () => {
+    page({
+      [GET_SETTINGS]: () => json(SETTINGS),
+      [POST_SIGNUP]: () => json({ code: "login_id_unavailable", message: "x" }, 409),
+    });
+    await screen.findByTestId("terms-text");
+    fillNew();
+    fireEvent.click(screen.getByRole("button", { name: "가입 신청" }));
+    expect(await screen.findByText("사용할 수 없는 아이디입니다. 다른 아이디를 입력하세요.")).toBeTruthy();
+  });
+
+  it("reloads the terms and asks again when they changed, and keeps what was typed", async () => {
+    let reads = 0;
+    page({
+      [GET_SETTINGS]: () =>
+        json(reads++ === 0 ? SETTINGS : { ...SETTINGS, termsVersion: "2026-12-v2", termsText: "새 약관" }),
+      [POST_SIGNUP]: () => json({ code: "terms_version_mismatch", message: "x" }, 400),
+    });
+    await screen.findByTestId("terms-text");
+    fillNew();
+    fireEvent.click(screen.getByRole("button", { name: "가입 신청" }));
+    expect(await screen.findByText("개인정보·이용 약관 (2026-12-v2)")).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toContain("약관이 바뀌었습니다");
+    expect((screen.getByLabelText("위 약관을 읽었으며 동의합니다.") as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByLabelText("이름") as HTMLInputElement).value).toBe("제인");
+  });
+
+  it("reuses the key when the same body is sent again after a network failure, and not after an edit", async () => {
+    let attempt = 0;
+    const calls = page({
+      [GET_SETTINGS]: () => json(SETTINGS),
+      [POST_SIGNUP]: () => {
+        attempt += 1;
+        if (attempt === 1) throw new TypeError("network down");
+        return json({ code: "validation_error", message: "x", details: { field: "name" } }, 400);
+      },
+    });
+    await screen.findByTestId("terms-text");
+    fillNew();
+    fireEvent.click(screen.getByRole("button", { name: "가입 신청" }));
+    expect(await screen.findByText(/신청을 보내지 못했습니다/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "가입 신청" }));
+    await screen.findByText("이름을 확인해 주세요.");
+    type("이름", "제인 도");
+    fireEvent.click(screen.getByRole("button", { name: "가입 신청" }));
+    await waitFor(() => expect(attempt).toBe(3));
+    const keys = calls
+      .filter((c) => c.url === "/v1/adehone/signups")
+      .map((c) => (c.init.headers as Headers).get("Idempotency-Key"));
+    expect(keys[0]).toBe(keys[1]);
+    expect(keys[2]).not.toBe(keys[1]);
+  });
+
+  it("tells a closed installation so and offers no form", async () => {
+    page({ [GET_SETTINGS]: () => json({ ...SETTINGS, signupEnabled: false }) });
+    expect(await screen.findByText("지금은 가입을 받지 않습니다")).toBeTruthy();
+    expect(screen.queryByLabelText("아이디")).toBeNull();
+  });
+
+  it("resubmits with the login ID and current password, an optional new password and no confirm", async () => {
+    const calls = page(
+      {
+        [GET_SETTINGS]: () => json(SETTINGS),
+        [POST_RESUBMIT]: () => json({ status: "PENDING" }, 202),
+      },
+      "ko",
+      "/signup/resubmit"
+    );
+    await screen.findByTestId("terms-text");
+    expect(screen.queryByLabelText("비밀번호 확인")).toBeNull();
+    type("아이디", "jane.doe");
+    type("현재 비밀번호", "OldPass!2026ab");
+    type("이름", "제인");
+    type("이메일 (선택)", "jane.doe@corp.example.com");
+    type("전화번호 (선택)", "+82 10-1234-5678");
+    type("사용 목적", "프로젝트 개발에 사용합니다");
+    fireEvent.click(screen.getByLabelText("위 약관을 읽었으며 동의합니다."));
+    fireEvent.click(screen.getByRole("button", { name: "다시 신청" }));
+    expect(await screen.findByText("신청이 접수되었습니다")).toBeTruthy();
+    const post = calls.find((c) => c.url === "/v1/adehone/signups/resubmit")!;
+    expect((post.init.headers as Headers).get("Idempotency-Key")).toBeNull();
+    expect(JSON.parse(String(post.init.body))).toEqual({
+      loginId: "jane.doe",
+      currentPassword: "OldPass!2026ab",
+      newPassword: null,
+      name: "제인",
+      department: null,
+      email: "jane.doe@corp.example.com",
+      phone: "+82 10-1234-5678",
+      purpose: "프로젝트 개발에 사용합니다",
+      termsVersion: "2026-12-v1",
+    });
+  });
+
+  it("opens the form its path names, with no toggle between them", async () => {
+    page({ [GET_SETTINGS]: () => json(SETTINGS) }, "ko", "/signup/resubmit");
+    await screen.findByTestId("terms-text");
+    expect(screen.getByText("adehone 다시 신청")).toBeTruthy();
+    expect(screen.getByLabelText("현재 비밀번호")).toBeTruthy();
+    expect(screen.queryByLabelText("비밀번호 확인")).toBeNull();
+    expect(screen.queryByRole("button", { name: "새로 가입" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "반려 후 다시 신청" })).toBeNull();
+    cleanup();
+    page({ [GET_SETTINGS]: () => json(SETTINGS) }, "ko", "/signup");
+    await screen.findByTestId("terms-text");
+    expect(screen.getByText("adehone 가입 신청")).toBeTruthy();
+    expect(screen.getByLabelText("비밀번호 확인")).toBeTruthy();
+  });
+
+  it("moves between the forms by a link, keeps the login ID, and drops every typed password", async () => {
+    page({ [GET_SETTINGS]: () => json(SETTINGS) });
+    await screen.findByTestId("terms-text");
+    type("아이디", "jane.doe");
+    type("비밀번호", "StrongPass!2026");
+    const toResubmit = screen.getByRole("link", { name: "다시 신청하기" });
+    expect(toResubmit.getAttribute("href")).toBe("/signup/resubmit");
+    fireEvent.click(toResubmit);
+    expect(window.location.pathname).toBe("/signup/resubmit");
+    expect((screen.getByLabelText("아이디") as HTMLInputElement).value).toBe("jane.doe");
+    expect((screen.getByLabelText("현재 비밀번호") as HTMLInputElement).value).toBe("");
+    type("현재 비밀번호", "OldPass!2026ab");
+    const toNew = screen.getByRole("link", { name: "가입하기" });
+    expect(toNew.getAttribute("href")).toBe("/signup");
+    fireEvent.click(toNew);
+    expect(window.location.pathname).toBe("/signup");
+    expect((screen.getByLabelText("비밀번호") as HTMLInputElement).value).toBe("");
+    expect(document.body.textContent).not.toContain("OldPass!2026ab");
+  });
+
+  it("follows the browser's back button between the forms", async () => {
+    page({ [GET_SETTINGS]: () => json(SETTINGS) });
+    await screen.findByTestId("terms-text");
+    fireEvent.click(screen.getByRole("link", { name: "다시 신청하기" }));
+    expect(screen.getByLabelText("현재 비밀번호")).toBeTruthy();
+    window.history.replaceState(null, "", "/signup");
+    fireEvent(window, new PopStateEvent("popstate"));
+    expect(await screen.findByLabelText("비밀번호 확인")).toBeTruthy();
+  });
+
+  it("offers resubmission under a login ID the server says is unavailable", async () => {
+    page({
+      [GET_SETTINGS]: () => json(SETTINGS),
+      [POST_SIGNUP]: () => json({ code: "login_id_unavailable", message: "x" }, 409),
+    });
+    await screen.findByTestId("terms-text");
+    fillNew();
+    fireEvent.click(screen.getByRole("button", { name: "가입 신청" }));
+    await screen.findByText("사용할 수 없는 아이디입니다. 다른 아이디를 입력하세요.");
+    const hint = screen.getByText(/이전에 신청했다가 반려된 아이디라면/);
+    fireEvent.click(hint.querySelector("a")!);
+    expect(window.location.pathname).toBe("/signup/resubmit");
+    expect((screen.getByLabelText("아이디") as HTMLInputElement).value).toBe("jane.doe");
+    // Editing the ID takes the offer away again.
+    cleanup();
+    page({
+      [GET_SETTINGS]: () => json(SETTINGS),
+      [POST_SIGNUP]: () => json({ code: "login_id_unavailable", message: "x" }, 409),
+    });
+    await screen.findByTestId("terms-text");
+    fillNew();
+    fireEvent.click(screen.getByRole("button", { name: "가입 신청" }));
+    await screen.findByText(/이전에 신청했다가 반려된 아이디라면/);
+    type("아이디", "jane.doe2");
+    expect(screen.queryByText(/이전에 신청했다가 반려된 아이디라면/)).toBeNull();
+  });
+
+  it("keeps resubmission open when new signups are paused", async () => {
+    page(
+      { [GET_SETTINGS]: () => json({ ...SETTINGS, signupEnabled: false }) },
+      "ko",
+      "/signup/resubmit"
+    );
+    expect(await screen.findByLabelText("현재 비밀번호")).toBeTruthy();
+    expect(screen.queryByText("지금은 가입을 받지 않습니다")).toBeNull();
+  });
+
+  it("offers English, remembers the choice, and can show or hide a password", async () => {
+    page({ [GET_SETTINGS]: () => json(SETTINGS) });
+    await screen.findByTestId("terms-text");
+    fireEvent.click(screen.getByRole("button", { name: "English" }));
+    expect(await screen.findByText("adehone signup")).toBeTruthy();
+    expect(window.localStorage.getItem("signup:language")).toBe("en");
+    expect(screen.getByLabelText("ID")).toBeTruthy();
+    const password = screen.getByLabelText("Password") as HTMLInputElement;
+    expect(password.type).toBe("password");
+    fireEvent.click(screen.getAllByRole("button", { name: "Show password" })[0]);
+    expect(password.type).toBe("text");
+  });
+
+  it("keeps both language buttons one fixed width, so choosing one does not resize the control", async () => {
+    page({ [GET_SETTINGS]: () => json(SETTINGS) });
+    await screen.findByTestId("terms-text");
+    const widths = ["한국어", "English"].map(
+      (name) => screen.getByRole("button", { name }).className.match(/\bw-\[\d+px\]/)?.[0]
+    );
+    expect(widths[0]).toBeTruthy();
+    expect(widths[0]).toBe(widths[1]);
+    // The width class does not depend on which language is chosen.
+    fireEvent.click(screen.getByRole("button", { name: "English" }));
+    const after = ["한국어", "English"].map(
+      (name) => screen.getByRole("button", { name }).className.match(/\bw-\[\d+px\]/)?.[0]
+    );
+    expect(after).toEqual(widths);
+  });
+
+  it("says so, and can try again, when the settings cannot be loaded", async () => {
+    let reads = 0;
+    page({
+      [GET_SETTINGS]: () => {
+        if (reads++ === 0) throw new TypeError("offline");
+        return json(SETTINGS);
+      },
+    });
+    expect(await screen.findByText(/불러오지 못했습니다/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "다시 불러오기" }));
+    expect(await screen.findByTestId("terms-text")).toBeTruthy();
+  });
+});
+
+describe("Recovery pages (ADR-0044)", () => {
+  it("point to an administrator, send nothing, and lead back to sign-in", () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    render(<RecoveryPage kind="password" language="ko" />);
+    expect(screen.getByText("adehone 비밀번호 찾기")).toBeTruthy();
+    expect(screen.getByText("지금은 관리자에게 요청해 주세요")).toBeTruthy();
+    expect(screen.getByText(/임시 비밀번호를 따로 전달/)).toBeTruthy();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.getByRole("link", { name: "로그인으로 돌아가기" }).getAttribute("href")).toBe("/console/");
+    expect(fetchSpy).not.toHaveBeenCalled();
+    cleanup();
+    render(<RecoveryPage kind="loginId" language="en" />);
+    expect(screen.getByText("adehone ID help")).toBeTruthy();
+    expect(screen.getByText(/name and department/)).toBeTruthy();
+    fetchSpy.mockRestore();
+  });
+
+  it("offers English and remembers the choice like the signup page", () => {
+    render(<RecoveryPage kind="loginId" language="ko" />);
+    fireEvent.click(screen.getByRole("button", { name: "English" }));
+    expect(screen.getByText("adehone ID help")).toBeTruthy();
+    expect(window.localStorage.getItem("signup:language")).toBe("en");
+  });
+});

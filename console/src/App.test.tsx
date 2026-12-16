@@ -402,6 +402,192 @@ describe("Console security and Stage 1 UX invariants", () => {
     expect(alert.textContent).toBe("아이디 또는 비밀번호가 올바르지 않습니다.");
   });
 
+  describe("sign-in of an account that is not approved (ADR-0044)", () => {
+    function signInAs(status: number, body: object) {
+      const fetchMock = vi.fn<typeof fetch>(
+        async () =>
+          new Response(JSON.stringify(body), {
+            status,
+            headers: { "Content-Type": "application/json" },
+          })
+      );
+      const client = new AdminApiClient({ fetchImpl: withSession(signupsAsUserQueue(fetchMock)) });
+      render(<App client={client} initialAdmin={null} />);
+      fireEvent.change(screen.getByLabelText("아이디"), { target: { value: "jane.doe" } });
+      fireEvent.change(screen.getByLabelText("비밀번호"), { target: { value: "ApplicantPass!99" } });
+      fireEvent.click(screen.getByRole("button", { name: "로그인" }));
+    }
+
+    it("says a pending account awaits approval, in words and not as an error", async () => {
+      signInAs(403, { code: "account_pending", message: "Your account is awaiting administrator approval" });
+      const notice = await screen.findByRole("status");
+      expect(notice.textContent).toContain("승인 대기 중입니다");
+      expect(notice.textContent).toContain("승인되면 로그인할 수 있습니다");
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(notice.querySelector("a")).toBeNull();
+      // The password is not kept on screen after the answer.
+      expect((screen.getByLabelText("비밀번호") as HTMLInputElement).value).toBe("");
+    });
+
+    it("shows a rejection's reason as plain text and offers to send the request again", async () => {
+      signInAs(403, {
+        code: "account_rejected",
+        message: "Your signup application was rejected",
+        details: { reason: "<b>사용 목적</b>을 구체적으로 적어 주세요" },
+      });
+      const notice = await screen.findByRole("status");
+      expect(notice.textContent).toContain("가입 신청이 반려되었습니다");
+      expect(notice.textContent).toContain("반려 사유: <b>사용 목적</b>을 구체적으로 적어 주세요");
+      expect(notice.querySelector("b")).toBeNull();
+      // The card stops at the reason: no advice line after it.
+      expect(notice.textContent).not.toContain("고쳐서");
+      const resubmit = screen.getByRole("link", { name: "다시 신청하기" });
+      // The button sits at the bottom right of the card.
+      expect(resubmit.parentElement!.className).toContain("justify-end");
+      expect(notice.lastElementChild).toBe(resubmit.parentElement);
+      expect(resubmit.getAttribute("href")).toBe("/signup/resubmit");
+      // Nothing about the account or the reason travels in the link.
+      expect(resubmit.getAttribute("href")).not.toMatch(/[?#]/);
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("tells a revoked account so, and keeps a wrong password an error with no state in it", async () => {
+      signInAs(403, { code: "account_revoked", message: "Your access approval has been revoked" });
+      expect((await screen.findByRole("status")).textContent).toContain("사용 승인이 철회되었습니다");
+      cleanup();
+      signInAs(401, { code: "invalid_credentials", message: "Invalid login ID or password" });
+      expect((await screen.findByRole("alert")).textContent).toBe(
+        "아이디 또는 비밀번호가 올바르지 않습니다."
+      );
+      expect(screen.queryByRole("status")).toBeNull();
+    });
+
+    it("has links to forgot login ID, forgot password and sign up, in that order, under a rule below the sign-in button", () => {
+      render(<App initialAdmin={null} />);
+      const nav = screen.getByRole("navigation", { name: "계정 도움말" });
+      const links = Array.from(nav.querySelectorAll("a")).map((a) => [a.textContent, a.getAttribute("href")]);
+      expect(links).toEqual([
+        ["아이디 찾기", "/recovery/login-id"],
+        ["비밀번호 찾기", "/recovery/password"],
+        ["회원가입", "/signup"],
+      ]);
+      // A rule separates them from the sign-in button above.
+      expect(nav.className).toMatch(/\bborder-t\b/);
+      expect(nav.previousElementSibling?.textContent).toContain("로그인");
+      // The first link sits at the left edge, the second in the middle, the third at the right edge.
+      const [first, second, third] = Array.from(nav.querySelectorAll("a"));
+      expect(first.className).toContain("justify-self-start");
+      expect(second.className).toContain("justify-self-center");
+      expect(third.className).toContain("justify-self-end");
+    });
+
+    it("offers Korean and English on the login screen, Korean by default, and remembers the choice", () => {
+      render(<App initialAdmin={null} />);
+      const group = screen.getByRole("group", { name: "언어 설정" });
+      const ko = within(group).getByRole("button", { name: "한국어" });
+      const en = within(group).getByRole("button", { name: "English" });
+      expect(ko.getAttribute("aria-pressed")).toBe("true");
+      expect(en.getAttribute("aria-pressed")).toBe("false");
+      // Same fixed-width faces as the signup page's control.
+      expect(ko.className).toMatch(/\bw-\[72px\]/);
+      expect(en.className).toMatch(/\bw-\[72px\]/);
+      fireEvent.click(en);
+      expect(screen.getByLabelText("ID")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Sign In" })).toBeTruthy();
+      const nav = screen.getByRole("navigation", { name: "Account help" });
+      expect(Array.from(nav.querySelectorAll("a")).map((a) => a.textContent)).toEqual([
+        "Forgot ID",
+        "Forgot password",
+        "Sign up",
+      ]);
+      expect(window.localStorage.getItem("console:language")).toBe("en");
+      fireEvent.click(screen.getByRole("button", { name: "한국어" }));
+      expect(screen.getByLabelText("아이디")).toBeTruthy();
+    });
+
+    it("shows the login screen in the language already chosen", () => {
+      window.localStorage.setItem("console:language", "en");
+      render(<App initialAdmin={null} />);
+      expect(screen.getByLabelText("ID")).toBeTruthy();
+      expect(
+        within(screen.getByRole("group", { name: "Language" })).getByRole("button", { name: "English" }).getAttribute("aria-pressed")
+      ).toBe("true");
+    });
+  });
+
+  describe("remember ID on the login screen", () => {
+    const KEY = "console:remembered-login-id";
+
+    function app(loginStatus: number) {
+      const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+        const url = String(input);
+        if (url.includes("/auth/login")) {
+          return loginStatus === 200
+            ? json(mockAdmin)
+            : json({ code: "invalid_credentials", message: "x" }, loginStatus);
+        }
+        return json({ items: [] });
+      });
+      const client = new AdminApiClient({ fetchImpl: withSession(fetchImpl) });
+      render(<App client={client} initialAdmin={null} />);
+    }
+
+    function signIn(id: string, password: string, remember: boolean) {
+      fireEvent.change(screen.getByLabelText("아이디"), { target: { value: id } });
+      fireEvent.change(screen.getByLabelText("비밀번호"), { target: { value: password } });
+      const box = screen.getByRole("checkbox", { name: "아이디 저장" }) as HTMLInputElement;
+      if (box.checked !== remember) fireEvent.click(box);
+      fireEvent.click(screen.getByRole("button", { name: "로그인" }));
+    }
+
+    it("is off by default, sits under the password and keeps nothing until someone signs in", () => {
+      app(200);
+      const box = screen.getByRole("checkbox", { name: "아이디 저장" }) as HTMLInputElement;
+      expect(box.checked).toBe(false);
+      const password = screen.getByLabelText("비밀번호");
+      expect(
+        password.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+      expect(window.localStorage.getItem(KEY)).toBeNull();
+    });
+
+    it("keeps the login ID, never the password, after a successful sign-in with the box ticked", async () => {
+      app(200);
+      signIn("sysadmin", "SecretPass!2026", true);
+      await waitFor(() => expect(window.localStorage.getItem(KEY)).toBe("sysadmin"));
+      expect(JSON.stringify({ ...window.localStorage })).not.toContain("SecretPass!2026");
+    });
+
+    it("fills the ID and ticks the box on the next visit, and forgets it when the box is cleared", () => {
+      window.localStorage.setItem(KEY, "sysadmin");
+      app(200);
+      expect((screen.getByLabelText("아이디") as HTMLInputElement).value).toBe("sysadmin");
+      const box = screen.getByRole("checkbox", { name: "아이디 저장" }) as HTMLInputElement;
+      expect(box.checked).toBe(true);
+      fireEvent.click(box);
+      expect(window.localStorage.getItem(KEY)).toBeNull();
+    });
+
+    it("keeps nothing when the box is not ticked, and nothing after a wrong password", async () => {
+      app(200);
+      signIn("sysadmin", "SecretPass!2026", false);
+      // Signed in: the login form is gone.
+      await waitFor(() => expect(screen.queryByLabelText("아이디")).toBeNull());
+      expect(window.localStorage.getItem(KEY)).toBeNull();
+      cleanup();
+      app(401);
+      signIn("typo.id", "WrongPass!2026", true);
+      await screen.findByRole("alert");
+      expect(window.localStorage.getItem(KEY)).toBeNull();
+    });
+
+    it("is in the language of the screen", () => {
+      window.localStorage.setItem("console:language", "en");
+      app(200);
+      expect(screen.getByRole("checkbox", { name: "Remember ID" })).toBeTruthy();
+    });
+  });
+
   it("defaults to Korean and switches UI language via Settings menu", async () => {
     const fetchMock = vi.fn<typeof fetch>(async (input) => {
       const url = String(input);

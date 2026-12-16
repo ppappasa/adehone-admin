@@ -243,12 +243,62 @@ fn test_pkg_003_install_serve_backup_restore_with_the_shipped_binary() {
         // Extensionless traversal can only ever yield the app shell, never another file.
         let escaped = get(&server, "/console/%2e%2e/%2e%2e/etc/passwd");
         assert!(escaped.status == 404 || escaped.text() == html);
+
+        // The signup page (issue #78): open without a session, its own page, no cookie, the same
+        // CSP, and its script and style come from the same bundle.
+        let signup = get(&server, "/signup");
+        assert_eq!(signup.status, 200);
+        assert!(signup
+            .header("content-type")
+            .unwrap()
+            .starts_with("text/html"));
+        assert_eq!(signup.header("cache-control"), Some("no-cache"));
+        assert_eq!(signup.header("referrer-policy"), Some("no-referrer"));
+        assert!(signup.header("set-cookie").is_none());
+        let signup_csp = signup.header("content-security-policy").unwrap();
+        assert!(
+            signup_csp.contains("script-src 'self'")
+                && signup_csp.contains("frame-ancestors 'none'")
+        );
+        let signup_html = signup.text();
+        assert!(signup_html.contains("<div id=\"root\">"));
+        assert_ne!(
+            signup_html, html,
+            "the signup page is not the console shell"
+        );
+        let signup_script = signup_html
+            .split('"')
+            .find(|s| s.starts_with("/console/assets/signup-") && s.ends_with(".js"))
+            .expect("script reference in signup.html");
+        assert_eq!(get(&server, signup_script).status, 200);
+        // The resubmission form is the same page at its own path (ADR-0044); the page picks the
+        // form from the path. Other paths below it, and the reserved recovery paths, do not exist.
+        let resubmit = get(&server, "/signup/resubmit");
+        assert_eq!(resubmit.status, 200);
+        assert_eq!(resubmit.text(), signup_html);
+        assert_eq!(resubmit.header("referrer-policy"), Some("no-referrer"));
+        assert!(resubmit.header("set-cookie").is_none());
+        assert_eq!(get(&server, "/signup/extra").status, 404);
+        assert_eq!(get(&server, "/signup/resubmit/extra").status, 404);
+        // The recovery pages are the same bundle; they have no form yet and point to an administrator.
+        for path in ["/recovery/password", "/recovery/login-id"] {
+            let page = get(&server, path);
+            assert_eq!(page.status, 200, "{path}");
+            assert_eq!(page.text(), signup_html);
+            assert_eq!(page.header("referrer-policy"), Some("no-referrer"));
+            assert!(page.header("set-cookie").is_none());
+        }
+        assert_eq!(get(&server, "/recovery").status, 404);
+        assert_eq!(get(&server, "/recovery/other").status, 404);
     } else {
         assert!(
             std::env::var_os("ADEHONE_REQUIRE_CONSOLE").is_none(),
             "console/dist was not embedded; run `npm --prefix console run build` first"
         );
         assert_eq!(get(&server, "/console/").status, 404);
+        assert_eq!(get(&server, "/signup").status, 404);
+        assert_eq!(get(&server, "/signup/resubmit").status, 404);
+        assert_eq!(get(&server, "/recovery/password").status, 404);
     }
 
     assert_eq!(admin_login(&server).status, 200);
