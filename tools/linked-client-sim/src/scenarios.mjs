@@ -224,7 +224,7 @@ export const scenarios = [
       expect(await c.signup({ ...v, purpose: "짧음" }), 400, "validation_error", "짧은 사용 목적");
       r = await c.signup({ ...v, department: "부".repeat(101) });
       expect(r, 400, "validation_error", "100자를 넘는 부서명"); ok(r.details?.field === "department", "details.field가 department가 아님");
-      // 이메일·전화번호는 선택, 사용 목적은 필수(ADR-0042). 빠지거나 비우면 연락처는 없는 것으로 받고, 적으면 형식을 검사한다.
+      // 이메일·전화번호는 선택, 사용 목적은 필수(ADR-0043). 빠지거나 비우면 연락처는 없는 것으로 받고, 적으면 형식을 검사한다.
       const { email: _e, phone: _p, ...bare } = v;
       expect(await c.signup({ ...bare, loginId: `${v.loginId}a` }), 202, null, "연락처 없는 가입");
       expect(await c.signup({ ...v, loginId: `${v.loginId}b`, email: "  ", phone: "" }), 202, null, "연락처가 빈 가입");
@@ -243,7 +243,7 @@ export const scenarios = [
       ok(!JSON.stringify(garbage.json).includes("01098765432"), "깨진 JSON 오류에 보낸 값이 들어 있음");
       const wrongType = await c.call("POST", "/v1/adehone/signups", { raw: "{}", headers: { "Content-Type": "text/plain" } });
       expect(wrongType, 415, "unsupported_media_type", "Content-Type 오류");
-      return "validation_error(field, 이메일·전화번호 포함), 이메일·전화번호 없이도 202·사용 목적 누락 422(ADR-0042), terms_version_mismatch, 409, 깨진 JSON 400 malformed_json, 415 unsupported_media_type";
+      return "validation_error(field, 이메일·전화번호 포함), 이메일·전화번호 없이도 202·사용 목적 누락 422(ADR-0043), terms_version_mismatch, 409, 깨진 JSON 400 malformed_json, 415 unsupported_media_type";
     },
   },
   {

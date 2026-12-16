@@ -165,7 +165,7 @@ async fn approve(admin: &TestClient, login_id: &str) {
 
 /// TEST-AUTH-021: an email address and a phone number that are given must be valid. Invalid ones
 /// are refused before anything is stored and name their field, valid ones are kept trimmed as
-/// written (they are optional since ADR-0042, see TEST-AUTH-033); the console sees them masked until a reveal, each submission keeps its own,
+/// written (they are optional since ADR-0043, see TEST-AUTH-033); the console sees them masked until a reveal, each submission keeps its own,
 /// a resubmission replaces them, `/me` returns them in full, and the same email may be used twice.
 #[tokio::test]
 async fn test_auth_021_given_email_and_phone_are_checked_and_kept() {
@@ -297,7 +297,7 @@ async fn test_auth_021_given_email_and_phone_are_checked_and_kept() {
     assert_eq!(me.phone.as_deref(), Some("010-9876-5432"));
 }
 
-/// TEST-AUTH-033: email and phone are optional (ADR-0042) and the purpose stays required. Leaving
+/// TEST-AUTH-033: email and phone are optional (ADR-0043) and the purpose stays required. Leaving
 /// the contact out or blank is accepted and stored as none, the console shows a dash and a reveal
 /// returns nothing, a value that is given is still checked, one given alone is kept alone, a
 /// missing or blank purpose is refused, and a resubmission that leaves the contact out clears it
@@ -693,7 +693,7 @@ async fn test_auth_023_contact_is_encrypted_masked_and_reveal_is_audited() {
 }
 
 /// TEST-AUTH-034: the console's sign-in tells an account that is not approved its state, but only
-/// after the password matched, as the linked client's sign-in does (ADR-0043 decision 5).
+/// after the password matched, as the linked client's sign-in does (ADR-0044 decision 5).
 #[tokio::test]
 async fn test_auth_034_console_sign_in_tells_an_unapproved_account_its_state() {
     let (server, admin) = installation().await;

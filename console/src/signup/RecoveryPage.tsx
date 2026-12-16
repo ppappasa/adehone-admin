@@ -7,14 +7,14 @@ import { recoveryMessages, type SignupLanguage } from "./messages";
 
 export type RecoveryKind = "password" | "loginId";
 
-/** Where each recovery page lives (ADR-0043 decision 1). */
+/** Where each recovery page lives (ADR-0044 decision 1). */
 export const RECOVERY_PATHS: Record<string, RecoveryKind> = {
   "/recovery/password": "password",
   "/recovery/login-id": "loginId",
 };
 
 /**
- * Help with a forgotten password or login ID. Until the request form exists (ADR-0043 decision 6)
+ * Help with a forgotten password or login ID. Until the request form exists (ADR-0044 decision 6)
  * it says that an administrator helps. It sends nothing, so it cannot tell anyone whether an
  * account exists.
  */

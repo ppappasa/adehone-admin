@@ -271,7 +271,7 @@ fn test_pkg_003_install_serve_backup_restore_with_the_shipped_binary() {
             .find(|s| s.starts_with("/console/assets/signup-") && s.ends_with(".js"))
             .expect("script reference in signup.html");
         assert_eq!(get(&server, signup_script).status, 200);
-        // The resubmission form is the same page at its own path (ADR-0043); the page picks the
+        // The resubmission form is the same page at its own path (ADR-0044); the page picks the
         // form from the path. Other paths below it, and the reserved recovery paths, do not exist.
         let resubmit = get(&server, "/signup/resubmit");
         assert_eq!(resubmit.status, 200);

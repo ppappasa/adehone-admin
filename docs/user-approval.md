@@ -117,19 +117,19 @@
 | 비밀번호 | O | 10~128자, 아이디 포함 금지, 흔한 비밀번호 목록 차단 |
 | 비밀번호 확인 | O | **화면에서만** 비교하고 서버로 보내지 않는다 |
 | 부서 | 선택 | 사용자가 직접 적는다. 앞뒤 공백 제외 최대 100자. 승인 판단용 정보일 뿐이며 그룹 지정은 관리자가 서버에서 한다([ADR-0015](adr/0015-signup-department-free-text.md)) |
-| 이메일 | 선택 | 없거나 비우면 없음([ADR-0042](adr/0042-signup-email-phone-purpose-optional.md)). 적으면 앞뒤 공백 제외 최대 254자, `로컬@도메인.최상위` 형식(공백 없음, `@` 하나). 적은 그대로 저장하며 계정 간 중복을 허용한다([ADR-0026](adr/0026-signup-email-and-phone.md)) |
+| 이메일 | 선택 | 없거나 비우면 없음([ADR-0043](adr/0043-signup-email-phone-purpose-optional.md)). 적으면 앞뒤 공백 제외 최대 254자, `로컬@도메인.최상위` 형식(공백 없음, `@` 하나). 적은 그대로 저장하며 계정 간 중복을 허용한다([ADR-0026](adr/0026-signup-email-and-phone.md)) |
 | 전화번호 | 선택 | 없거나 비우면 없음. 적으면 숫자·하이픈·공백·괄호와 맨 앞 `+`, 숫자 7~15자리, 최대 30자. 국제 형식 포함, 적은 그대로 저장([ADR-0026](adr/0026-signup-email-and-phone.md)) |
 | 사용 목적 | O | 10~500자 |
 | 이름 | O [추가 제안] | 아이디만으로는 관리자가 신청자를 확인하기 어렵다 |
 | 개인정보 수집 동의 | O [추가 제안] | 동의한 약관 버전과 시각 저장. 문구와 보존 기간은 고객사 법무 확인 |
 
-입력 항목은 계약으로 고정하고 서버의 가입 웹 페이지(`/signup`)가 화면을 그린다([ADR-0035](adr/0035-signup-on-a-server-web-form.md), [ADR-0041](adr/0041-signup-page-and-link.md)). 서버는 운영 중 바뀌는 값(접수 여부, 배포 중인 약관의 이름과 본문, 가입 페이지 주소)만 `signup-settings`로 내려 준다. 약관은 버전별로 관리자가 작성·배포한다([ADR-0029](adr/0029-terms-versions.md), 아래 "약관 버전"). 항목을 늘리려면 계약을 바꾸고 연계 버전을 다시 배포한다([ADR-0015](adr/0015-signup-department-free-text.md)).
+입력 항목은 계약으로 고정하고 서버의 가입 웹 페이지(`/signup`)가 화면을 그린다([ADR-0035](adr/0035-signup-on-a-server-web-form.md), [ADR-0042](adr/0042-signup-page-and-link.md)). 서버는 운영 중 바뀌는 값(접수 여부, 배포 중인 약관의 이름과 본문, 가입 페이지 주소)만 `signup-settings`로 내려 준다. 약관은 버전별로 관리자가 작성·배포한다([ADR-0029](adr/0029-terms-versions.md), 아래 "약관 버전"). 항목을 늘리려면 계약을 바꾸고 연계 버전을 다시 배포한다([ADR-0015](adr/0015-signup-department-free-text.md)).
 
 ## 6. 사용자 API
 
 | 메서드 · 경로 | 인증 | 요청 | 성공 |
 |---|---|---|---|
-| GET `/v1/adehone/signup-settings` | - | - | `{signupEnabled, termsVersion, termsText, links}` (`links`는 `{signup, resubmit}`, `ADEHONE_PUBLIC_URL`이 없으면 `null`. 가입 접수를 멈춰도 내려간다. [ADR-0043](adr/0043-open-account-pages-and-recovery.md)) |
+| GET `/v1/adehone/signup-settings` | - | - | `{signupEnabled, termsVersion, termsText, links}` (`links`는 `{signup, resubmit}`, `ADEHONE_PUBLIC_URL`이 없으면 `null`. 가입 접수를 멈춰도 내려간다. [ADR-0044](adr/0044-open-account-pages-and-recovery.md)) |
 | POST `/v1/adehone/signups` | 멱등키 | `{loginId, password, name, department?, email, phone, purpose, termsVersion}` | 202 `{status:"PENDING"}` |
 | POST `/v1/adehone/signups/resubmit` | 아이디·비밀번호 | `{loginId, currentPassword, newPassword?, name, department?, email, phone, purpose, termsVersion}` (반려 상태만 가능) | 202 `{status:"PENDING"}` |
 | POST `/v1/adehone/auth/login` | - | `{loginId, password}` | 200 `{session}` |
@@ -408,7 +408,7 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 
 | 메서드 · 경로 (`/admin/api`) | 기능 |
 |---|---|
-| POST `/auth/login` · `/auth/logout` | 콘솔 쿠키 세션 발급·종료 (관리자 역할 필수). 비밀번호가 맞은 뒤에만 승인 전 계정의 상태를 알려 준다: `403 account_pending`, `account_rejected`(`details.reason`), `account_revoked`. 틀린 비밀번호와 없는 아이디는 같은 `401 invalid_credentials`이다. 콘솔 로그인 화면은 이 상태를 오류가 아니라 안내로 보여 주고, 반려면 `/signup/resubmit` 링크를 준다. 화면 아래에 아이디 찾기·비밀번호 찾기·회원가입 링크가, 위에 한국어·English 전환이 있으며, 비밀번호 아래의 "아이디 저장"을 고르면 아이디만(비밀번호는 아니다) 이 브라우저에 남긴다([ADR-0043](adr/0043-open-account-pages-and-recovery.md)) |
+| POST `/auth/login` · `/auth/logout` | 콘솔 쿠키 세션 발급·종료 (관리자 역할 필수). 비밀번호가 맞은 뒤에만 승인 전 계정의 상태를 알려 준다: `403 account_pending`, `account_rejected`(`details.reason`), `account_revoked`. 틀린 비밀번호와 없는 아이디는 같은 `401 invalid_credentials`이다. 콘솔 로그인 화면은 이 상태를 오류가 아니라 안내로 보여 주고, 반려면 `/signup/resubmit` 링크를 준다. 화면 아래에 아이디 찾기·비밀번호 찾기·회원가입 링크가, 위에 한국어·English 전환이 있으며, 비밀번호 아래의 "아이디 저장"을 고르면 아이디만(비밀번호는 아니다) 이 브라우저에 남긴다([ADR-0044](adr/0044-open-account-pages-and-recovery.md)) |
 | GET `/auth/me` | 현재 관리자 정보, 역할, 대리 승인 종류, 아바타(`avatar`, 사이드바용), CSRF 토큰. 로그인 응답도 같다 |
 | POST `/auth/reauth` | 민감 작업(삭제·역할 변경) 전 비밀번호 재확인. 틀린 비밀번호는 `/auth/password`·`PATCH /auth/account`와 함께 센다. 연달아 5회 틀리면 15분 동안 이 셋이 `429 too_many_attempts`(`Retry-After`, `details.retryAfterSeconds`)로 막히고 옳은 비밀번호도 거절한다. 세션은 끝내지 않는다. 앱 로그인 잠금과 별개의 횟수이다. 틀린 비밀번호의 `401 invalid_credentials`와 `429`의 `details`에 `failedAttempts`(연속 몇 번째 오답인지)와 `maxAttempts`(5)가 있다([ADR-0033](adr/0033-console-current-password-lock.md)) |
 | GET `/auth/session` | 현재 세션의 유휴 만료 시간(`idleMinutes`)과 남은 초(`remainingSeconds`). 조회는 사용으로 보지 않아 세션을 연장하지 않는다. 대리자를 포함한 모든 콘솔 세션 |
@@ -418,7 +418,7 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | POST `/auth/password` | 내 계정의 비밀번호 변경 `{currentPassword, newPassword}`. 앱 로그인과 같은 비밀번호이며 같은 정책(10~128자, 아이디 포함 금지, 흔한 비밀번호 차단, 현재와 같은 값 금지)을 적용한다. 이 세션은 유지하고 같은 계정의 다른 콘솔 세션과 모든 앱 세션을 끝낸다. 현재 비밀번호가 틀리면 `401 invalid_credentials`이며 `/auth/reauth`처럼 앱 로그인 실패 횟수에는 넣지 않고 콘솔 확인 횟수에 센다(5회 연속이면 15분 `429`, ADR-0033). 감사 `admin.password_change`(끝낸 세션 수). 응답은 `GET`과 같다. 모든 콘솔 계정, CSRF 필요 ([ADR-0024](adr/0024-console-own-password-change.md)) |
 | GET `/auth/account` | 내 계정 화면용 정보 `{id, loginId, name, department?, email?, phone?, avatar, groups[]}`. 이메일·전화번호는 계정 주인 본인에게 전체 값으로 주고(앱 `/me`와 같다, ADR-0026) 감사 기록은 남기지 않는다. 가입 때 받지 않았거나 `bootstrap-admin`으로 만든 계정은 없다. `groups`는 그룹 기능(D20)이 생길 때까지 항상 빈 배열. 현재 비밀번호 확인이 잠겨 있으면 남은 초를 `passwordCheckLockedSeconds`로 준다(없으면 생략, ADR-0033). 모든 콘솔 계정, `no-store` |
 | PATCH `/auth/account` | 내 이름·이메일·전화번호·부서 변경 `{currentPassword, name?, email?, phone?, department?}`(하나 이상이 바뀌어야 한다. 부서는 빈 값이면 지워진다, ADR-0015). 현재 비밀번호를 먼저 확인하고 틀리면 `401 invalid_credentials`(`/auth/reauth`처럼 앱 로그인 잠금 횟수에는 세지 않고 콘솔 확인 횟수에 센다. 5회 연속이면 15분 동안 `429 too_many_attempts`, ADR-0033). 값은 가입 규칙으로 검사하며(앞뒤 공백 제거, 이메일·전화번호는 비울 수 없다) 어기면 `400 validation_error`, 바뀐 것이 없어도 `400 validation_error`. 이메일·전화번호는 한 쌍으로 다시 봉인하고 `version`을 올려 같은 때의 관리자 수정은 `409`로 거절한다. `admin.account.update`를 같은 트랜잭션에서 바뀐 항목 이름(`nameChanged`, `emailChanged`, `phoneChanged`, `departmentChanged`)만 담아 남기며 값은 남기지 않는다. 응답은 `GET /auth/account`와 같다. 모든 콘솔 계정, CSRF 필요 |
-| PUT `/auth/avatar` | 내 아바타 변경 `{avatar}`. `initial` 또는 `face-01`~`face-23`만 받고(`face-12`~`face-23`은 이슈 #87, ADR-0040) 그 밖은 `400 validation_error`. 계정 주인의 설정이므로 `version`을 올리지 않으며 `admin.avatar.update`(`{from, to}`)를 같은 트랜잭션에서 감사 기록으로 남긴다. 모든 콘솔 계정, CSRF 필요 |
+| PUT `/auth/avatar` | 내 아바타 변경 `{avatar}`. `initial` 또는 4개 분류(`face-`, `critter-`, `geo-`, `pixel-`)의 `01`~`23` 총 93개 ID만 받고(ADR-0040, ADR-0041) 그 밖은 `400 validation_error`. 계정 주인의 설정이므로 `version`을 올리지 않으며 `admin.avatar.update`(`{from, to}`)를 같은 트랜잭션에서 감사 기록으로 남긴다. 모든 콘솔 계정, CSRF 필요 |
 | GET `/auth/activity?cursor=` | 내가 행위자인 감사 기록을 최신순으로 10건씩 `{items[], nextCursor?}`. 한 건은 `{id, createdAt, action, targetType, targetId?, targetLabel?, result, details[]}`이며 `targetLabel`은 대상이 아직 있을 때의 로그인 아이디(사용자)나 스킬 이름이다. `details`는 `{key, value}` 목록으로, 서버가 동작마다 정한 키만 담는다: `changed`(`admin.account.update`·`user.update`에서 바뀐 항목 이름 `name,email,phone,department`, 값은 아님), `from`·`to`(`admin.avatar.update`·`admin.idle_timeout.update`의 이전·새 값, 둘 다 있을 때만), `endedConsoleSessions`·`endedAppSessions`(`admin.password_change`가 끝낸 수), `reason`(어느 동작이든 기록에 사유가 있으면 앞뒤 공백을 뺀 본인이 입력한 사유, 최대 500자). 감사 기록의 `metadata`는 그대로 주지 않으며 그 밖의 값(다른 계정의 ID·이름·이메일·역할, 검사 결과 등)은 어떤 경우에도 나가지 않는다. `/audit-logs`와 달리 시스템 관리자·감사자 한정이 아니라 모든 콘솔 계정(대리자 포함)이 자기 것만 본다 |
 | GET `/users?status=&q=&from=&to=&skillAccess=&managed=&cursor=` | 사용자 목록. 상태를 지정하지 않으면 삭제된 계정은 빼고, `managed=true`이면 한 번이라도 승인된 계정만 보여 주며(승인 대기·반려·승인 전에 삭제된 계정은 뺀다) 상태를 지정하지 않아도 승인된 적 있는 삭제 계정은 포함한다(ADR-0039. 콘솔 사용자 화면이 쓴다. 결재 대기열과 시뮬레이터는 쓰지 않는다), `from`·`to`는 가입 시각, `skillAccess`는 `allowed`·`blocked`. 응답의 `total`은 조건에 맞는 전체 건수 |
 | GET `/users/summary` | 사용자 화면 요약: `total`(한 번이라도 승인된 계정 중 삭제 제외. 승인 대기·반려는 세지 않음), `active`(사용 승인, 잠김 포함), `revoked`(승인 철회), `locked`(사용 승인 중 지금 로그인 실패로 잠긴 수). 목록의 필터·페이지와 무관. 시스템 관리자·사용자 관리자 |

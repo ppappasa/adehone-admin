@@ -161,7 +161,7 @@ pub async fn admin_auth_login(
         ));
     }
 
-    // Everyone signs in here, whatever their menus (ADR-0043). Like the linked client's sign-in,
+    // Everyone signs in here, whatever their menus (ADR-0044). Like the linked client's sign-in,
     // the state of an account that is not approved is told only after the password matched.
     match status_str.as_str() {
         "ACTIVE" => {}
@@ -662,14 +662,24 @@ pub async fn admin_auth_password_change(
     }))
 }
 
-/// The avatars an account may pick: the default (the first character of the login ID) and the
-/// twenty-three faces the console draws (`face-12` to `face-23` since issue #87). The server keeps
-/// only the ID.
-const AVATAR_IDS: [&str; 24] = [
-    "initial", "face-01", "face-02", "face-03", "face-04", "face-05", "face-06", "face-07",
-    "face-08", "face-09", "face-10", "face-11", "face-12", "face-13", "face-14", "face-15",
-    "face-16", "face-17", "face-18", "face-19", "face-20", "face-21", "face-22", "face-23",
-];
+/// Categories of preset avatars the console draws (`23` presets each: `01` to `23`).
+const AVATAR_CATEGORY_PREFIXES: [&str; 4] = ["face-", "critter-", "geo-", "pixel-"];
+
+/// Accepts `initial` or `<category>-01`..`<category>-23` across the four categories (`93` IDs total).
+/// The server keeps only the ID; the console draws every avatar as inline SVG.
+fn is_valid_avatar_id(id: &str) -> bool {
+    if id == "initial" {
+        return true;
+    }
+    AVATAR_CATEGORY_PREFIXES.iter().any(|prefix| {
+        let Some(suffix) = id.strip_prefix(prefix) else {
+            return false;
+        };
+        suffix.len() == 2
+            && suffix.bytes().all(|b| b.is_ascii_digit())
+            && matches!(suffix.parse::<u8>(), Ok(1..=23))
+    })
+}
 
 /// Activity entries per page of the account page.
 const ACTIVITY_PAGE_SIZE: usize = 10;
@@ -951,7 +961,7 @@ pub async fn admin_auth_avatar_update(
     admin: AdminAuth,
     ApiJson(req): ApiJson<AdminAvatarUpdateRequest>,
 ) -> Result<Json<AdminAvatarResponse>, ApiError> {
-    if !AVATAR_IDS.contains(&req.avatar.as_str()) {
+    if !is_valid_avatar_id(&req.avatar) {
         return Err(ApiError::bad_request(
             "validation_error",
             "avatar must be one of the listed avatars",

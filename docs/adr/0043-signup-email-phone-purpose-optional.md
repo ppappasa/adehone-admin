@@ -1,4 +1,4 @@
-# ADR-0042: Make the signup email and phone number optional
+# ADR-0043: Make the signup email and phone number optional
 
 **Date**: 2026-12-16
 **Status**: accepted
@@ -8,7 +8,7 @@ Amends decision 1 of [ADR-0026](0026-signup-email-and-phone.md) (email and phone
 
 ## Context
 
-While building the signup web page (ADR-0041) the owner asked for the email and the phone number to be optional "for now", so that signup asks for the contact only of those who want to give it. Approvers can still ask applicants for it, and administrators can fill in the contact details on the user's page (ADR-0026 decision 4).
+While building the signup web page (ADR-0042) the owner asked for the email and the phone number to be optional "for now", so that signup asks for the contact only of those who want to give it. Approvers can still ask applicants for it, and administrators can fill in the contact details on the user's page (ADR-0026 decision 4).
 
 ## Decision
 

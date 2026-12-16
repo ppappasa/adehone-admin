@@ -25,7 +25,7 @@ function page(
   language: "ko" | "en" = "ko",
   path: "/signup" | "/signup/resubmit" = "/signup"
 ) {
-  // The form is picked by the path the server served the page at (ADR-0043).
+  // The form is picked by the path the server served the page at (ADR-0044).
   window.history.replaceState(null, "", path);
   const calls: { url: string; init: RequestInit }[] = [];
   const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
@@ -443,7 +443,7 @@ describe("Signup web page (issue #78, ADR-0035)", () => {
   });
 });
 
-describe("Recovery pages (ADR-0043)", () => {
+describe("Recovery pages (ADR-0044)", () => {
   it("point to an administrator, send nothing, and lead back to sign-in", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     render(<RecoveryPage kind="password" language="ko" />);

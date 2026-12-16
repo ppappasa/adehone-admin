@@ -87,7 +87,7 @@ impl AppState {
     }
 
     /// Address of one open page for the linked client's link, when the origin is known
-    /// (ADR-0035 decision 6, ADR-0043 decision 4). The path is one of the constants below.
+    /// (ADR-0035 decision 6, ADR-0044 decision 4). The path is one of the constants below.
     pub fn page_url(&self, path: &str) -> Option<String> {
         self.public_origin
             .get()
@@ -98,7 +98,7 @@ impl AppState {
 /// Path of the signup web page. Outside `/console/`, so it needs no console session.
 pub const SIGNUP_PAGE_PATH: &str = "/signup";
 
-/// Path of the resubmission-after-rejection page (ADR-0043 decision 1).
+/// Path of the resubmission-after-rejection page (ADR-0044 decision 1).
 pub const SIGNUP_RESUBMIT_PAGE_PATH: &str = "/signup/resubmit";
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]

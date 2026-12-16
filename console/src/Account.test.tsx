@@ -10,12 +10,15 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import {
+  AVATAR_CATEGORIES,
   AVATAR_IDS,
   Avatar,
   INITIAL_COLOR_COUNT,
   avatarInitial,
+  categoryAvatarIds,
   initialColorNumber,
 } from "./components/Avatar";
+import { activityDetailRows } from "./lib/activity-details";
 import {
   AdminApiClient,
   type AdminActivityItemDto,
@@ -506,8 +509,11 @@ describe("Account page", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "아바타 변경" }));
     const dialog = within(screen.getByRole("dialog"));
+    const tabs = dialog.getAllByRole("tab");
+    expect(tabs.map((t) => t.textContent)).toEqual(["인물", "동물", "조형", "레트로"]);
+    expect(tabs[0].getAttribute("aria-selected")).toBe("true");
     const options = dialog.getAllByRole("radio");
-    // The default plus twenty-three faces; the current one is chosen and saving it again is pointless.
+    // The default plus twenty-three presets in the active category; saving before change is disabled.
     expect(options).toHaveLength(24);
     expect(options[0].getAttribute("aria-checked")).toBe("true");
     expect(
@@ -515,13 +521,25 @@ describe("Account page", () => {
         .disabled,
     ).toBe(true);
 
+    // Switching tabs keeps 24 options (initial + 23 presets) and picks across categories.
+    fireEvent.click(dialog.getByRole("tab", { name: "동물" }));
+    expect(dialog.getAllByRole("radio")).toHaveLength(24);
+    expect(dialog.getAllByRole("radio")[0].getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(dialog.getByRole("radio", { name: "동물 4" }));
+    expect(
+      dialog
+        .getByRole("radio", { name: "동물 4" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+    // Back to 인물 and pick 얼굴 3; nothing is sent until saving.
+    fireEvent.click(dialog.getByRole("tab", { name: "인물" }));
     fireEvent.click(dialog.getByRole("radio", { name: "얼굴 3" }));
     expect(
       dialog
         .getByRole("radio", { name: "얼굴 3" })
         .getAttribute("aria-checked"),
     ).toBe("true");
-    expect(options[0].getAttribute("aria-checked")).toBe("false");
+    expect(dialog.getAllByRole("radio")[0].getAttribute("aria-checked")).toBe("false");
     // Nothing is sent, and the page behind keeps the old one, until saving.
     expect(api.puts()).toEqual([]);
     expect(screen.getAllByTestId("avatar")[0].getAttribute("data-avatar")).toBe(
@@ -546,6 +564,29 @@ describe("Account page", () => {
         api.calls.filter((c) => c.url === "/admin/api/auth/activity"),
       ).toHaveLength(2),
     );
+  });
+
+  it("opens on the category of the current avatar and saves a preset from another category", async () => {
+    const api = fakeServer({ account: { ...ACCOUNT, avatar: "pixel-12" } });
+    await openAccount(signedIn(["SYSTEM_ADMIN"]), api);
+
+    fireEvent.click(screen.getByRole("button", { name: "아바타 변경" }));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByRole("tab", { name: "레트로" }).getAttribute("aria-selected")).toBe("true");
+    expect(dialog.getByRole("radio", { name: "레트로 12" }).getAttribute("aria-checked")).toBe("true");
+
+    fireEvent.click(dialog.getByRole("tab", { name: "조형" }));
+    fireEvent.click(dialog.getByRole("radio", { name: "조형 7" }));
+    fireEvent.click(dialog.getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.puts()).toEqual([
+      {
+        method: "PUT",
+        url: "/admin/api/auth/avatar",
+        body: { avatar: "geo-07" },
+      },
+    ]);
+    expect(screen.getAllByTestId("avatar")[0].getAttribute("data-avatar")).toBe("geo-07");
   });
 
   it("keeps the dialog and the old avatar when the server refuses, and cancel sends nothing", async () => {
@@ -1028,19 +1069,33 @@ describe("Avatar", () => {
     ).toBe("var(--avatar-bg-14)");
   });
 
-  it("lists the default and twenty-three faces, each drawn and numbered without a gap", () => {
-    expect(AVATAR_IDS).toHaveLength(24);
+  it("lists the default and twenty-three presets in each of the four categories, all using tokens only", () => {
+    expect(AVATAR_CATEGORIES).toEqual(["human", "critter", "geo", "pixel"]);
+    expect(AVATAR_IDS).toHaveLength(93);
     expect(AVATAR_IDS[0]).toBe("initial");
-    expect(AVATAR_IDS.at(-1)).toBe("face-23");
+    expect(AVATAR_IDS.at(-1)).toBe("pixel-23");
+    for (const cat of AVATAR_CATEGORIES) {
+      const catIds = categoryAvatarIds(cat);
+      expect(catIds).toHaveLength(24);
+      expect(catIds[0]).toBe("initial");
+    }
     for (const id of AVATAR_IDS.slice(1)) {
       const { container, unmount } = render(<Avatar avatar={id} loginId="a" size={32} />);
-      expect(container.querySelector("[data-avatar]")!.getAttribute("data-avatar")).toBe(id);
+      const root = container.querySelector<HTMLElement>("[data-avatar]")!;
+      expect(root.getAttribute("data-avatar")).toBe(id);
+      expect(root.style.background).toMatch(/^var\(--avatar-/);
       expect(container.querySelector("text")).toBeNull();
+      const colors = [...container.querySelectorAll("[fill],[stroke]")].flatMap(
+        (el) => [el.getAttribute("fill"), el.getAttribute("stroke")],
+      );
+      for (const color of colors.filter((c) => c && c !== "none")) {
+        expect(color).toMatch(/^var\(--avatar-/);
+      }
       unmount();
     }
   });
 
-  it("draws a face for a listed ID and the initial for anything else, from tokens only", () => {
+  it("draws a preset for a listed ID, initial for unlisted IDs, and formats category changes", () => {
     const { container, rerender } = render(
       <Avatar avatar="face-05" loginId="a" size={32} />,
     );
@@ -1048,19 +1103,35 @@ describe("Avatar", () => {
     expect(
       container.querySelector("[data-avatar]")!.getAttribute("data-avatar"),
     ).toBe("face-05");
-    // Every color is a token, never a literal.
-    const colors = [...container.querySelectorAll("[fill],[stroke]")].flatMap(
-      (el) => [el.getAttribute("fill"), el.getAttribute("stroke")],
-    );
-    for (const color of colors.filter((c) => c && c !== "none")) {
-      expect(color).toMatch(/^var\(--avatar-/);
-    }
-    for (const bad of ["face-00", "face-24", "face-99", "../x", "", "FACE-01"]) {
+    for (const bad of ["face-00", "face-24", "critter-24", "geo-00", "pixel-99", "../x", "", "FACE-01"]) {
       rerender(<Avatar avatar={bad} loginId="zed" size={32} />);
       expect(
         container.querySelector("[data-avatar]")!.getAttribute("data-avatar"),
       ).toBe("initial");
       expect(container.querySelector("text")!.textContent).toBe("Z");
     }
+
+    const koRows = activityDetailRows(
+      {
+        action: "admin.avatar.update",
+        details: [
+          { key: "from", value: "critter-04" },
+          { key: "to", value: "pixel-12" },
+        ],
+      },
+      "ko",
+    );
+    expect(koRows).toEqual([{ label: "변경", value: "동물 4 → 레트로 12" }]);
+    const enRows = activityDetailRows(
+      {
+        action: "admin.avatar.update",
+        details: [
+          { key: "from", value: "geo-07" },
+          { key: "to", value: "initial" },
+        ],
+      },
+      "en",
+    );
+    expect(enRows).toEqual([{ label: "Change", value: "Geometric 7 → Default" }]);
   });
 });

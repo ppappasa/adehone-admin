@@ -402,7 +402,7 @@ describe("Console security and Stage 1 UX invariants", () => {
     expect(alert.textContent).toBe("아이디 또는 비밀번호가 올바르지 않습니다.");
   });
 
-  describe("sign-in of an account that is not approved (ADR-0043)", () => {
+  describe("sign-in of an account that is not approved (ADR-0044)", () => {
     function signInAs(status: number, body: object) {
       const fetchMock = vi.fn<typeof fetch>(
         async () =>

@@ -85,7 +85,7 @@ pub struct SignupSettingsResponse {
     /// Text of the privacy terms the user agrees to.
     pub terms_text: String,
     /// Addresses of the open account pages, for the links under the client's sign-in. `null`
-    /// until the installation sets `ADEHONE_PUBLIC_URL` (ADR-0041, ADR-0043). A link carries
+    /// until the installation sets `ADEHONE_PUBLIC_URL` (ADR-0042, ADR-0044). A link carries
     /// only the address and the path, never a login ID, password or reason.
     pub links: Option<SignupLinks>,
 }
@@ -110,11 +110,11 @@ pub struct SignupRequest {
     /// Informational only; administrators group users on the server (ADR-0015).
     #[serde(default)]
     pub department: Option<String>,
-    /// Email address. Optional (ADR-0042): absent or blank means none. When given: at most 254
+    /// Email address. Optional (ADR-0043): absent or blank means none. When given: at most 254
     /// characters, stored as written after trimming, and not required to be unique (ADR-0026).
     #[serde(default)]
     pub email: Option<String>,
-    /// Phone number. Optional (ADR-0042): absent or blank means none. When given: digits,
+    /// Phone number. Optional (ADR-0043): absent or blank means none. When given: digits,
     /// hyphens, spaces and parentheses with an optional leading `+`, holding 7 to 15 digits, at
     /// most 30 characters, stored as written after trimming (ADR-0026).
     #[serde(default)]
@@ -136,11 +136,11 @@ pub struct SignupResubmitRequest {
     /// Informational only; administrators group users on the server (ADR-0015).
     #[serde(default)]
     pub department: Option<String>,
-    /// Email address. Optional (ADR-0042): absent or blank means none. When given: at most 254
+    /// Email address. Optional (ADR-0043): absent or blank means none. When given: at most 254
     /// characters, stored as written after trimming, and not required to be unique (ADR-0026).
     #[serde(default)]
     pub email: Option<String>,
-    /// Phone number. Optional (ADR-0042): absent or blank means none. When given: digits,
+    /// Phone number. Optional (ADR-0043): absent or blank means none. When given: digits,
     /// hyphens, spaces and parentheses with an optional leading `+`, holding 7 to 15 digits, at
     /// most 30 characters, stored as written after trimming (ADR-0026).
     #[serde(default)]
@@ -736,8 +736,8 @@ pub struct AdminMeResponse {
     /// Deputy approver appointments in effect; they are not roles.
     pub delegations: Vec<ApiApprovalTargetType>,
     pub csrf_token: String,
-    /// The account's avatar (`initial` or `face-01` to `face-23`), for the console's sidebar.
-    /// The server always sends it; a missing value reads as `initial`.
+    /// The account's avatar (`initial`, or `01` to `23` in `face-`, `critter-`, `geo-`, `pixel-`),
+    /// for the console's sidebar. The server always sends it; a missing value reads as `initial`.
     #[serde(default = "default_avatar")]
     pub avatar: String,
 }
@@ -800,8 +800,8 @@ pub struct AdminAccountResponse {
     /// The department typed at signup or set by an administrator; absent when none.
     #[serde(default)]
     pub department: Option<String>,
-    /// `initial` (the first character of the login ID) or one of the face IDs `face-01` to
-    /// `face-23`. The console draws them; the server stores only the ID.
+    /// `initial` (the first character of the login ID) or `01` to `23` in one of `face-`,
+    /// `critter-`, `geo-`, or `pixel-`. The console draws them; the server stores only the ID.
     pub avatar: String,
     /// Groups the account belongs to. Always empty until groups exist (architecture D20).
     pub groups: Vec<AdminAccountGroupDto>,
@@ -841,7 +841,7 @@ pub struct AdminAccountGroupDto {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminAvatarUpdateRequest {
-    /// `initial` or `face-01` to `face-23`.
+    /// `initial` or `01` to `23` in one of `face-`, `critter-`, `geo-`, or `pixel-`.
     pub avatar: String,
 }
 

@@ -113,7 +113,7 @@ async fn test_auth_010_signup_settings_carry_only_runtime_values() {
 }
 
 /// TEST-AUTH-032: the links are the installation's public address plus each page path and hold
-/// nothing else; an address that could carry more is refused (ADR-0041, ADR-0043).
+/// nothing else; an address that could carry more is refused (ADR-0042, ADR-0044).
 #[tokio::test]
 async fn test_auth_032_links_are_the_public_origin_plus_the_page_paths() {
     let (server, admin) = installation().await;

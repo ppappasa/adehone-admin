@@ -1,4 +1,4 @@
-# ADR-0041: Serve the signup page at `/signup` and give the client its link in `signup-settings`
+# ADR-0042: Serve the signup page at `/signup` and give the client its link in `signup-settings`
 
 **Date**: 2026-12-16
 **Status**: accepted
@@ -6,7 +6,7 @@
 
 Settles the open items of [ADR-0035](0035-signup-on-a-server-web-form.md) decision 6 for the page that issue #78 builds. The signup fields, rules and approval flow do not change.
 
-Amended by [ADR-0043](0043-open-account-pages-and-recovery.md): decision 1 gives `links` instead of `signupUrl`, and decision 3's toggle becomes two paths (`/signup`, `/signup/resubmit`).
+Amended by [ADR-0044](0044-open-account-pages-and-recovery.md): decision 1 gives `links` instead of `signupUrl`, and decision 3's toggle becomes two paths (`/signup`, `/signup/resubmit`).
 
 ## Context
 

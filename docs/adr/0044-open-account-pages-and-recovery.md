@@ -1,10 +1,10 @@
-# ADR-0043: Open account pages live at four fixed paths, and recovery is by an administrator unless mail or SMS is set up
+# ADR-0044: Open account pages live at four fixed paths, and recovery is by an administrator unless mail or SMS is set up
 
 **Date**: 2026-12-16
 **Status**: accepted
 **Deciders**: adehone-admin project owner (issue #78)
 
-Amends decisions 1 and 3 of [ADR-0041](0041-signup-page-and-link.md) (`signupUrl` becomes `links`; the two forms get their own paths instead of a toggle) and builds on [ADR-0035](0035-signup-on-a-server-web-form.md). The signup fields, rules and approval flow do not change.
+Amends decisions 1 and 3 of [ADR-0042](0042-signup-page-and-link.md) (`signupUrl` becomes `links`; the two forms get their own paths instead of a toggle) and builds on [ADR-0035](0035-signup-on-a-server-web-form.md). The signup fields, rules and approval flow do not change.
 
 ## Context
 
@@ -12,14 +12,14 @@ The linked client and the console sign-in screen are to offer three things under
 
 Facts the design rests on:
 
-- The server has no way to send mail or text. Email and phone are optional at signup ([ADR-0042](0042-signup-email-phone-purpose-optional.md)), stored sealed, and never verified. A mail and SMS settings menu is planned separately (issue #93) and installations will differ in what they set up.
+- The server has no way to send mail or text. Email and phone are optional at signup ([ADR-0043](0043-signup-email-phone-purpose-optional.md)), stored sealed, and never verified. A mail and SMS settings menu is planned separately (issue #93) and installations will differ in what they set up.
 - The only password recovery today is an administrator resetting it: a temporary password valid for 24 hours, change forced, sessions ended, handed over by the administrator.
 - Sign-in already checks the password before it says `account_pending` or `account_rejected`, so a status is shown only to someone who proved the password.
 - The administrator cookie has `Path=/admin/api`, so no open page ever receives or sends it.
 
 ## Decision
 
-1. **Four open pages, four fixed paths.** All are served from the console bundle's second entry, need no session, set no cookie and use the console CSP (`script-src 'self'`, `frame-ancestors 'none'`) and `Referrer-Policy: no-referrer` (ADR-0041 decision 2):
+1. **Four open pages, four fixed paths.** All are served from the console bundle's second entry, need no session, set no cookie and use the console CSP (`script-src 'self'`, `frame-ancestors 'none'`) and `Referrer-Policy: no-referrer` (ADR-0042 decision 2):
 
    | Path | Page | Built |
    |---|---|---|
@@ -39,7 +39,7 @@ Facts the design rests on:
    - A link holds only the address and the path: no login ID, password, reason, token or `returnTo`/`redirect` value, and the pages accept none.
    - The client opens a server-given link only if it is `https` (or `http` for an installation that chose it) and has the same origin as the server the client is configured for, and opens it in the system browser, not an embedded web view.
    - Open endpoints (signup, resubmit, recovery requests) need limits per address, per target login ID and overall. The per-address limit needs the proxy to be trusted explicitly (a configured list of proxies whose forwarded address is believed). This is built before any recovery endpoint is, and is not part of this change.
-   - Server error text is never shown; pages map `code` and `details.field` to their own wording (ADR-0041 decision 4).
+   - Server error text is never shown; pages map `code` and `details.field` to their own wording (ADR-0042 decision 4).
    - Every request, approval and refusal is audited without values.
 
 ## Alternatives Considered

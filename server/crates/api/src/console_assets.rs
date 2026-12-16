@@ -46,7 +46,7 @@ pub async fn console_root() -> Redirect {
 }
 
 /// The open account pages (`/signup`, `/signup/resubmit`, `/recovery/password`,
-/// `/recovery/login-id`; ADR-0035, ADR-0043): the console bundle's second entry, open without a
+/// `/recovery/login-id`; ADR-0035, ADR-0044): the console bundle's second entry, open without a
 /// session; the page picks what to draw from the path. It sets no cookie and keeps the console's CSP.
 pub async fn signup_page() -> Response {
     let Some((path, bytes, content_type)) = lookup("signup.html") else {

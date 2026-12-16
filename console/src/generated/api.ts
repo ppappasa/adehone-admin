@@ -1798,8 +1798,8 @@ export interface components {
          */
         AdminAccountResponse: {
             /**
-             * @description `initial` (the first character of the login ID) or one of the face IDs `face-01` to
-             *     `face-23`. The console draws them; the server stores only the ID.
+             * @description `initial` (the first character of the login ID) or `01` to `23` in one of `face-`,
+             *     `critter-`, `geo-`, or `pixel-`. The console draws them; the server stores only the ID.
              */
             avatar: string;
             /** @description The department typed at signup or set by an administrator; absent when none. */
@@ -1882,7 +1882,7 @@ export interface components {
             avatar: string;
         };
         AdminAvatarUpdateRequest: {
-            /** @description `initial` or `face-01` to `face-23`. */
+            /** @description `initial` or `01` to `23` in one of `face-`, `critter-`, `geo-`, or `pixel-`. */
             avatar: string;
         };
         AdminBundledSkillDto: {
@@ -1904,8 +1904,8 @@ export interface components {
         };
         AdminMeResponse: {
             /**
-             * @description The account's avatar (`initial` or `face-01` to `face-23`), for the console's sidebar.
-             *     The server always sends it; a missing value reads as `initial`.
+             * @description The account's avatar (`initial`, or `01` to `23` in `face-`, `critter-`, `geo-`, `pixel-`),
+             *     for the console's sidebar. The server always sends it; a missing value reads as `initial`.
              */
             avatar?: string;
             csrfToken: string;
@@ -3126,7 +3126,7 @@ export interface components {
              */
             department?: string | null;
             /**
-             * @description Email address. Optional (ADR-0042): absent or blank means none. When given: at most 254
+             * @description Email address. Optional (ADR-0043): absent or blank means none. When given: at most 254
              *     characters, stored as written after trimming, and not required to be unique (ADR-0026).
              */
             email?: string | null;
@@ -3134,7 +3134,7 @@ export interface components {
             name: string;
             password: string;
             /**
-             * @description Phone number. Optional (ADR-0042): absent or blank means none. When given: digits,
+             * @description Phone number. Optional (ADR-0043): absent or blank means none. When given: digits,
              *     hyphens, spaces and parentheses with an optional leading `+`, holding 7 to 15 digits, at
              *     most 30 characters, stored as written after trimming (ADR-0026).
              */
@@ -3151,7 +3151,7 @@ export interface components {
              */
             department?: string | null;
             /**
-             * @description Email address. Optional (ADR-0042): absent or blank means none. When given: at most 254
+             * @description Email address. Optional (ADR-0043): absent or blank means none. When given: at most 254
              *     characters, stored as written after trimming, and not required to be unique (ADR-0026).
              */
             email?: string | null;
@@ -3159,7 +3159,7 @@ export interface components {
             name: string;
             newPassword?: string | null;
             /**
-             * @description Phone number. Optional (ADR-0042): absent or blank means none. When given: digits,
+             * @description Phone number. Optional (ADR-0043): absent or blank means none. When given: digits,
              *     hyphens, spaces and parentheses with an optional leading `+`, holding 7 to 15 digits, at
              *     most 30 characters, stored as written after trimming (ADR-0026).
              */

@@ -700,7 +700,7 @@ function Console({
       setLoginPassword("");
       setAdmin(me);
     } catch (e) {
-      // An account that is not approved is told so in words, not as a failure (ADR-0043).
+      // An account that is not approved is told so in words, not as a failure (ADR-0044).
       const notice = e instanceof ApiClientError ? loginNoticeOf(e.body.code, e.body.details) : null;
       if (notice) {
         // The password matched, so the ID is a real one and may be kept as well.

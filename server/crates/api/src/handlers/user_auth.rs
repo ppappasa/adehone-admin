@@ -44,7 +44,7 @@ struct SignupProfile {
 
 impl SignupProfile {
     /// Validates the fields in the order the form lays them out. Email and phone are optional
-    /// (ADR-0042): absent or blank means none, anything else follows the same rules as before.
+    /// (ADR-0043): absent or blank means none, anything else follows the same rules as before.
     /// The purpose stays required.
     fn validate(
         name: &str,
@@ -193,7 +193,7 @@ pub async fn v1_signup_settings(
     }))
 }
 
-/// Links to the open account pages, or `None` while the public address is not set (ADR-0043).
+/// Links to the open account pages, or `None` while the public address is not set (ADR-0044).
 fn signup_links(state: &AppState) -> Option<SignupLinks> {
     Some(SignupLinks {
         signup: state.page_url(crate::state::SIGNUP_PAGE_PATH)?,

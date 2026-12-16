@@ -1,6 +1,6 @@
 import type { ConsoleMessages } from "../lib/i18n";
 
-/** An account that signed in with the right password but is not approved (ADR-0043 decision 5). */
+/** An account that signed in with the right password but is not approved (ADR-0044 decision 5). */
 export type LoginNotice =
   | { kind: "pending" }
   | { kind: "rejected"; reason: string }

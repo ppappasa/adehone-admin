@@ -240,7 +240,7 @@ export function signupMessages(lang: SignupLanguage): Messages {
 
 export type { Messages as SignupMessages };
 
-/** Words of the two recovery pages, which only point to an administrator for now (ADR-0043). */
+/** Words of the two recovery pages, which only point to an administrator for now (ADR-0044). */
 export interface RecoveryMessages {
   language: string;
   title: Record<"password" | "loginId", string>;

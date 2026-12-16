@@ -4,7 +4,7 @@
 **Status**: accepted
 **Deciders**: adehone-admin project owner
 
-Decision 1 is amended by [ADR-0042](0042-signup-email-phone-purpose-optional.md): email and phone are optional at signup now. Extends the signup contract fixed by [ADR-0015](0015-signup-department-free-text.md) and the submission copies of [ADR-0016](0016-signup-submissions-in-decision-history.md). Issue #42.
+Decision 1 is amended by [ADR-0043](0043-signup-email-phone-purpose-optional.md): email and phone are optional at signup now. Extends the signup contract fixed by [ADR-0015](0015-signup-department-free-text.md) and the submission copies of [ADR-0016](0016-signup-submissions-in-decision-history.md). Issue #42.
 
 ## Context
 

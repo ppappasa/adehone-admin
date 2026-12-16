@@ -20,7 +20,7 @@ const INPUT_CLASS =
 
 type Mode = "new" | "resubmit";
 
-/** Paths of the two forms (ADR-0043 decision 1); the server answers exactly these. */
+/** Paths of the two forms (ADR-0044 decision 1); the server answers exactly these. */
 const NEW_PATH = "/signup";
 const RESUBMIT_PATH = "/signup/resubmit";
 
@@ -101,7 +101,7 @@ export function checkValues(mode: Mode, v: Values): Problems {
   if (!name) problems.name = "required";
   else if (chars(name) > 100) problems.name = "tooLong";
   if (chars(v.department.trim()) > 100) problems.department = "tooLong";
-  // Email and phone are optional (ADR-0042): checked only when something is written.
+  // Email and phone are optional (ADR-0043): checked only when something is written.
   if (v.email.trim() && chars(v.email.trim()) > 254) problems.email = "tooLong";
   if (v.phone.trim() && chars(v.phone.trim()) > 30) problems.phone = "tooLong";
   // The purpose is required: empty is "required", anything else must be 10 to 500 characters.
@@ -189,7 +189,7 @@ export function SignupPage({
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<Mode | null>(null);
-  // Set when the server says the login ID cannot be used, to offer resubmission (ADR-0043 decision 3).
+  // Set when the server says the login ID cannot be used, to offer resubmission (ADR-0044 decision 3).
   const [idTaken, setIdTaken] = useState(false);
   // One key per distinct submission: kept while the same body is retried, dropped on any edit.
   const keyRef = useRef<string | null>(null);
