@@ -4,7 +4,7 @@
 //! traversal surface. Unknown paths without a file extension fall back to `index.html` so the
 //! single-page app can handle its own routes; missing files (`/console/assets/x.js`) stay 404.
 
-use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
+use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, REFERRER_POLICY};
 use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Redirect, Response};
 
@@ -43,6 +43,21 @@ fn asset_response(path: &str, bytes: &'static [u8], content_type: &'static str) 
 
 pub async fn console_root() -> Redirect {
     Redirect::permanent(PREFIX)
+}
+
+/// The open account pages (`/signup`, `/signup/resubmit`, `/recovery/password`,
+/// `/recovery/login-id`; ADR-0035, ADR-0043): the console bundle's second entry, open without a
+/// session; the page picks what to draw from the path. It sets no cookie and keeps the console's CSP.
+pub async fn signup_page() -> Response {
+    let Some((path, bytes, content_type)) = lookup("signup.html") else {
+        return ApiError::not_found().into_response();
+    };
+    let mut res = asset_response(path, bytes, content_type);
+    res.headers_mut().insert(
+        REFERRER_POLICY,
+        axum::http::HeaderValue::from_static("no-referrer"),
+    );
+    res
 }
 
 pub async fn console_asset(uri: Uri) -> Response {

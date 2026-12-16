@@ -72,8 +72,9 @@ impl From<ApiAdminRole> for AdminRole {
     }
 }
 
-/// Values the signup screen needs from the server. The client draws the signup form itself from
-/// the contract; only values an administrator changes at run time come from here (ADR-0015).
+/// Values the signup web page and the client's signup link need from the server. The page draws
+/// the form from the contract; only values an administrator or the installation sets come from
+/// here (ADR-0015, ADR-0035).
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SignupSettingsResponse {
@@ -83,6 +84,20 @@ pub struct SignupSettingsResponse {
     pub terms_version: String,
     /// Text of the privacy terms the user agrees to.
     pub terms_text: String,
+    /// Addresses of the open account pages, for the links under the client's sign-in. `null`
+    /// until the installation sets `ADEHONE_PUBLIC_URL` (ADR-0041, ADR-0043). A link carries
+    /// only the address and the path, never a login ID, password or reason.
+    pub links: Option<SignupLinks>,
+}
+
+/// Links to the open account pages. Independent of `signupEnabled`.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SignupLinks {
+    /// The new signup page.
+    pub signup: String,
+    /// The page where a rejected applicant sends the request again.
+    pub resubmit: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -95,13 +110,16 @@ pub struct SignupRequest {
     /// Informational only; administrators group users on the server (ADR-0015).
     #[serde(default)]
     pub department: Option<String>,
-    /// Email address. Required; at most 254 characters, stored as written after trimming, and
-    /// not required to be unique (ADR-0026).
-    pub email: String,
-    /// Phone number. Required; digits, hyphens, spaces and parentheses with an optional leading
-    /// `+`, holding 7 to 15 digits, at most 30 characters, stored as written after trimming
-    /// (ADR-0026).
-    pub phone: String,
+    /// Email address. Optional (ADR-0042): absent or blank means none. When given: at most 254
+    /// characters, stored as written after trimming, and not required to be unique (ADR-0026).
+    #[serde(default)]
+    pub email: Option<String>,
+    /// Phone number. Optional (ADR-0042): absent or blank means none. When given: digits,
+    /// hyphens, spaces and parentheses with an optional leading `+`, holding 7 to 15 digits, at
+    /// most 30 characters, stored as written after trimming (ADR-0026).
+    #[serde(default)]
+    pub phone: Option<String>,
+    /// Purpose of use. Required: 10 to 500 characters after trimming.
     pub purpose: String,
     pub terms_version: String,
 }
@@ -118,13 +136,16 @@ pub struct SignupResubmitRequest {
     /// Informational only; administrators group users on the server (ADR-0015).
     #[serde(default)]
     pub department: Option<String>,
-    /// Email address. Required; at most 254 characters, stored as written after trimming, and
-    /// not required to be unique (ADR-0026).
-    pub email: String,
-    /// Phone number. Required; digits, hyphens, spaces and parentheses with an optional leading
-    /// `+`, holding 7 to 15 digits, at most 30 characters, stored as written after trimming
-    /// (ADR-0026).
-    pub phone: String,
+    /// Email address. Optional (ADR-0042): absent or blank means none. When given: at most 254
+    /// characters, stored as written after trimming, and not required to be unique (ADR-0026).
+    #[serde(default)]
+    pub email: Option<String>,
+    /// Phone number. Optional (ADR-0042): absent or blank means none. When given: digits,
+    /// hyphens, spaces and parentheses with an optional leading `+`, holding 7 to 15 digits, at
+    /// most 30 characters, stored as written after trimming (ADR-0026).
+    #[serde(default)]
+    pub phone: Option<String>,
+    /// Purpose of use. Required: 10 to 500 characters after trimming.
     pub purpose: String,
     pub terms_version: String,
 }

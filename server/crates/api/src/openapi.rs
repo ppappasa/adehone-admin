@@ -174,6 +174,7 @@ use crate::error::ErrorBody;
         ApiUserStatus,
         ApiAdminRole,
         SignupSettingsResponse,
+        SignupLinks,
         SignupRequest,
         SignupResubmitRequest,
         SignupAcceptedResponse,

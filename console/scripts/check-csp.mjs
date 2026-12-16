@@ -10,31 +10,34 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.join(__dirname, "..", "dist");
-const indexHtmlPath = path.join(distDir, "index.html");
+// The console and the signup page (issue #78) share one bundle and one CSP.
+const pages = ["index.html", "signup.html"];
+for (const page of pages) {
+  const pagePath = path.join(distDir, page);
+  if (!fs.existsSync(pagePath)) {
+    console.error(`Missing built page: ${pagePath}. Run 'npm run build' first.`);
+    process.exit(1);
+  }
+  const html = fs.readFileSync(pagePath, "utf8");
 
-if (!fs.existsSync(indexHtmlPath)) {
-  console.error(`Missing built bundle: ${indexHtmlPath}. Run 'npm run build' first.`);
-  process.exit(1);
-}
+  // Check for inline <script> blocks (any <script> tag without a `src=` attribute)
+  const scriptTags = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
+  for (const [, attrs, body] of scriptTags) {
+    if (!/\bsrc\s*=/i.test(attrs) || body.trim().length > 0) {
+      console.error(`CSP VIOLATION: Inline <script> detected in dist/${page}`);
+      process.exit(1);
+    }
+  }
 
-const html = fs.readFileSync(indexHtmlPath, "utf8");
-
-// Check for inline <script> blocks (any <script> tag without a `src=` attribute)
-const scriptTags = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
-for (const [, attrs, body] of scriptTags) {
-  if (!/\bsrc\s*=/i.test(attrs) || body.trim().length > 0) {
-    console.error("CSP VIOLATION: Inline <script> detected in dist/index.html");
+  // Check for external CDN/font URLs in the page
+  const externalUrlPattern = /https?:\/\/[^\s"'<>)]+/gi;
+  const htmlExternal = html.match(externalUrlPattern) ?? [];
+  if (htmlExternal.length > 0) {
+    console.error(`CSP VIOLATION: External URLs in dist/${page}: ${htmlExternal.join(", ")}`);
     process.exit(1);
   }
 }
-
-// Check for external CDN/font URLs in HTML and CSS assets
 const externalUrlPattern = /https?:\/\/[^\s"'<>)]+/gi;
-const htmlExternal = html.match(externalUrlPattern) ?? [];
-if (htmlExternal.length > 0) {
-  console.error(`CSP VIOLATION: External URLs in dist/index.html: ${htmlExternal.join(", ")}`);
-  process.exit(1);
-}
 
 const assetsDir = path.join(distDir, "assets");
 if (fs.existsSync(assetsDir)) {
@@ -52,4 +55,4 @@ if (fs.existsSync(assetsDir)) {
   }
 }
 
-console.log("CSP verification OK: zero inline scripts and zero external URLs in console/dist.");
+console.log("CSP verification OK: zero inline scripts and zero external URLs in console/dist (console and signup page).");

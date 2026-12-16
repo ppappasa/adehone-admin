@@ -113,6 +113,11 @@ impl TestServer {
         }
     }
 
+    /// Sets the origin the signup link is built from, as `ADEHONE_PUBLIC_URL` does at start.
+    pub fn set_public_url(&self, raw: &str) -> Result<(), adehone_api::state::PublicUrlError> {
+        self.state.set_public_url(raw)
+    }
+
     /// Drops all in-memory state and starts again over the same files.
     /// Clients created before the restart must be recreated.
     pub async fn restart(&mut self) {

@@ -84,6 +84,23 @@ async fn detail(admin: &TestClient, login_id: &str) -> AdminUserDetailResponse {
     admin.get(&format!("/admin/api/users/{id}")).await.json()
 }
 
+/// A pending account's detail, found through the approval queue because lists hold only managed
+/// users (ADR-0039).
+async fn detail_pending(admin: &TestClient, login_id: &str) -> AdminUserDetailResponse {
+    let queue: AdminUserQueueListResponse = admin
+        .get(&format!("/admin/api/approvals/user-queue?q={login_id}"))
+        .await
+        .json();
+    let id = &queue
+        .items
+        .iter()
+        .filter_map(|e| e.user.as_ref())
+        .find(|u| u.login_id == login_id)
+        .expect("queued")
+        .id;
+    admin.get(&format!("/admin/api/users/{id}")).await.json()
+}
+
 async fn reveal(admin: &TestClient, user_id: &str) -> TestResponse {
     admin
         .post_json(&format!("/admin/api/users/{user_id}/contact"), &json!({}))
@@ -146,12 +163,12 @@ async fn approve(admin: &TestClient, login_id: &str) {
     assert_eq!(resp.status, StatusCode::OK);
 }
 
-/// TEST-AUTH-021: signup and resubmission require an email address and a phone number. Missing
-/// fields are refused before anything is stored, invalid ones name their field, valid ones are kept
-/// trimmed as written; the console sees them masked until a reveal, each submission keeps its own,
+/// TEST-AUTH-021: an email address and a phone number that are given must be valid. Invalid ones
+/// are refused before anything is stored and name their field, valid ones are kept trimmed as
+/// written (they are optional since ADR-0042, see TEST-AUTH-033); the console sees them masked until a reveal, each submission keeps its own,
 /// a resubmission replaces them, `/me` returns them in full, and the same email may be used twice.
 #[tokio::test]
-async fn test_auth_021_signup_requires_email_and_phone() {
+async fn test_auth_021_given_email_and_phone_are_checked_and_kept() {
     let (server, admin) = installation().await;
     let terms = terms_version(&server).await;
     let post = |body: Value| {
@@ -159,16 +176,6 @@ async fn test_auth_021_signup_requires_email_and_phone() {
         async move { client.post_json("/v1/adehone/signups", &body).await }
     };
 
-    for field in ["email", "phone"] {
-        let mut body = signup_body("contact.missing", &terms);
-        body.as_object_mut().unwrap().remove(field);
-        let resp = post(body).await;
-        assert_eq!(resp.status, StatusCode::UNPROCESSABLE_ENTITY, "{field}");
-        assert_eq!(resp.json::<ErrorBody>().code, "invalid_body");
-        let mut body = signup_body("contact.missing", &terms);
-        body[field] = json!("   ");
-        assert_eq!(invalid_field(&post(body).await), field);
-    }
     for (field, bad) in [
         ("email", "jane.doe"),
         ("email", "jane@corp"),
@@ -196,7 +203,7 @@ async fn test_auth_021_signup_requires_email_and_phone() {
     assert_eq!(user.phone_masked.as_deref(), Some("+** **-****-5678"));
     assert_eq!(contact(&reveal(&admin, &user.id).await), pair(EMAIL, PHONE));
 
-    // The resubmission must carry both again and replaces them.
+    // The resubmission replaces them.
     let rejected = admin
         .post_json(
             &format!("/admin/api/users/{}/reject", user.id),
@@ -226,10 +233,6 @@ async fn test_auth_021_signup_requires_email_and_phone() {
                 .await
         }
     };
-    assert_eq!(
-        resubmit(Value::Null, json!("010-9876-5432")).await.status,
-        StatusCode::UNPROCESSABLE_ENTITY
-    );
     assert_eq!(
         invalid_field(&resubmit(json!("jane@corp.com"), json!("12-34")).await),
         "phone"
@@ -292,6 +295,133 @@ async fn test_auth_021_signup_requires_email_and_phone() {
         .json();
     assert_eq!(me.email.as_deref(), Some("jane@corp.com"));
     assert_eq!(me.phone.as_deref(), Some("010-9876-5432"));
+}
+
+/// TEST-AUTH-033: email and phone are optional (ADR-0042) and the purpose stays required. Leaving
+/// the contact out or blank is accepted and stored as none, the console shows a dash and a reveal
+/// returns nothing, a value that is given is still checked, one given alone is kept alone, a
+/// missing or blank purpose is refused, and a resubmission that leaves the contact out clears it
+/// while each submission keeps its own.
+#[tokio::test]
+async fn test_auth_033_email_and_phone_are_optional_and_the_purpose_is_not() {
+    let (server, admin) = installation().await;
+    let terms = terms_version(&server).await;
+    let post = |body: Value| {
+        let client = server.client();
+        async move { client.post_json("/v1/adehone/signups", &body).await }
+    };
+    let bare = |login_id: &str| {
+        json!({
+            "loginId": login_id,
+            "password": USER_PASSWORD,
+            "name": "Applicant",
+            "purpose": "Internal tooling development work",
+            "termsVersion": terms,
+        })
+    };
+
+    // Nothing, blanks, and `null` all mean no contact.
+    assert_eq!(
+        post(bare("optional.none")).await.status,
+        StatusCode::ACCEPTED
+    );
+    let mut blank = bare("optional.blank");
+    blank["email"] = json!("  ");
+    blank["phone"] = json!("");
+    assert_eq!(post(blank).await.status, StatusCode::ACCEPTED);
+    let mut null = bare("optional.null");
+    null["email"] = Value::Null;
+    null["phone"] = Value::Null;
+    assert_eq!(post(null).await.status, StatusCode::ACCEPTED);
+    for login_id in ["optional.none", "optional.blank", "optional.null"] {
+        let user = detail_pending(&admin, login_id).await;
+        assert_eq!((user.email_masked, user.phone_masked), (None, None));
+        assert_eq!(user.purpose, "Internal tooling development work");
+        assert_eq!(contact(&reveal(&admin, &user.id).await), (None, None));
+    }
+
+    // The purpose is still required: missing is `422`, blank or short is `400` naming it.
+    let mut missing = bare("optional.bad");
+    missing.as_object_mut().unwrap().remove("purpose");
+    let resp = post(missing).await;
+    assert_eq!(resp.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(resp.json::<ErrorBody>().code, "invalid_body");
+    for bad in ["   ", "too short"] {
+        let mut body = bare("optional.bad");
+        body["purpose"] = json!(bad);
+        assert_eq!(invalid_field(&post(body).await), "purpose", "{bad:?}");
+    }
+
+    // A value that is given is still checked, and is not echoed.
+    for (field, bad) in [("email", "jane.doe"), ("phone", "123456")] {
+        let mut body = bare("optional.bad");
+        body[field] = json!(bad);
+        let resp = post(body).await;
+        assert_eq!(invalid_field(&resp), field, "{bad}");
+        assert!(!text(&resp).contains(bad));
+    }
+
+    // One alone is kept alone.
+    let mut only_phone = bare("optional.phone");
+    only_phone["phone"] = json!(PHONE);
+    assert_eq!(post(only_phone).await.status, StatusCode::ACCEPTED);
+    let id = detail_pending(&admin, "optional.phone").await.id;
+    assert_eq!(
+        contact(&reveal(&admin, &id).await),
+        (None, Some(PHONE.to_owned()))
+    );
+
+    // A full signup, rejected, then resubmitted without a contact: it is cleared, and the first
+    // submission keeps its values.
+    signup(&server, "optional.full").await;
+    let user = detail_pending(&admin, "optional.full").await;
+    let rejected = admin
+        .post_json(
+            &format!("/admin/api/users/{}/reject", user.id),
+            &AdminStateTransitionRequest {
+                version: user.version,
+                reason: Some("Try again".into()),
+            },
+        )
+        .await;
+    assert_eq!(rejected.status, StatusCode::OK);
+    let resp = server
+        .client()
+        .post_json(
+            "/v1/adehone/signups/resubmit",
+            &json!({
+                "loginId": "optional.full",
+                "currentPassword": USER_PASSWORD,
+                "name": "Applicant",
+                "purpose": "Internal tooling development work",
+                "termsVersion": terms,
+            }),
+        )
+        .await;
+    assert_eq!(resp.status, StatusCode::ACCEPTED);
+    let after = detail_pending(&admin, "optional.full").await;
+    assert_eq!((after.email_masked, after.phone_masked), (None, None));
+    let flow: ApprovalHistoryDetailResponse = admin
+        .get(&format!("/admin/api/approvals/history/user/{}", user.id))
+        .await
+        .json();
+    let apps: Vec<_> = flow
+        .entries
+        .iter()
+        .filter(|e| {
+            matches!(
+                e.action,
+                ApiApprovalAction::Requested | ApiApprovalAction::Resubmitted
+            )
+        })
+        .filter_map(|e| e.application.as_ref())
+        .collect();
+    assert_eq!(apps.len(), 2);
+    assert_eq!(
+        apps[0].email_masked.as_deref(),
+        Some("j***@corp.example.com")
+    );
+    assert_eq!(apps[1].email_masked, None);
 }
 
 /// TEST-AUTH-022: an administrator can change the email address and phone number under the signup
@@ -560,4 +690,82 @@ async fn test_auth_023_contact_is_encrypted_masked_and_reveal_is_audited() {
     assert!(!text(&moved).contains("jane"));
 
     assert_eq!(contact_views(&server).await.len(), 3);
+}
+
+/// TEST-AUTH-034: the console's sign-in tells an account that is not approved its state, but only
+/// after the password matched, as the linked client's sign-in does (ADR-0043 decision 5).
+#[tokio::test]
+async fn test_auth_034_console_sign_in_tells_an_unapproved_account_its_state() {
+    let (server, admin) = installation().await;
+    let console_login = |login_id: &'static str, password: &'static str| {
+        let client = server.client();
+        async move {
+            client
+                .post_json(
+                    "/admin/api/auth/login",
+                    &json!({ "loginId": login_id, "password": password }),
+                )
+                .await
+        }
+    };
+    let code_of = |resp: &adehone_contract_tests::TestResponse| -> Value { resp.json() };
+
+    // Pending: told so with the right password, and nothing with a wrong one or an unknown ID.
+    signup(&server, "pending.user").await;
+    let pending = console_login("pending.user", USER_PASSWORD).await;
+    assert_eq!(pending.status, StatusCode::FORBIDDEN);
+    assert_eq!(code_of(&pending)["code"], "account_pending");
+    assert!(
+        pending.extract_cookie_pair().is_none(),
+        "no session is opened"
+    );
+    for (login_id, password) in [
+        ("pending.user", "WrongPassword!2026"),
+        ("nobody.here", USER_PASSWORD),
+    ] {
+        let denied = console_login(login_id, password).await;
+        assert_eq!(denied.status, StatusCode::UNAUTHORIZED, "{login_id}");
+        assert_eq!(code_of(&denied)["code"], "invalid_credentials");
+    }
+
+    // Rejected: the reason comes with it, so the screen can offer to resubmit.
+    let user = detail_pending(&admin, "pending.user").await;
+    let rejected = admin
+        .post_json(
+            &format!("/admin/api/users/{}/reject", user.id),
+            &json!({ "version": user.version, "reason": "Describe the purpose of use" }),
+        )
+        .await;
+    assert_eq!(rejected.status, StatusCode::OK);
+    let resp = console_login("pending.user", USER_PASSWORD).await;
+    assert_eq!(resp.status, StatusCode::FORBIDDEN);
+    let body = code_of(&resp);
+    assert_eq!(body["code"], "account_rejected");
+    assert_eq!(body["details"]["reason"], "Describe the purpose of use");
+    assert_eq!(
+        code_of(&console_login("pending.user", "WrongPassword!2026").await)["code"],
+        "invalid_credentials"
+    );
+
+    // Revoked: approved once, then revoked.
+    signup(&server, "revoked.user").await;
+    let user = detail_pending(&admin, "revoked.user").await;
+    let approved = admin
+        .post_json(
+            &format!("/admin/api/users/{}/approve", user.id),
+            &json!({ "version": user.version }),
+        )
+        .await;
+    assert_eq!(approved.status, StatusCode::OK);
+    let user = detail(&admin, "revoked.user").await;
+    let revoked = admin
+        .post_json(
+            &format!("/admin/api/users/{}/revoke", user.id),
+            &json!({ "version": user.version, "reason": "Left the project" }),
+        )
+        .await;
+    assert_eq!(revoked.status, StatusCode::OK);
+    let resp = console_login("revoked.user", USER_PASSWORD).await;
+    assert_eq!(resp.status, StatusCode::FORBIDDEN);
+    assert_eq!(code_of(&resp)["code"], "account_revoked");
 }

@@ -387,6 +387,11 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/admin/api/audit-logs", get(admin::admin_audit_logs_list))
         .route("/admin/api/system/status", get(admin::admin_system_status))
         // Embedded admin console (static assets baked into the binary)
+        // Open account pages for the linked client's links (ADR-0035, ADR-0043): exact paths only
+        .route("/signup", get(console_assets::signup_page))
+        .route("/signup/resubmit", get(console_assets::signup_page))
+        .route("/recovery/password", get(console_assets::signup_page))
+        .route("/recovery/login-id", get(console_assets::signup_page))
         .route("/console", get(console_assets::console_root))
         .route("/console/", get(console_assets::console_asset))
         .route("/console/*path", get(console_assets::console_asset))

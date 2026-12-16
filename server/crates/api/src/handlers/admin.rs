@@ -96,7 +96,7 @@ async fn count_other_active_system_admins_tx(
     Ok(count.max(0) as usize)
 }
 
-/// Logs an administrator into the console, setting an `HttpOnly; Secure; SameSite=Strict` cookie.
+/// Signs a user into the console, setting an `HttpOnly; Secure; SameSite=Strict` cookie.
 #[utoipa::path(
     post,
     path = "/admin/api/auth/login",
@@ -105,7 +105,7 @@ async fn count_other_active_system_admins_tx(
     responses(
         (status = 200, description = "Admin cookie session established", body = AdminMeResponse),
         (status = 401, description = "Invalid credentials", body = ErrorBody),
-        (status = 403, description = "Account lacks admin role or is not ACTIVE", body = ErrorBody)
+        (status = 403, description = "The password matched but the account is not approved (`account_pending`, `account_rejected` with `details.reason`, `account_revoked`), or it holds no administrator role", body = ErrorBody)
     )
 )]
 pub async fn admin_auth_login(
@@ -115,15 +115,27 @@ pub async fn admin_auth_login(
     let now_unix = state.clock.now_unix();
     let normalized_login = req.login_id.trim().to_ascii_lowercase();
 
-    let row = sqlx::query_as::<_, (String, Option<String>, Option<String>, String, i64)>(
-        "SELECT id, password_hash, name, status, console_idle_minutes FROM users WHERE login_id = ?",
+    let row = sqlx::query_as::<
+        _,
+        (
+            String,
+            Option<String>,
+            Option<String>,
+            String,
+            i64,
+            Option<String>,
+        ),
+    >(
+        "SELECT id, password_hash, name, status, console_idle_minutes, rejection_reason \
+         FROM users WHERE login_id = ?",
     )
     .bind(&normalized_login)
     .fetch_optional(&state.db)
     .await
     .map_err(|_| ApiError::internal("admin login lookup"))?;
 
-    let Some((user_id, pw_hash_opt, name_opt, status_str, idle_minutes)) = row else {
+    let Some((user_id, pw_hash_opt, name_opt, status_str, idle_minutes, rejection_reason)) = row
+    else {
         let _ = verify_password(&req.password, &state.dummy_password_hash);
         return Err(ApiError::unauthorized(
             "invalid_credentials",
@@ -149,11 +161,35 @@ pub async fn admin_auth_login(
         ));
     }
 
-    if status_str != "ACTIVE" {
-        return Err(ApiError::forbidden(
-            "account_inactive",
-            "Administrator account is not active",
-        ));
+    // Everyone signs in here, whatever their menus (ADR-0043). Like the linked client's sign-in,
+    // the state of an account that is not approved is told only after the password matched.
+    match status_str.as_str() {
+        "ACTIVE" => {}
+        "PENDING" => {
+            return Err(ApiError::forbidden(
+                "account_pending",
+                "Your account is awaiting administrator approval",
+            ));
+        }
+        "REJECTED" => {
+            return Err(ApiError::forbidden(
+                "account_rejected",
+                "Your signup application was rejected",
+            )
+            .with_details(json!({ "reason": rejection_reason.unwrap_or_default() })));
+        }
+        "REVOKED" => {
+            return Err(ApiError::forbidden(
+                "account_revoked",
+                "Your access approval has been revoked",
+            ));
+        }
+        _ => {
+            return Err(ApiError::forbidden(
+                "account_inactive",
+                "Administrator account is not active",
+            ));
+        }
     }
 
     let role_rows =

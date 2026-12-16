@@ -18,6 +18,8 @@ The light theme used a signal-orange key colour (`#E85D04`) on cool blue-grey su
 
 **Amendment (2026-12-15, after the first review).** The black `btn-primary` was first used for the confirming action of every flow (approve, save, confirm, login). The owner then asked for all of them to be default outline buttons and kept black only for the sign-out button in 설정 > 계정. The class stays for that use and for a future important action.
 
+**Amendment (2026-12-16, issue #78).** The owner asked for the console's sign-in button to be black as well, from a reference image of a black button with white text. The sign-in button of the console login screen now uses `btn-primary`; the sign-out button keeps it, and every other button stays a default outline button.
+
 ## Alternatives Considered
 
 ### Alternative 1: Change only the rail colours

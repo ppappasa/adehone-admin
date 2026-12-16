@@ -1,5 +1,5 @@
 use std::sync::atomic::AtomicU64;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use adehone_crypto::{generate_prefixed_id, hash_password, MasterKeyRing};
@@ -28,6 +28,9 @@ pub struct AppState {
     /// Time one bundle's secret scan may take, in milliseconds (`docs/skill-registry-design.md`
     /// 5.13). Tests lower it to provoke `503 secret_scan_timeout`.
     pub secret_scan_budget_ms: AtomicU64,
+    /// Origin users reach this server at (`ADEHONE_PUBLIC_URL`), set once at start. The server
+    /// cannot learn it from a request behind a TLS proxy, so it stays empty until configured.
+    public_origin: OnceLock<String>,
 }
 
 impl AppState {
@@ -70,8 +73,68 @@ impl AppState {
             )),
             started_at: Instant::now(),
             secret_scan_budget_ms: AtomicU64::new(crate::secret_scan::SCAN_BUDGET_MS),
+            public_origin: OnceLock::new(),
         })
     }
+
+    /// Sets the origin users reach this server at, from `ADEHONE_PUBLIC_URL`. Takes the value
+    /// once; a later call is refused.
+    pub fn set_public_url(&self, raw: &str) -> Result<(), PublicUrlError> {
+        let origin = normalize_public_origin(raw)?;
+        self.public_origin
+            .set(origin)
+            .map_err(|_| PublicUrlError::AlreadySet)
+    }
+
+    /// Address of one open page for the linked client's link, when the origin is known
+    /// (ADR-0035 decision 6, ADR-0043 decision 4). The path is one of the constants below.
+    pub fn page_url(&self, path: &str) -> Option<String> {
+        self.public_origin
+            .get()
+            .map(|origin| format!("{origin}{path}"))
+    }
+}
+
+/// Path of the signup web page. Outside `/console/`, so it needs no console session.
+pub const SIGNUP_PAGE_PATH: &str = "/signup";
+
+/// Path of the resubmission-after-rejection page (ADR-0043 decision 1).
+pub const SIGNUP_RESUBMIT_PAGE_PATH: &str = "/signup/resubmit";
+
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum PublicUrlError {
+    #[error(
+        "the public URL must be http:// or https:// followed by a host and optional port only"
+    )]
+    Invalid,
+    #[error("the public URL was already set")]
+    AlreadySet,
+}
+
+/// Accepts `http(s)://host[:port]` with an optional trailing `/` and nothing else: no user
+/// info, path, query or fragment, so the link built from it can carry no secret.
+fn normalize_public_origin(raw: &str) -> Result<String, PublicUrlError> {
+    let trimmed = raw.trim().trim_end_matches('/');
+    let rest = trimmed
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"))
+        .ok_or(PublicUrlError::Invalid)?;
+    let (host, port) = match rest.rsplit_once(':') {
+        Some((h, p)) if !rest.ends_with(']') => (h, Some(p)),
+        _ => (rest, None),
+    };
+    let host_ok = !host.is_empty()
+        && host.len() <= 253
+        && host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '[' | ']' | ':'));
+    let port_ok = port.map_or(true, |p| {
+        !p.is_empty() && p.len() <= 5 && p.chars().all(|c| c.is_ascii_digit())
+    });
+    if !host_ok || !port_ok {
+        return Err(PublicUrlError::Invalid);
+    }
+    Ok(trimmed.to_string())
 }
 
 /// Bootstraps an initial `SYSTEM_ADMIN` exclusively through server CLI or test setup (never
@@ -132,4 +195,43 @@ pub async fn bootstrap_system_admin(
 
     tx.commit().await?;
     Ok(user_id)
+}
+
+#[cfg(test)]
+mod public_origin_tests {
+    use super::*;
+
+    #[test]
+    fn accepts_a_bare_origin_and_drops_the_trailing_slash() {
+        assert_eq!(
+            normalize_public_origin("https://admin.corp.example/").unwrap(),
+            "https://admin.corp.example"
+        );
+        assert_eq!(
+            normalize_public_origin(" http://10.0.0.5:8080 ").unwrap(),
+            "http://10.0.0.5:8080"
+        );
+    }
+
+    #[test]
+    fn refuses_anything_that_could_carry_more_than_an_origin() {
+        for bad in [
+            "",
+            "admin.corp.example",
+            "ftp://admin.corp.example",
+            "https://user:pw@admin.corp.example",
+            "https://admin.corp.example/path",
+            "https://admin.corp.example?x=1",
+            "https://admin.corp.example#frag",
+            "https://admin corp.example",
+            "https://admin.corp.example:port",
+            "https://",
+        ] {
+            assert_eq!(
+                normalize_public_origin(bad),
+                Err(PublicUrlError::Invalid),
+                "{bad}"
+            );
+        }
+    }
 }

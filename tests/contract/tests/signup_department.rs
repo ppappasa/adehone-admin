@@ -85,8 +85,13 @@ async fn test_auth_010_signup_settings_carry_only_runtime_values() {
         .map(String::as_str)
         .collect();
     keys.sort_unstable();
-    assert_eq!(keys, ["signupEnabled", "termsText", "termsVersion"]);
+    assert_eq!(
+        keys,
+        ["links", "signupEnabled", "termsText", "termsVersion"]
+    );
     assert_eq!(raw["signupEnabled"], true);
+    // No public address is configured here, so there are no links to give.
+    assert!(raw["links"].is_null());
 
     let terms: TermsListResponse = admin.get("/admin/api/terms").await.json();
     let in_force = terms
@@ -105,6 +110,65 @@ async fn test_auth_010_signup_settings_carry_only_runtime_values() {
         admin.get("/admin/api/departments").await.status,
         StatusCode::NOT_FOUND
     );
+}
+
+/// TEST-AUTH-032: the links are the installation's public address plus each page path and hold
+/// nothing else; an address that could carry more is refused (ADR-0041, ADR-0043).
+#[tokio::test]
+async fn test_auth_032_links_are_the_public_origin_plus_the_page_paths() {
+    let (server, admin) = installation().await;
+
+    server
+        .set_public_url("https://admin.corp.example/")
+        .expect("a bare origin is accepted");
+    let raw: Value = server
+        .client()
+        .get("/v1/adehone/signup-settings")
+        .await
+        .json();
+    assert_eq!(
+        raw["links"],
+        serde_json::json!({
+            "signup": "https://admin.corp.example/signup",
+            "resubmit": "https://admin.corp.example/signup/resubmit",
+        })
+    );
+    // The old single link is gone.
+    assert!(raw.get("signupUrl").is_none());
+
+    // The links do not depend on signups being open: a rejected applicant can still resubmit.
+    let mut current: Value = admin.get("/admin/api/settings").await.json();
+    current["signupEnabled"] = json!(false);
+    let paused = admin.put_json("/admin/api/settings", &current).await;
+    assert_eq!(paused.status, StatusCode::OK);
+    let raw: Value = server
+        .client()
+        .get("/v1/adehone/signup-settings")
+        .await
+        .json();
+    assert_eq!(raw["signupEnabled"], false);
+    assert_eq!(
+        raw["links"]["resubmit"],
+        "https://admin.corp.example/signup/resubmit"
+    );
+    // The address is set once.
+    assert!(server.set_public_url("https://other.example").is_err());
+
+    let second = TestServer::spawn().await;
+    for bad in [
+        "https://user:pw@admin.corp.example",
+        "https://admin.corp.example/console",
+        "https://admin.corp.example?token=1",
+        "javascript:alert(1)",
+    ] {
+        assert!(second.set_public_url(bad).is_err(), "{bad}");
+    }
+    let raw: Value = second
+        .client()
+        .get("/v1/adehone/signup-settings")
+        .await
+        .json();
+    assert!(raw["links"].is_null());
 }
 
 /// TEST-AUTH-011: the department is optional free text. It is trimmed, a blank value means none,

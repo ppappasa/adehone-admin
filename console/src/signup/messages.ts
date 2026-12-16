@@ -1,0 +1,282 @@
+export type SignupLanguage = "ko" | "en";
+
+export const SIGNUP_FIELDS = [
+  "loginId",
+  "password",
+  "passwordConfirm",
+  "currentPassword",
+  "newPassword",
+  "name",
+  "department",
+  "email",
+  "phone",
+  "purpose",
+] as const;
+export type SignupField = (typeof SIGNUP_FIELDS)[number];
+
+/** Why a typed value is refused before sending, or by the server. */
+export type FieldProblem =
+  | "required"
+  | "loginId"
+  | "passwordLength"
+  | "passwordHasLoginId"
+  | "passwordMismatch"
+  | "tooLong"
+  | "purposeLength"
+  | "server";
+
+interface Messages {
+  title: string;
+  subtitle: string;
+  language: string;
+  titleResubmit: string;
+  rejectedBefore: string;
+  newHere: string;
+  toResubmit: string;
+  toNew: string;
+  idTakenHint: string;
+  resubmitIntro: string;
+  loginId: string;
+  loginIdHint: string;
+  password: string;
+  passwordHint: string;
+  passwordConfirm: string;
+  currentPassword: string;
+  newPassword: string;
+  newPasswordHint: string;
+  name: string;
+  department: string;
+  departmentHint: string;
+  email: string;
+  phone: string;
+  phoneHint: string;
+  purpose: string;
+  purposeHint: string;
+  termsHeading: (version: string) => string;
+  termsAgree: string;
+  submit: string;
+  resubmit: string;
+  submitting: string;
+  loading: string;
+  loadFailed: string;
+  retry: string;
+  closedTitle: string;
+  closedBody: string;
+  doneTitle: string;
+  doneBody: string;
+  doneResubmitBody: string;
+  showPassword: string;
+  hidePassword: string;
+  problems: Record<FieldProblem, (limit?: number) => string>;
+  serverFieldProblem: Record<string, string>;
+  errors: Record<string, string>;
+  fallbackError: string;
+  retryAfter: (seconds: number) => string;
+}
+
+const ko: Messages = {
+  title: "adehone 가입 신청",
+  subtitle: "신청하면 관리자가 확인한 뒤 승인합니다.",
+  language: "언어",
+  titleResubmit: "adehone 다시 신청",
+  rejectedBefore: "신청했다가 반려된 적이 있나요?",
+  newHere: "처음 가입하나요?",
+  toResubmit: "다시 신청하기",
+  toNew: "가입하기",
+  idTakenHint: "이전에 신청했다가 반려된 아이디라면",
+  resubmitIntro:
+    "반려된 신청을 고쳐서 다시 냅니다. 본인 확인을 위해 아이디와 현재 비밀번호를 입력하세요. 바꾸지 않을 항목도 다시 입력해야 합니다.",
+  loginId: "아이디",
+  loginIdHint: "영문 소문자로 시작하고, 소문자·숫자·점(.)·밑줄(_)·하이픈(-)으로 4~32자. 한번 정하면 바꿀 수 없습니다.",
+  password: "비밀번호",
+  passwordHint: "10~128자. 아이디를 포함하거나 흔한 비밀번호는 쓸 수 없습니다.",
+  passwordConfirm: "비밀번호 확인",
+  currentPassword: "현재 비밀번호",
+  newPassword: "새 비밀번호 (선택)",
+  newPasswordHint: "비워 두면 현재 비밀번호를 그대로 씁니다.",
+  name: "이름",
+  department: "부서 (선택)",
+  departmentHint: "직접 적습니다. 비워 둘 수 있습니다.",
+  email: "이메일 (선택)",
+  phone: "전화번호 (선택)",
+  phoneHint: "국내·국제 형식 모두 가능합니다. 예: 010-1234-5678, +82 10-1234-5678",
+  purpose: "사용 목적",
+  purposeHint: "10~500자로 적어 주세요.",
+  termsHeading: (version) => `개인정보·이용 약관 (${version})`,
+  termsAgree: "위 약관을 읽었으며 동의합니다.",
+  submit: "가입 신청",
+  resubmit: "다시 신청",
+  submitting: "보내는 중",
+  loading: "불러오는 중",
+  loadFailed: "가입 안내를 불러오지 못했습니다. 잠시 뒤 다시 시도하세요.",
+  retry: "다시 불러오기",
+  closedTitle: "지금은 가입을 받지 않습니다",
+  closedBody: "관리자가 신청 접수를 멈춘 상태입니다. 관리자에게 문의하세요.",
+  doneTitle: "신청이 접수되었습니다",
+  doneBody:
+    "관리자가 승인하면 adehone에서 이 아이디와 비밀번호로 로그인할 수 있습니다. 승인 결과를 따로 알려 드리지 않으니, 로그인해 보며 확인하세요.",
+  doneResubmitBody:
+    "다시 신청했습니다. 관리자가 승인하면 adehone에서 로그인할 수 있습니다. 로그인해 보며 결과를 확인하세요.",
+  showPassword: "비밀번호 보기",
+  hidePassword: "비밀번호 숨기기",
+  problems: {
+    required: () => "필수 항목입니다.",
+    loginId: () => "영문 소문자로 시작하고 소문자·숫자·점(.)·밑줄(_)·하이픈(-)으로 4~32자여야 합니다.",
+    passwordLength: () => "10~128자여야 합니다.",
+    passwordHasLoginId: () => "아이디를 포함할 수 없습니다.",
+    passwordMismatch: () => "비밀번호가 서로 다릅니다.",
+    tooLong: (limit) => `${limit}자 이하로 적어 주세요.`,
+    purposeLength: () => "10~500자로 적어 주세요.",
+    server: () => "값을 확인해 주세요.",
+  },
+  serverFieldProblem: {
+    loginId: "아이디 형식이 맞지 않습니다.",
+    password: "사용할 수 없는 비밀번호입니다. 길이, 아이디 포함 여부, 흔한 비밀번호인지 확인하세요.",
+    name: "이름을 확인해 주세요.",
+    department: "부서를 확인해 주세요.",
+    email: "이메일 형식이 맞지 않습니다.",
+    phone: "전화번호 형식이 맞지 않습니다. 숫자 7~15자리여야 합니다.",
+    purpose: "사용 목적은 10~500자로 적어 주세요.",
+  },
+  errors: {
+    login_id_unavailable: "사용할 수 없는 아이디입니다. 다른 아이디를 입력하세요.",
+    signup_disabled: "관리자가 가입 접수를 멈췄습니다.",
+    terms_version_mismatch:
+      "그 사이 약관이 바뀌었습니다. 새 약관을 확인하고 다시 동의해 주세요.",
+    invalid_credentials: "아이디 또는 비밀번호가 맞지 않습니다.",
+    invalid_status_transition:
+      "반려된 신청이 아닙니다. adehone에서 로그인해 신청 상태를 확인하세요.",
+    idempotency_conflict: "신청을 처리하지 못했습니다. 다시 눌러 주세요.",
+    too_many_attempts: "시도가 너무 많습니다. 잠시 뒤 다시 시도하세요.",
+  },
+  fallbackError: "신청을 보내지 못했습니다. 잠시 뒤 다시 시도하세요.",
+  retryAfter: (seconds) => `${Math.max(1, Math.ceil(seconds / 60))}분 뒤 다시 시도하세요.`,
+};
+
+const en: Messages = {
+  title: "adehone signup",
+  subtitle: "An administrator reviews your request and approves it.",
+  language: "Language",
+  titleResubmit: "adehone resubmission",
+  rejectedBefore: "Was your request rejected before?",
+  newHere: "New here?",
+  toResubmit: "Resubmit it",
+  toNew: "Sign up",
+  idTakenHint: "If it belongs to a request that was rejected:",
+  resubmitIntro:
+    "Correct a rejected request and send it again. Enter your ID and current password so we know it is you. Re-enter the items you do not change as well.",
+  loginId: "ID",
+  loginIdHint:
+    "Starts with a lowercase letter; 4–32 of lowercase letters, digits, . _ -. It cannot be changed later.",
+  password: "Password",
+  passwordHint: "10–128 characters. It must not contain your ID or be a common password.",
+  passwordConfirm: "Confirm password",
+  currentPassword: "Current password",
+  newPassword: "New password (optional)",
+  newPasswordHint: "Leave empty to keep the current password.",
+  name: "Name",
+  department: "Department (optional)",
+  departmentHint: "Write it yourself. You can leave it empty.",
+  email: "Email (optional)",
+  phone: "Phone number (optional)",
+  phoneHint: "Domestic or international. For example 010-1234-5678 or +82 10-1234-5678",
+  purpose: "Purpose of use",
+  purposeHint: "Write 10 to 500 characters.",
+  termsHeading: (version) => `Privacy and usage terms (${version})`,
+  termsAgree: "I have read the terms above and agree.",
+  submit: "Request signup",
+  resubmit: "Resubmit",
+  submitting: "Sending",
+  loading: "Loading",
+  loadFailed: "Could not load the signup information. Try again in a moment.",
+  retry: "Load again",
+  closedTitle: "Signups are closed right now",
+  closedBody: "An administrator has paused new requests. Contact an administrator.",
+  doneTitle: "Your request was received",
+  doneBody:
+    "Once an administrator approves it, you can sign in to adehone with this ID and password. No notice is sent, so try signing in to see the result.",
+  doneResubmitBody:
+    "Your request was sent again. Once an administrator approves it, you can sign in to adehone. Try signing in to see the result.",
+  showPassword: "Show password",
+  hidePassword: "Hide password",
+  problems: {
+    required: () => "This is required.",
+    loginId: () =>
+      "Start with a lowercase letter and use 4–32 of lowercase letters, digits, . _ -.",
+    passwordLength: () => "Use 10 to 128 characters.",
+    passwordHasLoginId: () => "It must not contain the ID.",
+    passwordMismatch: () => "The passwords do not match.",
+    tooLong: (limit) => `Use at most ${limit} characters.`,
+    purposeLength: () => "Write 10 to 500 characters.",
+    server: () => "Check this value.",
+  },
+  serverFieldProblem: {
+    loginId: "The ID format is not valid.",
+    password:
+      "This password cannot be used. Check its length, that it does not contain your ID, and that it is not a common password.",
+    name: "Check the name.",
+    department: "Check the department.",
+    email: "The email format is not valid.",
+    phone: "The phone number format is not valid. It needs 7 to 15 digits.",
+    purpose: "Write the purpose in 10 to 500 characters.",
+  },
+  errors: {
+    login_id_unavailable: "That ID cannot be used. Enter another one.",
+    signup_disabled: "An administrator has paused signups.",
+    terms_version_mismatch: "The terms changed in the meantime. Read the new terms and agree again.",
+    invalid_credentials: "The ID or password is not correct.",
+    invalid_status_transition:
+      "This request was not rejected. Sign in to adehone to see its status.",
+    idempotency_conflict: "The request could not be handled. Press the button again.",
+    too_many_attempts: "Too many attempts. Try again in a moment.",
+  },
+  fallbackError: "Could not send the request. Try again in a moment.",
+  retryAfter: (seconds) => `Try again in ${Math.max(1, Math.ceil(seconds / 60))} min.`,
+};
+
+export function signupMessages(lang: SignupLanguage): Messages {
+  return lang === "en" ? en : ko;
+}
+
+export type { Messages as SignupMessages };
+
+/** Words of the two recovery pages, which only point to an administrator for now (ADR-0043). */
+export interface RecoveryMessages {
+  language: string;
+  title: Record<"password" | "loginId", string>;
+  subtitle: string;
+  heading: string;
+  body: Record<"password" | "loginId", string>;
+  toLogin: string;
+}
+
+const recoveryKo: RecoveryMessages = {
+  language: "언어",
+  title: { password: "adehone 비밀번호 찾기", loginId: "adehone 아이디 찾기" },
+  subtitle: "관리자가 본인을 확인한 뒤 알려 드립니다.",
+  heading: "지금은 관리자에게 요청해 주세요",
+  body: {
+    password:
+      "비밀번호는 관리자가 초기화합니다. 관리자에게 아이디와 이름을 알려 주세요. 본인을 확인한 뒤 24시간 동안 쓸 수 있는 임시 비밀번호를 따로 전달하며, 처음 로그인할 때 새 비밀번호로 바꿔야 합니다.",
+    loginId: "관리자에게 이름과 부서를 알려 주세요. 본인을 확인한 뒤 아이디를 따로 알려 드립니다.",
+  },
+  toLogin: "로그인으로 돌아가기",
+};
+
+const recoveryEn: RecoveryMessages = {
+  language: "Language",
+  title: { password: "adehone password help", loginId: "adehone ID help" },
+  subtitle: "An administrator checks who you are and tells you.",
+  heading: "For now, ask an administrator",
+  body: {
+    password:
+      "An administrator resets passwords. Tell them your ID and name. Once they know it is you, they hand you a temporary password, valid for 24 hours, separately; you must change it when you first sign in.",
+    loginId:
+      "Tell an administrator your name and department. Once they know it is you, they tell you your ID separately.",
+  },
+  toLogin: "Back to sign in",
+};
+
+export function recoveryMessages(lang: SignupLanguage): RecoveryMessages {
+  return lang === "en" ? recoveryEn : recoveryKo;
+}

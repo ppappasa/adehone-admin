@@ -69,7 +69,7 @@ export function SignupApplicationFacts({
       )}
       <dt className={label}>{t.history.purposeLabel}</dt>
       <dd className="whitespace-pre-wrap break-words text-[var(--text-primary)]">
-        {application.purpose}
+        {application.purpose || "-"}
       </dd>
     </dl>
   );
