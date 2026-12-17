@@ -12,10 +12,10 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::json;
 
-use adehone_domain::{
+use sqlx::{FromRow, Sqlite, Transaction};
+use synapse_lab_domain::{
     format_unix_utc, validate_mandatory_reason, AdminRole, DomainError, UserStatus,
 };
-use sqlx::{FromRow, Sqlite, Transaction};
 
 use crate::auth_extractors::{record_audit_tx, AdminAuth};
 use crate::dto::*;

@@ -250,8 +250,9 @@ function Console({
   const railFold = useRailFold();
   const rail = useResizableWidth({
     storageKey: "console:rail-width",
-    // The breakpoint widths of `--rail-width`, until the administrator picks one.
-    defaultWidth: typeof window !== "undefined" && window.innerWidth >= 1440 ? 232 : 220,
+    // `--rail-width`, until the administrator picks one.
+    // One width for both: the product name in the brand row needs it.
+    defaultWidth: 240,
     minWidth: RAIL_MIN_WIDTH,
     maxWidth: RAIL_MAX_WIDTH,
     // Leaves the ledger and its inspector room on narrower desktops.
@@ -436,7 +437,7 @@ function Console({
 
   useEffect(() => {
     document.documentElement.lang = language;
-    document.title = language === "en" ? "adehone-admin Console" : "adehone-admin 콘솔";
+    document.title = language === "en" ? "Synapse Lab Console" : "Synapse Lab Console";
     writeStoredLanguage(language);
   }, [language]);
 

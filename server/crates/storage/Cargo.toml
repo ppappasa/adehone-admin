@@ -1,5 +1,5 @@
 [package]
-name = "adehone-storage"
+name = "synapse-lab-storage"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

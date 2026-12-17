@@ -1,4 +1,4 @@
-//! Artifact API (`/v1/adehone/artifacts*`, Stage 4). Content is stored encrypted and delivered as
+//! Artifact API (`/v1/synapse-lab/artifacts*`, Stage 4). Content is stored encrypted and delivered as
 //! plaintext over TLS (ADR-0011).
 //!
 //! Only the latest revision is stored. Every update encrypts the new content under a new
@@ -7,15 +7,6 @@
 
 use std::sync::Arc;
 
-use adehone_crypto::{
-    artifact_aad, decrypt_content, encrypt_content, generate_content_key, generate_prefixed_id,
-    WrappedKey,
-};
-use adehone_domain::{
-    format_unix_utc, validate_artifact_content_type, validate_artifact_file_name,
-    validate_artifact_size, validate_artifact_title, MAX_ARTIFACT_BYTES,
-};
-use adehone_storage::StorageError;
 use axum::extract::{Path, Query, State};
 use axum::http::header::{HeaderName, HeaderValue, CACHE_CONTROL, CONTENT_TYPE};
 use axum::http::{HeaderMap, StatusCode};
@@ -24,6 +15,15 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::json;
 use sqlx::{Sqlite, SqlitePool, Transaction};
+use synapse_lab_crypto::{
+    artifact_aad, decrypt_content, encrypt_content, generate_content_key, generate_prefixed_id,
+    WrappedKey,
+};
+use synapse_lab_domain::{
+    format_unix_utc, validate_artifact_content_type, validate_artifact_file_name,
+    validate_artifact_size, validate_artifact_title, MAX_ARTIFACT_BYTES,
+};
+use synapse_lab_storage::StorageError;
 
 use crate::auth_extractors::{record_audit_tx, AppAuth};
 use crate::dto::*;
@@ -195,8 +195,8 @@ pub struct ArtifactContentQuery {
 /// Lists artifacts visible to every approved user, newest first.
 #[utoipa::path(
     get,
-    path = "/v1/adehone/artifacts",
-    tag = "adehone-sharing",
+    path = "/v1/synapse-lab/artifacts",
+    tag = "synapse-lab-sharing",
     params(("cursor" = Option<String>, Query, description = "Opaque cursor from `nextCursor`")),
     responses(
         (status = 200, description = "Paginated artifact metadata including `revision`", body = ArtifactListResponse),
@@ -241,8 +241,8 @@ pub async fn v1_artifacts_list(
 /// Encrypts and stores a new artifact at revision 1 (`Idempotency-Key` supported).
 #[utoipa::path(
     post,
-    path = "/v1/adehone/artifacts",
-    tag = "adehone-sharing",
+    path = "/v1/synapse-lab/artifacts",
+    tag = "synapse-lab-sharing",
     params(("Idempotency-Key" = Option<String>, Header, description = "Replays the first result for the same request")),
     request_body = ArtifactCreateRequest,
     responses(
@@ -259,7 +259,7 @@ pub async fn v1_artifact_create(
     headers: HeaderMap,
     ApiJson(req): ApiJson<ArtifactCreateRequest>,
 ) -> Result<(StatusCode, Json<ArtifactMetadataDto>), ApiError> {
-    let route = "POST /v1/adehone/artifacts";
+    let route = "POST /v1/synapse-lab/artifacts";
     let idem_key = extract_idempotency_key(&headers);
     let req_hash = hash_json_payload(&req);
 
@@ -426,8 +426,8 @@ async fn insert_artifact(
 /// Owner, or a user holding the SystemAdmin or SkillAdmin role.
 #[utoipa::path(
     put,
-    path = "/v1/adehone/artifacts/{id}",
-    tag = "adehone-sharing",
+    path = "/v1/synapse-lab/artifacts/{id}",
+    tag = "synapse-lab-sharing",
     params(("id" = String, Path, description = "Artifact ID")),
     request_body = ArtifactUpdateRequest,
     responses(
@@ -583,8 +583,8 @@ async fn commit_update(
 /// Deletes an artifact and its ciphertext. Owner, or SystemAdmin/SkillAdmin.
 #[utoipa::path(
     delete,
-    path = "/v1/adehone/artifacts/{id}",
-    tag = "adehone-sharing",
+    path = "/v1/synapse-lab/artifacts/{id}",
+    tag = "synapse-lab-sharing",
     params(("id" = String, Path, description = "Artifact ID")),
     responses(
         (status = 204, description = "Artifact deleted"),
@@ -653,8 +653,8 @@ pub async fn v1_artifact_delete(
 /// download in `audit_logs` before any byte is returned (ADR-0011).
 #[utoipa::path(
     get,
-    path = "/v1/adehone/artifacts/{id}/content",
-    tag = "adehone-sharing",
+    path = "/v1/synapse-lab/artifacts/{id}/content",
+    tag = "synapse-lab-sharing",
     params(
         ("id" = String, Path, description = "Artifact ID"),
         ("revision" = Option<i64>, Query, description = "Revision the client expects; the latest when omitted")

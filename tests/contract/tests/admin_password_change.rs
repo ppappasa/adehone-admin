@@ -1,11 +1,11 @@
 //! The console account changes its own password (issue #45).
 
-use adehone_api::dto::*;
-use adehone_api::error::ErrorBody;
-use adehone_contract_tests::{TestClient, TestResponse, TestServer};
-use adehone_domain::format_unix_utc;
 use http::StatusCode;
 use serde_json::{json, Value};
+use synapse_lab_api::dto::*;
+use synapse_lab_api::error::ErrorBody;
+use synapse_lab_contract_tests::{TestClient, TestResponse, TestServer};
+use synapse_lab_domain::format_unix_utc;
 
 const PASSWORD_PATH: &str = "/admin/api/auth/password";
 const PASSWORD: &str = "CorpRootKey!2026";
@@ -57,7 +57,7 @@ async fn app_login(server: &TestServer, login_id: &str, password: &str) -> TestR
     server
         .client()
         .post_json(
-            "/v1/adehone/auth/login",
+            "/v1/synapse-lab/auth/login",
             &LoginRequest {
                 login_id: login_id.into(),
                 password: password.into(),
@@ -266,7 +266,7 @@ async fn test_auth_020_console_password_change_ends_the_accounts_other_sessions(
     );
     for client in [&app_one, &app_two] {
         assert_eq!(
-            client.get("/v1/adehone/me").await.status,
+            client.get("/v1/synapse-lab/me").await.status,
             StatusCode::UNAUTHORIZED
         );
     }
@@ -288,13 +288,16 @@ async fn test_auth_020_console_password_change_ends_the_accounts_other_sessions(
         other_console.get("/admin/api/auth/session").await.status,
         StatusCode::OK
     );
-    assert_eq!(other_app.get("/v1/adehone/me").await.status, StatusCode::OK);
+    assert_eq!(
+        other_app.get("/v1/synapse-lab/me").await.status,
+        StatusCode::OK
+    );
 
     // The auditor changes its password in the app; its console shows that time.
     server.clock.advance(300);
     let resp = other_app
         .post_json(
-            "/v1/adehone/auth/password",
+            "/v1/synapse-lab/auth/password",
             &PasswordChangeRequest {
                 current_password: PASSWORD.into(),
                 new_password: NEW_PASSWORD.into(),
@@ -357,14 +360,14 @@ async fn test_auth_030_console_password_change_makes_the_app_sign_in_again() {
     // The old access token and the refresh token are both refused, and nothing is issued.
     let stale = server.client().with_bearer(old.access_token.clone());
     assert_error(
-        &stale.get("/v1/adehone/me").await,
+        &stale.get("/v1/synapse-lab/me").await,
         StatusCode::UNAUTHORIZED,
         "session_revoked",
     );
     let refreshed = server
         .client()
         .post_json(
-            "/v1/adehone/auth/refresh",
+            "/v1/synapse-lab/auth/refresh",
             &RefreshRequest {
                 refresh_token: old.refresh_token.clone(),
             },
@@ -385,10 +388,10 @@ async fn test_auth_030_console_password_change_makes_the_app_sign_in_again() {
     assert_ne!(again.session.access_token, old.access_token);
     assert_ne!(again.session.refresh_token, old.refresh_token);
     let fresh = server.client().with_bearer(again.session.access_token);
-    assert_eq!(fresh.get("/v1/adehone/me").await.status, StatusCode::OK);
+    assert_eq!(fresh.get("/v1/synapse-lab/me").await.status, StatusCode::OK);
     // The old pair stays dead after the new sign-in.
     assert_error(
-        &stale.get("/v1/adehone/me").await,
+        &stale.get("/v1/synapse-lab/me").await,
         StatusCode::UNAUTHORIZED,
         "session_revoked",
     );
@@ -397,7 +400,7 @@ async fn test_auth_030_console_password_change_makes_the_app_sign_in_again() {
     let theirs = server
         .client()
         .post_json(
-            "/v1/adehone/auth/refresh",
+            "/v1/synapse-lab/auth/refresh",
             &RefreshRequest {
                 refresh_token: other.session.refresh_token,
             },

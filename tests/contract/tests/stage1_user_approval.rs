@@ -1,8 +1,8 @@
-use adehone_api::dto::*;
-use adehone_api::error::ErrorBody;
-use adehone_contract_tests::{TestClient, TestServer};
 use http::StatusCode;
 use serde_json::json;
+use synapse_lab_api::dto::*;
+use synapse_lab_api::error::ErrorBody;
+use synapse_lab_contract_tests::{TestClient, TestServer};
 
 async fn admin_login(
     server: &TestServer,
@@ -33,7 +33,7 @@ async fn admin_login(
 }
 
 async fn signup_terms(server: &TestServer) -> String {
-    let resp = server.client().get("/v1/adehone/signup-settings").await;
+    let resp = server.client().get("/v1/synapse-lab/signup-settings").await;
     assert_eq!(resp.status, StatusCode::OK);
     resp.json::<SignupSettingsResponse>().terms_version
 }
@@ -67,7 +67,7 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
     let no_user = server
         .client()
         .post_json(
-            "/v1/adehone/auth/login",
+            "/v1/synapse-lab/auth/login",
             &LoginRequest {
                 login_id: "nobody.here".into(),
                 password: "SomePassword!2026".into(),
@@ -92,7 +92,7 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
     let s1 = server
         .client()
         .post_json_with_headers(
-            "/v1/adehone/signups",
+            "/v1/synapse-lab/signups",
             &signup_req,
             &[("idempotency-key", "idem-signup-1")],
         )
@@ -106,7 +106,7 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
     let s1_replay = server
         .client()
         .post_json_with_headers(
-            "/v1/adehone/signups",
+            "/v1/synapse-lab/signups",
             &signup_req,
             &[("idempotency-key", "idem-signup-1")],
         )
@@ -118,7 +118,7 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
     let s1_conflict = server
         .client()
         .post_json_with_headers(
-            "/v1/adehone/signups",
+            "/v1/synapse-lab/signups",
             &diff_req,
             &[("idempotency-key", "idem-signup-1")],
         )
@@ -129,7 +129,7 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
     let bad_pw = server
         .client()
         .post_json(
-            "/v1/adehone/auth/login",
+            "/v1/synapse-lab/auth/login",
             &LoginRequest {
                 login_id: "alice.kim".into(),
                 password: "WrongPassword!999".into(),
@@ -143,7 +143,7 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
     let pending_login = server
         .client()
         .post_json(
-            "/v1/adehone/auth/login",
+            "/v1/synapse-lab/auth/login",
             &LoginRequest {
                 login_id: "alice.kim".into(),
                 password: "AliceStrongPass!99".into(),
@@ -181,7 +181,7 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
     let rejected_login = server
         .client()
         .post_json(
-            "/v1/adehone/auth/login",
+            "/v1/synapse-lab/auth/login",
             &LoginRequest {
                 login_id: "alice.kim".into(),
                 password: "AliceStrongPass!99".into(),
@@ -200,7 +200,7 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
     let resubmit = server
         .client()
         .post_json(
-            "/v1/adehone/signups/resubmit",
+            "/v1/synapse-lab/signups/resubmit",
             &SignupResubmitRequest {
                 login_id: "alice.kim".into(),
                 current_password: "AliceStrongPass!99".into(),
@@ -232,7 +232,7 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
     let login_ok = server
         .client()
         .post_json(
-            "/v1/adehone/auth/login",
+            "/v1/synapse-lab/auth/login",
             &LoginRequest {
                 login_id: "alice.kim".into(),
                 password: "AliceStrongPass!99".into(),
@@ -244,7 +244,7 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
     let status: SessionStatusResponse = server
         .client()
         .with_bearer(&auth.session.access_token)
-        .post_json("/v1/adehone/session/status", &json!({}))
+        .post_json("/v1/synapse-lab/session/status", &json!({}))
         .await
         .json();
     assert_eq!(status.status, ApiUserStatus::Active);
@@ -254,7 +254,7 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
     let relogin = server
         .client()
         .post_json(
-            "/v1/adehone/auth/login",
+            "/v1/synapse-lab/auth/login",
             &LoginRequest {
                 login_id: "alice.kim".into(),
                 password: "AliceStrongPass!99".into(),
@@ -268,7 +268,7 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
         server
             .client()
             .with_bearer(&auth.session.access_token)
-            .get("/v1/adehone/me")
+            .get("/v1/synapse-lab/me")
             .await
             .status,
         StatusCode::OK
@@ -293,7 +293,7 @@ async fn test_auth_002_immediate_revocation_and_refresh_family_protection() {
     let _ = server
         .client()
         .post_json(
-            "/v1/adehone/signups",
+            "/v1/synapse-lab/signups",
             &SignupRequest {
                 login_id: "bob.lee".into(),
                 password: "BobStrongPass!2026".into(),
@@ -325,7 +325,7 @@ async fn test_auth_002_immediate_revocation_and_refresh_family_protection() {
     let login_resp = server
         .client()
         .post_json(
-            "/v1/adehone/auth/login",
+            "/v1/synapse-lab/auth/login",
             &LoginRequest {
                 login_id: "bob.lee".into(),
                 password: "BobStrongPass!2026".into(),
@@ -340,7 +340,7 @@ async fn test_auth_002_immediate_revocation_and_refresh_family_protection() {
     let rot1 = server
         .client()
         .post_json(
-            "/v1/adehone/auth/refresh",
+            "/v1/synapse-lab/auth/refresh",
             &RefreshRequest {
                 refresh_token: r1.clone(),
             },
@@ -355,7 +355,7 @@ async fn test_auth_002_immediate_revocation_and_refresh_family_protection() {
     let grace_retry = server
         .client()
         .post_json(
-            "/v1/adehone/auth/refresh",
+            "/v1/synapse-lab/auth/refresh",
             &RefreshRequest {
                 refresh_token: r1.clone(),
             },
@@ -377,7 +377,7 @@ async fn test_auth_002_immediate_revocation_and_refresh_family_protection() {
     let reuse_after_grace = server
         .client()
         .post_json(
-            "/v1/adehone/auth/refresh",
+            "/v1/synapse-lab/auth/refresh",
             &RefreshRequest { refresh_token: r1 },
         )
         .await;
@@ -387,7 +387,7 @@ async fn test_auth_002_immediate_revocation_and_refresh_family_protection() {
     let after_family_revoke = server
         .client()
         .with_bearer(&rotated.session.access_token)
-        .get("/v1/adehone/me")
+        .get("/v1/synapse-lab/me")
         .await;
     assert_eq!(after_family_revoke.status, StatusCode::UNAUTHORIZED);
 
@@ -395,7 +395,7 @@ async fn test_auth_002_immediate_revocation_and_refresh_family_protection() {
     let auth2: AuthLoginResponse = server
         .client()
         .post_json(
-            "/v1/adehone/auth/login",
+            "/v1/synapse-lab/auth/login",
             &LoginRequest {
                 login_id: "bob.lee".into(),
                 password: "BobStrongPass!2026".into(),
@@ -407,7 +407,7 @@ async fn test_auth_002_immediate_revocation_and_refresh_family_protection() {
         .client()
         .with_bearer(&auth2.session.access_token)
         .post_json(
-            "/v1/adehone/skills/uploads",
+            "/v1/synapse-lab/skills/uploads",
             &SkillUploadReserveRequest {
                 skill_id: None,
                 name: "demo.bundle".into(),
@@ -437,7 +437,7 @@ async fn test_auth_002_immediate_revocation_and_refresh_family_protection() {
         .client()
         .with_bearer(&auth2.session.access_token)
         .post_json(
-            "/v1/adehone/skills/uploads",
+            "/v1/synapse-lab/skills/uploads",
             &SkillUploadReserveRequest {
                 skill_id: None,
                 name: "demo.bundle".into(),
@@ -451,7 +451,7 @@ async fn test_auth_002_immediate_revocation_and_refresh_family_protection() {
     let status_resp = server
         .client()
         .with_bearer(&auth2.session.access_token)
-        .post_json("/v1/adehone/session/status", &json!({}))
+        .post_json("/v1/synapse-lab/session/status", &json!({}))
         .await;
     assert_eq!(status_resp.status, StatusCode::FORBIDDEN);
     assert_eq!(status_resp.json::<ErrorBody>().code, "account_revoked");
@@ -477,7 +477,7 @@ async fn test_auth_003_and_004_profile_update_and_user_deletion() {
         server
             .client()
             .post_json(
-                "/v1/adehone/signups",
+                "/v1/synapse-lab/signups",
                 &SignupRequest {
                     login_id: "carol.park".into(),
                     password: "CarolStrongPass!99".into(),
@@ -512,7 +512,7 @@ async fn test_auth_003_and_004_profile_update_and_user_deletion() {
     let auth: AuthLoginResponse = server
         .client()
         .post_json(
-            "/v1/adehone/auth/login",
+            "/v1/synapse-lab/auth/login",
             &LoginRequest {
                 login_id: "carol.park".into(),
                 password: "CarolStrongPass!99".into(),
@@ -549,7 +549,7 @@ async fn test_auth_003_and_004_profile_update_and_user_deletion() {
     let me_resp = server
         .client()
         .with_bearer(&auth.session.access_token)
-        .get("/v1/adehone/me")
+        .get("/v1/synapse-lab/me")
         .await;
     assert_eq!(me_resp.status, StatusCode::OK);
     let me: UserMeResponse = me_resp.json();
@@ -584,7 +584,7 @@ async fn test_auth_003_and_004_profile_update_and_user_deletion() {
     let resig = server
         .client()
         .post_json(
-            "/v1/adehone/signups",
+            "/v1/synapse-lab/signups",
             &SignupRequest {
                 login_id: "carol.park".into(),
                 password: "AnotherPass!2026".into(),
@@ -625,7 +625,7 @@ async fn test_auth_005_006_007_concurrency_rbac_and_isolation() {
     let app_auth: AuthLoginResponse = server
         .client()
         .post_json(
-            "/v1/adehone/auth/login",
+            "/v1/synapse-lab/auth/login",
             &LoginRequest {
                 login_id: "sysadmin1".into(),
                 password: "SysAdminPass1!26".into(),
@@ -657,7 +657,7 @@ async fn test_auth_005_006_007_concurrency_rbac_and_isolation() {
         server
             .client()
             .post_json(
-                "/v1/adehone/signups",
+                "/v1/synapse-lab/signups",
                 &SignupRequest {
                     login_id: "dave.cho".into(),
                     password: "DaveStrongPass!26".into(),
@@ -727,7 +727,7 @@ async fn test_auth_005_006_007_concurrency_rbac_and_isolation() {
         server
             .client()
             .post_json(
-                "/v1/adehone/signups",
+                "/v1/synapse-lab/signups",
                 &SignupRequest {
                     login_id: "useradm1".into(),
                     password: "UserAdmPass!2026".into(),
@@ -843,7 +843,7 @@ async fn test_auth_008_forced_password_change_temp_expiry_and_lockout() {
         server
             .client()
             .post_json(
-                "/v1/adehone/signups",
+                "/v1/synapse-lab/signups",
                 &SignupRequest {
                     login_id: "erin.han".into(),
                     password: "ErinInitialPass!9".into(),
@@ -878,7 +878,7 @@ async fn test_auth_008_forced_password_change_temp_expiry_and_lockout() {
     let active_auth: AuthLoginResponse = server
         .client()
         .post_json(
-            "/v1/adehone/auth/login",
+            "/v1/synapse-lab/auth/login",
             &LoginRequest {
                 login_id: "erin.han".into(),
                 password: "ErinInitialPass!9".into(),
@@ -892,7 +892,7 @@ async fn test_auth_008_forced_password_change_temp_expiry_and_lockout() {
         let r = server
             .client()
             .post_json(
-                "/v1/adehone/auth/login",
+                "/v1/synapse-lab/auth/login",
                 &LoginRequest {
                     login_id: "erin.han".into(),
                     password: "WrongPassword!000".into(),
@@ -904,7 +904,7 @@ async fn test_auth_008_forced_password_change_temp_expiry_and_lockout() {
     let locked = server
         .client()
         .post_json(
-            "/v1/adehone/auth/login",
+            "/v1/synapse-lab/auth/login",
             &LoginRequest {
                 login_id: "erin.han".into(),
                 password: "ErinInitialPass!9".into(),
@@ -919,7 +919,7 @@ async fn test_auth_008_forced_password_change_temp_expiry_and_lockout() {
         server
             .client()
             .with_bearer(&active_auth.session.access_token)
-            .get("/v1/adehone/me")
+            .get("/v1/synapse-lab/me")
             .await
             .status,
         StatusCode::OK
@@ -937,7 +937,7 @@ async fn test_auth_008_forced_password_change_temp_expiry_and_lockout() {
         server
             .client()
             .with_bearer(&active_auth.session.access_token)
-            .get("/v1/adehone/me")
+            .get("/v1/synapse-lab/me")
             .await
             .status,
         StatusCode::UNAUTHORIZED
@@ -955,7 +955,7 @@ async fn test_auth_008_forced_password_change_temp_expiry_and_lockout() {
     let expired_temp = server
         .client()
         .post_json(
-            "/v1/adehone/auth/login",
+            "/v1/synapse-lab/auth/login",
             &LoginRequest {
                 login_id: "erin.han".into(),
                 password: reset1.temporary_password,
@@ -978,7 +978,7 @@ async fn test_auth_008_forced_password_change_temp_expiry_and_lockout() {
     let must_change = server
         .client()
         .post_json(
-            "/v1/adehone/auth/login",
+            "/v1/synapse-lab/auth/login",
             &LoginRequest {
                 login_id: "erin.han".into(),
                 password: reset2.temporary_password.clone(),
@@ -1000,18 +1000,18 @@ async fn test_auth_008_forced_password_change_temp_expiry_and_lockout() {
         server
             .client()
             .with_bearer(&change_token)
-            .get("/v1/adehone/me")
+            .get("/v1/synapse-lab/me")
             .await
             .status,
         StatusCode::UNAUTHORIZED
     );
 
-    // changeToken succeeds once on /v1/adehone/auth/password -> returns fresh session
+    // changeToken succeeds once on /v1/synapse-lab/auth/password -> returns fresh session
     let changed = server
         .client()
         .with_bearer(&change_token)
         .post_json(
-            "/v1/adehone/auth/password",
+            "/v1/synapse-lab/auth/password",
             &PasswordChangeRequest {
                 current_password: reset2.temporary_password.clone(),
                 new_password: "ErinBrandNewPass!2026".into(),
@@ -1024,7 +1024,7 @@ async fn test_auth_008_forced_password_change_temp_expiry_and_lockout() {
         server
             .client()
             .with_bearer(&fresh_auth.session.access_token)
-            .get("/v1/adehone/me")
+            .get("/v1/synapse-lab/me")
             .await
             .status,
         StatusCode::OK
@@ -1035,7 +1035,7 @@ async fn test_auth_008_forced_password_change_temp_expiry_and_lockout() {
         .client()
         .with_bearer(&change_token)
         .post_json(
-            "/v1/adehone/auth/password",
+            "/v1/synapse-lab/auth/password",
             &PasswordChangeRequest {
                 current_password: "ErinBrandNewPass!2026".into(),
                 new_password: "AnotherNewPass!2026".into(),

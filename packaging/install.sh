@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs or upgrades adehone-admin on a Linux host with systemd. Run as root from the
+# Installs or upgrades Synapse Lab Console on a Linux host with systemd. Run as root from the
 # unpacked package directory:  sudo ./install.sh
 #
 # New install: creates the service user and directories, writes the settings file, creates the
@@ -10,8 +10,8 @@
 # Upgrade: replaces the binary and unit, keeps settings, keys and data, and restarts the service.
 set -eu
 
-APP=adehone-admin
-USER_NAME=adehone
+APP=synapse-lab-console
+USER_NAME=synapse-lab
 PREFIX=/opt/$APP
 CONF_DIR=/etc/$APP
 KEY_DIR=$CONF_DIR/keys
@@ -73,13 +73,13 @@ fi
 # Operator wrapper: runs subcommands as the service user with the installed settings.
 cat > "$CTL.new" <<'EOF'
 #!/bin/sh
-# Usage: sudo adehone-admin-ctl <subcommand> [args]   (init, bootstrap-admin, backup, restore, ...)
+# Usage: sudo synapse-lab-console-ctl <subcommand> [args]   (init, bootstrap-admin, backup, restore, ...)
 set -eu
 [ "$(id -u)" -eq 0 ] || { echo "run with sudo" >&2; exit 1; }
 set -a
-. /etc/adehone-admin/adehone-admin.env
+. /etc/synapse-lab-console/synapse-lab-console.env
 set +a
-exec runuser -u adehone -- /opt/adehone-admin/bin/adehone-admin "$@"
+exec runuser -u synapse-lab -- /opt/synapse-lab-console/bin/synapse-lab-console "$@"
 EOF
 chmod 0755 "$CTL.new"
 mv -f "$CTL.new" "$CTL"
@@ -96,7 +96,7 @@ if [ "$INIT" = no ]; then
     systemctl enable "$APP"
     cat <<EOF
 
-adehone-admin is installed WITHOUT keys or a database (--no-init); it is not started.
+Synapse Lab Console is installed WITHOUT keys or a database (--no-init); it is not started.
 Bring back the master key from its separate backup, then restore:
   sudo install -m 0600 -o $USER_NAME -g $USER_NAME /path/to/master.key $KEY_DIR/master.key
   sudo $APP-ctl restore /path/to/backup
@@ -110,7 +110,7 @@ systemctl enable "$APP"
 
 cat <<EOF
 
-adehone-admin is installed but NOT started.
+Synapse Lab Console is installed but NOT started.
 
 Next steps:
   1. Back up the master key file NOW, to a place separate from the database and blobs:

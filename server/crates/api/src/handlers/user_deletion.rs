@@ -6,13 +6,13 @@
 
 use std::sync::Arc;
 
-use adehone_crypto::generate_prefixed_id;
-use adehone_domain::{format_unix_utc, validate_mandatory_reason};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
 use serde_json::json;
 use sqlx::FromRow;
+use synapse_lab_crypto::generate_prefixed_id;
+use synapse_lab_domain::{format_unix_utc, validate_mandatory_reason};
 
 use crate::auth_extractors::{record_audit_tx, AppAuth};
 use crate::dto::*;
@@ -60,8 +60,8 @@ impl RequestRow {
 /// Returns the caller's latest account deletion request, or none.
 #[utoipa::path(
     get,
-    path = "/v1/adehone/me/deletion-request",
-    tag = "adehone-auth",
+    path = "/v1/synapse-lab/me/deletion-request",
+    tag = "synapse-lab-auth",
     responses(
         (status = 200, description = "The latest request; `request` is absent when there is none", body = UserDeletionRequestStateResponse),
         (status = 401, description = "Unauthorized", body = ErrorBody)
@@ -94,8 +94,8 @@ pub async fn v1_me_deletion_request_get(
 /// one transaction. The decision history shows the step as `DELETE_REQUESTED`.
 #[utoipa::path(
     post,
-    path = "/v1/adehone/me/deletion-request",
-    tag = "adehone-auth",
+    path = "/v1/synapse-lab/me/deletion-request",
+    tag = "synapse-lab-auth",
     request_body = UserDeletionRequestCreate,
     responses(
         (status = 201, description = "Request created and waiting for a system administrator", body = UserDeletionRequestResponse),
@@ -192,8 +192,8 @@ pub async fn v1_me_deletion_request_create(
 /// as `DELETE_REQUEST_WITHDRAWN`.
 #[utoipa::path(
     delete,
-    path = "/v1/adehone/me/deletion-request/{request_id}",
-    tag = "adehone-auth",
+    path = "/v1/synapse-lab/me/deletion-request/{request_id}",
+    tag = "synapse-lab-auth",
     params(("request_id" = String, Path, description = "Deletion request ID")),
     responses(
         (status = 204, description = "Request withdrawn"),

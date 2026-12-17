@@ -6,10 +6,6 @@
 
 use std::sync::Arc;
 
-use adehone_crypto::{decrypt_content, skill_aad, WrappedKey};
-use adehone_skill_package::limits::{MAX_SINGLE_FILE_BYTES, SKILLS_PREFIX};
-use adehone_skill_package::tar_ustar::parse_gzip_ustar;
-use adehone_skill_package::{BundleManifest, FileClassification};
 use axum::extract::{Path, Query, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use axum::http::StatusCode;
@@ -17,6 +13,10 @@ use axum::response::IntoResponse;
 use axum::Json;
 use serde::Deserialize;
 use serde_json::json;
+use synapse_lab_crypto::{decrypt_content, skill_aad, WrappedKey};
+use synapse_lab_skill_package::limits::{MAX_SINGLE_FILE_BYTES, SKILLS_PREFIX};
+use synapse_lab_skill_package::tar_ustar::parse_gzip_ustar;
+use synapse_lab_skill_package::{BundleManifest, FileClassification};
 
 use crate::auth_extractors::{record_audit_tx, SkillAuth};
 use crate::dto::*;
@@ -108,8 +108,8 @@ pub struct FileContentQuery {
 /// unapproved version is visible only to its publisher. Not counted as a download.
 #[utoipa::path(
     get,
-    path = "/v1/adehone/skills/{id}/versions/{version_id}/files",
-    tag = "adehone-sharing",
+    path = "/v1/synapse-lab/skills/{id}/versions/{version_id}/files",
+    tag = "synapse-lab-sharing",
     params(
         ("id" = String, Path, description = "Skill package ID"),
         ("version_id" = String, Path, description = "Skill version ID")
@@ -156,8 +156,8 @@ pub async fn v1_skill_version_files(
 /// every successful read is audit logged as `skill.file_view`; it is not a download.
 #[utoipa::path(
     get,
-    path = "/v1/adehone/skills/{id}/versions/{version_id}/files/content",
-    tag = "adehone-sharing",
+    path = "/v1/synapse-lab/skills/{id}/versions/{version_id}/files/content",
+    tag = "synapse-lab-sharing",
     params(
         ("id" = String, Path, description = "Skill package ID"),
         ("version_id" = String, Path, description = "Skill version ID"),
@@ -276,8 +276,8 @@ pub async fn v1_skill_version_file_content(
 /// for anything the caller could not see, so unapproved skills are not revealed.
 #[utoipa::path(
     post,
-    path = "/v1/adehone/skills/status",
-    tag = "adehone-sharing",
+    path = "/v1/synapse-lab/skills/status",
+    tag = "synapse-lab-sharing",
     request_body = SkillStatusRequest,
     responses(
         (status = 200, description = "One entry per requested item, in request order", body = SkillStatusResponse),

@@ -2,15 +2,17 @@
 
 use std::collections::BTreeSet;
 
-use adehone_api::dto::*;
-use adehone_api::error::ErrorBody;
-use adehone_api::openapi::render_openapi_json;
-use adehone_contract_tests::skill_fixtures::{build_valid_bundle_archive, setup_admin_and_users};
-use adehone_contract_tests::{TestClient, TestResponse, TestServer};
-use adehone_domain::{format_unix_utc, Clock};
-use adehone_skill_package::sha256_hex;
 use http::{Method, StatusCode};
 use serde_json::{json, Value};
+use synapse_lab_api::dto::*;
+use synapse_lab_api::error::ErrorBody;
+use synapse_lab_api::openapi::render_openapi_json;
+use synapse_lab_contract_tests::skill_fixtures::{
+    build_valid_bundle_archive, setup_admin_and_users,
+};
+use synapse_lab_contract_tests::{TestClient, TestResponse, TestServer};
+use synapse_lab_domain::{format_unix_utc, Clock};
+use synapse_lab_skill_package::sha256_hex;
 
 const ADMIN_PASSWORD: &str = "CorpRootKey!2026";
 const ALICE_PASSWORD: &str = "AliceSkillPass!26";
@@ -136,14 +138,14 @@ fn transition(version: i64, reason: Option<&str>) -> AdminStateTransitionRequest
 async fn signup(server: &TestServer, login_id: &str) {
     let form: SignupSettingsResponse = server
         .client()
-        .get("/v1/adehone/signup-settings")
+        .get("/v1/synapse-lab/signup-settings")
         .await
         .json();
     expect(
         server
             .client()
             .post_json(
-                "/v1/adehone/signups",
+                "/v1/synapse-lab/signups",
                 &SignupRequest {
                     login_id: login_id.into(),
                     password: APPLICANT_PASSWORD.into(),
@@ -185,7 +187,7 @@ async fn request_share(
     let res: SkillUploadReserveResponse = expect(
         client
             .post_json(
-                "/v1/adehone/skills/uploads",
+                "/v1/synapse-lab/skills/uploads",
                 &SkillUploadReserveRequest {
                     skill_id: skill_id.map(str::to_owned),
                     name: name.into(),
@@ -200,7 +202,7 @@ async fn request_share(
     expect(
         client
             .put_bytes(
-                &format!("/v1/adehone/skills/uploads/{}/content", res.upload_id),
+                &format!("/v1/synapse-lab/skills/uploads/{}/content", res.upload_id),
                 archive.clone(),
             )
             .await,
@@ -209,7 +211,7 @@ async fn request_share(
     expect(
         client
             .post_json(
-                &format!("/v1/adehone/skills/uploads/{}/finalize", res.upload_id),
+                &format!("/v1/synapse-lab/skills/uploads/{}/finalize", res.upload_id),
                 &SkillUploadFinalizeRequest {
                     archive_sha256: sha256_hex(&archive),
                     compressed_bytes: archive.len() as u64,
@@ -868,7 +870,7 @@ async fn test_del_006_deputy_accounts_are_protected_and_released() {
         }
     }
     // The protected account still signs in with its own password.
-    expect(w.bob.get("/v1/adehone/skills").await, StatusCode::OK);
+    expect(w.bob.get("/v1/synapse-lab/skills").await, StatusCode::OK);
 
     // Revocation releases the appointment, and reinstatement does not bring it back.
     expect(

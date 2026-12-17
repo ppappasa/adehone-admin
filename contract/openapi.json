@@ -1,8 +1,8 @@
 {
   "openapi": "3.0.3",
   "info": {
-    "title": "adehone-admin API",
-    "description": "Authoritative OpenAPI contract for adehone server-linked edition (/v1/adehone/*) and embedded admin console (/admin/api/*).",
+    "title": "Synapse Lab Console API",
+    "description": "Authoritative OpenAPI contract for Synapse Lab server-linked edition (/v1/synapse-lab/*) and embedded admin console (/admin/api/*).",
     "license": {
       "name": "MIT"
     },
@@ -6129,10 +6129,10 @@
         }
       }
     },
-    "/v1/adehone/artifacts": {
+    "/v1/synapse-lab/artifacts": {
       "get": {
         "tags": [
-          "adehone-sharing"
+          "synapse-lab-sharing"
         ],
         "summary": "Lists artifacts visible to every approved user, newest first.",
         "operationId": "v1_artifacts_list",
@@ -6183,7 +6183,7 @@
       },
       "post": {
         "tags": [
-          "adehone-sharing"
+          "synapse-lab-sharing"
         ],
         "summary": "Encrypts and stores a new artifact at revision 1 (`Idempotency-Key` supported).",
         "operationId": "v1_artifact_create",
@@ -6263,10 +6263,10 @@
         }
       }
     },
-    "/v1/adehone/artifacts/{id}": {
+    "/v1/synapse-lab/artifacts/{id}": {
       "put": {
         "tags": [
-          "adehone-sharing"
+          "synapse-lab-sharing"
         ],
         "summary": "Replaces the content with a new revision encrypted under a new content key.",
         "description": "Owner, or a user holding the SystemAdmin or SkillAdmin role.",
@@ -6367,7 +6367,7 @@
       },
       "delete": {
         "tags": [
-          "adehone-sharing"
+          "synapse-lab-sharing"
         ],
         "summary": "Deletes an artifact and its ciphertext. Owner, or SystemAdmin/SkillAdmin.",
         "operationId": "v1_artifact_delete",
@@ -6419,10 +6419,10 @@
         }
       }
     },
-    "/v1/adehone/artifacts/{id}/content": {
+    "/v1/synapse-lab/artifacts/{id}/content": {
       "get": {
         "tags": [
-          "adehone-sharing"
+          "synapse-lab-sharing"
         ],
         "summary": "Downloads the encrypted content (`application/octet-stream`) of the latest revision.",
         "description": "Downloads the artifact content in plaintext. The server decrypts it in memory and records the\ndownload in `audit_logs` before any byte is returned (ADR-0011).",
@@ -6501,10 +6501,10 @@
         }
       }
     },
-    "/v1/adehone/auth/login": {
+    "/v1/synapse-lab/auth/login": {
       "post": {
         "tags": [
-          "adehone-auth"
+          "synapse-lab-auth"
         ],
         "summary": "Authenticates an approved user and issues an opaque session.",
         "operationId": "v1_auth_login",
@@ -6562,10 +6562,10 @@
         }
       }
     },
-    "/v1/adehone/auth/logout": {
+    "/v1/synapse-lab/auth/logout": {
       "post": {
         "tags": [
-          "adehone-auth"
+          "synapse-lab-auth"
         ],
         "summary": "Logs out the current session (revokes session and clears grace cache).",
         "operationId": "v1_auth_logout",
@@ -6596,10 +6596,10 @@
         }
       }
     },
-    "/v1/adehone/auth/password": {
+    "/v1/synapse-lab/auth/password": {
       "post": {
         "tags": [
-          "adehone-auth"
+          "synapse-lab-auth"
         ],
         "summary": "Changes password via either an active Bearer session or a one-time `changeToken`,",
         "description": "revoking all other sessions and returning a fresh session.\n\nA wrong current password counts toward the same lock as login: the fifth in a row locks the\naccount for 15 minutes, and while locked both this route and login answer\n`429 too_many_attempts` with `Retry-After`, even to the right password. The lock does not end\nthe session. A successful change clears the count.",
@@ -6658,10 +6658,10 @@
         }
       }
     },
-    "/v1/adehone/auth/refresh": {
+    "/v1/synapse-lab/auth/refresh": {
       "post": {
         "tags": [
-          "adehone-auth"
+          "synapse-lab-auth"
         ],
         "summary": "Rotates refresh token with a 60-second encrypted retry grace window;",
         "description": "reuse after the grace window revokes the entire session family.\n\nConcurrent requests with the same refresh token all receive the one stored successor pair, as a\nretry within the grace window does; a `200` never carries tokens the server did not keep.",
@@ -6700,10 +6700,10 @@
         }
       }
     },
-    "/v1/adehone/me": {
+    "/v1/synapse-lab/me": {
       "get": {
         "tags": [
-          "adehone-auth"
+          "synapse-lab-auth"
         ],
         "summary": "Returns current authenticated user's profile and approval timestamp.",
         "operationId": "v1_me",
@@ -6731,10 +6731,10 @@
         }
       }
     },
-    "/v1/adehone/me/deletion-request": {
+    "/v1/synapse-lab/me/deletion-request": {
       "get": {
         "tags": [
-          "adehone-auth"
+          "synapse-lab-auth"
         ],
         "summary": "Returns the caller's latest account deletion request, or none.",
         "operationId": "v1_me_deletion_request_get",
@@ -6763,7 +6763,7 @@
       },
       "post": {
         "tags": [
-          "adehone-auth"
+          "synapse-lab-auth"
         ],
         "summary": "Asks a system administrator to delete the caller's account. The account stays in use while",
         "description": "the request is pending, and an account has at most one pending request.\n\nThe request, the audit record (`user.delete_request`) and the pending count are written in\none transaction. The decision history shows the step as `DELETE_REQUESTED`.",
@@ -6822,10 +6822,10 @@
         }
       }
     },
-    "/v1/adehone/me/deletion-request/{request_id}": {
+    "/v1/synapse-lab/me/deletion-request/{request_id}": {
       "delete": {
         "tags": [
-          "adehone-auth"
+          "synapse-lab-auth"
         ],
         "summary": "Withdraws the caller's pending account deletion request. The request and the audit record",
         "description": "(`user.delete_withdraw`) are written in one transaction; the decision history shows the step\nas `DELETE_REQUEST_WITHDRAWN`.",
@@ -6878,10 +6878,10 @@
         }
       }
     },
-    "/v1/adehone/notifications": {
+    "/v1/synapse-lab/notifications": {
       "get": {
         "tags": [
-          "adehone-notifications"
+          "synapse-lab-notifications"
         ],
         "summary": "Lists the caller's notifications, newest first, 50 per page.",
         "description": "Notifications are independent of the skill access permission: this route never returns\n`403 skill_access_denied`.",
@@ -6942,10 +6942,10 @@
         }
       }
     },
-    "/v1/adehone/notifications/read": {
+    "/v1/synapse-lab/notifications/read": {
       "post": {
         "tags": [
-          "adehone-notifications"
+          "synapse-lab-notifications"
         ],
         "summary": "Marks notifications read. Ids that do not exist or belong to someone else are ignored.",
         "operationId": "v1_notifications_read",
@@ -6986,10 +6986,10 @@
         }
       }
     },
-    "/v1/adehone/session/status": {
+    "/v1/synapse-lab/session/status": {
       "post": {
         "tags": [
-          "adehone-auth"
+          "synapse-lab-auth"
         ],
         "summary": "Checks session & approval status (~1 min interval).",
         "description": "Distinguishes `403 account_revoked` (for tokens revoked within 30 days) from `401 session_revoked`.",
@@ -7028,10 +7028,10 @@
         }
       }
     },
-    "/v1/adehone/signup-settings": {
+    "/v1/synapse-lab/signup-settings": {
       "get": {
         "tags": [
-          "adehone-auth"
+          "synapse-lab-auth"
         ],
         "summary": "Returns whether signups are open and the privacy terms to agree to.",
         "description": "The signup form itself is fixed by the contract; only values administrators change at run time\nand the address of the signup page come from the server (ADR-0015, ADR-0035).",
@@ -7050,10 +7050,10 @@
         }
       }
     },
-    "/v1/adehone/signups": {
+    "/v1/synapse-lab/signups": {
       "post": {
         "tags": [
-          "adehone-auth"
+          "synapse-lab-auth"
         ],
         "summary": "Submits a new user signup request (`PENDING` until admin approval).",
         "operationId": "v1_signups",
@@ -7111,10 +7111,10 @@
         }
       }
     },
-    "/v1/adehone/signups/resubmit": {
+    "/v1/synapse-lab/signups/resubmit": {
       "post": {
         "tags": [
-          "adehone-auth"
+          "synapse-lab-auth"
         ],
         "summary": "Resubmits a `REJECTED` signup after verifying the applicant's current password.",
         "operationId": "v1_signups_resubmit",
@@ -7172,10 +7172,10 @@
         }
       }
     },
-    "/v1/adehone/skills": {
+    "/v1/synapse-lab/skills": {
       "get": {
         "tags": [
-          "adehone-sharing"
+          "synapse-lab-sharing"
         ],
         "summary": "Lists and searches skills with an approved version. `mine=true` lists the caller's own skills",
         "description": "in any review state.",
@@ -7266,10 +7266,10 @@
         }
       }
     },
-    "/v1/adehone/skills/status": {
+    "/v1/synapse-lab/skills/status": {
       "post": {
         "tags": [
-          "adehone-sharing"
+          "synapse-lab-sharing"
         ],
         "summary": "Asks the current state of installed skill versions in one call. Read only. Answers `NOT_FOUND`",
         "description": "for anything the caller could not see, so unapproved skills are not revealed.",
@@ -7328,10 +7328,10 @@
         }
       }
     },
-    "/v1/adehone/skills/uploads": {
+    "/v1/synapse-lab/skills/uploads": {
       "post": {
         "tags": [
-          "adehone-sharing"
+          "synapse-lab-sharing"
         ],
         "summary": "Reserves a server-issued `packageId` (`skillId`) and `versionId` for 30 minutes (`Idempotency-Key` supported).",
         "operationId": "v1_skill_upload_reserve",
@@ -7419,10 +7419,10 @@
         }
       }
     },
-    "/v1/adehone/skills/uploads/{id}/content": {
+    "/v1/synapse-lab/skills/uploads/{id}/content": {
       "put": {
         "tags": [
-          "adehone-sharing"
+          "synapse-lab-sharing"
         ],
         "summary": "Uploads the skill bundle `.tar.gz` bytes and immediately encrypts them in memory",
         "description": "before storing only ciphertext as a temporary blob.",
@@ -7507,10 +7507,10 @@
         }
       }
     },
-    "/v1/adehone/skills/uploads/{id}/finalize": {
+    "/v1/synapse-lab/skills/uploads/{id}/finalize": {
       "post": {
         "tags": [
-          "adehone-sharing"
+          "synapse-lab-sharing"
         ],
         "summary": "Re-verifies the uploaded Orca bundle completely in memory (bounded by concurrency semaphore),",
         "description": "re-encrypts under a fresh version content key, and commits it as a `PENDING` share request with\nits history and audit log. Nobody receives the version until an administrator approves it.",
@@ -7590,10 +7590,10 @@
         }
       }
     },
-    "/v1/adehone/skills/{id}": {
+    "/v1/synapse-lab/skills/{id}": {
       "get": {
         "tags": [
-          "adehone-sharing"
+          "synapse-lab-sharing"
         ],
         "summary": "Returns skill details and versions (with manifest).",
         "operationId": "v1_skill_detail",
@@ -7652,10 +7652,10 @@
         }
       }
     },
-    "/v1/adehone/skills/{id}/deletion-requests": {
+    "/v1/synapse-lab/skills/{id}/deletion-requests": {
       "post": {
         "tags": [
-          "adehone-sharing"
+          "synapse-lab-sharing"
         ],
         "summary": "Asks an administrator to delete a skill. Only the current owner may, and only for a skill",
         "description": "that has an approved version. The skill stays in use while the request is pending, and\nreserving a new version then fails with `409 skill_deletion_pending`.\n\nThe request, its history entry (`DELETE_REQUESTED`), the audit record\n(`skill.delete_request`) and the pending count are written in one transaction.",
@@ -7745,10 +7745,10 @@
         }
       }
     },
-    "/v1/adehone/skills/{id}/deletion-requests/{request_id}": {
+    "/v1/synapse-lab/skills/{id}/deletion-requests/{request_id}": {
       "delete": {
         "tags": [
-          "adehone-sharing"
+          "synapse-lab-sharing"
         ],
         "summary": "Withdraws a pending deletion request. Only the current owner may. The request, its history",
         "description": "entry (`DELETE_REQUEST_WITHDRAWN`) and the audit record (`skill.delete_withdraw`) are written\nin one transaction.",
@@ -7820,10 +7820,10 @@
         }
       }
     },
-    "/v1/adehone/skills/{id}/policy": {
+    "/v1/synapse-lab/skills/{id}/policy": {
       "patch": {
         "tags": [
-          "adehone-sharing"
+          "synapse-lab-sharing"
         ],
         "summary": "Changes who may contribute new versions of a skill. Only the current owner may. Versions of",
         "description": "others that are already waiting stay as they are; the audit record is `skill.policy_change`.\nThe response is the updated skill detail.",
@@ -7893,10 +7893,10 @@
         }
       }
     },
-    "/v1/adehone/skills/{id}/versions/{version_id}/content": {
+    "/v1/synapse-lab/skills/{id}/versions/{version_id}/content": {
       "get": {
         "tags": [
-          "adehone-sharing"
+          "synapse-lab-sharing"
         ],
         "summary": "Downloads the skill archive in plaintext (`application/octet-stream`). The server decrypts it",
         "description": "in memory and records the download in `audit_logs` before any byte is returned (ADR-0011).",
@@ -7972,10 +7972,10 @@
         }
       }
     },
-    "/v1/adehone/skills/{id}/versions/{version_id}/files": {
+    "/v1/synapse-lab/skills/{id}/versions/{version_id}/files": {
       "get": {
         "tags": [
-          "adehone-sharing"
+          "synapse-lab-sharing"
         ],
         "summary": "Lists the files of a version's bundle without downloading the archive.",
         "description": "Same visibility as downloading: `ACTIVE` for every approved user, `BLOCKED` is refused, an\nunapproved version is visible only to its publisher. Not counted as a download.",
@@ -8044,10 +8044,10 @@
         }
       }
     },
-    "/v1/adehone/skills/{id}/versions/{version_id}/files/content": {
+    "/v1/synapse-lab/skills/{id}/versions/{version_id}/files/content": {
       "get": {
         "tags": [
-          "adehone-sharing"
+          "synapse-lab-sharing"
         ],
         "summary": "Returns one text file of a version as plain text. The plaintext is decrypted in memory only and",
         "description": "every successful read is audit logged as `skill.file_view`; it is not a download.",
@@ -8145,10 +8145,10 @@
         }
       }
     },
-    "/v1/adehone/skills/{id}/versions/{version_id}/withdraw": {
+    "/v1/synapse-lab/skills/{id}/versions/{version_id}/withdraw": {
       "post": {
         "tags": [
-          "adehone-sharing"
+          "synapse-lab-sharing"
         ],
         "summary": "Cancels the caller's own pending share request.",
         "operationId": "v1_skill_version_withdraw",
@@ -8249,7 +8249,7 @@
       },
       "AdminAccountResponse": {
         "type": "object",
-        "description": "The signed-in account's own details for its account page (issue #62). Email and phone are\nshown in full to the account holder, without an audit entry, as `GET /v1/adehone/me` does\n(ADR-0026).",
+        "description": "The signed-in account's own details for its account page (issue #62). Email and phone are\nshown in full to the account holder, without an audit entry, as `GET /v1/synapse-lab/me` does\n(ADR-0026).",
         "required": [
           "id",
           "loginId",
@@ -11330,7 +11330,7 @@
       },
       "ErrorBody": {
         "type": "object",
-        "description": "Unified error response payload shared across `/v1/adehone/*` and `/admin/api/*`.",
+        "description": "Unified error response payload shared across `/v1/synapse-lab/*` and `/admin/api/*`.",
         "required": [
           "code",
           "message"
@@ -13824,15 +13824,15 @@
       "description": "Operational health & readiness endpoints"
     },
     {
-      "name": "adehone-auth",
+      "name": "synapse-lab-auth",
       "description": "Linked-edition signup, login, and session API"
     },
     {
-      "name": "adehone-notifications",
+      "name": "synapse-lab-notifications",
       "description": "Linked-edition per-user notification inbox (polling)"
     },
     {
-      "name": "adehone-sharing",
+      "name": "synapse-lab-sharing",
       "description": "Linked-edition encrypted skill & artifact sharing API"
     },
     {

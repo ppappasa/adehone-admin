@@ -3,17 +3,17 @@
 
 use std::sync::Arc;
 
-use adehone_crypto::generate_prefixed_id;
-use adehone_domain::{
-    format_unix_utc, validate_group_description, validate_group_name, validate_mandatory_reason,
-    AdminRole, DelegateKind, DomainError, UserStatus,
-};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
 use serde::Deserialize;
 use serde_json::json;
 use sqlx::{FromRow, Sqlite, SqliteExecutor, SqlitePool, Transaction};
+use synapse_lab_crypto::generate_prefixed_id;
+use synapse_lab_domain::{
+    format_unix_utc, validate_group_description, validate_group_name, validate_mandatory_reason,
+    AdminRole, DelegateKind, DomainError, UserStatus,
+};
 
 use crate::auth_extractors::{record_audit_tx, AdminAuth};
 use crate::dto::*;

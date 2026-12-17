@@ -1,11 +1,11 @@
 use std::fs;
 
-use adehone_api::dto::*;
-use adehone_api::error::ErrorBody;
-use adehone_contract_tests::skill_fixtures::{collect_blob_files, setup_admin_and_users};
-use adehone_contract_tests::{TestClient, TestResponse, TestServer};
-use adehone_domain::{Clock, MAX_ARTIFACT_BYTES};
 use http::StatusCode;
+use synapse_lab_api::dto::*;
+use synapse_lab_api::error::ErrorBody;
+use synapse_lab_contract_tests::skill_fixtures::{collect_blob_files, setup_admin_and_users};
+use synapse_lab_contract_tests::{TestClient, TestResponse, TestServer};
+use synapse_lab_domain::{Clock, MAX_ARTIFACT_BYTES};
 
 const V1: &str = "# 주간 보고\nSECRET_ARTIFACT_MARKER_V1\n";
 const V2: &str = "# 주간 보고\nSECRET_ARTIFACT_MARKER_V2\n";
@@ -55,7 +55,7 @@ fn expect_current_revision(resp: &TestResponse, code: &str, revision: i64) {
 
 async fn create(client: &TestClient, content: &str) -> ArtifactMetadataDto {
     let resp = client
-        .post_json("/v1/adehone/artifacts", &create_request(content))
+        .post_json("/v1/synapse-lab/artifacts", &create_request(content))
         .await;
     expect(&resp, StatusCode::CREATED);
     resp.json()
@@ -64,7 +64,7 @@ async fn create(client: &TestClient, content: &str) -> ArtifactMetadataDto {
 /// Downloads the artifact: the server delivers the decrypted content and its revision.
 async fn read_artifact(client: &TestClient, id: &str) -> (i64, String) {
     let content = client
-        .get(&format!("/v1/adehone/artifacts/{id}/content"))
+        .get(&format!("/v1/synapse-lab/artifacts/{id}/content"))
         .await;
     expect(&content, StatusCode::OK);
     let revision: i64 = content
@@ -106,7 +106,7 @@ async fn test_art_001_plaintext_delivery_revision_binding_and_idempotency() {
     let request = create_request(V1);
     let first = alice_client
         .post_json_with_headers(
-            "/v1/adehone/artifacts",
+            "/v1/synapse-lab/artifacts",
             &request,
             &[("idempotency-key", "idem-art-1")],
         )
@@ -122,7 +122,7 @@ async fn test_art_001_plaintext_delivery_revision_binding_and_idempotency() {
 
     let replay = alice_client
         .post_json_with_headers(
-            "/v1/adehone/artifacts",
+            "/v1/synapse-lab/artifacts",
             &request,
             &[("idempotency-key", "idem-art-1")],
         )
@@ -132,7 +132,7 @@ async fn test_art_001_plaintext_delivery_revision_binding_and_idempotency() {
     expect_error(
         &alice_client
             .post_json_with_headers(
-                "/v1/adehone/artifacts",
+                "/v1/synapse-lab/artifacts",
                 &create_request("different body"),
                 &[("idempotency-key", "idem-art-1")],
             )
@@ -145,12 +145,12 @@ async fn test_art_001_plaintext_delivery_revision_binding_and_idempotency() {
     let racing = create_request("racing body");
     let (a, b) = tokio::join!(
         alice_client.post_json_with_headers(
-            "/v1/adehone/artifacts",
+            "/v1/synapse-lab/artifacts",
             &racing,
             &[("idempotency-key", "idem-art-race")]
         ),
         alice_client.post_json_with_headers(
-            "/v1/adehone/artifacts",
+            "/v1/synapse-lab/artifacts",
             &racing,
             &[("idempotency-key", "idem-art-race")]
         )
@@ -161,7 +161,7 @@ async fn test_art_001_plaintext_delivery_revision_binding_and_idempotency() {
         a.json::<ArtifactMetadataDto>().id,
         b.json::<ArtifactMetadataDto>().id
     );
-    let listed: ArtifactListResponse = bob_client.get("/v1/adehone/artifacts").await.json();
+    let listed: ArtifactListResponse = bob_client.get("/v1/synapse-lab/artifacts").await.json();
     assert_eq!(
         listed.items.len(),
         2,
@@ -194,7 +194,7 @@ async fn test_art_001_plaintext_delivery_revision_binding_and_idempotency() {
     assert_eq!((revision, text.as_str()), (1, V1));
 
     // A stale `expectedRevision` is rejected without leaving a ciphertext behind.
-    let url = format!("/v1/adehone/artifacts/{}", artifact.id);
+    let url = format!("/v1/synapse-lab/artifacts/{}", artifact.id);
     expect_current_revision(
         &alice_client.put_json(&url, &update_request(5, V2)).await,
         "revision_conflict",
@@ -232,7 +232,7 @@ async fn test_art_001_plaintext_delivery_revision_binding_and_idempotency() {
     expect_current_revision(
         &bob_client
             .get(&format!(
-                "/v1/adehone/artifacts/{}/content?revision=1",
+                "/v1/synapse-lab/artifacts/{}/content?revision=1",
                 artifact.id
             ))
             .await,
@@ -241,7 +241,7 @@ async fn test_art_001_plaintext_delivery_revision_binding_and_idempotency() {
     );
     let explicit = bob_client
         .get(&format!(
-            "/v1/adehone/artifacts/{}/content?revision=2",
+            "/v1/synapse-lab/artifacts/{}/content?revision=2",
             artifact.id
         ))
         .await;
@@ -271,14 +271,14 @@ async fn test_art_002_authorization_lifecycle_and_input_limits() {
     let alice_client = server.client().with_bearer(&alice.session.access_token);
     let bob_client = server.client().with_bearer(&bob.session.access_token);
     let artifact = create(&alice_client, V1).await;
-    let url = format!("/v1/adehone/artifacts/{}", artifact.id);
+    let url = format!("/v1/synapse-lab/artifacts/{}", artifact.id);
 
     // Requests without an approved session never reach the content.
     let anonymous = server.client();
     for response in [
-        anonymous.get("/v1/adehone/artifacts").await,
+        anonymous.get("/v1/synapse-lab/artifacts").await,
         anonymous
-            .post_json("/v1/adehone/artifacts", &create_request(V1))
+            .post_json("/v1/synapse-lab/artifacts", &create_request(V1))
             .await,
         anonymous.put_json(&url, &update_request(1, V2)).await,
         anonymous.delete(&url).await,
@@ -298,7 +298,8 @@ async fn test_art_002_authorization_lifecycle_and_input_limits() {
         StatusCode::FORBIDDEN,
         "not_artifact_owner",
     );
-    let after_denied: ArtifactListResponse = alice_client.get("/v1/adehone/artifacts").await.json();
+    let after_denied: ArtifactListResponse =
+        alice_client.get("/v1/synapse-lab/artifacts").await.json();
     assert_eq!(after_denied.items[0].revision, 1);
 
     // A SystemAdmin/SkillAdmin may edit, and the audit trail says so.
@@ -332,7 +333,9 @@ async fn test_art_002_authorization_lifecycle_and_input_limits() {
     let mut bad = create_request(V1);
     bad.content_type = "text/plain".into();
     expect_error(
-        &alice_client.post_json("/v1/adehone/artifacts", &bad).await,
+        &alice_client
+            .post_json("/v1/synapse-lab/artifacts", &bad)
+            .await,
         StatusCode::BAD_REQUEST,
         "validation_error",
     );
@@ -344,14 +347,19 @@ async fn test_art_002_authorization_lifecycle_and_input_limits() {
         let mut bad = create_request(V1);
         mutate(&mut bad);
         expect_error(
-            &alice_client.post_json("/v1/adehone/artifacts", &bad).await,
+            &alice_client
+                .post_json("/v1/synapse-lab/artifacts", &bad)
+                .await,
             StatusCode::BAD_REQUEST,
             "validation_error",
         );
     }
     expect_error(
         &alice_client
-            .put_json("/v1/adehone/artifacts/art_unknown", &update_request(1, V1))
+            .put_json(
+                "/v1/synapse-lab/artifacts/art_unknown",
+                &update_request(1, V1),
+            )
             .await,
         StatusCode::NOT_FOUND,
         "not_found",
@@ -363,14 +371,14 @@ async fn test_art_002_authorization_lifecycle_and_input_limits() {
     let largest = create_request(&"a".repeat(MAX_ARTIFACT_BYTES));
     expect(
         &alice_client
-            .post_json("/v1/adehone/artifacts", &largest)
+            .post_json("/v1/synapse-lab/artifacts", &largest)
             .await,
         StatusCode::CREATED,
     );
     let too_large = create_request(&"a".repeat(MAX_ARTIFACT_BYTES + 1));
     expect_error(
         &alice_client
-            .post_json("/v1/adehone/artifacts", &too_large)
+            .post_json("/v1/synapse-lab/artifacts", &too_large)
             .await,
         StatusCode::PAYLOAD_TOO_LARGE,
         "payload_too_large",
@@ -397,16 +405,16 @@ async fn test_art_002_authorization_lifecycle_and_input_limits() {
         .unwrap();
     expect(
         &bob_client
-            .get(&format!("/v1/adehone/artifacts/{expiring_id}/content"))
+            .get(&format!("/v1/synapse-lab/artifacts/{expiring_id}/content"))
             .await,
         StatusCode::OK,
     );
     server.clock.advance(61);
-    let listed: ArtifactListResponse = alice_client.get("/v1/adehone/artifacts").await.json();
+    let listed: ArtifactListResponse = alice_client.get("/v1/synapse-lab/artifacts").await.json();
     assert!(listed.items.iter().all(|i| i.id != expiring_id));
     expect_error(
         &bob_client
-            .get(&format!("/v1/adehone/artifacts/{expiring_id}/content"))
+            .get(&format!("/v1/synapse-lab/artifacts/{expiring_id}/content"))
             .await,
         StatusCode::NOT_FOUND,
         "not_found",
@@ -423,7 +431,7 @@ async fn test_art_002_authorization_lifecycle_and_input_limits() {
     ] {
         expect(&response, StatusCode::NOT_FOUND);
     }
-    let listed: ArtifactListResponse = alice_client.get("/v1/adehone/artifacts").await.json();
+    let listed: ArtifactListResponse = alice_client.get("/v1/synapse-lab/artifacts").await.json();
     assert!(listed.items.iter().all(|i| i.id != artifact.id));
     assert!(audit_logs(&admin)
         .await
@@ -446,9 +454,9 @@ async fn test_art_002_authorization_lifecycle_and_input_limits() {
         StatusCode::OK,
     );
     for response in [
-        bob_client.get("/v1/adehone/artifacts").await,
+        bob_client.get("/v1/synapse-lab/artifacts").await,
         bob_client
-            .get(&format!("/v1/adehone/artifacts/{kept}/content"))
+            .get(&format!("/v1/synapse-lab/artifacts/{kept}/content"))
             .await,
     ] {
         expect(&response, StatusCode::UNAUTHORIZED);
@@ -478,11 +486,11 @@ async fn test_art_003_listing_pagination() {
         .unwrap();
     }
 
-    let first: ArtifactListResponse = client.get("/v1/adehone/artifacts").await.json();
+    let first: ArtifactListResponse = client.get("/v1/synapse-lab/artifacts").await.json();
     assert_eq!(first.items.len(), 50);
     let cursor = first.next_cursor.clone().expect("second page");
     let second: ArtifactListResponse = client
-        .get(&format!("/v1/adehone/artifacts?cursor={cursor}"))
+        .get(&format!("/v1/synapse-lab/artifacts?cursor={cursor}"))
         .await
         .json();
     assert_eq!(second.items.len(), 5);
@@ -497,7 +505,7 @@ async fn test_art_003_listing_pagination() {
             > (w[1].created_at.as_str(), w[1].id.as_str())));
 
     expect_error(
-        &client.get("/v1/adehone/artifacts?cursor=!!!").await,
+        &client.get("/v1/synapse-lab/artifacts?cursor=!!!").await,
         StatusCode::BAD_REQUEST,
         "validation_error",
     );
@@ -551,11 +559,14 @@ async fn test_art_004_user_deletion_transfers_or_disposes_artifacts() {
         StatusCode::NO_CONTENT,
     );
     assert_eq!(collect_blob_files(&server.blob_dir).len(), 1);
-    let listed: ArtifactListResponse = alice_client.get("/v1/adehone/artifacts").await.json();
+    let listed: ArtifactListResponse = alice_client.get("/v1/synapse-lab/artifacts").await.json();
     assert!(listed.items.iter().all(|i| i.id != disposed.id));
     expect(
         &alice_client
-            .get(&format!("/v1/adehone/artifacts/{}/content", disposed.id))
+            .get(&format!(
+                "/v1/synapse-lab/artifacts/{}/content",
+                disposed.id
+            ))
             .await,
         StatusCode::NOT_FOUND,
     );
@@ -580,7 +591,7 @@ async fn admin_app_list(server: &TestServer) -> ArtifactListResponse {
     let login = server
         .client()
         .post_json(
-            "/v1/adehone/auth/login",
+            "/v1/synapse-lab/auth/login",
             &LoginRequest {
                 login_id: "sysadmin".into(),
                 password: "CorpRootKey!2026".into(),
@@ -592,7 +603,7 @@ async fn admin_app_list(server: &TestServer) -> ArtifactListResponse {
     server
         .client()
         .with_bearer(&login.session.access_token)
-        .get("/v1/adehone/artifacts")
+        .get("/v1/synapse-lab/artifacts")
         .await
         .json()
 }

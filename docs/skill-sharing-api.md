@@ -1,14 +1,14 @@
 # 현재 코드의 Orca 스킬 공유 API 분석 (참고용)
 
-> **이 문서는 참고 자료이며 연동 대상이 아니다.** 현재 adehone(로컬 버전) 코드를 분석한 것이다. 관리자 서버는 추후 개발할 서버 연계 버전을 대상으로 계약을 새로 정한다([architecture.md](architecture.md)). 이 문서의 [제안]과 "서버가 지켜야 하는 동작"은 설계에 적용하지 않는다. **예외로 5장의 패키지 형식(번들)은 채택했다.** 구현 기준은 [architecture.md](architecture.md) 4.5다.
+> **이 문서는 참고 자료이며 연동 대상이 아니다.** 현재 Synapse Lab(로컬 버전) 코드를 분석한 것이다. 관리자 서버는 추후 개발할 서버 연계 버전을 대상으로 계약을 새로 정한다([architecture.md](architecture.md)). 이 문서의 [제안]과 "서버가 지켜야 하는 동작"은 설계에 적용하지 않는다. **예외로 5장의 패키지 형식(번들)은 채택했다.** 구현 기준은 [architecture.md](architecture.md) 4.5다.
 
-분석 기준: adehone `develop` `2f7e86d8e2` (2026-11-30). 경로는 adehone 저장소 기준이다.
+분석 기준: Synapse Lab `develop` `2f7e86d8e2` (2026-11-30). 경로는 Synapse Lab 저장소 기준이다.
 
 표기: **[실측]** 실제 클라이언트 코드를 HTTPS 스텁에 붙여 확인 · **[코드]** 코드로 확인 · **[제안]** 원본 서버 소스가 없어 새로 정하는 것
 
 ## 1. 전제
 
-- 스킬·아티팩트·로그인 **서버 소스는 adehone 저장소에 없다.** `cloud/`에는 모바일 relay, push, connector 관련 코드만 있다. 따라서 이 문서의 계약은 클라이언트가 보내는 값과 요구하는 응답에서 역으로 도출했다.
+- 스킬·아티팩트·로그인 **서버 소스는 Synapse Lab 저장소에 없다.** `cloud/`에는 모바일 relay, push, connector 관련 코드만 있다. 따라서 이 문서의 계약은 클라이언트가 보내는 값과 요구하는 응답에서 역으로 도출했다.
 - 클라이언트 구현: `src/main/skills/cloud/`, 타입: `src/shared/skills/sharing/skill-cloud-contract.ts`
 
 ## 2. 호출 흐름
@@ -120,7 +120,7 @@ package.tar.gz            결정적 gzip(무압축 stored block) + ustar, 일반
 | C7 | 서버 주소를 환경변수로만 받음 | `src/main/orca-profiles/cloud-auth/profile-cloud-auth-config.ts:43` | 설치 시 제공되는 관리형 설정에서 읽음(**제공된다고 전제**) |
 | C8 | 저장된 로그인 세션이 **서버 origin에 묶여 있지 않음** | `src/main/orca-profiles/cloud-session/profile-cloud-session-store.ts` | 세션에 origin 저장, 서버 변경 시 폐기. 없으면 이전 토큰이 새 서버로 전송될 수 있다 |
 | C9 | Node `fetch`는 사설 CA를 자동 신뢰하지 않음. 미설정 시 `DEPTH_ZERO_SELF_SIGNED_CERT`, `NODE_EXTRA_CA_CERTS` 지정 시 성공 **[실측: Node 24]** | 메인 프로세스 fetch 전반 | 시스템 CA 사용 또는 CA 파일 설정. Electron 패키지에서 별도 검증 필요 |
-| C10 | `orca://` 스킴 사용. 원본 Orca를 함께 설치하면 핸들러 충돌 | `config/electron-builder.config.cjs:276`, `src/main/startup/open-routing/orca-protocol-registration.ts` | `adehone://` 등록 및 파싱 |
+| C10 | `orca://` 스킴 사용. 원본 Orca를 함께 설치하면 핸들러 충돌 | `config/electron-builder.config.cjs:276`, `src/main/startup/open-routing/orca-protocol-registration.ts` | `Synapse Lab://` 등록 및 파싱 |
 | C11 | "로그인 없이 누구나 설치", "Orca 계정" 문구 | `src/renderer/src/components/settings/skills/sharing/ShareSkillsSettingsPane.tsx`, 로케일 | 사내 정책에 맞게 수정 |
 
 업로드 URL은 개발 빌드에서도 `http`를 거부한다 **[실측]**. 로컬 개발 서버에도 TLS가 필요하다.

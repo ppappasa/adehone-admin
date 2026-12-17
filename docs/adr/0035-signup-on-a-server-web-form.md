@@ -2,21 +2,21 @@
 
 **Date**: 2026-12-15
 **Status**: accepted
-**Deciders**: adehone-admin project owner
+**Deciders**: Synapse Lab Console project owner
 
-Amends [ADR-0015](0015-signup-department-free-text.md) (the form is no longer drawn by the client) and [ADR-0032](0032-own-details-change-console-only.md) (no `PATCH /v1/adehone/me`, once users can sign in to the server's web pages). The signup fields, rules and approval flow do not change.
+Amends [ADR-0015](0015-signup-department-free-text.md) (the form is no longer drawn by the client) and [ADR-0032](0032-own-details-change-console-only.md) (no `PATCH /v1/synapse-lab/me`, once users can sign in to the server's web pages). The signup fields, rules and approval flow do not change.
 
 ## Context
 
-[ADR-0015](0015-signup-department-free-text.md) fixed the signup form in the client: the client drew each input from `docs/client-integration-auth.md` §5 and sent `POST /v1/adehone/signups`. Every change to the form, the terms text or a rule then needed a client release, and a new client would carry a second copy of the form, its validation messages and its language. The owner's plan for the linked client is simpler: it offers sign-in only and shows a link to the admin server. Following the link opens a signup form served by the admin server; the person fills it in and submits the request for approval there.
+[ADR-0015](0015-signup-department-free-text.md) fixed the signup form in the client: the client drew each input from `docs/client-integration-auth.md` §5 and sent `POST /v1/synapse-lab/signups`. Every change to the form, the terms text or a rule then needed a client release, and a new client would carry a second copy of the form, its validation messages and its language. The owner's plan for the linked client is simpler: it offers sign-in only and shows a link to the admin server. Following the link opens a signup form served by the admin server; the person fills it in and submits the request for approval there.
 
 ## Decision
 
-1. **The client has no signup screen.** It signs in (`POST /v1/adehone/auth/login`, refresh, status, logout) and shows a link to the admin server's signup page. It draws no signup input, validates no signup value and keeps no signup copy of the terms.
-2. **The signup form is a page of the admin server**, served with the console's embedded static assets and open without a session. It uses the same unauthenticated endpoints as before: `GET /v1/adehone/signup-settings` for `signupEnabled` and the current terms, and `POST /v1/adehone/signups` with the same fields, rules and `Idempotency-Key` (`docs/client-integration-auth.md` §5, `docs/user-approval.md` §3). The page is same-origin with the API, so no cross-origin rule is added. The fields, error codes and approval flow stay as they were; only who draws the form changes.
-3. **Resubmission after a rejection is on the page too.** A rejected user learns of the rejection and its reason when the client's sign-in answers `403 account_rejected`; the client shows that reason and the same link. The page's resubmission form takes the login ID and current password, as `POST /v1/adehone/signups/resubmit` does, and puts no password or reason in the link.
+1. **The client has no signup screen.** It signs in (`POST /v1/synapse-lab/auth/login`, refresh, status, logout) and shows a link to the admin server's signup page. It draws no signup input, validates no signup value and keeps no signup copy of the terms.
+2. **The signup form is a page of the admin server**, served with the console's embedded static assets and open without a session. It uses the same unauthenticated endpoints as before: `GET /v1/synapse-lab/signup-settings` for `signupEnabled` and the current terms, and `POST /v1/synapse-lab/signups` with the same fields, rules and `Idempotency-Key` (`docs/client-integration-auth.md` §5, `docs/user-approval.md` §3). The page is same-origin with the API, so no cross-origin rule is added. The fields, error codes and approval flow stay as they were; only who draws the form changes.
+3. **Resubmission after a rejection is on the page too.** A rejected user learns of the rejection and its reason when the client's sign-in answers `403 account_rejected`; the client shows that reason and the same link. The page's resubmission form takes the login ID and current password, as `POST /v1/synapse-lab/signups/resubmit` does, and puts no password or reason in the link.
 4. **The client reads the state from sign-in.** `403 account_pending` shows "waiting for approval", `403 account_rejected` shows the reason, and neither is a reason for a signup screen. The server sends no notification of a decision, as before.
-5. **No `PATCH /v1/adehone/me`.** With the client reduced to sign-in and links, a user's own details are changed on the server's web pages, not through a client API. That needs users to sign in to those pages, which is the planned console sign-in for ordinary users and is not designed yet. Until it exists, an app user's change of details goes through an administrator, as ADR-0032 already says; this ADR does not add a way. `GET /v1/adehone/me` stays for the client to read.
+5. **No `PATCH /v1/synapse-lab/me`.** With the client reduced to sign-in and links, a user's own details are changed on the server's web pages, not through a client API. That needs users to sign in to those pages, which is the planned console sign-in for ordinary users and is not designed yet. Until it exists, an app user's change of details goes through an administrator, as ADR-0032 already says; this ADR does not add a way. `GET /v1/synapse-lab/me` stays for the client to read.
 6. **Open, to be settled when the page is built**:
    - where the link comes from: the client's managed settings, or a value the server returns (for example in `signup-settings`), built from the server origin;
    - the page's path and the form's language (`ko` and `en` like the console);
@@ -36,7 +36,7 @@ Amends [ADR-0015](0015-signup-department-free-text.md) (the form is no longer dr
 - **Cons**: Adds a web view with its own certificate, storage and update handling to a client that otherwise needs none.
 - **Why not**: A plain link needs nothing from the client.
 
-### Alternative 3: Add `PATCH /v1/adehone/me` anyway
+### Alternative 3: Add `PATCH /v1/synapse-lab/me` anyway
 - **Pros**: Editing inside the client.
 - **Cons**: A second place with the password check, the lock (ADR-0033) and the validation, for a client that has no profile screen.
 - **Why not**: Not needed once the server's own pages carry account actions.

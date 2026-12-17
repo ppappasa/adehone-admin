@@ -1,11 +1,11 @@
 //! Privacy terms by version: lifecycle, publication order, edit and delete rules, concurrent
 //! changes, signup, permissions and audit (issue #65, ADR-0029).
 
-use adehone_api::dto::*;
-use adehone_api::error::ErrorBody;
-use adehone_contract_tests::{TestClient, TestResponse, TestServer};
 use http::StatusCode;
 use serde_json::{json, Value};
+use synapse_lab_api::dto::*;
+use synapse_lab_api::error::ErrorBody;
+use synapse_lab_contract_tests::{TestClient, TestResponse, TestServer};
 
 const PASSWORD: &str = "CorpRootKey!2026";
 const USER_PASSWORD: &str = "ApplicantStrongPass!99";
@@ -99,7 +99,7 @@ fn refused(resp: &TestResponse, status: StatusCode, code: &str) {
 async fn signup_settings(server: &TestServer) -> SignupSettingsResponse {
     server
         .client()
-        .get("/v1/adehone/signup-settings")
+        .get("/v1/synapse-lab/signup-settings")
         .await
         .json()
 }
@@ -355,7 +355,7 @@ async fn test_terms_004_deletion_rules_and_stable_numbers() {
     let resp = server
         .client()
         .post_json(
-            "/v1/adehone/signups",
+            "/v1/synapse-lab/signups",
             &signup_body("agreed.user", &first.version),
         )
         .await;
@@ -436,7 +436,7 @@ async fn test_terms_005_signup_follows_the_terms_in_force() {
     let resp = server
         .client()
         .post_json(
-            "/v1/adehone/signups",
+            "/v1/synapse-lab/signups",
             &signup_body("early.user", &first.version),
         )
         .await;
@@ -460,14 +460,17 @@ async fn test_terms_005_signup_follows_the_terms_in_force() {
     let stale = server
         .client()
         .post_json(
-            "/v1/adehone/signups",
+            "/v1/synapse-lab/signups",
             &signup_body("late.user", &first.version),
         )
         .await;
     refused(&stale, StatusCode::BAD_REQUEST, "terms_version_mismatch");
     let fresh = server
         .client()
-        .post_json("/v1/adehone/signups", &signup_body("late.user", "2027-v2"))
+        .post_json(
+            "/v1/synapse-lab/signups",
+            &signup_body("late.user", "2027-v2"),
+        )
         .await;
     assert_eq!(fresh.status, StatusCode::ACCEPTED);
 
@@ -500,7 +503,7 @@ async fn console_account(
     let terms = signup_settings(server).await.terms_version;
     let resp = server
         .client()
-        .post_json("/v1/adehone/signups", &signup_body(login_id, &terms))
+        .post_json("/v1/synapse-lab/signups", &signup_body(login_id, &terms))
         .await;
     assert_eq!(resp.status, StatusCode::ACCEPTED);
     let found: AdminUserListResponse = admin

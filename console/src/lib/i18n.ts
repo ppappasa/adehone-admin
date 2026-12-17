@@ -1245,7 +1245,7 @@ function enDuration(minutes: number): string {
 
 const KO_MESSAGES: ConsoleMessages = {
   common: {
-    brandName: "adehone-admin",
+    brandName: "Synapse Lab Console",
     checkingSession: "세션 확인 중...",
     refresh: "새로고침",
     close: "닫기",
@@ -1294,7 +1294,7 @@ const KO_MESSAGES: ConsoleMessages = {
       "다른 곳에서 먼저 변경되어 처리하지 않았습니다. 다시 불러온 내용을 확인해 주세요.",
   },
   login: {
-    title: "adehone-admin 콘솔 로그인",
+    title: "Synapse Lab Console 로그인",
     subtitle: "관리자 역할이 부여된 계정으로 로그인합니다.",
     loginId: "아이디",
     password: "비밀번호",
@@ -2398,7 +2398,7 @@ const KO_MESSAGES: ConsoleMessages = {
 
 const EN_MESSAGES: ConsoleMessages = {
   common: {
-    brandName: "adehone-admin",
+    brandName: "Synapse Lab Console",
     checkingSession: "Checking session...",
     refresh: "Refresh",
     close: "Close",
@@ -2447,7 +2447,7 @@ const EN_MESSAGES: ConsoleMessages = {
       "The item was updated elsewhere. Please review the reloaded state and try again.",
   },
   login: {
-    title: "adehone-admin Console Sign In",
+    title: "Synapse Lab Console Sign In",
     subtitle: "Sign in with an account assigned an administrator role.",
     loginId: "ID",
     password: "Password",

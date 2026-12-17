@@ -2,7 +2,7 @@
 
 전체 구조는 [architecture.md](architecture.md), 사용자 승인은 [user-approval.md](user-approval.md)를 본다.
 
-대상은 **추후 개발할 adehone 서버 연계 버전**(이하 "연계 버전")이다. 현재의 로컬 버전에는 스킬·아티팩트 공유를 제공하지 않는다.
+대상은 **추후 개발할 Synapse Lab 서버 연계 버전**(이하 "연계 버전")이다. 현재의 로컬 버전에는 스킬·아티팩트 공유를 제공하지 않는다.
 
 표기: **[제안]** 새로 정하는 것 · **[미검증]** 구현 전에 확인이 필요한 것
 
@@ -23,7 +23,7 @@
 
 | 메뉴 | 기능 |
 |---|---|
-| 설정 > `adehone 스킬`(가제) | 탐색(검색·정렬·상세·파일 열람·설치), 내 스킬(등록·새 버전·기여 정책·요청 상태·폐기 요청), 설치된 스킬(차단·폐기·새 버전 표시). 세부는 [skill-registry-design.md](skill-registry-design.md) 10.1. 사용자가 공유 링크를 만드는 화면은 두지 않는다 |
+| 설정 > `Synapse Lab 스킬`(가제) | 탐색(검색·정렬·상세·파일 열람·설치), 내 스킬(등록·새 버전·기여 정책·요청 상태·폐기 요청), 설치된 스킬(차단·폐기·새 버전 표시). 세부는 [skill-registry-design.md](skill-registry-design.md) 10.1. 사용자가 공유 링크를 만드는 화면은 두지 않는다 |
 | 아티팩트 [제안] | 목록, 게시·수정·삭제, 앱 안에서 열람 |
 
 ### 파생할 때 제거할 Orca 공유 기능 (참고)
@@ -44,7 +44,7 @@
 
 ## 3. API
 
-모두 `/v1/adehone` 아래이며 `Authorization: Bearer`가 필요하다. 오류 본문은 [user-approval.md](user-approval.md)와 통일한 `{code, message, details?}`다(기존 adehone 호환용 `error` 필드는 두지 않는다).
+모두 `/v1/synapse-lab` 아래이며 `Authorization: Bearer`가 필요하다. 오류 본문은 [user-approval.md](user-approval.md)와 통일한 `{code, message, details?}`다(기존 Synapse Lab 호환용 `error` 필드는 두지 않는다).
 
 ### 스킬
 
@@ -146,7 +146,7 @@ API의 "스킬"은 번들 하나(스킬 1개 이상)다. `{id}`는 매니페스�
 
 결정 배경은 [ADR-0011](adr/0011-plaintext-delivery-and-skill-access-permission.md), 관리 API와 콘솔은 [user-approval.md](user-approval.md) 9장 "스킬 사용 권한"을 본다.
 
-- 사용자마다 스킬 사용 권한이 있고 기본은 **허용**이다. 끄면 그 사용자의 `/v1/adehone/skills*` 요청은 모두 `403 skill_access_denied`다(검색, 상세, 파일 열람, 내려받기, 게시, 정책 변경, 폐기 요청, 상태 조회, 요청 취소). 로그인, 세션 갱신, 아티팩트, 알림은 영향이 없다.
+- 사용자마다 스킬 사용 권한이 있고 기본은 **허용**이다. 끄면 그 사용자의 `/v1/synapse-lab/skills*` 요청은 모두 `403 skill_access_denied`다(검색, 상세, 파일 열람, 내려받기, 게시, 정책 변경, 폐기 요청, 상태 조회, 요청 취소). 로그인, 세션 갱신, 아티팩트, 알림은 영향이 없다.
 - 권한 검사는 인증 직후에 하므로 존재하지 않는 스킬을 요청해도 같은 `403`이다. 승인·차단 규칙은 그대로이며 권한은 그 위에 더해지는 검사다.
 - 이미 PC에 내려받은 내용은 회수하지 못한다. 막는 것은 이후의 요청이다.
 - 앱은 `GET /me`의 `skillAccess`와 스킬 API의 `403 skill_access_denied`로 현재 값을 안다. 로그인과 `session/status` 응답에는 이 값이 없다. 값이 `false`이거나 `403 skill_access_denied`를 받으면 연계 버전은 스킬 화면을 닫고 캐시한 스킬 내용을 지운다. 로그아웃하지 않는다([skill-registry-design.md](skill-registry-design.md) 10.4).

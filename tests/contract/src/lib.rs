@@ -1,4 +1,4 @@
-//! Reusable Stage 0–5 HTTP test client standing in for the future adehone linked edition
+//! Reusable Stage 0–5 HTTP test client standing in for the future Synapse Lab linked edition
 //! and admin console during standalone server verification.
 
 pub mod skill_fixtures;
@@ -7,10 +7,6 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use adehone_api::retention::RetentionReport;
-use adehone_api::{bootstrap_system_admin, build_router, keystore, AppState};
-use adehone_domain::{Clock, ManualClock};
-use adehone_storage::{init_sqlite_pool, LocalFsBlobStore};
 use axum::body::Body;
 use http::{HeaderMap, Method, Request, StatusCode};
 use http_body_util::BodyExt;
@@ -19,6 +15,10 @@ use hyper_util::rt::TokioExecutor;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use sqlx::SqlitePool;
+use synapse_lab_api::retention::RetentionReport;
+use synapse_lab_api::{bootstrap_system_admin, build_router, keystore, AppState};
+use synapse_lab_domain::{Clock, ManualClock};
+use synapse_lab_storage::{init_sqlite_pool, LocalFsBlobStore};
 use tempfile::TempDir;
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
@@ -87,7 +87,7 @@ impl TestServer {
         let temp_dir = TempDir::new().expect("create tempdir");
         let key_file = temp_dir.path().join("master.key");
         std::fs::copy(key_source, &key_file).expect("bring back master key file");
-        adehone_api::backup::restore_backup(
+        synapse_lab_api::backup::restore_backup(
             backup_dir,
             &temp_dir.path().join("contract-test.sqlite"),
             &temp_dir.path().join("blobs"),
@@ -113,8 +113,8 @@ impl TestServer {
         }
     }
 
-    /// Sets the origin the signup link is built from, as `ADEHONE_PUBLIC_URL` does at start.
-    pub fn set_public_url(&self, raw: &str) -> Result<(), adehone_api::state::PublicUrlError> {
+    /// Sets the origin the signup link is built from, as `SYNAPSE_LAB_PUBLIC_URL` does at start.
+    pub fn set_public_url(&self, raw: &str) -> Result<(), synapse_lab_api::state::PublicUrlError> {
         self.state.set_public_url(raw)
     }
 
@@ -133,14 +133,14 @@ impl TestServer {
 
     /// Runs one pass of the retention job the server otherwise runs on a timer.
     pub async fn run_retention(&self) -> RetentionReport {
-        adehone_api::retention::run_once(&self.state)
+        synapse_lab_api::retention::run_once(&self.state)
             .await
             .expect("retention pass")
     }
 
     /// One retention pass whose failure the caller wants to observe.
-    pub async fn try_retention(&self) -> Result<RetentionReport, adehone_api::error::ApiError> {
-        adehone_api::retention::run_once(&self.state).await
+    pub async fn try_retention(&self) -> Result<RetentionReport, synapse_lab_api::error::ApiError> {
+        synapse_lab_api::retention::run_once(&self.state).await
     }
 
     pub async fn bootstrap_admin(

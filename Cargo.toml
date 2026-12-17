@@ -60,8 +60,8 @@ rstest = "0.22"
 tempfile = "3.12"
 
 # Internal crates
-adehone-skill-package = { path = "server/crates/skill-package" }
-adehone-crypto = { path = "server/crates/crypto" }
-adehone-storage = { path = "server/crates/storage" }
-adehone-domain = { path = "server/crates/domain" }
-adehone-api = { path = "server/crates/api" }
+synapse-lab-skill-package = { path = "server/crates/skill-package" }
+synapse-lab-crypto = { path = "server/crates/crypto" }
+synapse-lab-storage = { path = "server/crates/storage" }
+synapse-lab-domain = { path = "server/crates/domain" }
+synapse-lab-api = { path = "server/crates/api" }

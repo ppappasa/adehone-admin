@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-11
 **Status**: accepted
-**Deciders**: adehone-admin project owner (issue #55)
+**Deciders**: Synapse Lab Console project owner (issue #55)
 
 ## Context
 

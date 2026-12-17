@@ -3,16 +3,16 @@
 
 use std::sync::Arc;
 
-use adehone_crypto::generate_prefixed_id;
-use adehone_domain::{
-    format_unix_utc, parse_utc_timestamp, AdminRole, DelegateKind, DomainError, UserStatus,
-};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::Json;
 use serde_json::json;
 use sqlx::FromRow;
+use synapse_lab_crypto::generate_prefixed_id;
+use synapse_lab_domain::{
+    format_unix_utc, parse_utc_timestamp, AdminRole, DelegateKind, DomainError, UserStatus,
+};
 
 use crate::auth_extractors::{record_audit_tx, AdminAuth};
 use crate::delegation::ACTIVE_APPOINTMENT;

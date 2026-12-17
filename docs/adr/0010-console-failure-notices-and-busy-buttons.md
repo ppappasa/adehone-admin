@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-04
 **Status**: accepted
-**Deciders**: adehone-admin project owner and design (`docs/design-console.md` §7)
+**Deciders**: Synapse Lab Console project owner and design (`docs/design-console.md` §7)
 
 ## Context
 

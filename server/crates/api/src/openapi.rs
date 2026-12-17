@@ -6,9 +6,9 @@ use crate::error::ErrorBody;
 #[derive(OpenApi)]
 #[openapi(
     info(
-        title = "adehone-admin API",
+        title = "Synapse Lab Console API",
         version = "0.1.0",
-        description = "Authoritative OpenAPI contract for adehone server-linked edition (/v1/adehone/*) and embedded admin console (/admin/api/*)."
+        description = "Authoritative OpenAPI contract for Synapse Lab server-linked edition (/v1/synapse-lab/*) and embedded admin console (/admin/api/*)."
     ),
     paths(
         crate::healthz,
@@ -342,9 +342,9 @@ use crate::error::ErrorBody;
     )),
     tags(
         (name = "ops", description = "Operational health & readiness endpoints"),
-        (name = "adehone-auth", description = "Linked-edition signup, login, and session API"),
-        (name = "adehone-notifications", description = "Linked-edition per-user notification inbox (polling)"),
-        (name = "adehone-sharing", description = "Linked-edition encrypted skill & artifact sharing API"),
+        (name = "synapse-lab-auth", description = "Linked-edition signup, login, and session API"),
+        (name = "synapse-lab-notifications", description = "Linked-edition per-user notification inbox (polling)"),
+        (name = "synapse-lab-sharing", description = "Linked-edition encrypted skill & artifact sharing API"),
         (name = "admin-auth", description = "Admin console cookie+CSRF authentication API"),
         (name = "admin-users", description = "Admin console user approval & governance API"),
         (name = "admin-groups", description = "Admin console group composition, leader assignment, and group requests API"),

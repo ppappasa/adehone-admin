@@ -4,14 +4,14 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use adehone_api::dto::*;
-use adehone_skill_package::{
-    classify_bytes, compute_bundle_digest, compute_identity_sha256, compute_skill_digest,
-    sha256_hex, BundleManifest, ManifestFile, ManifestSkill, PluginJson,
-};
 use flate2::write::GzEncoder;
 use flate2::Compression;
 use http::StatusCode;
+use synapse_lab_api::dto::*;
+use synapse_lab_skill_package::{
+    classify_bytes, compute_bundle_digest, compute_identity_sha256, compute_skill_digest,
+    sha256_hex, BundleManifest, ManifestFile, ManifestSkill, PluginJson,
+};
 
 use crate::{TestClient, TestServer};
 
@@ -163,7 +163,7 @@ pub async fn setup_admin_and_users(server: &TestServer) -> (TestClient, ActiveUs
 
     let form: SignupSettingsResponse = server
         .client()
-        .get("/v1/adehone/signup-settings")
+        .get("/v1/synapse-lab/signup-settings")
         .await
         .json();
 
@@ -175,7 +175,7 @@ pub async fn setup_admin_and_users(server: &TestServer) -> (TestClient, ActiveUs
                 server
                     .client()
                     .post_json(
-                        "/v1/adehone/signups",
+                        "/v1/synapse-lab/signups",
                         &SignupRequest {
                             login_id: login_id.into(),
                             password: pw.into(),
@@ -216,7 +216,7 @@ pub async fn setup_admin_and_users(server: &TestServer) -> (TestClient, ActiveUs
             let auth: AuthLoginResponse = server
                 .client()
                 .post_json(
-                    "/v1/adehone/auth/login",
+                    "/v1/synapse-lab/auth/login",
                     &LoginRequest {
                         login_id: login_id.into(),
                         password: pw.into(),
@@ -227,7 +227,7 @@ pub async fn setup_admin_and_users(server: &TestServer) -> (TestClient, ActiveUs
             let me: UserMeResponse = server
                 .client()
                 .with_bearer(auth.session.access_token.clone())
-                .get("/v1/adehone/me")
+                .get("/v1/synapse-lab/me")
                 .await
                 .json();
             ActiveUser {

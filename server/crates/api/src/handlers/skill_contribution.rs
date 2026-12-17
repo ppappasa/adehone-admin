@@ -19,8 +19,8 @@ use crate::state::AppState;
 /// The response is the updated skill detail.
 #[utoipa::path(
     patch,
-    path = "/v1/adehone/skills/{id}/policy",
-    tag = "adehone-sharing",
+    path = "/v1/synapse-lab/skills/{id}/policy",
+    tag = "synapse-lab-sharing",
     params(("id" = String, Path, description = "Skill package ID")),
     request_body = SkillPolicyUpdateRequest,
     responses(

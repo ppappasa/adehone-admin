@@ -1,15 +1,15 @@
 //! Account deletion requests: the account holder asks, a system administrator decides
 //! (`docs/user-approval.md` 4, 6, 9; ADR-0027).
 
-use adehone_api::dto::*;
-use adehone_api::error::ErrorBody;
-use adehone_contract_tests::skill_fixtures::{setup_admin_and_users, ActiveUser};
-use adehone_contract_tests::{TestClient, TestResponse, TestServer};
 use http::StatusCode;
 use serde_json::json;
+use synapse_lab_api::dto::*;
+use synapse_lab_api::error::ErrorBody;
+use synapse_lab_contract_tests::skill_fixtures::{setup_admin_and_users, ActiveUser};
+use synapse_lab_contract_tests::{TestClient, TestResponse, TestServer};
 
 const ADMIN_PASSWORD: &str = "CorpRootKey!2026";
-const ME_REQUEST: &str = "/v1/adehone/me/deletion-request";
+const ME_REQUEST: &str = "/v1/synapse-lab/me/deletion-request";
 const QUEUE: &str = "/admin/api/approvals/user-deletions";
 const SUMMARY: &str = "/admin/api/approvals/summary";
 const HISTORY: &str = "/admin/api/approvals/history";
@@ -208,7 +208,7 @@ async fn test_udr_001_request_queue_and_count() {
     assert_eq!(own(&w.alice).await.unwrap().id, request.id);
 
     // The account stays in use while the request waits.
-    expect(w.alice.get("/v1/adehone/me").await, StatusCode::OK);
+    expect(w.alice.get("/v1/synapse-lab/me").await, StatusCode::OK);
 
     let listed = queue(&w.admin).await;
     assert_eq!(listed.total, 1);
@@ -365,10 +365,10 @@ async fn test_udr_003_reject() {
         rejected.decision_reason.as_deref(),
         Some("Project still running")
     );
-    expect(w.alice.get("/v1/adehone/me").await, StatusCode::OK);
+    expect(w.alice.get("/v1/synapse-lab/me").await, StatusCode::OK);
 
     let notices: NotificationListResponse = expect(
-        w.alice.get("/v1/adehone/notifications").await,
+        w.alice.get("/v1/synapse-lab/notifications").await,
         StatusCode::OK,
     )
     .json();
@@ -477,7 +477,7 @@ async fn test_udr_004_approve_deletes_account() {
 
     // The session is gone with the account, and the login ID stays reserved.
     refused(
-        w.alice.get("/v1/adehone/me").await,
+        w.alice.get("/v1/synapse-lab/me").await,
         StatusCode::UNAUTHORIZED,
         "session_revoked",
     );
@@ -531,7 +531,7 @@ async fn test_udr_005_self_and_deputy_refused() {
         w.server
             .client()
             .post_json(
-                "/v1/adehone/auth/login",
+                "/v1/synapse-lab/auth/login",
                 &LoginRequest {
                     login_id: "sysadmin".into(),
                     password: ADMIN_PASSWORD.into(),
@@ -649,7 +649,7 @@ async fn test_udr_006_direct_delete_history_and_retention() {
         w.server
             .client()
             .post_json(
-                "/v1/adehone/auth/login",
+                "/v1/synapse-lab/auth/login",
                 &LoginRequest {
                     login_id: "alice.dev".into(),
                     password: "AliceSkillPass!26".into(),
@@ -695,7 +695,7 @@ async fn test_udr_007_signup_kind_filter() {
     let form: SignupSettingsResponse = w
         .server
         .client()
-        .get("/v1/adehone/signup-settings")
+        .get("/v1/synapse-lab/signup-settings")
         .await
         .json();
     for login_id in ["carol", "dave"] {
@@ -703,7 +703,7 @@ async fn test_udr_007_signup_kind_filter() {
             w.server
                 .client()
                 .post_json(
-                    "/v1/adehone/signups",
+                    "/v1/synapse-lab/signups",
                     &SignupRequest {
                         login_id: login_id.into(),
                         password: "ApplicantStrongPass!99".into(),
@@ -735,7 +735,7 @@ async fn test_udr_007_signup_kind_filter() {
         w.server
             .client()
             .post_json(
-                "/v1/adehone/signups/resubmit",
+                "/v1/synapse-lab/signups/resubmit",
                 &json!({
                     "loginId": "dave",
                     "currentPassword": "ApplicantStrongPass!99",

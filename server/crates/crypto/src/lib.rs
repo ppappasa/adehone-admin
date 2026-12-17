@@ -1,4 +1,4 @@
-//! Cryptographic primitives for `adehone-admin`.
+//! Cryptographic primitives for `synapse-lab-console`.
 //!
 //! Covers `docs/content-sharing.md` §4 & `docs/user-approval.md` §11:
 //! - AES-256-GCM content encryption with target-bound AAD
@@ -49,6 +49,9 @@ pub fn generate_content_key() -> ContentKey {
 }
 
 /// Builds canonical AAD for skill version content encryption.
+///
+/// The `adehone:v1:` prefix of this and every other label predates the product name and must not
+/// change: ciphertext already written opens only under the same bytes (ADR-0046).
 pub fn skill_aad(skill_id: &str, version_id: &str) -> Vec<u8> {
     format!("adehone:v1:skill:{skill_id}:{version_id}").into_bytes()
 }
@@ -326,5 +329,12 @@ mod tests {
         let m3 = hmac_login_id(b"server-hmac-secret", "bob.lee").unwrap();
         assert_eq!(m1, m2);
         assert_ne!(m1, m3);
+    }
+
+    /// TEST-CRYPTO-002: a rename must not reach labels that stored ciphertext is bound to.
+    #[test]
+    fn stored_content_labels_keep_their_bytes() {
+        assert_eq!(skill_aad("pkg_1", "ver_1"), b"adehone:v1:skill:pkg_1:ver_1");
+        assert_eq!(artifact_aad("art_1", 2), b"adehone:v1:artifact:art_1:2");
     }
 }

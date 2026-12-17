@@ -1,4 +1,4 @@
-//! HTTP API server crate for `adehone-admin`.
+//! HTTP API server crate for `synapse-lab-console`.
 
 pub mod auth_extractors;
 pub mod backup;
@@ -22,12 +22,12 @@ pub mod state;
 
 use std::sync::Arc;
 
-use adehone_skill_package::limits::MAX_COMPRESSED_BYTES;
-use adehone_storage::ping_db;
 use axum::extract::{DefaultBodyLimit, State};
 use axum::http::header::{HeaderName, HeaderValue};
 use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
+use synapse_lab_skill_package::limits::MAX_COMPRESSED_BYTES;
+use synapse_lab_storage::ping_db;
 use tower_http::set_header::SetResponseHeaderLayer;
 
 use crate::dto::{HealthResponse, ReadyzResponse};
@@ -43,7 +43,7 @@ pub const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// JSON escaping can make a 10 MiB document noticeably larger on the wire; the content size
 /// itself is enforced by the handler with a unified error.
-const ARTIFACT_REQUEST_LIMIT_BYTES: usize = 2 * adehone_domain::MAX_ARTIFACT_BYTES + 64 * 1024;
+const ARTIFACT_REQUEST_LIMIT_BYTES: usize = 2 * synapse_lab_domain::MAX_ARTIFACT_BYTES + 64 * 1024;
 
 /// Builds the complete `axum` router with security headers and unified error fallback.
 pub fn build_router(state: Arc<AppState>) -> Router {
@@ -55,109 +55,115 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         // Operational endpoints
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
-        // Linked-edition Auth & Approval API (/v1/adehone/*)
+        // Linked-edition Auth & Approval API (/v1/synapse-lab/*)
         .route(
-            "/v1/adehone/signup-settings",
+            "/v1/synapse-lab/signup-settings",
             get(user_auth::v1_signup_settings),
         )
-        .route("/v1/adehone/signups", post(user_auth::v1_signups))
+        .route("/v1/synapse-lab/signups", post(user_auth::v1_signups))
         .route(
-            "/v1/adehone/signups/resubmit",
+            "/v1/synapse-lab/signups/resubmit",
             post(user_auth::v1_signups_resubmit),
         )
-        .route("/v1/adehone/auth/login", post(user_auth::v1_auth_login))
+        .route("/v1/synapse-lab/auth/login", post(user_auth::v1_auth_login))
         .route(
-            "/v1/adehone/auth/password",
+            "/v1/synapse-lab/auth/password",
             post(user_auth::v1_auth_password),
         )
         .route(
-            "/v1/adehone/session/status",
+            "/v1/synapse-lab/session/status",
             post(user_auth::v1_session_status),
         )
-        .route("/v1/adehone/me", get(user_auth::v1_me))
+        .route("/v1/synapse-lab/me", get(user_auth::v1_me))
         // Account deletion requests (ADR-0027)
         .route(
-            "/v1/adehone/me/deletion-request",
+            "/v1/synapse-lab/me/deletion-request",
             get(user_deletion::v1_me_deletion_request_get)
                 .post(user_deletion::v1_me_deletion_request_create),
         )
         .route(
-            "/v1/adehone/me/deletion-request/:request_id",
+            "/v1/synapse-lab/me/deletion-request/:request_id",
             delete(user_deletion::v1_me_deletion_request_withdraw),
         )
         .route(
-            "/v1/adehone/notifications",
+            "/v1/synapse-lab/notifications",
             get(notifications::v1_notifications_list),
         )
         .route(
-            "/v1/adehone/notifications/read",
+            "/v1/synapse-lab/notifications/read",
             post(notifications::v1_notifications_read),
         )
-        .route("/v1/adehone/auth/refresh", post(user_auth::v1_auth_refresh))
-        .route("/v1/adehone/auth/logout", post(user_auth::v1_auth_logout))
-        // Linked-edition Skill Sharing API (Stage 2)
-        .route("/v1/adehone/skills", get(skills::v1_skills_list))
-        .route("/v1/adehone/skills/:id", get(skills::v1_skill_detail))
         .route(
-            "/v1/adehone/skills/uploads",
+            "/v1/synapse-lab/auth/refresh",
+            post(user_auth::v1_auth_refresh),
+        )
+        .route(
+            "/v1/synapse-lab/auth/logout",
+            post(user_auth::v1_auth_logout),
+        )
+        // Linked-edition Skill Sharing API (Stage 2)
+        .route("/v1/synapse-lab/skills", get(skills::v1_skills_list))
+        .route("/v1/synapse-lab/skills/:id", get(skills::v1_skill_detail))
+        .route(
+            "/v1/synapse-lab/skills/uploads",
             post(skills::v1_skill_upload_reserve),
         )
         .route(
-            "/v1/adehone/skills/uploads/:id/content",
+            "/v1/synapse-lab/skills/uploads/:id/content",
             put(skills::v1_skill_upload_content)
                 .layer(DefaultBodyLimit::max(MAX_COMPRESSED_BYTES + 1024)),
         )
         .route(
-            "/v1/adehone/skills/uploads/:id/finalize",
+            "/v1/synapse-lab/skills/uploads/:id/finalize",
             post(skills::v1_skill_upload_finalize),
         )
         .route(
-            "/v1/adehone/skills/:id/versions/:version_id/content",
+            "/v1/synapse-lab/skills/:id/versions/:version_id/content",
             get(skills::v1_skill_version_content),
         )
         .route(
-            "/v1/adehone/skills/:id/deletion-requests",
+            "/v1/synapse-lab/skills/:id/deletion-requests",
             post(skill_deletion::v1_skill_deletion_request_create),
         )
         .route(
-            "/v1/adehone/skills/:id/deletion-requests/:request_id",
+            "/v1/synapse-lab/skills/:id/deletion-requests/:request_id",
             delete(skill_deletion::v1_skill_deletion_request_withdraw),
         )
         .route(
-            "/v1/adehone/skills/:id/policy",
+            "/v1/synapse-lab/skills/:id/policy",
             patch(skill_contribution::v1_skill_policy_update),
         )
         .route(
-            "/v1/adehone/skills/:id/versions/:version_id/files",
+            "/v1/synapse-lab/skills/:id/versions/:version_id/files",
             get(skill_files::v1_skill_version_files),
         )
         .route(
-            "/v1/adehone/skills/:id/versions/:version_id/files/content",
+            "/v1/synapse-lab/skills/:id/versions/:version_id/files/content",
             get(skill_files::v1_skill_version_file_content),
         )
         .route(
-            "/v1/adehone/skills/status",
+            "/v1/synapse-lab/skills/status",
             post(skill_files::v1_skills_status),
         )
         .route(
-            "/v1/adehone/skills/:id/versions/:version_id/withdraw",
+            "/v1/synapse-lab/skills/:id/versions/:version_id/withdraw",
             post(skills::v1_skill_version_withdraw),
         )
         // Linked-edition Artifact Sharing API (Stage 4)
         .route(
-            "/v1/adehone/artifacts",
+            "/v1/synapse-lab/artifacts",
             get(artifacts::v1_artifacts_list)
                 .post(artifacts::v1_artifact_create)
                 .layer(DefaultBodyLimit::max(ARTIFACT_REQUEST_LIMIT_BYTES)),
         )
         .route(
-            "/v1/adehone/artifacts/:id",
+            "/v1/synapse-lab/artifacts/:id",
             put(artifacts::v1_artifact_update)
                 .layer(DefaultBodyLimit::max(ARTIFACT_REQUEST_LIMIT_BYTES))
                 .delete(artifacts::v1_artifact_delete),
         )
         .route(
-            "/v1/adehone/artifacts/:id/content",
+            "/v1/synapse-lab/artifacts/:id/content",
             get(artifacts::v1_artifact_content),
         )
         // Admin Console Auth & Governance API (/admin/api/*)

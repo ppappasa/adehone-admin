@@ -2,9 +2,9 @@
 
 use std::path::Path;
 
-use adehone_storage::init_sqlite_pool;
 use sqlx::migrate::Migrator;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+use synapse_lab_storage::init_sqlite_pool;
 use tempfile::TempDir;
 
 /// TEST-MIG-015: existing accounts keep their rows and version and get the default of 30 minutes;

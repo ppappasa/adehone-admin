@@ -2,15 +2,15 @@
 
 **Date**: 2026-12-01
 **Status**: accepted
-**Deciders**: adehone-admin design (`docs/architecture.md` §1, §4.4–§4.5, D16)
+**Deciders**: Synapse Lab Console design (`docs/architecture.md` §1, §4.4–§4.5, D16)
 
 ## Context
 
-The current local `adehone` desktop app (`develop` `2f7e86d8e2`) contains leftover Orca cloud-sharing client code that assumes external unauthenticated share downloads, client-generated package IDs, and hardcoded external hosts. The future server-linked edition will be developed separately after `adehone-admin` establishes the backend.
+The current local `Synapse Lab` desktop app (`develop` `2f7e86d8e2`) contains leftover Orca cloud-sharing client code that assumes external unauthenticated share downloads, client-generated package IDs, and hardcoded external hosts. The future server-linked edition will be developed separately after `synapse-lab-console` establishes the backend.
 
 ## Decision
 
-`adehone-admin` defines a new, server-authoritative HTTP API under `/v1/adehone/*` and `/admin/api/*` documented via a single committed `contract/openapi.json` (generated from `utoipa` DTO definitions before handler/UI implementation). We do not maintain API compatibility with the legacy local client (`docs/skill-sharing-api.md` is reference-only). However, we reuse the Orca skill bundle archive format (`schemaVersion 1`, `dev.orca.skill-sharing/manifest.json`) verbatim and re-verify it in memory in Rust (`crates/skill-package`).
+`synapse-lab-console` defines a new, server-authoritative HTTP API under `/v1/synapse-lab/*` and `/admin/api/*` documented via a single committed `contract/openapi.json` (generated from `utoipa` DTO definitions before handler/UI implementation). We do not maintain API compatibility with the legacy local client (`docs/skill-sharing-api.md` is reference-only). However, we reuse the Orca skill bundle archive format (`schemaVersion 1`, `dev.orca.skill-sharing/manifest.json`) verbatim and re-verify it in memory in Rust (`crates/skill-package`).
 
 ## Alternatives Considered
 

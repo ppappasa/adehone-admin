@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-15
 **Status**: accepted. Refines [ADR-0016](0016-signup-submissions-in-decision-history.md) (where the decision flow is read) and the list rules of `docs/user-approval.md` §9 and `docs/skill-registry-design.md` §9.
-**Deciders**: adehone-admin project owner and design (issue #81)
+**Deciders**: Synapse Lab Console project owner and design (issue #81)
 
 ## Context
 

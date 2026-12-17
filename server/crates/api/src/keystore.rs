@@ -9,14 +9,14 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
-use adehone_crypto::{
-    generate_content_key, generate_prefixed_id, ContentKey, MasterKeyRing, WrappedKey,
-};
-use adehone_domain::format_unix_utc;
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
+use synapse_lab_crypto::{
+    generate_content_key, generate_prefixed_id, ContentKey, MasterKeyRing, WrappedKey,
+};
+use synapse_lab_domain::format_unix_utc;
 use thiserror::Error;
 use zeroize::Zeroizing;
 
@@ -38,7 +38,7 @@ pub enum KeyStoreError {
         path: PathBuf,
         source: std::io::Error,
     },
-    #[error("this database is not initialized; run `adehone-admin init`")]
+    #[error("this database is not initialized; run `synapse-lab-console init`")]
     NotInitialized,
     #[error("this database is already initialized")]
     AlreadyInitialized,

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Generates deterministic Orca skill bundle v1 reference fixtures (valid + invalid cases)
- * for cross-language verification of the Rust `adehone-skill-package` crate.
+ * for cross-language verification of the Rust `synapse-lab-skill-package` crate.
  *
  * Rules follow `docs/architecture.md` §4.5 (Orca `schemaVersion 1`).
  */
@@ -109,8 +109,8 @@ function gzipDeterministic(buf) {
 }
 
 function buildValidBundle({
-  packageId = "pkg_01JADEHONE001",
-  versionId = "ver_01JADEHONE001",
+  packageId = "pkg_01JSYNLAB001",
+  versionId = "ver_01JSYNLAB001",
   bundleName = "corp.dev-tools",
   description = "Internal corporate developer skills bundle",
   skillsSpec,

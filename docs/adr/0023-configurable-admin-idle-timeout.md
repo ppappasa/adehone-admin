@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-10
 **Status**: accepted
-**Deciders**: adehone-admin project owner (issue #41)
+**Deciders**: Synapse Lab Console project owner (issue #41)
 
 Amends [ADR-0003](0003-opaque-sessions-and-ed25519-lease.md) decision 3, which fixed the admin console idle timeout at 30 minutes.
 

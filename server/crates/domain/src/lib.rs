@@ -1,4 +1,4 @@
-//! Core domain state machines, validation rules, and authorization invariants for `adehone-admin`.
+//! Core domain state machines, validation rules, and authorization invariants for `synapse-lab-console`.
 //!
 //! Only the `account` module mutates [`UserStatus`].
 
@@ -322,6 +322,7 @@ const COMMON_PASSWORDS: &[&str] = &[
     "changeme123",
     "iloveyou123",
     "adehone1234",
+    "synapselab1234",
 ];
 
 /// Validates password against `docs/user-approval.md` §5 rules:

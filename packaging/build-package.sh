@@ -29,33 +29,33 @@ npm --prefix console run check:csp
 echo "==> Building the server (console is embedded at compile time)"
 touch server/crates/api/build.rs   # force re-embedding of the console just built
 if [ -n "${TARGET:-}" ]; then
-    cargo build --release --locked -p adehone-api --bin adehone-admin --target "$TARGET"
-    BIN="target/$TARGET/release/adehone-admin"
+    cargo build --release --locked -p synapse-lab-api --bin synapse-lab-console --target "$TARGET"
+    BIN="target/$TARGET/release/synapse-lab-console"
     NAME="$TARGET"
 else
-    cargo build --release --locked -p adehone-api --bin adehone-admin
-    BIN="target/release/adehone-admin"
+    cargo build --release --locked -p synapse-lab-api --bin synapse-lab-console
+    BIN="target/release/synapse-lab-console"
     NAME="$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m)"
 fi
 [ -x "$BIN" ] || die "release binary missing: $BIN"
 # The package must serve the console on its own; refuse a binary built without it.
 grep -aq 'id="root"' "$BIN" || die "the console is not embedded in $BIN"
 
-PKG="adehone-admin-$VERSION-$NAME"
+PKG="synapse-lab-console-$VERSION-$NAME"
 OUT="target/package"
 STAGE="$OUT/$PKG"
 rm -rf "$STAGE" "$OUT/$PKG.tar.gz"
 mkdir -p "$STAGE/bin"
 
-cp "$BIN" "$STAGE/bin/adehone-admin"
+cp "$BIN" "$STAGE/bin/synapse-lab-console"
 cp packaging/install.sh "$STAGE/install.sh"
-cp packaging/adehone-admin.service packaging/adehone-admin.env.example \
-   packaging/nginx-adehone-admin.conf.example packaging/INSTALL.md "$STAGE/"
-chmod 0755 "$STAGE/install.sh" "$STAGE/bin/adehone-admin"
+cp packaging/synapse-lab-console.service packaging/synapse-lab-console.env.example \
+   packaging/nginx-synapse-lab-console.conf.example packaging/INSTALL.md "$STAGE/"
+chmod 0755 "$STAGE/install.sh" "$STAGE/bin/synapse-lab-console"
 echo "$VERSION" > "$STAGE/VERSION"
 
-(cd "$STAGE" && sha256 bin/adehone-admin install.sh adehone-admin.service \
-    adehone-admin.env.example nginx-adehone-admin.conf.example INSTALL.md VERSION > SHA256SUMS)
+(cd "$STAGE" && sha256 bin/synapse-lab-console install.sh synapse-lab-console.service \
+    synapse-lab-console.env.example nginx-synapse-lab-console.conf.example INSTALL.md VERSION > SHA256SUMS)
 
 tar -C "$OUT" -czf "$OUT/$PKG.tar.gz" "$PKG"
 (cd "$OUT" && sha256 "$PKG.tar.gz" > "$PKG.tar.gz.sha256")

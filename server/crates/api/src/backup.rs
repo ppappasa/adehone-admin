@@ -12,19 +12,19 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use adehone_domain::format_unix_utc;
-use adehone_storage::init_sqlite_pool;
 use anyhow::{bail, ensure, Context};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::SqlitePool;
+use synapse_lab_domain::format_unix_utc;
+use synapse_lab_storage::init_sqlite_pool;
 
 use crate::keystore;
 
 const FORMAT_VERSION: u32 = 1;
 const MANIFEST_FILE: &str = "manifest.json";
-const DB_FILE: &str = "adehone-admin.sqlite";
+const DB_FILE: &str = "synapse-lab-console.sqlite";
 const BLOB_DIR: &str = "blobs";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

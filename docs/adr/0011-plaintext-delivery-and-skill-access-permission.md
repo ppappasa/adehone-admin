@@ -1,8 +1,8 @@
 # ADR-0011: Deliver content to approved users as plaintext over TLS, keep encryption at rest, and let administrators switch off a user's skill access
 
 **Date**: 2026-12-07
-**Status**: accepted. Decision 4 was corrected on 2026-12-09 about where the app reads `skillAccess`, and amended by [ADR-0022](0022-remove-skill-share-links.md), which removed the `/v1/adehone/skill-shares*` routes it lists.
-**Deciders**: adehone-admin project owner and design (`docs/content-sharing.md` §3–§5)
+**Status**: accepted. Decision 4 was corrected on 2026-12-09 about where the app reads `skillAccess`, and amended by [ADR-0022](0022-remove-skill-share-links.md), which removed the `/v1/synapse-lab/skill-shares*` routes it lists.
+**Deciders**: Synapse Lab Console project owner and design (`docs/content-sharing.md` §3–§5)
 
 Supersedes the key delivery part of [ADR-0004](0004-envelope-encryption-and-hpke-delivery.md). The envelope encryption at rest stays.
 
@@ -17,7 +17,7 @@ What the owner needs is the ability to stop one problematic user from getting sk
 1. **At rest, unchanged.** Every skill version and artifact `revision` stays encrypted with its own AES-256-GCM content key, wrapped under the server master key. Only ciphertext is written to disk. The client supplies no key for this.
 2. **Delivery in plaintext over TLS.** `GET .../content` for skill versions and artifacts returns the decrypted bytes after the existing status, approval and block checks. The server decrypts in memory and does not write plaintext to disk. Every delivery is recorded in `audit_logs` (`skill.download`, `artifact.download`). The `POST .../key` endpoints are removed.
 3. **Device identity only.** `device.publicKey` is no longer used for cryptography. (Later removed by [ADR-0012](0012-device-identity-without-public-key.md).)
-4. **Skill access permission.** Each user has a skill access flag, allowed by default. A `SYSTEM_ADMIN` or `USER_ADMIN` switches it off or on from the user's detail screen. Switching it off needs a reason. While it is off, every `/v1/adehone/skills*` and `/v1/adehone/skill-shares*` request of that user (search, detail, download, publish, share links) returns `403 skill_access_denied`. Login, artifacts and everything else keep working.
+4. **Skill access permission.** Each user has a skill access flag, allowed by default. A `SYSTEM_ADMIN` or `USER_ADMIN` switches it off or on from the user's detail screen. Switching it off needs a reason. While it is off, every `/v1/synapse-lab/skills*` and `/v1/synapse-lab/skill-shares*` request of that user (search, detail, download, publish, share links) returns `403 skill_access_denied`. Login, artifacts and everything else keep working.
    - The flag is independent of the account status. Revoking, reinstating or resetting the password does not reset it.
    - Only an `ACTIVE` account that is not the administrator's own can be changed, and accounts protected from `USER_ADMIN` stay protected. A deputy approver cannot change it.
    - The flag and its audit record are written in one transaction. The app learns the value as `skillAccess` in `GET /me`. (Corrected 2026-12-09: the login `user` object was removed by [ADR-0013](0013-remove-offline-lease-and-device.md), and `session/status` returns only `status` and `nextCheckSeconds`.)

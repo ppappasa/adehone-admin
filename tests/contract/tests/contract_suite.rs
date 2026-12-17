@@ -1,12 +1,12 @@
 use std::fs;
 use std::path::PathBuf;
 
-use adehone_api::dto::{HealthResponse, ReadyzResponse};
-use adehone_api::error::ErrorBody;
-use adehone_api::openapi::render_openapi_json;
-use adehone_contract_tests::TestServer;
 use http::StatusCode;
 use serde_json::Value;
+use synapse_lab_api::dto::{HealthResponse, ReadyzResponse};
+use synapse_lab_api::error::ErrorBody;
+use synapse_lab_api::openapi::render_openapi_json;
+use synapse_lab_contract_tests::TestServer;
 
 #[tokio::test]
 async fn healthz_and_readyz_return_ok_with_security_headers() {
@@ -53,7 +53,7 @@ async fn unified_error_body_is_enforced_across_not_found_and_staged_routes() {
     let client = server.client();
 
     // Unknown route -> 404 with unified {code, message} (no legacy `error` field)
-    let missing = client.get("/v1/adehone/non-existent").await;
+    let missing = client.get("/v1/synapse-lab/non-existent").await;
     assert_eq!(missing.status, StatusCode::NOT_FOUND);
     let raw_missing: Value = missing.json();
     assert!(raw_missing.get("error").is_none());
@@ -67,7 +67,7 @@ async fn unified_error_body_is_enforced_across_not_found_and_staged_routes() {
     assert_eq!(parsed_admin.code, "unauthorized");
 
     // Public signup-settings -> 200 OK
-    let signup_settings = client.get("/v1/adehone/signup-settings").await;
+    let signup_settings = client.get("/v1/synapse-lab/signup-settings").await;
     assert_eq!(signup_settings.status, StatusCode::OK);
 }
 
@@ -88,8 +88,8 @@ fn committed_openapi_contract_matches_utoipa_spec() {
     let paths = spec["paths"].as_object().expect("paths object");
     assert!(paths.contains_key("/healthz"));
     assert!(paths.contains_key("/readyz"));
-    assert!(paths.contains_key("/v1/adehone/auth/login"));
-    assert!(paths.contains_key("/v1/adehone/skills/uploads"));
+    assert!(paths.contains_key("/v1/synapse-lab/auth/login"));
+    assert!(paths.contains_key("/v1/synapse-lab/skills/uploads"));
     assert!(paths.contains_key("/admin/api/auth/login"));
     assert!(paths.contains_key("/admin/api/users/bulk-approve"));
     assert!(

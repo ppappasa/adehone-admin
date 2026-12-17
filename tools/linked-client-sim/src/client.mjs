@@ -52,23 +52,23 @@ export class LinkedClient {
 
   // ---- 가입 -----------------------------------------------------------------
 
-  signupSettings() { return this.call("GET", "/v1/adehone/signup-settings"); }
+  signupSettings() { return this.call("GET", "/v1/synapse-lab/signup-settings"); }
 
   /** 같은 본문을 다시 제출하면(응답 유실 등) 같은 Idempotency-Key를 쓴다(5.2). */
   async signup(values) {
     const bodyJson = JSON.stringify(values);
     if (this.signupAttempt?.bodyJson !== bodyJson) this.signupAttempt = { bodyJson, key: crypto.randomUUID() };
-    const res = await this.call("POST", "/v1/adehone/signups", { body: values, headers: { "Idempotency-Key": this.signupAttempt.key } });
+    const res = await this.call("POST", "/v1/synapse-lab/signups", { body: values, headers: { "Idempotency-Key": this.signupAttempt.key } });
     if (res.status > 0 && res.status < 500) this.signupAttempt = null; // 서버가 확정한 응답이면 키를 버린다
     return res;
   }
 
-  resubmit(values) { return this.call("POST", "/v1/adehone/signups/resubmit", { body: values }); }
+  resubmit(values) { return this.call("POST", "/v1/synapse-lab/signups/resubmit", { body: values }); }
 
   // ---- 로그인과 비밀번호 -----------------------------------------------------
 
   async login(loginId, password) {
-    const res = await this.call("POST", "/v1/adehone/auth/login", { body: { loginId, password } });
+    const res = await this.call("POST", "/v1/synapse-lab/auth/login", { body: { loginId, password } });
     if (res.status === 200) return this.#adopt(res, loginId);
     if (res.status === 403 && res.code === "password_change_required") {
       this.state = { ...this.#emptyState(), phase: "passwordChange", loginId, changeToken: res.details?.changeToken ?? null };
@@ -83,12 +83,12 @@ export class LinkedClient {
   async changePassword(currentPassword, newPassword) {
     const body = { currentPassword, newPassword };
     if (this.state.phase === "passwordChange") {
-      const res = await this.call("POST", "/v1/adehone/auth/password", { body, bearer: this.state.changeToken });
+      const res = await this.call("POST", "/v1/synapse-lab/auth/password", { body, bearer: this.state.changeToken });
       if (res.status === 200) return this.#adopt(res, this.state.loginId);
       if (res.code === "invalid_change_token") { this.state = this.#emptyState(); this.#event("변경 토큰이 거부되어 로그인부터 다시 합니다"); }
       return res; // invalid_credentials는 세션 종료가 아니다
     }
-    const res = await this.authed("POST", "/v1/adehone/auth/password", body);
+    const res = await this.authed("POST", "/v1/synapse-lab/auth/password", body);
     if (res.status === 200) return this.#adopt(res, this.state.loginId);
     return res;
   }
@@ -114,7 +114,7 @@ export class LinkedClient {
     const started = this.clock();
     let res;
     for (let attempt = 0; attempt < 3; attempt++) {
-      res = await this.call("POST", "/v1/adehone/auth/refresh", { body: { refreshToken: stale.refreshToken } });
+      res = await this.call("POST", "/v1/synapse-lab/auth/refresh", { body: { refreshToken: stale.refreshToken } });
       // 응답을 잃었으면 60초 안에 같은 토큰으로 다시 보낸다. 서버가 같은 후속 토큰을 돌려준다.
       if (res.status === 0 && this.clock() - started < REFRESH_RETRY_WINDOW_MS) { await sleep(150); continue; }
       break;
@@ -157,7 +157,7 @@ export class LinkedClient {
 
   /** 갱신이 401이면 갖고 있던 액세스 토큰으로 session/status를 한 번 부른다(8장). */
   async #afterRefreshRejected(method, path, body, usedToken, original) {
-    const st = await this.call("POST", "/v1/adehone/session/status", { bearer: usedToken });
+    const st = await this.call("POST", "/v1/synapse-lab/session/status", { bearer: usedToken });
     if (st.status === 403 && st.code === "account_revoked") { this.#onRevoked(); return st; }
     if (st.status === 200) return original ?? st; // 세션은 살아 있다. 호출한 쪽이 판단하게 둔다
     if (st.status === 401) { this.#endSession("세션이 종료되어 로그인 화면으로 돌아갑니다"); return st; }
@@ -170,20 +170,20 @@ export class LinkedClient {
   }
 
   async sessionStatus() {
-    const res = await this.authed("POST", "/v1/adehone/session/status");
+    const res = await this.authed("POST", "/v1/synapse-lab/session/status");
     if (res.status === 200 && res.json.nextCheckSeconds) this.nextCheckSeconds = res.json.nextCheckSeconds;
     return res;
   }
 
-  me() { return this.authed("GET", "/v1/adehone/me"); }
+  me() { return this.authed("GET", "/v1/synapse-lab/me"); }
 
   // ---- 계정 폐기 신청(ADR-0027) -----------------------------------------------
   // 신청해도 승인 전까지 계정을 그대로 쓴다. 승인되면 계정이 삭제되어 다음 호출이나 상태 확인에서 세션이 끝난다.
 
-  deletionRequest() { return this.authed("GET", "/v1/adehone/me/deletion-request"); }
+  deletionRequest() { return this.authed("GET", "/v1/synapse-lab/me/deletion-request"); }
 
   requestDeletion(reason) {
-    return this.authed("POST", "/v1/adehone/me/deletion-request", { reason });
+    return this.authed("POST", "/v1/synapse-lab/me/deletion-request", { reason });
   }
 
   /** 가장 최근 신청을 조회해 대기 중이면 취소한다. */
@@ -191,12 +191,12 @@ export class LinkedClient {
     const latest = await this.deletionRequest();
     const request = latest.status === 200 ? latest.json?.request : null;
     if (!request) return latest.status === 200 ? { ...latest, code: "no_request", text: "폐기 신청이 없습니다" } : latest;
-    return this.authed("DELETE", `/v1/adehone/me/deletion-request/${encodeURIComponent(request.id)}`);
+    return this.authed("DELETE", `/v1/synapse-lab/me/deletion-request/${encodeURIComponent(request.id)}`);
   }
 
   async logout() {
     // 서버 호출이 실패해도 로컬 정보는 지운다(7.5)
-    const res = await this.authed("POST", "/v1/adehone/auth/logout", (s) => ({ refreshToken: s.session?.refreshToken }));
+    const res = await this.authed("POST", "/v1/synapse-lab/auth/logout", (s) => ({ refreshToken: s.session?.refreshToken }));
     this.#endSession("로그아웃");
     return res;
   }

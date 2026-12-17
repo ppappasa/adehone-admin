@@ -1,6 +1,6 @@
-use adehone_domain::{AdminRole, UserStatus};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use synapse_lab_domain::{AdminRole, UserStatus};
 use utoipa::ToSchema;
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -97,7 +97,7 @@ pub struct SignupSettingsResponse {
     #[serde(default)]
     pub groups: Vec<GroupRefDto>,
     /// Addresses of the open account pages, for the links under the client's sign-in. `null`
-    /// until the installation sets `ADEHONE_PUBLIC_URL` (ADR-0042, ADR-0044). A link carries
+    /// until the installation sets `SYNAPSE_LAB_PUBLIC_URL` (ADR-0042, ADR-0044). A link carries
     /// only the address and the path, never a login ID, password or reason.
     pub links: Option<SignupLinks>,
 }
@@ -834,7 +834,7 @@ pub struct AdminPasswordChangeRequest {
 }
 
 /// The signed-in account's own details for its account page (issue #62). Email and phone are
-/// shown in full to the account holder, without an audit entry, as `GET /v1/adehone/me` does
+/// shown in full to the account holder, without an audit entry, as `GET /v1/synapse-lab/me` does
 /// (ADR-0026).
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -2228,11 +2228,11 @@ pub struct AdminSkillOwnerUpdateRequest {
 // ---------------------------------------------------------------------------
 // Deputy approvers (ADR-0009)
 
-impl From<adehone_domain::DelegateKind> for ApiApprovalTargetType {
-    fn from(kind: adehone_domain::DelegateKind) -> Self {
+impl From<synapse_lab_domain::DelegateKind> for ApiApprovalTargetType {
+    fn from(kind: synapse_lab_domain::DelegateKind) -> Self {
         match kind {
-            adehone_domain::DelegateKind::User => Self::User,
-            adehone_domain::DelegateKind::Skill => Self::Skill,
+            synapse_lab_domain::DelegateKind::User => Self::User,
+            synapse_lab_domain::DelegateKind::Skill => Self::Skill,
         }
     }
 }

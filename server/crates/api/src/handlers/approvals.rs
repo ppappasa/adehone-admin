@@ -3,14 +3,16 @@
 
 use std::sync::Arc;
 
-use adehone_domain::{validate_mandatory_reason, AdminRole, DelegateKind, DomainError, UserStatus};
-use adehone_skill_package::BundleManifest;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::{FromRow, Sqlite, Transaction};
+use synapse_lab_domain::{
+    validate_mandatory_reason, AdminRole, DelegateKind, DomainError, UserStatus,
+};
+use synapse_lab_skill_package::BundleManifest;
 
 use crate::auth_extractors::{record_audit_tx, AdminAuth, PassiveAdminAuth};
 use crate::contact;

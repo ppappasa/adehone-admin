@@ -1,13 +1,5 @@
 use std::sync::Arc;
 
-use adehone_crypto::{
-    decrypt_content, encrypt_content, generate_opaque_token, generate_prefixed_id, hash_password,
-    hash_token, hmac_login_id, verify_password, WrappedKey,
-};
-use adehone_domain::{
-    format_unix_utc, normalize_and_validate_login_id, validate_department, validate_email,
-    validate_name, validate_password, validate_phone, validate_purpose, UserStatus,
-};
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
@@ -17,6 +9,14 @@ use base64::Engine;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use sqlx::{Sqlite, Transaction};
+use synapse_lab_crypto::{
+    decrypt_content, encrypt_content, generate_opaque_token, generate_prefixed_id, hash_password,
+    hash_token, hmac_login_id, verify_password, WrappedKey,
+};
+use synapse_lab_domain::{
+    format_unix_utc, normalize_and_validate_login_id, validate_department, validate_email,
+    validate_name, validate_password, validate_phone, validate_purpose, UserStatus,
+};
 
 use crate::auth_extractors::{
     extract_bearer_token, load_published_terms, load_settings, record_audit_tx, AppAuth,
@@ -179,8 +179,8 @@ fn refuse_while_locked(locked_until: Option<&str>, now_unix: i64) -> Result<(), 
 /// and the address of the signup page come from the server (ADR-0015, ADR-0035).
 #[utoipa::path(
     get,
-    path = "/v1/adehone/signup-settings",
-    tag = "adehone-auth",
+    path = "/v1/synapse-lab/signup-settings",
+    tag = "synapse-lab-auth",
     responses(
         (status = 200, description = "Signup availability and privacy terms", body = SignupSettingsResponse)
     )
@@ -211,8 +211,8 @@ fn signup_links(state: &AppState) -> Option<SignupLinks> {
 /// Submits a new user signup request (`PENDING` until admin approval).
 #[utoipa::path(
     post,
-    path = "/v1/adehone/signups",
-    tag = "adehone-auth",
+    path = "/v1/synapse-lab/signups",
+    tag = "synapse-lab-auth",
     request_body = SignupRequest,
     responses(
         (status = 202, description = "Signup pending admin approval", body = SignupAcceptedResponse),
@@ -246,7 +246,7 @@ pub async fn v1_signups(
         let existing = sqlx::query_as::<_, (String, i64, String)>(
             r#"SELECT request_hash, response_status, response_body_json
                FROM idempotency_keys
-               WHERE scope_key = 'public_signup' AND route = 'POST /v1/adehone/signups' AND idempotency_key = ?"#,
+               WHERE scope_key = 'public_signup' AND route = 'POST /v1/synapse-lab/signups' AND idempotency_key = ?"#,
         )
         .bind(key)
         .fetch_optional(&state.db)
@@ -448,7 +448,7 @@ pub async fn v1_signups(
         sqlx::query(
             r#"INSERT OR IGNORE INTO idempotency_keys
                (scope_key, route, idempotency_key, request_hash, response_status, response_body_json, expires_at)
-               VALUES ('public_signup', 'POST /v1/adehone/signups', ?, ?, 202, ?, ?)"#,
+               VALUES ('public_signup', 'POST /v1/synapse-lab/signups', ?, ?, 202, ?, ?)"#,
         )
         .bind(key)
         .bind(&req_hash)
@@ -469,8 +469,8 @@ pub async fn v1_signups(
 /// Resubmits a `REJECTED` signup after verifying the applicant's current password.
 #[utoipa::path(
     post,
-    path = "/v1/adehone/signups/resubmit",
-    tag = "adehone-auth",
+    path = "/v1/synapse-lab/signups/resubmit",
+    tag = "synapse-lab-auth",
     request_body = SignupResubmitRequest,
     responses(
         (status = 202, description = "Signup resubmitted", body = SignupAcceptedResponse),
@@ -676,8 +676,8 @@ pub async fn v1_signups_resubmit(
 /// Authenticates an approved user and issues an opaque session.
 #[utoipa::path(
     post,
-    path = "/v1/adehone/auth/login",
-    tag = "adehone-auth",
+    path = "/v1/synapse-lab/auth/login",
+    tag = "synapse-lab-auth",
     request_body = LoginRequest,
     responses(
         (status = 200, description = "Authenticated session", body = AuthLoginResponse),
@@ -880,8 +880,8 @@ pub async fn v1_auth_login(
 /// the session. A successful change clears the count.
 #[utoipa::path(
     post,
-    path = "/v1/adehone/auth/password",
-    tag = "adehone-auth",
+    path = "/v1/synapse-lab/auth/password",
+    tag = "synapse-lab-auth",
     request_body = PasswordChangeRequest,
     responses(
         (status = 200, description = "Password changed and fresh session issued", body = AuthLoginResponse),
@@ -1095,8 +1095,8 @@ pub async fn v1_auth_password(
 /// Distinguishes `403 account_revoked` (for tokens revoked within 30 days) from `401 session_revoked`.
 #[utoipa::path(
     post,
-    path = "/v1/adehone/session/status",
-    tag = "adehone-auth",
+    path = "/v1/synapse-lab/session/status",
+    tag = "synapse-lab-auth",
     responses(
         (status = 200, description = "Active status", body = SessionStatusResponse),
         (status = 401, description = "Session revoked or expired", body = ErrorBody),
@@ -1163,8 +1163,8 @@ pub async fn v1_session_status(
 /// Returns current authenticated user's profile and approval timestamp.
 #[utoipa::path(
     get,
-    path = "/v1/adehone/me",
-    tag = "adehone-auth",
+    path = "/v1/synapse-lab/me",
+    tag = "synapse-lab-auth",
     responses(
         (status = 200, description = "Current user profile", body = UserMeResponse),
         (status = 401, description = "Session revoked", body = ErrorBody)
@@ -1207,8 +1207,8 @@ pub async fn v1_me(
 /// retry within the grace window does; a `200` never carries tokens the server did not keep.
 #[utoipa::path(
     post,
-    path = "/v1/adehone/auth/refresh",
-    tag = "adehone-auth",
+    path = "/v1/synapse-lab/auth/refresh",
+    tag = "synapse-lab-auth",
     request_body = RefreshRequest,
     responses(
         (status = 200, description = "Rotated session tokens (the stored successor pair, also for concurrent and retried requests)", body = RefreshResponse),
@@ -1411,7 +1411,7 @@ fn encrypt_grace_session(
     aad: &[u8],
     session: &SessionDto,
 ) -> Result<String, ApiError> {
-    let ephem_key = adehone_crypto::generate_content_key();
+    let ephem_key = synapse_lab_crypto::generate_content_key();
     let wrapped_key = state
         .master_keys
         .wrap_content_key(&ephem_key, aad)
@@ -1443,8 +1443,8 @@ fn decrypt_grace_session(state: &AppState, aad: &[u8], raw: &str) -> Result<Sess
 /// Logs out the current session (revokes session and clears grace cache).
 #[utoipa::path(
     post,
-    path = "/v1/adehone/auth/logout",
-    tag = "adehone-auth",
+    path = "/v1/synapse-lab/auth/logout",
+    tag = "synapse-lab-auth",
     request_body = RefreshRequest,
     responses(
         (status = 204, description = "Session terminated"),

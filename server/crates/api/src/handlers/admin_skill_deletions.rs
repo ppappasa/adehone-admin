@@ -12,8 +12,8 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::json;
 
-use adehone_domain::{format_unix_utc, validate_mandatory_reason, AdminRole, UserStatus};
 use sqlx::FromRow;
+use synapse_lab_domain::{format_unix_utc, validate_mandatory_reason, AdminRole, UserStatus};
 
 use crate::auth_extractors::{record_audit_tx, AdminAuth};
 use crate::dto::*;

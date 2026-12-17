@@ -738,7 +738,7 @@ describe("Groups & Scoped Approvals UI (#96)", () => {
     let sentBody: unknown = null;
     const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
       const url = String(input);
-      if (url === "/v1/adehone/signup-settings") {
+      if (url === "/v1/synapse-lab/signup-settings") {
         return json({
           signupEnabled: true,
           termsVersion: "2026-12-v1",
@@ -749,7 +749,7 @@ describe("Groups & Scoped Approvals UI (#96)", () => {
           ],
         });
       }
-      if (url === "/v1/adehone/signups") {
+      if (url === "/v1/synapse-lab/signups") {
         sentBody = JSON.parse(String(init?.body));
         return json({ status: "PENDING" }, 201);
       }

@@ -3,8 +3,8 @@
 
 use std::collections::HashMap;
 
-use adehone_domain::format_unix_utc;
 use sqlx::{Sqlite, SqlitePool, Transaction};
+use synapse_lab_domain::format_unix_utc;
 
 use crate::dto::SkillStatsDto;
 use crate::error::ApiError;

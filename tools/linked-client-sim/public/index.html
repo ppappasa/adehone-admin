@@ -127,7 +127,7 @@
           <button type="button" id="skill-deletion-get">요청 조회</button>
           <button type="button" id="skill-deletion-withdraw" class="danger">요청 취소</button>
         </div>
-        <p class="hint">요청은 콘솔 <strong>스킬 결재</strong>의 <code>구분: 폐기</code>에 나타납니다. 소유자가 아닌 스킬의 <code>403 not_skill_owner</code>는 원시 요청 탭에서 <code>POST /v1/adehone/skills/{id}/deletion-requests</code>로 확인합니다.</p>
+        <p class="hint">요청은 콘솔 <strong>스킬 결재</strong>의 <code>구분: 폐기</code>에 나타납니다. 소유자가 아닌 스킬의 <code>403 not_skill_owner</code>는 원시 요청 탭에서 <code>POST /v1/synapse-lab/skills/{id}/deletion-requests</code>로 확인합니다.</p>
       </form>
     </div>
 
@@ -157,7 +157,7 @@
     <div class="tabpane" data-pane="raw" hidden>
       <form id="raw-form">
         <div class="row"><select name="method"><option>GET</option><option selected>POST</option><option>PUT</option><option>DELETE</option></select>
-        <input name="path" value="/v1/adehone/session/status" aria-label="경로" class="grow"></div>
+        <input name="path" value="/v1/synapse-lab/session/status" aria-label="경로" class="grow"></div>
         <label>본문(JSON, 비우면 없음) <textarea name="body" rows="4"></textarea></label>
         <label class="check"><input type="checkbox" name="auth"> 현재 액세스 토큰을 붙임(갱신 절차 없이 그대로 보냄)</label>
         <div class="row"><button type="submit">보내기</button></div>

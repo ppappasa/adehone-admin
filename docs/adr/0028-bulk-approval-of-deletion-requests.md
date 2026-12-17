@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-11
 **Status**: accepted
-**Deciders**: adehone-admin project owner (issue #61)
+**Deciders**: Synapse Lab Console project owner (issue #61)
 
 Amends [ADR-0018](0018-skill-deletion-by-request-and-approval.md) and [ADR-0027](0027-user-account-deletion-request.md), which decided deletion requests one at a time, and extends the bulk approval of [ADR-0025](0025-skill-bulk-approval.md).
 

@@ -1,11 +1,11 @@
 //! Stage 6 retention settings, automatic cleanup, and manual history deletion for signups
 //! (`docs/user-approval.md` §9, ADR-0008).
 
-use adehone_api::dto::*;
-use adehone_api::error::ErrorBody;
-use adehone_contract_tests::{TestClient, TestResponse, TestServer};
 use http::StatusCode;
 use serde_json::{json, Value};
+use synapse_lab_api::dto::*;
+use synapse_lab_api::error::ErrorBody;
+use synapse_lab_contract_tests::{TestClient, TestResponse, TestServer};
 
 const PASSWORD: &str = "CorpRootKey!2026";
 const USER_PASSWORD: &str = "ApplicantStrongPass!99";
@@ -49,7 +49,7 @@ async fn installation() -> (TestServer, TestClient) {
 async fn signup_form(server: &TestServer) -> SignupSettingsResponse {
     server
         .client()
-        .get("/v1/adehone/signup-settings")
+        .get("/v1/synapse-lab/signup-settings")
         .await
         .json()
 }
@@ -59,7 +59,7 @@ async fn signup(server: &TestServer, login_id: &str) -> StatusCode {
     server
         .client()
         .post_json(
-            "/v1/adehone/signups",
+            "/v1/synapse-lab/signups",
             &SignupRequest {
                 login_id: login_id.into(),
                 password: USER_PASSWORD.into(),
@@ -81,7 +81,7 @@ async fn resubmit(server: &TestServer, login_id: &str) {
     let resp = server
         .client()
         .post_json(
-            "/v1/adehone/signups/resubmit",
+            "/v1/synapse-lab/signups/resubmit",
             &json!({
                 "loginId": login_id,
                 "currentPassword": USER_PASSWORD,
@@ -636,7 +636,7 @@ async fn test_ret_003_manual_history_deletion_guards_and_effects() {
     let login = server
         .client()
         .post_json(
-            "/v1/adehone/auth/login",
+            "/v1/synapse-lab/auth/login",
             &LoginRequest {
                 login_id: "real.user".into(),
                 password: USER_PASSWORD.into(),

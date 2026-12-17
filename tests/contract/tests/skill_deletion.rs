@@ -1,14 +1,14 @@
 //! Skill deletion by request and approval (`docs/skill-registry-design.md` 4.6, 5.8, 9.3;
 //! ADR-0018).
 
-use adehone_api::dto::*;
-use adehone_api::error::ErrorBody;
-use adehone_contract_tests::skill_fixtures::{
+use http::StatusCode;
+use synapse_lab_api::dto::*;
+use synapse_lab_api::error::ErrorBody;
+use synapse_lab_contract_tests::skill_fixtures::{
     approve_version, build_valid_bundle_archive, setup_admin_and_users, ActiveUser,
 };
-use adehone_contract_tests::{TestClient, TestResponse, TestServer};
-use adehone_skill_package::sha256_hex;
-use http::StatusCode;
+use synapse_lab_contract_tests::{TestClient, TestResponse, TestServer};
+use synapse_lab_skill_package::sha256_hex;
 
 const ADMIN_PASSWORD: &str = "CorpRootKey!2026";
 const QUEUE: &str = "/admin/api/approvals/skill-deletions";
@@ -75,7 +75,7 @@ async fn publish(w: &World, client: &TestClient, name: &str, skill_id: Option<&s
     let reservation: SkillUploadReserveResponse = expect(
         client
             .post_json(
-                "/v1/adehone/skills/uploads",
+                "/v1/synapse-lab/skills/uploads",
                 &SkillUploadReserveRequest {
                     skill_id: skill_id.map(str::to_owned),
                     name: name.into(),
@@ -92,7 +92,7 @@ async fn publish(w: &World, client: &TestClient, name: &str, skill_id: Option<&s
         client
             .put_bytes(
                 &format!(
-                    "/v1/adehone/skills/uploads/{}/content",
+                    "/v1/synapse-lab/skills/uploads/{}/content",
                     reservation.upload_id
                 ),
                 archive.clone(),
@@ -104,7 +104,7 @@ async fn publish(w: &World, client: &TestClient, name: &str, skill_id: Option<&s
         client
             .post_json(
                 &format!(
-                    "/v1/adehone/skills/uploads/{}/finalize",
+                    "/v1/synapse-lab/skills/uploads/{}/finalize",
                     reservation.upload_id
                 ),
                 &SkillUploadFinalizeRequest {
@@ -132,7 +132,7 @@ async fn publish_approved(w: &World, client: &TestClient, name: &str) -> Publish
 async fn ask(client: &TestClient, skill_id: &str, reason: &str) -> TestResponse {
     client
         .post_json(
-            &format!("/v1/adehone/skills/{skill_id}/deletion-requests"),
+            &format!("/v1/synapse-lab/skills/{skill_id}/deletion-requests"),
             &SkillDeletionRequestCreate {
                 reason: reason.into(),
             },
@@ -142,7 +142,9 @@ async fn ask(client: &TestClient, skill_id: &str, reason: &str) -> TestResponse 
 
 async fn detail(client: &TestClient, skill_id: &str) -> SkillDetailResponse {
     expect(
-        client.get(&format!("/v1/adehone/skills/{skill_id}")).await,
+        client
+            .get(&format!("/v1/synapse-lab/skills/{skill_id}"))
+            .await,
         StatusCode::OK,
     )
     .json()
@@ -175,7 +177,7 @@ async fn timeline(admin: &TestClient, skill_id: &str) -> ApprovalHistoryDetailRe
 
 async fn notifications(client: &TestClient) -> Vec<NotificationDto> {
     expect(
-        client.get("/v1/adehone/notifications").await,
+        client.get("/v1/synapse-lab/notifications").await,
         StatusCode::OK,
     )
     .json::<NotificationListResponse>()
@@ -196,7 +198,7 @@ async fn count(w: &World, sql: &str) -> i64 {
 async fn test_dlr_001_owner_requests_and_withdraws() {
     let w = world().await;
     let skill = publish_approved(&w, &w.alice, "corp.removable").await;
-    let url = format!("/v1/adehone/skills/{}", skill.skill_id);
+    let url = format!("/v1/synapse-lab/skills/{}", skill.skill_id);
 
     // Not the owner, an empty or overlong reason, a skill nobody approved.
     refused(
@@ -254,7 +256,7 @@ async fn test_dlr_001_owner_requests_and_withdraws() {
     refused(
         w.alice
             .post_json(
-                "/v1/adehone/skills/uploads",
+                "/v1/synapse-lab/skills/uploads",
                 &SkillUploadReserveRequest {
                     skill_id: Some(skill.skill_id.clone()),
                     name: "corp.removable".into(),
@@ -403,13 +405,13 @@ async fn test_dlr_002_approval_deletes_the_skill() {
     // The skill is gone for everyone and its waiting version withdrawn.
     refused(
         w.alice
-            .get(&format!("/v1/adehone/skills/{}", skill.skill_id))
+            .get(&format!("/v1/synapse-lab/skills/{}", skill.skill_id))
             .await,
         StatusCode::NOT_FOUND,
         "not_found",
     );
     assert!(
-        expect(w.bob.get("/v1/adehone/skills").await, StatusCode::OK)
+        expect(w.bob.get("/v1/synapse-lab/skills").await, StatusCode::OK)
             .json::<SkillListResponse>()
             .items
             .is_empty()
@@ -569,7 +571,7 @@ async fn test_dlr_004_an_administrator_may_approve_their_own_request() {
         w.server
             .client()
             .post_json(
-                "/v1/adehone/auth/login",
+                "/v1/synapse-lab/auth/login",
                 &LoginRequest {
                     login_id: "sysadmin".into(),
                     password: ADMIN_PASSWORD.into(),

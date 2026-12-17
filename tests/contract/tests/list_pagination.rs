@@ -8,11 +8,11 @@
 
 use std::collections::HashSet;
 
-use adehone_api::dto::*;
-use adehone_api::error::ErrorBody;
-use adehone_contract_tests::{TestClient, TestServer};
 use http::StatusCode;
 use serde::de::DeserializeOwned;
+use synapse_lab_api::dto::*;
+use synapse_lab_api::error::ErrorBody;
+use synapse_lab_contract_tests::{TestClient, TestServer};
 
 const PASSWORD: &str = "CorpRootKey!2026";
 const SEEDED: usize = 120;
@@ -164,13 +164,13 @@ async fn test_list_001_app_skill_catalog_serves_every_row_once() {
     let admin = admin_login(&server).await;
     let form: SignupSettingsResponse = server
         .client()
-        .get("/v1/adehone/signup-settings")
+        .get("/v1/synapse-lab/signup-settings")
         .await
         .json();
     let signup = server
         .client()
         .post_json(
-            "/v1/adehone/signups",
+            "/v1/synapse-lab/signups",
             &SignupRequest {
                 login_id: "alice.kim".into(),
                 password: "AliceStrongPass!99".into(),
@@ -200,7 +200,7 @@ async fn test_list_001_app_skill_catalog_serves_every_row_once() {
     let login = server
         .client()
         .post_json(
-            "/v1/adehone/auth/login",
+            "/v1/synapse-lab/auth/login",
             &LoginRequest {
                 login_id: "alice.kim".into(),
                 password: "AliceStrongPass!99".into(),
@@ -237,7 +237,7 @@ async fn test_list_001_app_skill_catalog_serves_every_row_once() {
         expected.insert(id);
     }
 
-    let served = walk(&app, "/v1/adehone/skills", |r: SkillListResponse| {
+    let served = walk(&app, "/v1/synapse-lab/skills", |r: SkillListResponse| {
         (r.items.into_iter().map(|s| s.id).collect(), r.next_cursor)
     })
     .await;

@@ -1,15 +1,15 @@
 //! Group composition, group-leader approvals, group create/delete requests, and per-group skill
 //! review & deployment scoping (`docs/group-management-design.md`, #96).
 
-use adehone_api::dto::*;
-use adehone_api::error::ErrorBody;
-use adehone_contract_tests::skill_fixtures::{
-    build_valid_bundle_archive, setup_admin_and_users, ActiveUser,
-};
-use adehone_contract_tests::{TestClient, TestServer};
-use adehone_skill_package::sha256_hex;
 use http::StatusCode;
 use serde_json::json;
+use synapse_lab_api::dto::*;
+use synapse_lab_api::error::ErrorBody;
+use synapse_lab_contract_tests::skill_fixtures::{
+    build_valid_bundle_archive, setup_admin_and_users, ActiveUser,
+};
+use synapse_lab_contract_tests::{TestClient, TestServer};
+use synapse_lab_skill_package::sha256_hex;
 
 const ADMIN_PASSWORD: &str = "CorpRootKey!2026";
 const ALICE_PASSWORD: &str = "AliceSkillPass!26";
@@ -108,13 +108,13 @@ async fn signup_with_group(
 ) {
     let settings: SignupSettingsResponse = server
         .client()
-        .get("/v1/adehone/signup-settings")
+        .get("/v1/synapse-lab/signup-settings")
         .await
         .json();
     let resp = server
         .client()
         .post_json(
-            "/v1/adehone/signups",
+            "/v1/synapse-lab/signups",
             &SignupRequest {
                 login_id: login_id.into(),
                 password: password.into(),
@@ -140,7 +140,7 @@ async fn app_login(server: &TestServer, login_id: &str, password: &str) -> TestC
     let resp = server
         .client()
         .post_json(
-            "/v1/adehone/auth/login",
+            "/v1/synapse-lab/auth/login",
             &LoginRequest {
                 login_id: login_id.into(),
                 password: password.into(),
@@ -171,7 +171,7 @@ async fn upload_group_skill(
         .with_bearer(user.session.access_token.clone());
     let reserve = client
         .post_json(
-            "/v1/adehone/skills/uploads",
+            "/v1/synapse-lab/skills/uploads",
             &SkillUploadReserveRequest {
                 skill_id: existing_skill_id.map(str::to_owned),
                 name: bundle_name.into(),
@@ -198,14 +198,20 @@ async fn upload_group_skill(
     let archive_sha = sha256_hex(&archive_bytes);
     let put = client
         .put_bytes(
-            &format!("/v1/adehone/skills/uploads/{}/content", reserved.upload_id),
+            &format!(
+                "/v1/synapse-lab/skills/uploads/{}/content",
+                reserved.upload_id
+            ),
             archive_bytes.clone(),
         )
         .await;
     assert_eq!(put.status, StatusCode::NO_CONTENT);
     let fin = client
         .post_json(
-            &format!("/v1/adehone/skills/uploads/{}/finalize", reserved.upload_id),
+            &format!(
+                "/v1/synapse-lab/skills/uploads/{}/finalize",
+                reserved.upload_id
+            ),
             &SkillUploadFinalizeRequest {
                 archive_sha256: archive_sha,
                 compressed_bytes: archive_bytes.len() as u64,
@@ -454,7 +460,7 @@ async fn test_grp_002_signup_group_routing_and_leader_isolation() {
     // Unauthenticated signup-settings lists active groups with id & name only.
     let settings: SignupSettingsResponse = server
         .client()
-        .get("/v1/adehone/signup-settings")
+        .get("/v1/synapse-lab/signup-settings")
         .await
         .json();
     assert_eq!(settings.groups.len(), 3);
@@ -800,7 +806,7 @@ async fn test_grp_003_group_create_delete_requests_and_cascade_protection() {
         .with_bearer(bob.session.access_token.clone());
     assert_eq!(
         bob_app
-            .get(&format!("/v1/adehone/skills/{skill_id}"))
+            .get(&format!("/v1/synapse-lab/skills/{skill_id}"))
             .await
             .status,
         StatusCode::OK
@@ -860,14 +866,14 @@ async fn test_grp_003_group_create_delete_requests_and_cascade_protection() {
     // Bob can no longer see the skill, and status check returns NOT_FOUND.
     assert_eq!(
         bob_app
-            .get(&format!("/v1/adehone/skills/{skill_id}"))
+            .get(&format!("/v1/synapse-lab/skills/{skill_id}"))
             .await
             .status,
         StatusCode::NOT_FOUND
     );
     let status_resp: SkillStatusResponse = bob_app
         .post_json(
-            "/v1/adehone/skills/status",
+            "/v1/synapse-lab/skills/status",
             &SkillStatusRequest {
                 items: vec![SkillStatusQueryItem {
                     skill_id: skill_id.clone(),
@@ -933,7 +939,7 @@ async fn test_grp_004_multi_group_skill_independent_review_and_version_isolation
         .with_bearer(alice.session.access_token.clone());
     let bad_reserve = alice_app
         .post_json(
-            "/v1/adehone/skills/uploads",
+            "/v1/synapse-lab/skills/uploads",
             &SkillUploadReserveRequest {
                 skill_id: None,
                 name: "corp.forbidden-group".into(),
@@ -1006,7 +1012,7 @@ async fn test_grp_004_multi_group_skill_independent_review_and_version_isolation
     assert_eq!(
         dave_app
             .get(&format!(
-                "/v1/adehone/skills/{skill_id}/versions/{}/content",
+                "/v1/synapse-lab/skills/{skill_id}/versions/{}/content",
                 v1.id
             ))
             .await
@@ -1015,7 +1021,7 @@ async fn test_grp_004_multi_group_skill_independent_review_and_version_isolation
     );
     assert_eq!(
         carol_app
-            .get(&format!("/v1/adehone/skills/{skill_id}"))
+            .get(&format!("/v1/synapse-lab/skills/{skill_id}"))
             .await
             .status,
         StatusCode::NOT_FOUND
@@ -1023,7 +1029,7 @@ async fn test_grp_004_multi_group_skill_independent_review_and_version_isolation
     assert_eq!(
         carol_app
             .get(&format!(
-                "/v1/adehone/skills/{skill_id}/versions/{}/content",
+                "/v1/synapse-lab/skills/{skill_id}/versions/{}/content",
                 v1.id
             ))
             .await
@@ -1050,7 +1056,7 @@ async fn test_grp_004_multi_group_skill_independent_review_and_version_isolation
     assert_eq!(
         carol_app
             .get(&format!(
-                "/v1/adehone/skills/{skill_id}/versions/{}/content",
+                "/v1/synapse-lab/skills/{skill_id}/versions/{}/content",
                 v1.id
             ))
             .await
@@ -1105,7 +1111,7 @@ async fn test_grp_004_multi_group_skill_independent_review_and_version_isolation
 
     // Dave (Group A) sees v2 as latest and can download v2.
     let dave_detail: SkillDetailResponse = dave_app
-        .get(&format!("/v1/adehone/skills/{skill_id}"))
+        .get(&format!("/v1/synapse-lab/skills/{skill_id}"))
         .await
         .json();
     assert_eq!(dave_detail.versions.len(), 2);
@@ -1113,7 +1119,7 @@ async fn test_grp_004_multi_group_skill_independent_review_and_version_isolation
     assert_eq!(
         dave_app
             .get(&format!(
-                "/v1/adehone/skills/{skill_id}/versions/{}/content",
+                "/v1/synapse-lab/skills/{skill_id}/versions/{}/content",
                 v2.id
             ))
             .await
@@ -1123,7 +1129,7 @@ async fn test_grp_004_multi_group_skill_independent_review_and_version_isolation
 
     // Carol (Group B) sees ONLY v1, NEVER v2!
     let carol_detail: SkillDetailResponse = carol_app
-        .get(&format!("/v1/adehone/skills/{skill_id}"))
+        .get(&format!("/v1/synapse-lab/skills/{skill_id}"))
         .await
         .json();
     assert_eq!(carol_detail.versions.len(), 1);
@@ -1131,7 +1137,7 @@ async fn test_grp_004_multi_group_skill_independent_review_and_version_isolation
     assert_eq!(
         carol_app
             .get(&format!(
-                "/v1/adehone/skills/{skill_id}/versions/{}/content",
+                "/v1/synapse-lab/skills/{skill_id}/versions/{}/content",
                 v2.id
             ))
             .await
@@ -1141,7 +1147,7 @@ async fn test_grp_004_multi_group_skill_independent_review_and_version_isolation
     assert_eq!(
         carol_app
             .get(&format!(
-                "/v1/adehone/skills/{skill_id}/versions/{}/files",
+                "/v1/synapse-lab/skills/{skill_id}/versions/{}/files",
                 v2.id
             ))
             .await
@@ -1274,7 +1280,7 @@ async fn test_grp_005_leader_scope_control_and_open_contributor_scope_lock() {
         .with_bearer(bob.session.access_token.clone());
     let expand = bob_app
         .post_json(
-            "/v1/adehone/skills/uploads",
+            "/v1/synapse-lab/skills/uploads",
             &SkillUploadReserveRequest {
                 skill_id: Some(skill_id.clone()),
                 name: "corp.open-team-a".into(),
@@ -1353,7 +1359,7 @@ async fn test_grp_005_leader_scope_control_and_open_contributor_scope_lock() {
     assert_eq!(
         bob_app
             .get(&format!(
-                "/v1/adehone/skills/{skill_id}/versions/{}/content",
+                "/v1/synapse-lab/skills/{skill_id}/versions/{}/content",
                 v1.id
             ))
             .await
@@ -1378,7 +1384,7 @@ async fn test_grp_005_leader_scope_control_and_open_contributor_scope_lock() {
     assert_eq!(
         bob_app
             .get(&format!(
-                "/v1/adehone/skills/{skill_id}/versions/{}/content",
+                "/v1/synapse-lab/skills/{skill_id}/versions/{}/content",
                 v1.id
             ))
             .await

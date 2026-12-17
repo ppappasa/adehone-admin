@@ -1,10 +1,10 @@
 //! The login and session-status responses carry only what the client needs (ADR-0013,
 //! `docs/user-approval.md` §6).
 
-use adehone_contract_tests::skill_fixtures::setup_admin_and_users;
-use adehone_contract_tests::TestServer;
 use http::StatusCode;
 use serde_json::{json, Value};
+use synapse_lab_contract_tests::skill_fixtures::setup_admin_and_users;
+use synapse_lab_contract_tests::TestServer;
 
 fn keys(v: &Value) -> Vec<&str> {
     let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
@@ -21,7 +21,7 @@ async fn test_auth_009_login_and_status_responses_are_minimal() {
     let login = server
         .client()
         .post_json(
-            "/v1/adehone/auth/login",
+            "/v1/synapse-lab/auth/login",
             &json!({"loginId": "alice.dev", "password": "AliceSkillPass!26",
                     "device": {"name": "PC", "os": "OS", "appVersion": "1"}}),
         )
@@ -33,7 +33,7 @@ async fn test_auth_009_login_and_status_responses_are_minimal() {
     let status = server
         .client()
         .with_bearer(alice.session.access_token.clone())
-        .post_json("/v1/adehone/session/status", &json!({}))
+        .post_json("/v1/synapse-lab/session/status", &json!({}))
         .await;
     assert_eq!(status.status, StatusCode::OK);
     let body: Value = status.json();
@@ -47,7 +47,7 @@ async fn test_auth_009_login_and_status_responses_are_minimal() {
     let me = server
         .client()
         .with_bearer(alice.session.access_token.clone())
-        .get("/v1/adehone/me")
+        .get("/v1/synapse-lab/me")
         .await;
     let me: Value = me.json();
     assert_eq!(me["skillAccess"], true);

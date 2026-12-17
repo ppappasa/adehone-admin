@@ -64,14 +64,14 @@ export class SignupApi {
   }
 
   getSettings(): Promise<SignupSettings> {
-    return this.send("GET", "/v1/adehone/signup-settings");
+    return this.send("GET", "/v1/synapse-lab/signup-settings");
   }
 
   submit(body: SignupRequest, idempotencyKey: string): Promise<{ status: string }> {
-    return this.send("POST", "/v1/adehone/signups", body, idempotencyKey);
+    return this.send("POST", "/v1/synapse-lab/signups", body, idempotencyKey);
   }
 
   resubmit(body: SignupResubmitRequest): Promise<{ status: string }> {
-    return this.send("POST", "/v1/adehone/signups/resubmit", body);
+    return this.send("POST", "/v1/synapse-lab/signups/resubmit", body);
   }
 }

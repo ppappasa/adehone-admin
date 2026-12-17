@@ -1,15 +1,15 @@
 //! Contribution policy, contributions to other users' skills, publisher-based visibility and the
 //! approval screen's data (`docs/skill-registry-design.md` 3, 5.4, 5.7; ADR-0017).
 
-use adehone_api::dto::*;
-use adehone_api::error::ErrorBody;
-use adehone_contract_tests::skill_fixtures::{
-    approve_version, build_valid_bundle_archive, setup_admin_and_users, ActiveUser,
-};
-use adehone_contract_tests::{TestClient, TestResponse, TestServer};
-use adehone_skill_package::sha256_hex;
 use http::StatusCode;
 use serde_json::{json, Value};
+use synapse_lab_api::dto::*;
+use synapse_lab_api::error::ErrorBody;
+use synapse_lab_contract_tests::skill_fixtures::{
+    approve_version, build_valid_bundle_archive, setup_admin_and_users, ActiveUser,
+};
+use synapse_lab_contract_tests::{TestClient, TestResponse, TestServer};
+use synapse_lab_skill_package::sha256_hex;
 
 const SCRIPT: &str = "#!/bin/sh\necho REVIEWED_SCRIPT\n";
 
@@ -68,14 +68,16 @@ struct Published {
 impl Published {
     fn app(&self) -> String {
         format!(
-            "/v1/adehone/skills/{}/versions/{}",
+            "/v1/synapse-lab/skills/{}/versions/{}",
             self.skill_id, self.version_id
         )
     }
 }
 
 async fn reserve(client: &TestClient, body: SkillUploadReserveRequest) -> TestResponse {
-    client.post_json("/v1/adehone/skills/uploads", &body).await
+    client
+        .post_json("/v1/synapse-lab/skills/uploads", &body)
+        .await
 }
 
 fn request(name: &str, skill_id: Option<&str>, base: Option<&str>) -> SkillUploadReserveRequest {
@@ -98,7 +100,7 @@ async fn upload_and_finalize(
         client
             .put_bytes(
                 &format!(
-                    "/v1/adehone/skills/uploads/{}/content",
+                    "/v1/synapse-lab/skills/uploads/{}/content",
                     reservation.upload_id
                 ),
                 archive.clone(),
@@ -110,7 +112,7 @@ async fn upload_and_finalize(
         client
             .post_json(
                 &format!(
-                    "/v1/adehone/skills/uploads/{}/finalize",
+                    "/v1/synapse-lab/skills/uploads/{}/finalize",
                     reservation.upload_id
                 ),
                 &SkillUploadFinalizeRequest {
@@ -176,7 +178,7 @@ async fn set_policy(
 ) -> TestResponse {
     client
         .patch_json(
-            &format!("/v1/adehone/skills/{skill_id}/policy"),
+            &format!("/v1/synapse-lab/skills/{skill_id}/policy"),
             &SkillPolicyUpdateRequest {
                 contribution_policy: policy,
             },
@@ -186,7 +188,9 @@ async fn set_policy(
 
 async fn detail(client: &TestClient, skill_id: &str) -> SkillDetailResponse {
     expect(
-        client.get(&format!("/v1/adehone/skills/{skill_id}")).await,
+        client
+            .get(&format!("/v1/synapse-lab/skills/{skill_id}"))
+            .await,
         StatusCode::OK,
     )
     .json()
@@ -229,8 +233,8 @@ async fn test_ctb_001_policy_is_owner_only_and_audited() {
         StatusCode::OK,
     );
     assert_eq!(count_audits(&w, "skill.policy_change").await, 1);
-    let list =
-        expect(w.bob.get("/v1/adehone/skills").await, StatusCode::OK).json::<SkillListResponse>();
+    let list = expect(w.bob.get("/v1/synapse-lab/skills").await, StatusCode::OK)
+        .json::<SkillListResponse>();
     assert_eq!(
         list.items[0].contribution_policy,
         ApiContributionPolicy::Open
@@ -362,7 +366,7 @@ async fn test_ctb_003_publisher_based_visibility() {
         assert_eq!(resp.status, StatusCode::NOT_FOUND, "{path}");
     }
     let mine = expect(
-        w.alice.get("/v1/adehone/skills?mine=true").await,
+        w.alice.get("/v1/synapse-lab/skills?mine=true").await,
         StatusCode::OK,
     )
     .json::<SkillListResponse>();
@@ -389,7 +393,7 @@ async fn test_ctb_003_publisher_based_visibility() {
         "version_not_approved",
     );
     let mine = expect(
-        w.bob.get("/v1/adehone/skills?mine=true").await,
+        w.bob.get("/v1/synapse-lab/skills?mine=true").await,
         StatusCode::OK,
     )
     .json::<SkillListResponse>();
@@ -401,7 +405,7 @@ async fn test_ctb_003_publisher_based_visibility() {
     );
     // The catalog without `mine` shows the skill to everyone as before.
     assert_eq!(
-        expect(w.alice.get("/v1/adehone/skills").await, StatusCode::OK)
+        expect(w.alice.get("/v1/synapse-lab/skills").await, StatusCode::OK)
             .json::<SkillListResponse>()
             .items
             .len(),
@@ -472,7 +476,7 @@ async fn queue(w: &World) -> Vec<AdminSkillReviewItemDto> {
 
 async fn notifications(client: &TestClient) -> Vec<NotificationDto> {
     expect(
-        client.get("/v1/adehone/notifications").await,
+        client.get("/v1/synapse-lab/notifications").await,
         StatusCode::OK,
     )
     .json::<NotificationListResponse>()

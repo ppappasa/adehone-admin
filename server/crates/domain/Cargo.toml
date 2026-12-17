@@ -1,13 +1,13 @@
 [package]
-name = "adehone-domain"
+name = "synapse-lab-domain"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
-adehone-crypto.workspace = true
-adehone-skill-package.workspace = true
-adehone-storage.workspace = true
+synapse-lab-crypto.workspace = true
+synapse-lab-skill-package.workspace = true
+synapse-lab-storage.workspace = true
 serde.workspace = true
 thiserror.workspace = true

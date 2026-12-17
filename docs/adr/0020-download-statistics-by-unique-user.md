@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-09
 **Status**: accepted
-**Deciders**: adehone-admin project owner and design (`docs/skill-registry-design.md` §6)
+**Deciders**: Synapse Lab Console project owner and design (`docs/skill-registry-design.md` §6)
 
 ## Context
 

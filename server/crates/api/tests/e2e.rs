@@ -28,14 +28,14 @@ impl Install {
     }
 
     fn command(&self, port: u16) -> Command {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_adehone-admin"));
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_synapse-lab-console"));
         cmd.env(
-            "ADEHONE_DATABASE_URL",
+            "SYNAPSE_LAB_DATABASE_URL",
             format!("sqlite://{}", self.path("server.sqlite").display()),
         )
-        .env("ADEHONE_BLOB_DIR", self.path("blobs"))
-        .env("ADEHONE_MASTER_KEY_FILE", self.path("keys/master.key"))
-        .env("ADEHONE_BIND", format!("127.0.0.1:{port}"))
+        .env("SYNAPSE_LAB_BLOB_DIR", self.path("blobs"))
+        .env("SYNAPSE_LAB_MASTER_KEY_FILE", self.path("keys/master.key"))
+        .env("SYNAPSE_LAB_BIND", format!("127.0.0.1:{port}"))
         .env("RUST_LOG", "warn");
         cmd
     }
@@ -181,7 +181,7 @@ fn admin_login(server: &Server) -> Response {
 }
 
 fn console_must_be_embedded() -> bool {
-    adehone_api::console_assets::is_embedded()
+    synapse_lab_api::console_assets::is_embedded()
 }
 
 #[test]
@@ -198,7 +198,7 @@ fn test_pkg_003_install_serve_backup_restore_with_the_shipped_binary() {
     );
     assert!(admin.status.success(), "{}", stderr(&admin));
     let version = a.run(&["version"], None);
-    assert!(String::from_utf8_lossy(&version.stdout).starts_with("adehone-admin "));
+    assert!(String::from_utf8_lossy(&version.stdout).starts_with("synapse-lab-console "));
 
     let server = a.serve();
     let health = get(&server, "/healthz");
@@ -292,7 +292,7 @@ fn test_pkg_003_install_serve_backup_restore_with_the_shipped_binary() {
         assert_eq!(get(&server, "/recovery/other").status, 404);
     } else {
         assert!(
-            std::env::var_os("ADEHONE_REQUIRE_CONSOLE").is_none(),
+            std::env::var_os("SYNAPSE_LAB_REQUIRE_CONSOLE").is_none(),
             "console/dist was not embedded; run `npm --prefix console run build` first"
         );
         assert_eq!(get(&server, "/console/").status, 404);
@@ -365,7 +365,7 @@ fn test_ret_004_shipped_binary_cleans_up_expired_signups_at_start() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let url = format!("sqlite://{}", install.path("server.sqlite").display());
     let db = runtime.block_on(async {
-        let db = adehone_storage::init_sqlite_pool(&url).await.unwrap();
+        let db = synapse_lab_storage::init_sqlite_pool(&url).await.unwrap();
         for (id, created_at) in [
             ("usr_expired", "2020-01-01T00:00:00Z"),
             ("usr_current", "2999-01-01T00:00:00Z"),

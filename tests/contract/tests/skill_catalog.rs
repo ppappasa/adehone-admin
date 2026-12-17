@@ -1,18 +1,18 @@
 //! Skill catalog metadata, statistics, file reading and status check
 //! (`docs/skill-registry-design.md` 5.2, 5.3, 5.5, 5.9, 6; ADR-0020).
 
-use adehone_api::dto::*;
-use adehone_api::error::ErrorBody;
-use adehone_contract_tests::skill_fixtures::{
-    approve_version, build_valid_bundle_archive, setup_admin_and_users, ActiveUser,
-};
-use adehone_contract_tests::{TestClient, TestResponse, TestServer};
-use adehone_domain::Clock;
-use adehone_skill_package::sha256_hex;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64URL;
 use base64::Engine;
 use http::StatusCode;
 use serde_json::json;
+use synapse_lab_api::dto::*;
+use synapse_lab_api::error::ErrorBody;
+use synapse_lab_contract_tests::skill_fixtures::{
+    approve_version, build_valid_bundle_archive, setup_admin_and_users, ActiveUser,
+};
+use synapse_lab_contract_tests::{TestClient, TestResponse, TestServer};
+use synapse_lab_domain::Clock;
+use synapse_lab_skill_package::sha256_hex;
 
 const SCRIPT: &str = "#!/bin/sh\necho REVIEWED_SCRIPT\n";
 
@@ -65,7 +65,7 @@ async fn publish(w: &World, client: &TestClient, name: &str, skill_id: Option<&s
     let reservation: SkillUploadReserveResponse = expect(
         client
             .post_json(
-                "/v1/adehone/skills/uploads",
+                "/v1/synapse-lab/skills/uploads",
                 &SkillUploadReserveRequest {
                     skill_id: skill_id.map(str::to_owned),
                     name: name.into(),
@@ -82,7 +82,7 @@ async fn publish(w: &World, client: &TestClient, name: &str, skill_id: Option<&s
         client
             .put_bytes(
                 &format!(
-                    "/v1/adehone/skills/uploads/{}/content",
+                    "/v1/synapse-lab/skills/uploads/{}/content",
                     reservation.upload_id
                 ),
                 archive.clone(),
@@ -94,7 +94,7 @@ async fn publish(w: &World, client: &TestClient, name: &str, skill_id: Option<&s
         client
             .post_json(
                 &format!(
-                    "/v1/adehone/skills/uploads/{}/finalize",
+                    "/v1/synapse-lab/skills/uploads/{}/finalize",
                     reservation.upload_id
                 ),
                 &SkillUploadFinalizeRequest {
@@ -128,7 +128,7 @@ async fn download(client: &TestClient, p: &Published) {
     expect(
         client
             .get(&format!(
-                "/v1/adehone/skills/{}/versions/{}/content",
+                "/v1/synapse-lab/skills/{}/versions/{}/content",
                 p.skill_id, p.version_id
             ))
             .await,
@@ -138,7 +138,7 @@ async fn download(client: &TestClient, p: &Published) {
 
 async fn list(client: &TestClient, query: &str) -> SkillListResponse {
     expect(
-        client.get(&format!("/v1/adehone/skills{query}")).await,
+        client.get(&format!("/v1/synapse-lab/skills{query}")).await,
         StatusCode::OK,
     )
     .json()
@@ -146,7 +146,9 @@ async fn list(client: &TestClient, query: &str) -> SkillListResponse {
 
 async fn detail(client: &TestClient, skill_id: &str) -> SkillDetailResponse {
     expect(
-        client.get(&format!("/v1/adehone/skills/{skill_id}")).await,
+        client
+            .get(&format!("/v1/synapse-lab/skills/{skill_id}"))
+            .await,
         StatusCode::OK,
     )
     .json()
@@ -176,7 +178,7 @@ async fn test_skl_001_metadata_and_version_numbers() {
     assert_eq!(item.latest_version_number, Some(2));
     assert_eq!(
         item.updated_at,
-        adehone_domain::format_unix_utc(approved_at)
+        synapse_lab_domain::format_unix_utc(approved_at)
     );
     assert_eq!(item.stats.popularity_rank, Some(1));
 
@@ -243,7 +245,7 @@ async fn test_skl_002_statistics_and_rank() {
     expect(
         w.bob
             .get(&format!(
-                "/v1/adehone/skills/{}/versions/{}/files/content?path={path}",
+                "/v1/synapse-lab/skills/{}/versions/{}/files/content?path={path}",
                 a.skill_id, a.version_id
             ))
             .await,
@@ -307,7 +309,7 @@ async fn test_skl_003_sort_and_cursor_binding() {
     assert_eq!(ids(list(&w.bob, "?sort=popular").await), [m, a, z]);
 
     refused(
-        w.bob.get("/v1/adehone/skills?sort=bogus").await,
+        w.bob.get("/v1/synapse-lab/skills?sort=bogus").await,
         StatusCode::UNPROCESSABLE_ENTITY,
         "validation_error",
     );
@@ -325,7 +327,9 @@ async fn test_skl_003_sort_and_cursor_binding() {
     ] {
         refused(
             w.bob
-                .get(&format!("/v1/adehone/skills?sort={sort}&cursor={cursor}"))
+                .get(&format!(
+                    "/v1/synapse-lab/skills?sort={sort}&cursor={cursor}"
+                ))
                 .await,
             StatusCode::UNPROCESSABLE_ENTITY,
             "validation_error",
@@ -334,12 +338,12 @@ async fn test_skl_003_sort_and_cursor_binding() {
     // The cursor under its own sort is accepted, and an unreadable one is a 400.
     expect(
         w.bob
-            .get(&format!("/v1/adehone/skills?sort=name&cursor={name}"))
+            .get(&format!("/v1/synapse-lab/skills?sort=name&cursor={name}"))
             .await,
         StatusCode::OK,
     );
     refused(
-        w.bob.get("/v1/adehone/skills?cursor=***").await,
+        w.bob.get("/v1/synapse-lab/skills?cursor=***").await,
         StatusCode::BAD_REQUEST,
         "validation_error",
     );
@@ -352,7 +356,7 @@ async fn test_skl_004_file_listing_and_reading() {
     let w = world().await;
     let v1 = publish_approved(&w, &w.alice, "corp.guard", None).await;
     let base = format!(
-        "/v1/adehone/skills/{}/versions/{}",
+        "/v1/synapse-lab/skills/{}/versions/{}",
         v1.skill_id, v1.version_id
     );
 
@@ -411,7 +415,7 @@ async fn test_skl_004_file_listing_and_reading() {
     // A pending version: its publisher gets 403, everyone else 404.
     let v2 = publish(&w, &w.alice, "corp.guard", Some(&v1.skill_id)).await;
     let pending = format!(
-        "/v1/adehone/skills/{}/versions/{}",
+        "/v1/synapse-lab/skills/{}/versions/{}",
         v2.skill_id, v2.version_id
     );
     refused(
@@ -469,7 +473,9 @@ async fn test_skl_005_installed_status_check() {
         let client = w.bob.clone();
         async move {
             expect(
-                client.post_json("/v1/adehone/skills/status", &body).await,
+                client
+                    .post_json("/v1/synapse-lab/skills/status", &body)
+                    .await,
                 StatusCode::OK,
             )
             .json::<SkillStatusResponse>()
@@ -526,7 +532,7 @@ async fn test_skl_005_installed_status_check() {
     let too_many = json!({"items": (0..201).map(|i| json!({"skillId": format!("s{i}"), "versionId": "v"})).collect::<Vec<_>>()});
     refused(
         w.bob
-            .post_json("/v1/adehone/skills/status", &too_many)
+            .post_json("/v1/synapse-lab/skills/status", &too_many)
             .await,
         StatusCode::UNPROCESSABLE_ENTITY,
         "validation_error",
@@ -538,7 +544,7 @@ async fn test_skl_005_installed_status_check() {
         .unwrap();
     refused(
         w.bob
-            .post_json("/v1/adehone/skills/status", &json!({"items": []}))
+            .post_json("/v1/synapse-lab/skills/status", &json!({"items": []}))
             .await,
         StatusCode::FORBIDDEN,
         "skill_access_denied",
@@ -571,7 +577,7 @@ async fn test_skl_006_newest_version_follows_version_number() {
     let status: SkillStatusResponse = expect(
         w.bob
             .post_json(
-                "/v1/adehone/skills/status",
+                "/v1/synapse-lab/skills/status",
                 &SkillStatusRequest {
                     items: vec![SkillStatusQueryItem {
                         skill_id: v1.skill_id.clone(),
@@ -626,7 +632,7 @@ async fn test_skl_006_newest_version_follows_version_number() {
     expect(
         w.alice
             .post_json(
-                &format!("/v1/adehone/skills/{}/deletion-requests", v1.skill_id),
+                &format!("/v1/synapse-lab/skills/{}/deletion-requests", v1.skill_id),
                 &SkillDeletionRequestCreate {
                     reason: "cleanup".into(),
                 },
@@ -652,12 +658,12 @@ async fn test_skl_007_share_links_are_removed() {
     let app = [
         w.alice
             .post_json(
-                &format!("/v1/adehone/skills/{}/shares", v1.skill_id),
+                &format!("/v1/synapse-lab/skills/{}/shares", v1.skill_id),
                 &json!({}),
             )
             .await,
-        w.bob.get("/v1/adehone/skill-shares/shr_any").await,
-        w.alice.delete("/v1/adehone/skill-shares/shr_any").await,
+        w.bob.get("/v1/synapse-lab/skill-shares/shr_any").await,
+        w.alice.delete("/v1/synapse-lab/skill-shares/shr_any").await,
     ];
     let admin = [
         w.admin.get("/admin/api/skill-shares").await,
@@ -675,7 +681,7 @@ async fn test_skl_007_share_links_are_removed() {
 
     let detail_json: serde_json::Value = expect(
         w.alice
-            .get(&format!("/v1/adehone/skills/{}", v1.skill_id))
+            .get(&format!("/v1/synapse-lab/skills/{}", v1.skill_id))
             .await,
         StatusCode::OK,
     )

@@ -1,15 +1,15 @@
 //! Per-user skill access permission and plaintext delivery (ADR-0011, `docs/content-sharing.md`
 //! §3 "스킬 사용 권한", `docs/user-approval.md` §9).
 
-use adehone_api::dto::*;
-use adehone_api::error::ErrorBody;
-use adehone_contract_tests::skill_fixtures::{
-    approve_version, build_valid_bundle_archive, setup_admin_and_users,
-};
-use adehone_contract_tests::{TestClient, TestResponse, TestServer};
-use adehone_skill_package::sha256_hex;
 use http::StatusCode;
 use serde_json::json;
+use synapse_lab_api::dto::*;
+use synapse_lab_api::error::ErrorBody;
+use synapse_lab_contract_tests::skill_fixtures::{
+    approve_version, build_valid_bundle_archive, setup_admin_and_users,
+};
+use synapse_lab_contract_tests::{TestClient, TestResponse, TestServer};
+use synapse_lab_skill_package::sha256_hex;
 
 const MARKER: &str = "ACCESS_GATE_PLAINTEXT_MARKER";
 
@@ -17,7 +17,7 @@ const MARKER: &str = "ACCESS_GATE_PLAINTEXT_MARKER";
 async fn publish(admin: &TestClient, client: &TestClient, name: &str) -> (String, String, Vec<u8>) {
     let res: SkillUploadReserveResponse = client
         .post_json(
-            "/v1/adehone/skills/uploads",
+            "/v1/synapse-lab/skills/uploads",
             &SkillUploadReserveRequest {
                 skill_id: None,
                 name: name.into(),
@@ -34,14 +34,14 @@ async fn publish(admin: &TestClient, client: &TestClient, name: &str) -> (String
     );
     let put = client
         .put_bytes(
-            &format!("/v1/adehone/skills/uploads/{}/content", res.upload_id),
+            &format!("/v1/synapse-lab/skills/uploads/{}/content", res.upload_id),
             archive.clone(),
         )
         .await;
     assert_eq!(put.status, StatusCode::NO_CONTENT);
     let fin = client
         .post_json(
-            &format!("/v1/adehone/skills/uploads/{}/finalize", res.upload_id),
+            &format!("/v1/synapse-lab/skills/uploads/{}/finalize", res.upload_id),
             &SkillUploadFinalizeRequest {
                 archive_sha256: sha256_hex(&archive),
                 compressed_bytes: archive.len() as u64,
@@ -147,10 +147,10 @@ async fn test_skill_006_permission_gates_every_skill_route_and_is_audited() {
     let alice_client = server.client().with_bearer(&alice.session.access_token);
     let bob_client = server.client().with_bearer(&bob.session.access_token);
     let (skill_id, version_id, archive) = publish(&admin, &alice_client, "corp.access-gate").await;
-    let content_url = format!("/v1/adehone/skills/{skill_id}/versions/{version_id}/content");
+    let content_url = format!("/v1/synapse-lab/skills/{skill_id}/versions/{version_id}/content");
 
     // Allowed by default, and the app can see it.
-    let me: UserMeResponse = bob_client.get("/v1/adehone/me").await.json();
+    let me: UserMeResponse = bob_client.get("/v1/synapse-lab/me").await.json();
     assert!(me.skill_access);
     let bob_row = row(&admin, "bob.dev").await;
     assert!(bob_row.skill_access);
@@ -177,19 +177,21 @@ async fn test_skill_006_permission_gates_every_skill_route_and_is_audited() {
 
     // Every skill request is refused, known or not, whatever the method.
     let refused = [
-        bob_client.get("/v1/adehone/skills").await,
-        bob_client.get("/v1/adehone/skills?mine=true").await,
+        bob_client.get("/v1/synapse-lab/skills").await,
+        bob_client.get("/v1/synapse-lab/skills?mine=true").await,
         bob_client
-            .get(&format!("/v1/adehone/skills/{skill_id}"))
+            .get(&format!("/v1/synapse-lab/skills/{skill_id}"))
             .await,
-        bob_client.get("/v1/adehone/skills/does-not-exist").await,
+        bob_client
+            .get("/v1/synapse-lab/skills/does-not-exist")
+            .await,
         bob_client.get(&content_url).await,
         bob_client
-            .get("/v1/adehone/skills/does-not-exist/versions/x/content")
+            .get("/v1/synapse-lab/skills/does-not-exist/versions/x/content")
             .await,
         bob_client
             .post_json(
-                "/v1/adehone/skills/uploads",
+                "/v1/synapse-lab/skills/uploads",
                 &SkillUploadReserveRequest {
                     skill_id: None,
                     name: "corp.blocked-upload".into(),
@@ -199,13 +201,13 @@ async fn test_skill_006_permission_gates_every_skill_route_and_is_audited() {
             .await,
         bob_client
             .post_json(
-                &format!("/v1/adehone/skills/{skill_id}/versions/{version_id}/withdraw"),
+                &format!("/v1/synapse-lab/skills/{skill_id}/versions/{version_id}/withdraw"),
                 &json!({}),
             )
             .await,
         bob_client
             .post_json(
-                &format!("/v1/adehone/skills/{skill_id}/deletion-requests"),
+                &format!("/v1/synapse-lab/skills/{skill_id}/deletion-requests"),
                 &SkillDeletionRequestCreate {
                     reason: "cleanup".into(),
                 },
@@ -213,15 +215,15 @@ async fn test_skill_006_permission_gates_every_skill_route_and_is_audited() {
             .await,
         bob_client
             .delete(&format!(
-                "/v1/adehone/skills/{skill_id}/deletion-requests/x"
+                "/v1/synapse-lab/skills/{skill_id}/deletion-requests/x"
             ))
             .await,
         bob_client
-            .put_bytes("/v1/adehone/skills/uploads/x/content", b"x".to_vec())
+            .put_bytes("/v1/synapse-lab/skills/uploads/x/content", b"x".to_vec())
             .await,
         bob_client
             .post_json(
-                "/v1/adehone/skills/uploads/x/finalize",
+                "/v1/synapse-lab/skills/uploads/x/finalize",
                 &SkillUploadFinalizeRequest {
                     archive_sha256: "0".repeat(64),
                     compressed_bytes: 1,
@@ -240,17 +242,17 @@ async fn test_skill_006_permission_gates_every_skill_route_and_is_audited() {
     }
 
     // Nothing else changes: the same session keeps working, artifacts stay open, others are unaffected.
-    let me: UserMeResponse = bob_client.get("/v1/adehone/me").await.json();
+    let me: UserMeResponse = bob_client.get("/v1/synapse-lab/me").await.json();
     assert!(!me.skill_access);
     assert_eq!(
-        bob_client.get("/v1/adehone/artifacts").await.status,
+        bob_client.get("/v1/synapse-lab/artifacts").await.status,
         StatusCode::OK
     );
     assert_eq!(alice_client.get(&content_url).await.status, StatusCode::OK);
     let relogin: AuthLoginResponse = server
         .client()
         .post_json(
-            "/v1/adehone/auth/login",
+            "/v1/synapse-lab/auth/login",
             &LoginRequest {
                 login_id: "bob.dev".into(),
                 password: "BobSkillPass!2026".into(),
@@ -261,7 +263,7 @@ async fn test_skill_006_permission_gates_every_skill_route_and_is_audited() {
     let relogin_me: UserMeResponse = server
         .client()
         .with_bearer(relogin.session.access_token)
-        .get("/v1/adehone/me")
+        .get("/v1/synapse-lab/me")
         .await
         .json();
     assert!(!relogin_me.skill_access);
@@ -317,7 +319,7 @@ async fn test_skill_006_permission_gates_every_skill_route_and_is_audited() {
     assert!(bob_detail.skill_access);
     assert_eq!(bob_detail.skill_access_reason, None);
     assert_eq!(bob_detail.skill_access_changed_at, None);
-    let me_on: UserMeResponse = bob_client.get("/v1/adehone/me").await.json();
+    let me_on: UserMeResponse = bob_client.get("/v1/synapse-lab/me").await.json();
     assert!(me_on.skill_access);
     let delivered = bob_client.get(&content_url).await;
     assert_eq!(delivered.status, StatusCode::OK);
@@ -507,7 +509,7 @@ async fn test_skill_007_permission_guards_persistence_and_atomic_audit() {
         "a failing audit write leaves no history step"
     );
     assert_eq!(
-        bob_client.get("/v1/adehone/skills").await.status,
+        bob_client.get("/v1/synapse-lab/skills").await.status,
         StatusCode::OK
     );
 }
@@ -521,7 +523,7 @@ async fn test_skill_008_download_is_audited_before_plaintext_is_returned() {
     let alice_client = server.client().with_bearer(&alice.session.access_token);
     let bob_client = server.client().with_bearer(&bob.session.access_token);
     let (skill_id, version_id, archive) = publish(&admin, &alice_client, "corp.audited").await;
-    let content_url = format!("/v1/adehone/skills/{skill_id}/versions/{version_id}/content");
+    let content_url = format!("/v1/synapse-lab/skills/{skill_id}/versions/{version_id}/content");
 
     sqlx::query(
         "CREATE TRIGGER deny_download_audit BEFORE INSERT ON audit_logs \

@@ -1,15 +1,15 @@
 use std::fs;
 use std::path::PathBuf;
 
-use adehone_api::dto::*;
-use adehone_api::error::ErrorBody;
-use adehone_contract_tests::skill_fixtures::{
-    approve_version, build_valid_bundle_archive, collect_blob_files, setup_admin_and_users,
-};
-use adehone_contract_tests::TestServer;
-use adehone_skill_package::sha256_hex;
 use http::StatusCode;
 use serde_json::json;
+use synapse_lab_api::dto::*;
+use synapse_lab_api::error::ErrorBody;
+use synapse_lab_contract_tests::skill_fixtures::{
+    approve_version, build_valid_bundle_archive, collect_blob_files, setup_admin_and_users,
+};
+use synapse_lab_contract_tests::TestServer;
+use synapse_lab_skill_package::sha256_hex;
 
 /// TEST-SKILL-001 & TEST-PKG-002: Encrypted publish, no plaintext on disk, temp blob cleanup,
 /// idempotency replay/409, reservation mismatch & zip-bomb rejection, owner enforcement, and name expiry.
@@ -29,7 +29,7 @@ async fn test_skill_001_encrypted_publish_no_plaintext_and_idempotency() {
     };
     let r1 = alice_client
         .post_json_with_headers(
-            "/v1/adehone/skills/uploads",
+            "/v1/synapse-lab/skills/uploads",
             &reserve_req,
             &[("idempotency-key", "idem-res-1")],
         )
@@ -39,7 +39,7 @@ async fn test_skill_001_encrypted_publish_no_plaintext_and_idempotency() {
 
     let r1_replay = alice_client
         .post_json_with_headers(
-            "/v1/adehone/skills/uploads",
+            "/v1/synapse-lab/skills/uploads",
             &reserve_req,
             &[("idempotency-key", "idem-res-1")],
         )
@@ -52,7 +52,7 @@ async fn test_skill_001_encrypted_publish_no_plaintext_and_idempotency() {
 
     let r1_conflict = alice_client
         .post_json_with_headers(
-            "/v1/adehone/skills/uploads",
+            "/v1/synapse-lab/skills/uploads",
             &SkillUploadReserveRequest {
                 skill_id: None,
                 name: "corp.other-kit".into(),
@@ -65,7 +65,7 @@ async fn test_skill_001_encrypted_publish_no_plaintext_and_idempotency() {
 
     // Duplicate name while reservation is active -> 409 skill_name_taken
     let dup_name = bob_client
-        .post_json("/v1/adehone/skills/uploads", &reserve_req)
+        .post_json("/v1/synapse-lab/skills/uploads", &reserve_req)
         .await;
     assert_eq!(dup_name.status, StatusCode::CONFLICT);
     assert_eq!(dup_name.json::<ErrorBody>().code, "skill_name_taken");
@@ -76,14 +76,14 @@ async fn test_skill_001_encrypted_publish_no_plaintext_and_idempotency() {
     let bomb_bytes = fs::read(&bomb_path).expect("zip bomb fixture");
     let put_bomb = alice_client
         .put_bytes(
-            &format!("/v1/adehone/skills/uploads/{}/content", res1.upload_id),
+            &format!("/v1/synapse-lab/skills/uploads/{}/content", res1.upload_id),
             bomb_bytes.clone(),
         )
         .await;
     assert_eq!(put_bomb.status, StatusCode::NO_CONTENT);
     let fin_bomb = alice_client
         .post_json(
-            &format!("/v1/adehone/skills/uploads/{}/finalize", res1.upload_id),
+            &format!("/v1/synapse-lab/skills/uploads/{}/finalize", res1.upload_id),
             &SkillUploadFinalizeRequest {
                 archive_sha256: sha256_hex(&bomb_bytes),
                 compressed_bytes: bomb_bytes.len() as u64,
@@ -104,7 +104,7 @@ async fn test_skill_001_encrypted_publish_no_plaintext_and_idempotency() {
     assert_eq!(
         alice_client
             .put_bytes(
-                &format!("/v1/adehone/skills/uploads/{}/content", res1.upload_id),
+                &format!("/v1/synapse-lab/skills/uploads/{}/content", res1.upload_id),
                 wrong_id_archive.clone(),
             )
             .await
@@ -113,7 +113,7 @@ async fn test_skill_001_encrypted_publish_no_plaintext_and_idempotency() {
     );
     let fin_wrong_id = alice_client
         .post_json(
-            &format!("/v1/adehone/skills/uploads/{}/finalize", res1.upload_id),
+            &format!("/v1/synapse-lab/skills/uploads/{}/finalize", res1.upload_id),
             &SkillUploadFinalizeRequest {
                 archive_sha256: sha256_hex(&wrong_id_archive),
                 compressed_bytes: wrong_id_archive.len() as u64,
@@ -137,7 +137,7 @@ async fn test_skill_001_encrypted_publish_no_plaintext_and_idempotency() {
     assert_eq!(
         alice_client
             .put_bytes(
-                &format!("/v1/adehone/skills/uploads/{}/content", res1.upload_id),
+                &format!("/v1/synapse-lab/skills/uploads/{}/content", res1.upload_id),
                 valid_archive.clone(),
             )
             .await
@@ -152,7 +152,7 @@ async fn test_skill_001_encrypted_publish_no_plaintext_and_idempotency() {
     };
     let fin_ok = alice_client
         .post_json_with_headers(
-            &format!("/v1/adehone/skills/uploads/{}/finalize", res1.upload_id),
+            &format!("/v1/synapse-lab/skills/uploads/{}/finalize", res1.upload_id),
             &finalize_req,
             &[("idempotency-key", "idem-fin-1")],
         )
@@ -166,7 +166,7 @@ async fn test_skill_001_encrypted_publish_no_plaintext_and_idempotency() {
     // Finalize idempotency replay succeeds with identical payload; different body -> 409
     let fin_replay = alice_client
         .post_json_with_headers(
-            &format!("/v1/adehone/skills/uploads/{}/finalize", res1.upload_id),
+            &format!("/v1/synapse-lab/skills/uploads/{}/finalize", res1.upload_id),
             &finalize_req,
             &[("idempotency-key", "idem-fin-1")],
         )
@@ -176,7 +176,7 @@ async fn test_skill_001_encrypted_publish_no_plaintext_and_idempotency() {
 
     let fin_conflict = alice_client
         .post_json_with_headers(
-            &format!("/v1/adehone/skills/uploads/{}/finalize", res1.upload_id),
+            &format!("/v1/synapse-lab/skills/uploads/{}/finalize", res1.upload_id),
             &SkillUploadFinalizeRequest {
                 archive_sha256: finalize_req.archive_sha256,
                 compressed_bytes: finalize_req.compressed_bytes,
@@ -213,12 +213,12 @@ async fn test_skill_001_encrypted_publish_no_plaintext_and_idempotency() {
         ..Default::default()
     };
     let hidden = bob_client
-        .post_json("/v1/adehone/skills/uploads", &new_version)
+        .post_json("/v1/synapse-lab/skills/uploads", &new_version)
         .await;
     assert_eq!(hidden.status, StatusCode::NOT_FOUND);
     approve_version(&admin, &res1.skill_id, &res1.version_id).await;
     let bob_new_ver = bob_client
-        .post_json("/v1/adehone/skills/uploads", &new_version)
+        .post_json("/v1/synapse-lab/skills/uploads", &new_version)
         .await;
     assert_eq!(bob_new_ver.status, StatusCode::FORBIDDEN);
     assert_eq!(bob_new_ver.json::<ErrorBody>().code, "not_skill_owner");
@@ -237,7 +237,7 @@ async fn test_skill_002_plaintext_delivery_revocation_and_blocking() {
     // Publish skill as Alice
     let res: SkillUploadReserveResponse = alice_client
         .post_json(
-            "/v1/adehone/skills/uploads",
+            "/v1/synapse-lab/skills/uploads",
             &SkillUploadReserveRequest {
                 skill_id: None,
                 name: "corp.deploy-guard".into(),
@@ -255,7 +255,7 @@ async fn test_skill_002_plaintext_delivery_revocation_and_blocking() {
     assert_eq!(
         alice_client
             .put_bytes(
-                &format!("/v1/adehone/skills/uploads/{}/content", res.upload_id),
+                &format!("/v1/synapse-lab/skills/uploads/{}/content", res.upload_id),
                 archive.clone(),
             )
             .await
@@ -264,7 +264,7 @@ async fn test_skill_002_plaintext_delivery_revocation_and_blocking() {
     );
     let fin = alice_client
         .post_json(
-            &format!("/v1/adehone/skills/uploads/{}/finalize", res.upload_id),
+            &format!("/v1/synapse-lab/skills/uploads/{}/finalize", res.upload_id),
             &SkillUploadFinalizeRequest {
                 archive_sha256: sha256_hex(&archive),
                 compressed_bytes: archive.len() as u64,
@@ -276,12 +276,15 @@ async fn test_skill_002_plaintext_delivery_revocation_and_blocking() {
     approve_version(&admin, &res.skill_id, &res.version_id).await;
 
     // Bob discovers skill in catalog and views detail
-    let cat: SkillListResponse = bob_client.get("/v1/adehone/skills?q=deploy").await.json();
+    let cat: SkillListResponse = bob_client
+        .get("/v1/synapse-lab/skills?q=deploy")
+        .await
+        .json();
     assert_eq!(cat.items.len(), 1);
     assert_eq!(cat.items[0].id, res.skill_id);
 
     let detail: SkillDetailResponse = bob_client
-        .get(&format!("/v1/adehone/skills/{}", res.skill_id))
+        .get(&format!("/v1/synapse-lab/skills/{}", res.skill_id))
         .await
         .json();
     assert!(!detail.can_manage);
@@ -289,7 +292,7 @@ async fn test_skill_002_plaintext_delivery_revocation_and_blocking() {
 
     // Bob downloads the archive: the server decrypts it in memory and delivers it byte for byte.
     let content_url = format!(
-        "/v1/adehone/skills/{}/versions/{}/content",
+        "/v1/synapse-lab/skills/{}/versions/{}/content",
         res.skill_id, res.version_id
     );
     let delivered = bob_client.get(&content_url).await;
@@ -315,7 +318,7 @@ async fn test_skill_002_plaintext_delivery_revocation_and_blocking() {
         bob_client
             .post_json(
                 &format!(
-                    "/v1/adehone/skills/{}/versions/{}/key",
+                    "/v1/synapse-lab/skills/{}/versions/{}/key",
                     res.skill_id, res.version_id
                 ),
                 &json!({}),
@@ -383,11 +386,11 @@ async fn test_skill_002_plaintext_delivery_revocation_and_blocking() {
     // The owner can no longer delete a skill directly (ADR-0018); the skill stays.
     assert_eq!(
         alice_client
-            .delete(&format!("/v1/adehone/skills/{}", res.skill_id))
+            .delete(&format!("/v1/synapse-lab/skills/{}", res.skill_id))
             .await
             .status,
         StatusCode::METHOD_NOT_ALLOWED
     );
-    let cat_after: SkillListResponse = alice_client.get("/v1/adehone/skills").await.json();
+    let cat_after: SkillListResponse = alice_client.get("/v1/synapse-lab/skills").await.json();
     assert_eq!(cat_after.items.len(), 1);
 }

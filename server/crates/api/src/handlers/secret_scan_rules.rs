@@ -8,13 +8,13 @@
 
 use std::sync::Arc;
 
-use adehone_crypto::generate_prefixed_id;
-use adehone_domain::{format_unix_utc, validate_mandatory_reason, AdminRole};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
 use serde_json::{json, Value};
 use sqlx::{FromRow, Sqlite, Transaction};
+use synapse_lab_crypto::generate_prefixed_id;
+use synapse_lab_domain::{format_unix_utc, validate_mandatory_reason, AdminRole};
 
 use crate::auth_extractors::{record_audit_tx, AdminAuth};
 use crate::dto::*;

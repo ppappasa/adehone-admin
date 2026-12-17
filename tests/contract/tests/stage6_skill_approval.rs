@@ -1,16 +1,16 @@
 //! Stage 6 skill share approval (`docs/content-sharing.md` §3, `docs/user-approval.md` §9,
 //! ADR-0007 and ADR-0008).
 
-use adehone_api::dto::*;
-use adehone_api::error::ErrorBody;
-use adehone_contract_tests::skill_fixtures::{
-    approve_version, build_valid_bundle_archive, collect_blob_files, setup_admin_and_users,
-};
-use adehone_contract_tests::{TestClient, TestResponse, TestServer};
-use adehone_skill_package::sha256_hex;
 use http::{Method, StatusCode};
 use serde::Serialize;
 use serde_json::{json, Value};
+use synapse_lab_api::dto::*;
+use synapse_lab_api::error::ErrorBody;
+use synapse_lab_contract_tests::skill_fixtures::{
+    approve_version, build_valid_bundle_archive, collect_blob_files, setup_admin_and_users,
+};
+use synapse_lab_contract_tests::{TestClient, TestResponse, TestServer};
+use synapse_lab_skill_package::sha256_hex;
 
 const ADMIN_PASSWORD: &str = "CorpRootKey!2026";
 const ALICE_PASSWORD: &str = "AliceSkillPass!26";
@@ -50,7 +50,7 @@ struct Request {
 impl Request {
     fn app(&self) -> String {
         format!(
-            "/v1/adehone/skills/{}/versions/{}",
+            "/v1/synapse-lab/skills/{}/versions/{}",
             self.skill_id, self.version_id
         )
     }
@@ -82,7 +82,7 @@ fn refused(resp: TestResponse, status: StatusCode, code: &str) {
 async fn reserve(client: &TestClient, name: &str, skill_id: Option<&str>) -> TestResponse {
     client
         .post_json(
-            "/v1/adehone/skills/uploads",
+            "/v1/synapse-lab/skills/uploads",
             &SkillUploadReserveRequest {
                 skill_id: skill_id.map(str::to_owned),
                 name: name.into(),
@@ -104,7 +104,7 @@ async fn finalize(
         client
             .put_bytes(
                 &format!(
-                    "/v1/adehone/skills/uploads/{}/content",
+                    "/v1/synapse-lab/skills/uploads/{}/content",
                     reservation.upload_id
                 ),
                 archive.clone(),
@@ -115,7 +115,7 @@ async fn finalize(
     client
         .post_json(
             &format!(
-                "/v1/adehone/skills/uploads/{}/finalize",
+                "/v1/synapse-lab/skills/uploads/{}/finalize",
                 reservation.upload_id
             ),
             &SkillUploadFinalizeRequest {
@@ -231,7 +231,7 @@ async fn app_login(server: &TestServer, login_id: &str, password: &str) -> TestC
         server
             .client()
             .post_json(
-                "/v1/adehone/auth/login",
+                "/v1/synapse-lab/auth/login",
                 &LoginRequest {
                     login_id: login_id.into(),
                     password: password.into(),
@@ -340,12 +340,12 @@ async fn audit_count(server: &TestServer, action: &str) -> i64 {
 async fn test_apr_004_unapproved_version_is_unreachable() {
     let w = world().await;
     let request = request_share(&w.server, &w.alice, "corp.hidden", None).await;
-    let skill_url = format!("/v1/adehone/skills/{}", request.skill_id);
+    let skill_url = format!("/v1/synapse-lab/skills/{}", request.skill_id);
 
     // Another user sees nothing at all, by any route.
-    let catalog: SkillListResponse = w.bob.get("/v1/adehone/skills").await.json();
+    let catalog: SkillListResponse = w.bob.get("/v1/synapse-lab/skills").await.json();
     assert!(catalog.items.is_empty());
-    let mine: SkillListResponse = w.bob.get("/v1/adehone/skills?mine=true").await.json();
+    let mine: SkillListResponse = w.bob.get("/v1/synapse-lab/skills?mine=true").await.json();
     assert!(mine.items.is_empty());
     for resp in [
         w.bob.get(&skill_url).await,
@@ -366,13 +366,13 @@ async fn test_apr_004_unapproved_version_is_unreachable() {
     }
 
     // The owner follows the request but gets neither content nor key.
-    let own: SkillListResponse = w.alice.get("/v1/adehone/skills?mine=true").await.json();
+    let own: SkillListResponse = w.alice.get("/v1/synapse-lab/skills?mine=true").await.json();
     assert_eq!(own.items.len(), 1);
     assert_eq!(own.items[0].latest_version_id, None);
     let latest = own.items[0].latest_request.as_ref().expect("own request");
     assert_eq!(latest.status, ApiSkillVersionStatus::Pending);
     assert_eq!(latest.version_id, request.version_id);
-    let catalog: SkillListResponse = w.alice.get("/v1/adehone/skills").await.json();
+    let catalog: SkillListResponse = w.alice.get("/v1/synapse-lab/skills").await.json();
     assert!(
         catalog.items.is_empty(),
         "the shared catalog is the same for the owner"
@@ -429,7 +429,7 @@ async fn test_apr_004_unapproved_version_is_unreachable() {
 async fn test_apr_005_decisions_and_request_lifecycle() {
     let w = world().await;
     let v1 = request_share(&w.server, &w.alice, "corp.flow", None).await;
-    let skill_url = format!("/v1/adehone/skills/{}", v1.skill_id);
+    let skill_url = format!("/v1/synapse-lab/skills/{}", v1.skill_id);
 
     // There is no limit on how many skills one user has waiting; the limit is per skill.
     for i in 0..3 {
@@ -483,7 +483,7 @@ async fn test_apr_005_decisions_and_request_lifecycle() {
         expect(approve(&w.admin, &v1).await, StatusCode::OK).json();
     assert_eq!(approved.versions[0].status, ApiSkillVersionStatus::Active);
     expect(fetch(&w.bob, &v1).await, StatusCode::OK);
-    let catalog: SkillListResponse = w.bob.get("/v1/adehone/skills").await.json();
+    let catalog: SkillListResponse = w.bob.get("/v1/synapse-lab/skills").await.json();
     assert_eq!(catalog.items.len(), 1);
     assert_eq!(catalog.items[0].visibility, "org");
     assert!(catalog.items[0].latest_request.is_none());
@@ -510,7 +510,7 @@ async fn test_apr_005_decisions_and_request_lifecycle() {
     );
     let mine: SkillListResponse = w
         .alice
-        .get("/v1/adehone/skills?mine=true&q=flow")
+        .get("/v1/synapse-lab/skills?mine=true&q=flow")
         .await
         .json();
     assert_eq!(
@@ -1085,7 +1085,7 @@ async fn test_apr_008_deletion_and_transfer_of_pending_requests() {
     reject(&w.server, &w.admin, &moved, "새 소유자 확인용").await;
     let seen: SkillDetailResponse = w
         .alice
-        .get(&format!("/v1/adehone/skills/{}", moved.skill_id))
+        .get(&format!("/v1/synapse-lab/skills/{}", moved.skill_id))
         .await
         .json();
     assert_eq!(
@@ -1425,7 +1425,7 @@ async fn test_ret_005_expired_skill_requests_are_deleted() {
 
     let resp = alice
         .put_bytes(
-            &format!("/v1/adehone/skills/uploads/{}/content", open.upload_id),
+            &format!("/v1/synapse-lab/skills/uploads/{}/content", open.upload_id),
             b"late upload".to_vec(),
         )
         .await;

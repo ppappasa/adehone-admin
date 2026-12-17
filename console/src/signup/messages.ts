@@ -79,10 +79,10 @@ interface Messages {
 }
 
 const ko: Messages = {
-  title: "adehone 가입 신청",
+  title: "Synapse Lab 가입 신청",
   subtitle: "신청하면 관리자가 확인한 뒤 승인합니다.",
   language: "언어",
-  titleResubmit: "adehone 다시 신청",
+  titleResubmit: "Synapse Lab 다시 신청",
   rejectedBefore: "신청했다가 반려된 적이 있나요?",
   newHere: "처음 가입하나요?",
   toResubmit: "다시 신청하기",
@@ -121,9 +121,9 @@ const ko: Messages = {
   closedBody: "관리자가 신청 접수를 멈춘 상태입니다. 관리자에게 문의하세요.",
   doneTitle: "신청이 접수되었습니다",
   doneBody:
-    "관리자가 승인하면 adehone에서 이 아이디와 비밀번호로 로그인할 수 있습니다. 승인 결과를 따로 알려 드리지 않으니, 로그인해 보며 확인하세요.",
+    "관리자가 승인하면 Synapse Lab에서 이 아이디와 비밀번호로 로그인할 수 있습니다. 승인 결과를 따로 알려 드리지 않으니, 로그인해 보며 확인하세요.",
   doneResubmitBody:
-    "다시 신청했습니다. 관리자가 승인하면 adehone에서 로그인할 수 있습니다. 로그인해 보며 결과를 확인하세요.",
+    "다시 신청했습니다. 관리자가 승인하면 Synapse Lab에서 로그인할 수 있습니다. 로그인해 보며 결과를 확인하세요.",
   showPassword: "비밀번호 보기",
   hidePassword: "비밀번호 숨기기",
   problems: {
@@ -153,7 +153,7 @@ const ko: Messages = {
       "그 사이 약관이 바뀌었습니다. 새 약관을 확인하고 다시 동의해 주세요.",
     invalid_credentials: "아이디 또는 비밀번호가 맞지 않습니다.",
     invalid_status_transition:
-      "반려된 신청이 아닙니다. adehone에서 로그인해 신청 상태를 확인하세요.",
+      "반려된 신청이 아닙니다. Synapse Lab에서 로그인해 신청 상태를 확인하세요.",
     idempotency_conflict: "신청을 처리하지 못했습니다. 다시 눌러 주세요.",
     invalid_group: "선택한 그룹이 삭제되었거나 유효하지 않습니다. 그룹 목록을 다시 확인해 주세요.",
     too_many_attempts: "시도가 너무 많습니다. 잠시 뒤 다시 시도하세요.",
@@ -163,10 +163,10 @@ const ko: Messages = {
 };
 
 const en: Messages = {
-  title: "adehone signup",
+  title: "Synapse Lab signup",
   subtitle: "An administrator reviews your request and approves it.",
   language: "Language",
-  titleResubmit: "adehone resubmission",
+  titleResubmit: "Synapse Lab resubmission",
   rejectedBefore: "Was your request rejected before?",
   newHere: "New here?",
   toResubmit: "Resubmit it",
@@ -206,9 +206,9 @@ const en: Messages = {
   closedBody: "An administrator has paused new requests. Contact an administrator.",
   doneTitle: "Your request was received",
   doneBody:
-    "Once an administrator approves it, you can sign in to adehone with this ID and password. No notice is sent, so try signing in to see the result.",
+    "Once an administrator approves it, you can sign in to Synapse Lab with this ID and password. No notice is sent, so try signing in to see the result.",
   doneResubmitBody:
-    "Your request was sent again. Once an administrator approves it, you can sign in to adehone. Try signing in to see the result.",
+    "Your request was sent again. Once an administrator approves it, you can sign in to Synapse Lab. Try signing in to see the result.",
   showPassword: "Show password",
   hidePassword: "Hide password",
   problems: {
@@ -239,7 +239,7 @@ const en: Messages = {
     terms_version_mismatch: "The terms changed in the meantime. Read the new terms and agree again.",
     invalid_credentials: "The ID or password is not correct.",
     invalid_status_transition:
-      "This request was not rejected. Sign in to adehone to see its status.",
+      "This request was not rejected. Sign in to Synapse Lab to see its status.",
     idempotency_conflict: "The request could not be handled. Press the button again.",
     invalid_group: "The selected group is no longer available. Reload and choose again.",
     too_many_attempts: "Too many attempts. Try again in a moment.",
@@ -266,7 +266,7 @@ export interface RecoveryMessages {
 
 const recoveryKo: RecoveryMessages = {
   language: "언어",
-  title: { password: "adehone 비밀번호 찾기", loginId: "adehone 아이디 찾기" },
+  title: { password: "Synapse Lab 비밀번호 찾기", loginId: "Synapse Lab 아이디 찾기" },
   subtitle: "관리자가 본인을 확인한 뒤 알려 드립니다.",
   heading: "지금은 관리자에게 요청해 주세요",
   body: {
@@ -279,7 +279,7 @@ const recoveryKo: RecoveryMessages = {
 
 const recoveryEn: RecoveryMessages = {
   language: "Language",
-  title: { password: "adehone password help", loginId: "adehone ID help" },
+  title: { password: "Synapse Lab password help", loginId: "Synapse Lab ID help" },
   subtitle: "An administrator checks who you are and tells you.",
   heading: "For now, ask an administrator",
   body: {

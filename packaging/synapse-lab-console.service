@@ -1,15 +1,15 @@
 [Unit]
-Description=adehone-admin (server-linked edition admin server and console)
-Documentation=file:///opt/adehone-admin/INSTALL.md
+Description=Synapse Lab Console (server-linked edition admin server and console)
+Documentation=file:///opt/synapse-lab-console/INSTALL.md
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=adehone
-Group=adehone
-EnvironmentFile=/etc/adehone-admin/adehone-admin.env
-ExecStart=/opt/adehone-admin/bin/adehone-admin
+User=synapse-lab
+Group=synapse-lab
+EnvironmentFile=/etc/synapse-lab-console/synapse-lab-console.env
+ExecStart=/opt/synapse-lab-console/bin/synapse-lab-console
 Restart=on-failure
 RestartSec=3
 TimeoutStopSec=30
@@ -31,7 +31,7 @@ SystemCallArchitectures=native
 CapabilityBoundingSet=
 AmbientCapabilities=
 UMask=0077
-ReadWritePaths=/var/lib/adehone-admin
+ReadWritePaths=/var/lib/synapse-lab-console
 
 [Install]
 WantedBy=multi-user.target

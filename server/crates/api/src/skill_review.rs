@@ -1,9 +1,9 @@
 //! Skill share approval state shared by the app API, the admin API, account disposal and
 //! retention (`docs/content-sharing.md` §3, ADR-0007).
 
-use adehone_crypto::generate_prefixed_id;
-use adehone_domain::format_unix_utc;
 use sqlx::{Sqlite, SqliteExecutor, Transaction};
+use synapse_lab_crypto::generate_prefixed_id;
+use synapse_lab_domain::format_unix_utc;
 
 use crate::error::ApiError;
 

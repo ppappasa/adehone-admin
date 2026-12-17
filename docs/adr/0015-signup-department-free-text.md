@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-08
 **Status**: accepted
-**Deciders**: adehone-admin project owner
+**Deciders**: Synapse Lab Console project owner
 
 > **Amended by [ADR-0035](0035-signup-on-a-server-web-form.md) (2026-12-15):** the form is no longer drawn by the client. The linked client only signs in and links to a signup page on the admin server. The fields, rules, free-text department and removal of managed departments and `extra` below stand.
 
@@ -10,7 +10,7 @@ Changes the signup contract of `docs/user-approval.md` §3–4 and the open ques
 
 ## Context
 
-The client built its signup screen from `GET /v1/adehone/signup-form`, which returned a field list, the active departments, the privacy terms and the password policy. In practice:
+The client built its signup screen from `GET /v1/synapse-lab/signup-form`, which returned a field list, the active departments, the privacy terms and the password policy. In practice:
 
 - The field list was hard-coded in the server, and the client still had to know the rules it did not carry (login ID pattern, purpose length), so a server-driven form added work without flexibility.
 - The department had to be picked from a list an administrator kept on the server, and the signup sent its opaque `departmentId`. The list was readable without authentication.
@@ -19,10 +19,10 @@ The client built its signup screen from `GET /v1/adehone/signup-form`, which ret
 
 ## Decision
 
-- The client draws the signup form itself from the contract (`docs/client-integration-auth.md` §5). `GET /v1/adehone/signup-form` is replaced by `GET /v1/adehone/signup-settings`, which returns only the values an administrator changes at run time: `{signupEnabled, termsVersion, termsText}`. The password rules (10 to 128 characters, no login ID) are fixed in the contract and still enforced by the server.
+- The client draws the signup form itself from the contract (`docs/client-integration-auth.md` §5). `GET /v1/synapse-lab/signup-form` is replaced by `GET /v1/synapse-lab/signup-settings`, which returns only the values an administrator changes at run time: `{signupEnabled, termsVersion, termsText}`. The password rules (10 to 128 characters, no login ID) are fixed in the contract and still enforced by the server.
 - Signup and resubmission take `department`, the department name as the user writes it: optional, trimmed, a blank value means none, at most 100 characters (`validation_error` with `details.field = "department"`). The server does not check it against any list. It is information for the approver and administrators only.
 - `departmentId`, `invalid_department` and `extra` are removed from signup and resubmission. `extra` is also removed from the administrator user detail and update.
-- The managed department list is removed: the `departments` table, `/admin/api/departments`, the `departmentId` filter of the user list and the console `부서` screen. `GET /v1/adehone/me`, the administrator user list and detail, and the decision history targets carry `department` (text or `null`). An administrator can change or clear it with `PATCH /admin/api/users/{id}` (`department`, blank clears it, absent keeps it). `bootstrap-admin [department]` stores the text as given.
+- The managed department list is removed: the `departments` table, `/admin/api/departments`, the `departmentId` filter of the user list and the console `부서` screen. `GET /v1/synapse-lab/me`, the administrator user list and detail, and the decision history targets carry `department` (text or `null`). An administrator can change or clear it with `PATCH /admin/api/users/{id}` (`department`, blank clears it, absent keeps it). `bootstrap-admin [department]` stores the text as given.
 - Grouping users, including one user in several groups, will be an administrator-managed feature on the server (D20). It replaces the old department list and does not reuse the signup text.
 - Migration 0011 rebuilds `users` with `department` (filled from the old department name) and without `department_id` and `extra_json`, and drops `departments`. Because other tables reference `users`, migrations now run on a dedicated connection with foreign keys off, followed by `PRAGMA foreign_key_check`; startup fails if it reports anything.
 

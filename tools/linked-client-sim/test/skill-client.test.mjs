@@ -54,7 +54,7 @@ test("폐기를 요청할 스킬 목록은 다음 쪽까지 읽고, 버전만 �
   const { owned, contributed } = await new SkillClient(fake).ownedSkills("me");
   assert.deepEqual(owned.map((s) => s.id), ["a", "c"]);
   assert.equal(contributed, 1);
-  assert.deepEqual(fake.calls, ["GET /v1/adehone/skills?mine=true", "GET /v1/adehone/skills?mine=true&cursor=c1"]);
+  assert.deepEqual(fake.calls, ["GET /v1/synapse-lab/skills?mine=true", "GET /v1/synapse-lab/skills?mine=true&cursor=c1"]);
 
   const failed = scriptedClient([{ status: 403, code: "skill_access_denied" }]);
   const denied = await new SkillClient(failed).ownedSkills("me");
@@ -68,7 +68,7 @@ test("폐기 요청 취소는 상세에서 대기 중인 요청을 찾을 때만
     { status: 204 },
   ]);
   assert.equal((await new SkillClient(pending).withdrawPendingDeletion("pkg_1")).status, 204);
-  assert.deepEqual(pending.calls, ["GET /v1/adehone/skills/pkg_1", "DELETE /v1/adehone/skills/pkg_1/deletion-requests/sdr_1"]);
+  assert.deepEqual(pending.calls, ["GET /v1/synapse-lab/skills/pkg_1", "DELETE /v1/synapse-lab/skills/pkg_1/deletion-requests/sdr_1"]);
 
   for (const deletionRequest of [null, { id: "sdr_2", status: "REJECTED" }]) {
     const none = scriptedClient([{ status: 200, json: { id: "pkg_1", deletionRequest } }]);
