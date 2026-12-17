@@ -484,6 +484,40 @@ pub fn validate_purpose(purpose: &str) -> Result<String, DomainError> {
     Ok(trimmed.to_owned())
 }
 
+/// Validates group display name (1..=80 chars after trimming, no control characters).
+pub fn validate_group_name(name: &str) -> Result<String, DomainError> {
+    let trimmed = name.trim();
+    let count = trimmed.chars().count();
+    if !(1..=80).contains(&count) || trimmed.chars().any(char::is_control) {
+        return Err(DomainError::Validation {
+            field: "name",
+            reason: "must be 1 to 80 characters without control characters",
+        });
+    }
+    Ok(trimmed.to_owned())
+}
+
+/// Validates optional group description (at most 500 chars after trimming, no NUL/control chars
+/// except newline). Blank becomes `None`.
+pub fn validate_group_description(
+    description: Option<&str>,
+) -> Result<Option<String>, DomainError> {
+    let Some(trimmed) = description.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    if trimmed.chars().count() > 500
+        || trimmed
+            .chars()
+            .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+    {
+        return Err(DomainError::Validation {
+            field: "description",
+            reason: "must be at most 500 characters",
+        });
+    }
+    Ok(Some(trimmed.to_owned()))
+}
+
 /// Validates mandatory reason for reject/revoke/delete/block (1..=500 chars).
 pub fn validate_mandatory_reason(reason: Option<&str>) -> Result<String, DomainError> {
     let Some(raw) = reason else {
@@ -745,6 +779,31 @@ mod tests {
         assert_eq!(mask_phone("+82 10-1234-5678"), "+** **-****-5678");
         assert_eq!(mask_phone("1234567"), "***4567");
         assert_eq!(mask_phone("(02) 123-4567"), "(**) ***-4567");
+    }
+
+    #[test]
+    fn group_name_and_description_rules() {
+        assert_eq!(
+            validate_group_name("  프론트엔드팀 ").unwrap(),
+            "프론트엔드팀"
+        );
+        assert!(validate_group_name("").is_err());
+        assert!(validate_group_name("   ").is_err());
+        assert!(validate_group_name("a\nb").is_err());
+        assert!(validate_group_name(&"a".repeat(80)).is_ok());
+        assert!(validate_group_name(&"a".repeat(81)).is_err());
+
+        assert_eq!(validate_group_description(None).unwrap(), None);
+        assert_eq!(validate_group_description(Some("  \t ")).unwrap(), None);
+        assert_eq!(
+            validate_group_description(Some(" 첫 줄\n둘째 줄 "))
+                .unwrap()
+                .as_deref(),
+            Some("첫 줄\n둘째 줄")
+        );
+        assert!(validate_group_description(Some(&"d".repeat(500))).is_ok());
+        assert!(validate_group_description(Some(&"d".repeat(501))).is_err());
+        assert!(validate_group_description(Some("bad\0desc")).is_err());
     }
 
     #[test]

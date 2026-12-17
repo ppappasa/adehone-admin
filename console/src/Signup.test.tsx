@@ -186,6 +186,7 @@ describe("Signup web page (issue #78, ADR-0035)", () => {
       newPassword: "",
       name: "제인",
       department: "",
+      groupId: "",
       email: "a@b.co",
       phone: "010-1234-5678",
       purpose: "프로젝트 개발에 사용합니다",

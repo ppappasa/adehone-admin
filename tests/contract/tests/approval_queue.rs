@@ -305,6 +305,7 @@ async fn test_que_002_user_queue_merges_signups_and_account_deletion_requests() 
                     email: Some("carol@example.com".into()),
                     phone: Some("010-2222-3333".into()),
                     purpose: "Queue verification".into(),
+                    group_id: None,
                     terms_version: form.terms_version,
                 },
             )

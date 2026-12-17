@@ -179,6 +179,7 @@ async fn test_list_001_app_skill_catalog_serves_every_row_once() {
                 email: Some("applicant@example.com".into()),
                 phone: Some("010-1234-5678".into()),
                 purpose: "Catalog pagination verification".into(),
+                group_id: None,
                 terms_version: form.terms_version.clone(),
             },
         )
@@ -286,9 +287,10 @@ async fn test_list_002_user_totals_and_summary() {
             summary.total,
             summary.active,
             summary.revoked,
-            summary.locked
+            summary.locked,
+            summary.deleted
         ),
-        (6, 4, 2, 1)
+        (6, 4, 2, 1, 1)
     );
 
     let all: AdminUserListResponse = admin.get("/admin/api/users").await.json();

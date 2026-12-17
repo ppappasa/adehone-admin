@@ -172,6 +172,8 @@ async fn approve(admin: &TestClient, request: &Request) -> TestResponse {
             &AdminSkillApproveRequest {
                 version,
                 scope: None,
+                group_id: None,
+                target_group_ids: None,
             },
         )
         .await
@@ -446,6 +448,8 @@ async fn test_apr_005_decisions_and_request_lifecycle() {
                 &AdminSkillApproveRequest {
                     version: 1,
                     scope: Some("group".into()),
+                    group_id: None,
+                    target_group_ids: None,
                 },
             )
             .await,
@@ -557,6 +561,8 @@ async fn test_apr_005_decisions_and_request_lifecycle() {
                 &AdminSkillApproveRequest {
                     version: seen_lock,
                     scope: Some("org".into()),
+                    group_id: None,
+                    target_group_ids: None,
                 },
             )
             .await,
@@ -637,6 +643,8 @@ async fn test_apr_006_concurrent_decisions_and_atomic_records() {
     let approve_body = AdminSkillApproveRequest {
         version,
         scope: None,
+        group_id: None,
+        target_group_ids: None,
     };
     let reject_body = transition(version, Some("no"));
     let (a, b) = tokio::join!(
@@ -1163,6 +1171,7 @@ fn bulk_item(request: &Request, version: i64) -> AdminSkillBulkApproveItemDto {
         skill_id: request.skill_id.clone(),
         version_id: request.version_id.clone(),
         version,
+        group_id: None,
     }
 }
 
@@ -1185,6 +1194,7 @@ async fn test_apr_010_bulk_approval_outcomes_per_version() {
         skill_id: ok_a.skill_id.clone(),
         version_id: "ver_missing".into(),
         version: 1,
+        group_id: None,
     });
 
     // Only those who decide skill requests may use it, and one call holds one page at most.
@@ -1466,11 +1476,17 @@ async fn test_ret_008_skill_records_follow_the_skill_approval_period() {
     assert_eq!(w.server.run_retention().await.skill_versions_deleted, 0);
 
     // Lengthening the user period changes nothing for skills either.
-    change_settings(&admin, |body| body["userApprovalRetentionDays"] = json!(365)).await;
+    change_settings(&admin, |body| {
+        body["userApprovalRetentionDays"] = json!(365)
+    })
+    .await;
     assert_eq!(w.server.run_retention().await.skill_versions_deleted, 0);
 
     // Only the skill period decides, and the audit entry records the period that applied.
-    let saved = change_settings(&admin, |body| body["skillApprovalRetentionDays"] = json!(30)).await;
+    let saved = change_settings(&admin, |body| {
+        body["skillApprovalRetentionDays"] = json!(30)
+    })
+    .await;
     assert_eq!(saved.skill_approval_retention_days, 30);
     assert_eq!(saved.user_approval_retention_days, 365);
     assert_eq!(w.server.run_retention().await.skill_versions_deleted, 1);

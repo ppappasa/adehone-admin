@@ -712,6 +712,7 @@ async fn test_udr_007_signup_kind_filter() {
                         email: Some("applicant@example.com".into()),
                         phone: Some("010-1234-5678".into()),
                         purpose: "Engineering skill sharing".into(),
+                        group_id: None,
                         terms_version: form.terms_version.clone(),
                     },
                 )

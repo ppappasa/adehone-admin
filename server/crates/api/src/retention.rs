@@ -585,6 +585,7 @@ pub(crate) async fn purge_signup_tx(
         "DELETE FROM app_sessions WHERE user_id = ?",
         "DELETE FROM admin_sessions WHERE user_id = ?",
         "DELETE FROM admin_roles WHERE user_id = ?",
+        "DELETE FROM group_members WHERE user_id = ?",
         "DELETE FROM users WHERE id = ?",
     ] {
         sqlx::query(sql)

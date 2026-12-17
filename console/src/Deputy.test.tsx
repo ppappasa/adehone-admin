@@ -300,8 +300,8 @@ describe("Deputy console", () => {
   it("shows a user deputy only the queue, the history, and display settings", async () => {
     const { client, calls } = fakeApi();
     render(<App client={client} initialAdmin={signedIn([], ["user"])} />);
-    expect(menus()).toEqual(["사용자 결재", "처리 이력"]);
-    expect(screen.getByRole("heading", { name: "사용자 결재" })).toBeTruthy();
+    expect(menus()).toEqual(["계정·그룹 결재", "그룹", "처리 이력"]);
+    expect(screen.getByRole("heading", { name: "계정·그룹 결재" })).toBeTruthy();
     // The sidebar names the appointment the same way the account page does.
     expect(screen.getByTestId("rail-permissions").textContent).toBe("사용자 승인 대리자");
 
@@ -316,7 +316,7 @@ describe("Deputy console", () => {
   it("lands a skill deputy on the skill queue", () => {
     const { client } = fakeApi({ summary: () => json({ pendingSkills: 2 }) });
     render(<App client={client} initialAdmin={signedIn([], ["skill"])} />);
-    expect(menus()).toEqual(["스킬 결재", "처리 이력"]);
+    expect(menus()).toEqual(["스킬 결재", "그룹", "처리 이력"]);
     expect(screen.getByRole("heading", { name: "스킬 결재" })).toBeTruthy();
   });
 
@@ -327,11 +327,11 @@ describe("Deputy console", () => {
       me: () => json(signedIn([], ["skill"])),
     });
     render(<App client={client} initialAdmin={signedIn([], ["user", "skill"])} />);
-    expect(menus()).toEqual(["사용자 결재", "스킬 결재", "처리 이력"]);
+    expect(menus()).toEqual(["계정·그룹 결재", "스킬 결재", "그룹", "처리 이력"]);
 
     lapsed = true;
     fireEvent.focus(window);
-    await waitFor(() => expect(menus()).toEqual(["스킬 결재", "처리 이력"]));
+    await waitFor(() => expect(menus()).toEqual(["스킬 결재", "그룹", "처리 이력"]));
   });
 
   it("shows nothing of the previous sign-in to the next person", async () => {
@@ -368,7 +368,7 @@ describe("Deputy console", () => {
     fireEvent.click(screen.getByRole("button", { name: "로그인" }));
 
     // The next person starts on their own first screen, with no leftover message or policy.
-    expect(await screen.findByRole("heading", { name: "사용자 결재" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "계정·그룹 결재" })).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
     openSettings();
     await screen.findByText("언어 설정");
@@ -382,7 +382,7 @@ describe("Deputy console", () => {
       summary: () => (gone ? json({ code: "forbidden", message: "x" }, 403) : json({ pendingUsers: 0 })),
     });
     render(<App client={client} initialAdmin={signedIn([], ["user"])} />);
-    expect(menus()).toEqual(["사용자 결재", "처리 이력"]);
+    expect(menus()).toEqual(["계정·그룹 결재", "그룹", "처리 이력"]);
 
     gone = true;
     fireEvent.focus(window);

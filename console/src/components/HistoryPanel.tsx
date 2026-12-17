@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Package, UserRound } from "lucide-react";
+import { Package, UserRound, UsersRound } from "lucide-react";
 import {
   ApiClientError,
   type AdminApiClient,
@@ -20,7 +20,7 @@ import { Pager, useCursorPager } from "./Pager";
 import { PeriodFilter } from "./PeriodFilter";
 import { ListToolbar, ToolbarSearch } from "./ToolbarSearch";
 import { InspectorPane } from "./InspectorPane";
-import { ResizableSplit } from "./ResizableSplit";
+import { ResizableSplit, WIDE_INSPECTOR_SIZE } from "./ResizableSplit";
 import { SignupApplicationFacts } from "./SignupApplicationFacts";
 import {
   ApprovalActionInline,
@@ -38,6 +38,8 @@ export interface HistoryPanelProps {
   onOpenUser?: (userId: string) => void;
   /** Offered only to roles that may manage skills. */
   onOpenSkill?: (skillId: string) => void;
+  /** Offered to open the group screen when inspecting group history. */
+  onOpenGroup?: (groupId: string) => void;
   /** Present only for system administrators; the ID of the signed-in administrator. */
   deletableBy?: string;
   onError: (failure: Failure) => void;
@@ -55,6 +57,7 @@ const DECISIONS: Record<ApiApprovalTargetType, ApiApprovalAction[]> = {
     "SKILL_ACCESS_GRANTED",
   ],
   skill: ["APPROVED", "REJECTED", "BLOCKED", "UNBLOCKED", "DELETED", "DELETE_REQUEST_REJECTED"],
+  group: ["APPROVED", "REJECTED", "DELETED", "DELETE_REQUEST_REJECTED"],
 };
 const ALL_DECISIONS: ApiApprovalAction[] = [
   "APPROVED",
@@ -79,6 +82,7 @@ export function HistoryPanel({
   targets,
   onOpenUser,
   onOpenSkill,
+  onOpenGroup,
   deletableBy,
   onError,
 }: HistoryPanelProps) {
@@ -166,7 +170,7 @@ export function HistoryPanel({
   }
 
   const displayName = (target: ApprovalHistoryDetailResponse) =>
-    (target.targetType === "skill" ? target.name : target.user?.loginId) ??
+    (target.targetType === "user" ? target.user?.loginId : target.name) ??
     t.history.deletedAccount;
 
   function deleteDescription(target: ApprovalHistoryDetailResponse) {
@@ -234,18 +238,29 @@ export function HistoryPanel({
   const shownTarget = filters.targetType || (targets.length === 1 ? targets[0] : "");
   const actions = shownTarget ? DECISIONS[shownTarget] : ALL_DECISIONS;
 
-  /** Users or skills, with the icons of their menus, so mixed rows tell apart at a glance. */
+  /** Users, skills or groups, with the icons of their menus, so mixed rows tell apart at a glance. */
   function kindCell(item: ApprovalHistoryItemDto) {
-    const Icon = item.targetType === "skill" ? Package : UserRound;
+    const Icon =
+      item.targetType === "skill"
+        ? Package
+        : item.targetType === "group"
+          ? UsersRound
+          : UserRound;
+    const label =
+      item.targetType === "skill"
+        ? t.history.targetSkills
+        : item.targetType === "group"
+          ? t.history.targetGroups
+          : t.history.targetUsers;
     return (
       <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[var(--text-secondary)]">
         <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={2.1} aria-hidden="true" />
-        <span>{item.targetType === "skill" ? t.history.targetSkills : t.history.targetUsers}</span>
+        <span>{label}</span>
       </span>
     );
   }
 
-  /** A user as `loginId (name)`, a skill by its name. */
+  /** A user as `name(loginId)`, a skill or group by its name. */
   function targetCell(item: ApprovalHistoryItemDto) {
     if (item.targetType === "skill") {
       return (
@@ -253,7 +268,18 @@ export function HistoryPanel({
           <span className="font-mono text-[12px] text-[var(--text-primary)]">
             {item.targetName}
           </span>
+          {item.groupName && <span className={MUTED_CHIP}>{item.groupName}</span>}
           {item.targetDeleted && <span className={MUTED_CHIP}>{t.skills.deletedBadge}</span>}
+        </span>
+      );
+    }
+    if (item.targetType === "group") {
+      return (
+        <span className="inline-flex items-center gap-2">
+          <span className="font-medium text-[var(--text-primary)]">
+            {item.targetName ?? item.targetId}
+          </span>
+          {item.targetDeleted && <span className={MUTED_CHIP}>{t.history.groupDeleted}</span>}
         </span>
       );
     }
@@ -297,6 +323,16 @@ export function HistoryPanel({
         </div>
       );
     }
+    if (target.targetType === "group") {
+      return (
+        <div>
+          {target.targetDeleted && (
+            <span className="font-medium text-[var(--text-muted)]">{t.history.groupDeleted}</span>
+          )}
+          {title(target.name ?? target.targetId)}
+        </div>
+      );
+    }
     return (
       <div>
         {target.user && <UserStatusInline status={target.user.status} lang={lang} />}
@@ -310,6 +346,14 @@ export function HistoryPanel({
       "grid grid-cols-[88px_minmax(0,1fr)] gap-y-1.5 border-b border-[var(--border-default)] pb-3 text-[12px]";
     const label = "text-[var(--text-muted)]";
     const mono = "break-all font-mono text-[var(--text-primary)]";
+    if (target.targetType === "group") {
+      return (
+        <dl className={facts}>
+          <dt className={label}>{t.history.leaderLabel}</dt>
+          <dd className={mono}>{target.group?.leaderLoginId ?? t.groups.leaderUnassignedText}</dd>
+        </dl>
+      );
+    }
     if (target.skill) {
       const versionId = item.versionId ?? target.skill.versions[0]?.versionId;
       return (
@@ -337,7 +381,12 @@ export function HistoryPanel({
   }
 
   function openerFor(target: ApprovalHistoryDetailResponse) {
-    const open = target.targetType === "skill" ? onOpenSkill : onOpenUser;
+    const open =
+      target.targetType === "skill"
+        ? onOpenSkill
+        : target.targetType === "group"
+          ? onOpenGroup
+          : onOpenUser;
     return open && !target.targetDeleted ? open : null;
   }
 
@@ -386,6 +435,12 @@ export function HistoryPanel({
                 <dd className="break-all font-mono text-[var(--text-primary)]">{item.versionId}</dd>
               </>
             )}
+            {item.groupName && (
+              <>
+                <dt className={label}>{t.history.groupLabel}</dt>
+                <dd className="break-words text-[var(--text-primary)]">{item.groupName}</dd>
+              </>
+            )}
             <dt className={label}>{t.history.reasonLabel}</dt>
             <dd className="whitespace-pre-wrap break-words text-[var(--text-primary)]">
               {item.reason ?? "-"}
@@ -430,7 +485,11 @@ export function HistoryPanel({
         onClick={() => open(target.targetId)}
         className="btn-outline w-full rounded-[var(--radius-md)] px-3.5 py-2 text-[12.5px] font-medium"
       >
-        {target.targetType === "skill" ? t.history.openSkill : t.history.openUser}
+        {target.targetType === "skill"
+          ? t.history.openSkill
+          : target.targetType === "group"
+            ? t.history.openGroup
+            : t.history.openUser}
       </button>
     );
   }
@@ -440,7 +499,9 @@ export function HistoryPanel({
       ? t.history.targetUsers
       : target === "skill"
         ? t.history.targetSkills
-        : t.history.allActions;
+        : target === "group"
+          ? t.history.targetGroups
+          : t.history.allActions;
 
   return (
     <section className="flex min-h-0 flex-1 flex-col">
@@ -516,6 +577,7 @@ export function HistoryPanel({
         onClose={clearSelection}
         closeLabel={t.common.closeDetail}
         storageKey="console:inspector-width"
+        {...WIDE_INSPECTOR_SIZE}
         ariaLabel={t.history.inspectorResizeLabel}
         resizeTitle={t.common.dragToResizeTitle}
         left={
@@ -589,10 +651,10 @@ export function HistoryPanel({
             <InspectorPane
               header={inspectorTitle(detail, selected)}
               footer={
-                (openerFor(detail) || deletableBy !== undefined) && (
+                (openerFor(detail) || (deletableBy !== undefined && detail.targetType !== "group")) && (
                   <div className="flex flex-col gap-2">
                     {openTarget(detail)}
-                    {deletableBy !== undefined && (
+                    {deletableBy !== undefined && detail.targetType !== "group" && (
                       <div>
                         <button
                           type="button"

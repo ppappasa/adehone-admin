@@ -68,6 +68,7 @@ async fn signup(server: &TestServer, login_id: &str) -> StatusCode {
                 email: Some("applicant@example.com".into()),
                 phone: Some("010-1234-5678".into()),
                 purpose: "Private purpose of this application".into(),
+                group_id: None,
                 terms_version: form.terms_version,
             },
         )
@@ -295,9 +296,13 @@ async fn test_ret_001_retention_settings_defaults_upgrade_and_validation() {
     let capped = settings(&admin).await;
     assert_eq!(capped.user_approval_retention_days, 365);
     assert_eq!(capped.skill_approval_retention_days, 365);
-    store_settings(&server, 7, json!({
-        "version": 7, "signupEnabled": false, "maxPendingSignups": 42,
-    }))
+    store_settings(
+        &server,
+        7,
+        json!({
+            "version": 7, "signupEnabled": false, "maxPendingSignups": 42,
+        }),
+    )
     .await;
 
     // Every period is checked on its own, at both ends.

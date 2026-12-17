@@ -24,7 +24,7 @@ import { DANGER_CHIP } from "./chips";
 import { FilterMenu } from "./FilterMenu";
 import { Pager, useCursorPager } from "./Pager";
 import { InspectorPane } from "./InspectorPane";
-import { ResizableSplit } from "./ResizableSplit";
+import { ResizableSplit, WIDE_INSPECTOR_SIZE } from "./ResizableSplit";
 import { Timestamp } from "./Timestamp";
 import { UserSearchInput } from "./UserSearchInput";
 
@@ -397,6 +397,7 @@ export function UserDeletionList({
         onClose={() => setSelected(null)}
         closeLabel={t.common.closeDetail}
         storageKey="console:inspector-width"
+        {...WIDE_INSPECTOR_SIZE}
         ariaLabel={p.inspectorResizeLabel}
         resizeTitle={t.common.dragToResizeTitle}
         left={

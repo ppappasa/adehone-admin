@@ -41,6 +41,17 @@ const KO_ERROR_BY_CODE: Record<string, string> = {
   terms_not_editable: "배포한 약관은 수정할 수 없습니다. 새 약관을 추가해 주세요.",
   terms_not_publishable: "배포 전인 약관만 배포할 수 있습니다.",
   terms_published: "배포 중인 약관은 삭제할 수 없습니다. 다른 약관을 먼저 배포해 주세요.",
+  group_name_taken: "이미 사용 중인 그룹 이름입니다. 다른 이름을 입력해 주세요.",
+  group_request_exists: "이미 대기 중인 동일한 그룹 요청이 있습니다.",
+  group_leader_protected:
+    "그룹 리더로 지정된 계정은 철회하거나 삭제할 수 없습니다. 그룹 화면에서 후임 리더를 먼저 지정해 주세요.",
+  leader_cannot_be_removed:
+    "그룹 리더는 구성원에서 제외할 수 없습니다. 후임 리더를 먼저 지정해 주세요.",
+  invalid_leader: "사용 승인 상태의 사용자만 그룹 리더로 지정할 수 있습니다.",
+  invalid_member: "사용 승인 상태의 사용자만 그룹 구성원으로 추가할 수 있습니다.",
+  invalid_group: "선택한 그룹을 찾을 수 없거나 삭제되었습니다.",
+  not_group_member: "본인이 속한 그룹에만 배포할 수 있습니다.",
+  group_id_required: "그룹 지정 스킬을 결재하려면 대상 그룹을 지정해야 합니다.",
   not_found: "요청한 대상을 찾을 수 없습니다.",
   service_unavailable: "서버 저장소 또는 키 상태를 확인할 수 없습니다. 잠시 후 다시 시도해 주세요.",
   internal_error: "서버 내부 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
@@ -72,6 +83,17 @@ const EN_ERROR_BY_CODE: Record<string, string> = {
   terms_not_editable: "Published terms cannot be edited. Add new terms instead.",
   terms_not_publishable: "Only unpublished terms can be published.",
   terms_published: "The terms in force cannot be deleted. Publish other terms first.",
+  group_name_taken: "A group with this name already exists. Enter a different name.",
+  group_request_exists: "A matching pending group request already exists.",
+  group_leader_protected:
+    "An account leading a group cannot be revoked or deleted. Assign a successor leader in Groups first.",
+  leader_cannot_be_removed:
+    "The group leader cannot be removed from members. Assign a successor leader first.",
+  invalid_leader: "Only an active user can be assigned as a group leader.",
+  invalid_member: "Only an active user can be added as a group member.",
+  invalid_group: "The selected group could not be found or has been deleted.",
+  not_group_member: "You can only deploy to groups you belong to.",
+  group_id_required: "A target group must be specified when deciding a group-scoped skill.",
   not_found: "Resource not found.",
   service_unavailable: "Service temporarily unavailable; please retry later.",
   internal_error: "An internal server error occurred.",
@@ -96,6 +118,9 @@ const KO_FIELD_LABELS: Record<string, string> = {
   cursor: "목록 커서",
   skill: "스킬 이름",
   path: "파일 경로",
+  description: "설명",
+  groupId: "그룹",
+  leaderUserId: "그룹 리더",
 };
 
 function formatValidationError(
@@ -163,6 +188,8 @@ const KO_ACTION_BY_CODE: Record<string, string> = {
   privilege_escalation_forbidden: "시스템 관리자에게 요청해 주세요.",
   invalid_delegate_target: "대상의 상태를 확인한 뒤 다시 지정해 주세요.",
   last_system_admin_protected: "다른 시스템 관리자를 먼저 지정해 주세요.",
+  group_leader_protected: "그룹 화면에서 후임 리더를 지정하거나 그룹을 먼저 삭제해 주세요.",
+  leader_cannot_be_removed: "후임 리더를 먼저 지정해 주세요.",
   not_found: "새로고침해 현재 목록을 확인해 주세요.",
   payload_too_large: "요청 크기를 줄여 다시 시도해 주세요.",
   validation_error: "입력값을 확인한 뒤 다시 시도해 주세요.",
@@ -177,6 +204,8 @@ const EN_ACTION_BY_CODE: Record<string, string> = {
   privilege_escalation_forbidden: "Ask a system administrator to do it.",
   invalid_delegate_target: "Check the user's status, then appoint again.",
   last_system_admin_protected: "Appoint another system administrator first.",
+  group_leader_protected: "Assign a successor leader or delete the group first.",
+  leader_cannot_be_removed: "Assign a successor leader first.",
   not_found: "Refresh and check the current list.",
   payload_too_large: "Make the request smaller and retry.",
   validation_error: "Check the input and retry.",

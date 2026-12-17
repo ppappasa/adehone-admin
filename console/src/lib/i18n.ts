@@ -95,8 +95,10 @@ export function approvalActionLabel(
   targetType: ApiApprovalTargetType = "user"
 ): string {
   const ko: Record<ApiApprovalAction, string> = {
-    REQUESTED: targetType === "skill" ? "게시 요청" : "가입 신청",
+    REQUESTED:
+      targetType === "skill" ? "게시 요청" : targetType === "group" ? "생성 요청" : "가입 신청",
     RESUBMITTED: "재신청",
+    CREATED: targetType === "group" ? "그룹 생성" : "생성",
     APPROVED: "승인",
     REJECTED: "반려",
     REVOKED: "철회",
@@ -107,15 +109,32 @@ export function approvalActionLabel(
     WITHDRAWN: "요청 취소",
     OWNER_DELETED: "게시자 삭제",
     AUTO_REJECTED: "자동 반려",
-    DELETE_REQUESTED: targetType === "user" ? "폐기 신청" : "폐기 요청",
-    DELETE_REQUEST_REJECTED: targetType === "user" ? "폐기 신청 반려" : "폐기 요청 반려",
-    DELETE_REQUEST_WITHDRAWN: targetType === "user" ? "폐기 신청 취소" : "폐기 요청 취소",
+    DELETE_REQUESTED:
+      targetType === "user" ? "폐기 신청" : targetType === "group" ? "삭제 요청" : "폐기 요청",
+    DELETE_REQUEST_REJECTED:
+      targetType === "user"
+        ? "폐기 신청 반려"
+        : targetType === "group"
+          ? "삭제 요청 반려"
+          : "폐기 요청 반려",
+    DELETE_REQUEST_WITHDRAWN:
+      targetType === "user"
+        ? "폐기 신청 취소"
+        : targetType === "group"
+          ? "삭제 요청 취소"
+          : "폐기 요청 취소",
     SKILL_ACCESS_REVOKED: "스킬 사용 차단",
     SKILL_ACCESS_GRANTED: "스킬 사용 허용",
   };
   const en: Record<ApiApprovalAction, string> = {
-    REQUESTED: targetType === "skill" ? "Share requested" : "Signup requested",
+    REQUESTED:
+      targetType === "skill"
+        ? "Share requested"
+        : targetType === "group"
+          ? "Creation requested"
+          : "Signup requested",
     RESUBMITTED: "Resubmitted",
+    CREATED: targetType === "group" ? "Group created" : "Created",
     APPROVED: "Approved",
     REJECTED: "Rejected",
     REVOKED: "Revoked",
@@ -167,14 +186,22 @@ export function deputyLabel(kind: ApiApprovalTargetType, lang: ConsoleLanguage):
  * then its deputy appointments. Empty for an account with neither.
  */
 export function permissionLabels(
-  admin: { roles: readonly ApiAdminRole[]; delegations: readonly ApiApprovalTargetType[] },
+  admin: {
+    roles: readonly ApiAdminRole[];
+    delegations: readonly ApiApprovalTargetType[];
+    leaderGroups?: readonly { id: string; name: string }[];
+  },
   lang: ConsoleLanguage
 ): string[] {
   const d = getMessages(lang).delegates;
-  return [
+  const labels = [
     ...admin.roles.map((role) => roleLabel(role, lang)),
     ...admin.delegations.map((kind) => (kind === "user" ? d.userTitle : d.skillTitle)),
   ];
+  if (admin.leaderGroups && admin.leaderGroups.length > 0) {
+    labels.push(lang === "en" ? "Group Leader" : "그룹 리더");
+  }
+  return labels;
 }
 
 export function skillRequestKindLabel(kind: ApiSkillRequestKind, lang: ConsoleLanguage): string {
@@ -304,6 +331,7 @@ export interface ConsoleMessages {
       reviews: string;
       history: string;
       users: string;
+      groups: string;
       skills: string;
       audit: string;
       settings: string;
@@ -367,6 +395,11 @@ export interface ConsoleMessages {
     allTargets: string;
     targetUsers: string;
     targetSkills: string;
+    targetGroups: string;
+    groupLabel: string;
+    leaderLabel: string;
+    openGroup: string;
+    groupDeleted: string;
     publisherLabel: string;
     versionLabel: string;
     openSkill: string;
@@ -410,6 +443,14 @@ export interface ConsoleMessages {
     scopeLabel: string;
     scopeNone: string;
     scopeHelp: string;
+    scopeOrg: string;
+    scopeGroups: string;
+    scopeTargetGroup: string;
+    groupReviewPending: string;
+    groupReviewApproved: string;
+    groupReviewRejected: string;
+    groupReviewWithdrawn: string;
+    colScope: string;
     approve: string;
     reject: string;
     ownerInactive: (statusText: string) => string;
@@ -704,7 +745,37 @@ export interface ConsoleMessages {
     kindSignup: string;
     kindResubmit: string;
     kindDeletion: string;
+    kindGroupCreate: string;
+    kindGroupDelete: string;
     colKind: string;
+    colTarget: string;
+    colInfo: string;
+    requestedGroupLabel: string;
+    requestedGroupNone: string;
+    groupRequesterLabel: string;
+    groupRequestedNameLabel: string;
+    groupDescriptionLabel: string;
+    groupLeaderWantedLabel: string;
+    groupLeaderWantedYes: string;
+    groupLeaderWantedNo: string;
+    groupLeaderAssignLabel: string;
+    groupLeaderUnassigned: string;
+    groupReasonLabel: string;
+    groupCurrentLeaderLabel: string;
+    groupImpactLabel: string;
+    groupImpactSummary: (members: number, skills: number, pendingSignups: number) => string;
+    groupDeleteWarning: string;
+    groupApproveCreate: string;
+    groupApproveDelete: string;
+    groupApproveDeleteTitle: string;
+    groupApproveDeleteDesc: (name: string) => string;
+    groupApproveDeleteConfirm: string;
+    groupApproveFailed: (name: string) => string;
+    groupRejectTitle: string;
+    groupRejectDesc: (name: string) => string;
+    groupRejectConfirm: string;
+    groupRejectFailed: (name: string) => string;
+    groupRequesterInactiveNote: string;
     deletionEmpty: string;
     deletionColReason: string;
     deletionStatusLabel: string;
@@ -738,10 +809,13 @@ export interface ConsoleMessages {
     title: string;
     subtitle: string;
     inspectorResizeLabel: string;
-    telemetryTotal: string;
-    telemetryActive: string;
-    telemetryLocked: string;
-    telemetryRevoked: string;
+    summaryTotalLabel: string;
+    summaryTotalCount: (count: number) => string;
+    summaryActive: string;
+    summaryInactive: string;
+    summaryDeleted: string;
+    lockedBannerBadge: (count: number) => string;
+    lockedBannerHelp: string;
     searchPlaceholder: string;
     statusFilterAria: string;
     statusFilterLabel: string;
@@ -753,6 +827,9 @@ export interface ConsoleMessages {
     colLastLogin: string;
     empty: string;
     deptLabel: string;
+    groupsLabel: string;
+    requestedGroupLabel: string;
+    leaderBadge: string;
     sessionsLabel: string;
     purposeLabel: string;
     emailLabel: string;
@@ -798,10 +875,13 @@ export interface ConsoleMessages {
     title: string;
     subtitle: string;
     inspectorResizeLabel: string;
-    telemetryTotal: string;
-    telemetryActive: string;
-    telemetryVersions: string;
-    telemetryBlocked: string;
+    summaryTotalLabel: string;
+    summaryTotalCount: (count: number) => string;
+    summaryActive: string;
+    summaryInactive: string;
+    summaryDeleted: string;
+    blockedBannerBadge: (count: number) => string;
+    blockedBannerHelp: string;
     searchPlaceholder: string;
     searchAria: string;
     statusFilterAria: string;
@@ -810,7 +890,20 @@ export interface ConsoleMessages {
     filterDeleted: string;
     colName: string;
     colOwner: string;
+    colScope: string;
     colVersion: string;
+    scopeLabel: string;
+    scopeOrg: string;
+    scopeGroups: string;
+    scopeNoneDeployed: string;
+    scopeEdit: string;
+    scopeSave: string;
+    scopeCancel: string;
+    scopeLeaderExclude: (groupName: string) => string;
+    scopeLeaderInclude: (groupName: string) => string;
+    scopeEmptyGroupsError: string;
+    scopeUpdateFailed: (name: string) => string;
+    scopeGroupsLoadFailed: string;
     empty: string;
     deletedBadge: string;
     blockedBadge: (count: number) => string;
@@ -871,6 +964,110 @@ export interface ConsoleMessages {
     modalDeleteTitle: string;
     modalDeleteDesc: (name: string) => string;
     modalDeleteConfirm: string;
+  };
+  groups: {
+    title: string;
+    subtitle: string;
+    summaryTotal: (count: number) => string;
+    summaryActive: string;
+    summaryInactive: string;
+    unassignedBannerBadge: (count: number) => string;
+    unassignedBannerHelp: string;
+    summaryLoadFailed: string;
+    inspectorResizeLabel: string;
+    createButton: string;
+    requestCreateButton: string;
+    viewFilterLabel: string;
+    viewFilterAria: string;
+    viewAll: string;
+    viewMine: string;
+    viewLeading: string;
+    viewMyRequests: string;
+    leaderFilterLabel: string;
+    leaderFilterAria: string;
+    leaderAll: string;
+    leaderAssigned: string;
+    leaderUnassigned: string;
+    searchPlaceholder: string;
+    searchAria: string;
+    colName: string;
+    colLeader: string;
+    colMembers: string;
+    colSkills: string;
+    colCreatedAt: string;
+    colReqKind: string;
+    colReqTarget: string;
+    colReqStatus: string;
+    colReqDate: string;
+    colReqAction: string;
+    empty: string;
+    emptyRequests: string;
+    leaderBadge: string;
+    leaderAssignedBadge: string;
+    leaderUnassignedBadge: string;
+    leaderUnassignedText: string;
+    leaderUnassignedHelp: string;
+    deletionPendingBadge: string;
+    leaderSectionTitle: string;
+    assignLeader: string;
+    changeLeader: string;
+    assignLeaderHelp: string;
+    leaderSearchLabel: string;
+    membersSectionTitle: (count: number) => string;
+    addMemberLabel: string;
+    addMemberButton: string;
+    removeMember: string;
+    removeMemberAria: (name: string, loginId: string) => string;
+    emptyMembers: string;
+    skillsSectionTitle: (count: number) => string;
+    emptySkills: string;
+    editGroup: string;
+    deleteGroup: string;
+    requestDeleteGroup: string;
+    withdrawRequest: string;
+    reqKindCreate: string;
+    reqKindDelete: string;
+    reqStatusPending: string;
+    reqStatusApproved: string;
+    reqStatusRejected: string;
+    reqStatusWithdrawn: string;
+    createModalTitle: string;
+    requestModalTitle: string;
+    editModalTitle: string;
+    nameLabel: string;
+    namePlaceholder: string;
+    descriptionLabel: string;
+    descriptionPlaceholder: string;
+    initialLeaderLabel: string;
+    initialLeaderOptionalHint: string;
+    requestLeaderLabel: string;
+    reasonLabel: string;
+    reasonPlaceholder: string;
+    save: string;
+    submitRequest: string;
+    deleteModalTitle: string;
+    deleteModalDesc: (name: string) => string;
+    deleteModalConfirm: string;
+    deleteRequestModalTitle: string;
+    deleteRequestModalDesc: (name: string) => string;
+    deleteRequestModalConfirm: string;
+    loadFailed: string;
+    detailLoadFailed: (name: string) => string;
+    createFailed: string;
+    updateFailed: (name: string) => string;
+    deleteFailed: (name: string) => string;
+    leaderUpdateFailed: (name: string) => string;
+    memberAddFailed: string;
+    memberRemoveFailed: (loginId: string) => string;
+    requestCreateFailed: string;
+    requestDeleteFailed: (name: string) => string;
+    requestWithdrawFailed: string;
+    requestsLoadFailed: string;
+    candidateSearchPlaceholder: string;
+    candidateSearching: string;
+    candidateEmpty: string;
+    candidateFailed: string;
+    descriptionEmpty: string;
   };
   audit: {
     outcomeLabel: string;
@@ -1016,7 +1213,10 @@ export interface ConsoleMessages {
       changeLabel: string;
       reasonLabel: string;
       endedSessionsLabel: string;
-      fields: Record<"name" | "email" | "phone" | "department", string>;
+      fields: Record<
+        "name" | "email" | "phone" | "department" | "groupName" | "groupDescription" | "groupLeader",
+        string
+      >;
       avatarDefault: string;
       endedSessions: (consoleCount: number, appCount: number) => string;
     };
@@ -1129,10 +1329,11 @@ const KO_MESSAGES: ConsoleMessages = {
       operations: "운영",
     },
     tabs: {
-      pending: "사용자 결재",
+      pending: "계정·그룹 결재",
       reviews: "스킬 결재",
       history: "처리 이력",
       users: "사용자",
+      groups: "그룹",
       skills: "스킬",
       audit: "감사 로그",
       settings: "설정",
@@ -1198,6 +1399,11 @@ const KO_MESSAGES: ConsoleMessages = {
     allTargets: "전체 대상",
     targetUsers: "사용자",
     targetSkills: "스킬",
+    targetGroups: "그룹",
+    groupLabel: "그룹",
+    leaderLabel: "그룹 리더",
+    openGroup: "그룹 상세로 이동",
+    groupDeleted: "삭제된 그룹",
     publisherLabel: "게시자",
     versionLabel: "버전",
     openSkill: "스킬 상세로 이동",
@@ -1241,7 +1447,15 @@ const KO_MESSAGES: ConsoleMessages = {
     removed: "삭제",
     scopeLabel: "공유 범위",
     scopeNone: "없음 (모든 승인 사용자에게 공유)",
-    scopeHelp: "그룹 지정은 그룹 기능이 추가되면 선택할 수 있습니다.",
+    scopeHelp: "게시자가 지정한 배포 범위로 승인됩니다. 그룹 지정 스킬은 각 그룹 리더가 독립적으로 결재합니다.",
+    scopeOrg: "전체",
+    scopeGroups: "지정 그룹",
+    scopeTargetGroup: "결재 대상 그룹",
+    groupReviewPending: "대기",
+    groupReviewApproved: "승인",
+    groupReviewRejected: "반려",
+    groupReviewWithdrawn: "취소",
+    colScope: "배포 범위",
     approve: "승인 확정",
     reject: "반려 사유 입력",
     ownerInactive: (statusText) =>
@@ -1564,11 +1778,11 @@ const KO_MESSAGES: ConsoleMessages = {
     periodAria: "기간 필터",
     searchAria: "신청자 아이디 또는 이름 검색",
     searchPlaceholder: "아이디, 이름 검색",
-    title: "사용자 결재",
+    title: "계정·그룹 결재",
     subtitle:
-      "가입 신청은 신원과 사용 목적을, 폐기 신청은 사유와 소유한 스킬을 확인한 뒤 승인하거나 사유를 적어 반려합니다.",
+      "가입·폐기 신청과 그룹 생성·삭제 요청을 확인하고 승인하거나 사유를 적어 반려합니다.",
     bulkApprove: (count) => `선택 승인 (${count})`,
-    inspectorResizeLabel: "사용자 결재 상세 패널 너비 조절",
+    inspectorResizeLabel: "계정·그룹 결재 상세 패널 너비 조절",
     colSelect: "선택",
     colLoginId: "아이디",
     colName: "이름",
@@ -1606,7 +1820,40 @@ const KO_MESSAGES: ConsoleMessages = {
     kindSignup: "신규",
     kindResubmit: "재신청",
     kindDeletion: "폐기",
+    kindGroupCreate: "그룹 생성",
+    kindGroupDelete: "그룹 삭제",
     colKind: "구분",
+    colTarget: "대상",
+    colInfo: "요청 정보",
+    requestedGroupLabel: "희망 그룹",
+    requestedGroupNone: "미지정",
+    groupRequesterLabel: "요청자",
+    groupRequestedNameLabel: "그룹명",
+    groupDescriptionLabel: "설명",
+    groupLeaderWantedLabel: "리더 희망",
+    groupLeaderWantedYes: "요청자 본인을 초대 리더로 지정 희망",
+    groupLeaderWantedNo: "리더 미지정으로 요청",
+    groupLeaderAssignLabel: "승인 시 초대 리더",
+    groupLeaderUnassigned: "미지정 (추후 지정)",
+    groupReasonLabel: "요청 사유",
+    groupCurrentLeaderLabel: "현재 리더",
+    groupImpactLabel: "삭제 영향",
+    groupImpactSummary: (members, skills, pendingSignups) =>
+      `구성원 ${members}명 · 연결 스킬 ${skills}개 · 가입 대기 ${pendingSignups}건`,
+    groupDeleteWarning:
+      "그룹을 삭제하면 대기 중인 가입 신청은 미지정으로 전환되며, 이 그룹에만 배포되던 스킬은 전체 공개되지 않고 배포가 중단됩니다.",
+    groupApproveCreate: "생성 승인",
+    groupApproveDelete: "삭제 승인",
+    groupApproveDeleteTitle: "그룹 삭제 요청 승인",
+    groupApproveDeleteDesc: (name) =>
+      `그룹 '${name}'을(를) 삭제합니다. 되돌릴 수 없으므로 관리자 비밀번호를 다시 확인합니다.`,
+    groupApproveDeleteConfirm: "삭제 확정",
+    groupApproveFailed: (name) => `그룹 요청 '${name}'을(를) 승인하지 못했습니다.`,
+    groupRejectTitle: "그룹 요청 반려",
+    groupRejectDesc: (name) => `'${name}' 그룹 요청을 반려합니다. 사유는 요청자에게 알림으로 전달됩니다.`,
+    groupRejectConfirm: "반려 확정",
+    groupRejectFailed: (name) => `그룹 요청 '${name}'을(를) 반려하지 못했습니다.`,
+    groupRequesterInactiveNote: "요청자가 활성 상태가 아니어서 리더로 자동 지정할 수 없습니다.",
     deletionEmpty: "대기 중인 폐기 신청이 없습니다.",
     deletionColReason: "사유",
     deletionStatusLabel: "계정 상태",
@@ -1644,10 +1891,13 @@ const KO_MESSAGES: ConsoleMessages = {
     title: "사용자",
     subtitle: "사용자 계정 상태와 관리자 역할을 조회하고 철회·세션 종료를 실행합니다.",
     inspectorResizeLabel: "사용자 상세 패널 너비 조절",
-    telemetryTotal: "총 사용자",
-    telemetryActive: "사용 승인",
-    telemetryLocked: "일시 잠금",
-    telemetryRevoked: "승인 철회",
+    summaryTotalLabel: "총",
+    summaryTotalCount: (count) => `${count}명`,
+    summaryActive: "활성화",
+    summaryInactive: "비활성화",
+    summaryDeleted: "폐기",
+    lockedBannerBadge: (count) => `일시 잠금 ${count}명`,
+    lockedBannerHelp: "로그인 실패가 반복되어 일시 잠금 상태인 계정이 있습니다.",
     searchPlaceholder: "아이디 또는 이름 검색",
     statusFilterAria: "상태 필터",
     statusFilterLabel: "상태",
@@ -1659,6 +1909,9 @@ const KO_MESSAGES: ConsoleMessages = {
     colLastLogin: "최근 접속",
     empty: "조건에 맞는 사용자가 없습니다.",
     deptLabel: "부서",
+    groupsLabel: "소속 그룹",
+    requestedGroupLabel: "희망 그룹",
+    leaderBadge: "리더",
     sessionsLabel: "활성 세션",
     purposeLabel: "사용 목적",
     emailLabel: "이메일",
@@ -1707,10 +1960,13 @@ const KO_MESSAGES: ConsoleMessages = {
     title: "스킬",
     subtitle: "암호화 보관된 사내 스킬 번들을 감사 열람하고, 위험 버전을 차단하거나 소유자를 변경합니다.",
     inspectorResizeLabel: "스킬 상세 패널 너비 조절",
-    telemetryTotal: "전체 스킬",
-    telemetryActive: "암호화 배포 중",
-    telemetryVersions: "누적 버전",
-    telemetryBlocked: "차단된 버전",
+    summaryTotalLabel: "총",
+    summaryTotalCount: (count) => `${count}개`,
+    summaryActive: "활성화",
+    summaryInactive: "비활성화",
+    summaryDeleted: "폐기",
+    blockedBannerBadge: (count) => `차단된 버전 ${count}건`,
+    blockedBannerHelp: "정책·보안 사유로 배포가 차단된 버전이 포함되어 있습니다.",
     searchPlaceholder: "스킬 이름 검색",
     searchAria: "스킬 이름 검색",
     statusFilterAria: "스킬 상태 필터",
@@ -1719,7 +1975,20 @@ const KO_MESSAGES: ConsoleMessages = {
     filterDeleted: "삭제됨",
     colName: "스킬명",
     colOwner: "소유자",
+    colScope: "배포 범위",
     colVersion: "버전",
+    scopeLabel: "배포 범위",
+    scopeOrg: "전체",
+    scopeGroups: "지정 그룹",
+    scopeNoneDeployed: "배포 대상 없음 (비공개)",
+    scopeEdit: "범위 변경",
+    scopeSave: "범위 저장",
+    scopeCancel: "취소",
+    scopeLeaderExclude: (groupName) => `${groupName} 배포 제외`,
+    scopeLeaderInclude: (groupName) => `${groupName} 배포 포함`,
+    scopeEmptyGroupsError: "배포할 그룹을 하나 이상 선택하세요.",
+    scopeUpdateFailed: (name) => `${name}의 배포 범위를 변경하지 못했습니다.`,
+    scopeGroupsLoadFailed: "그룹 목록을 불러오지 못했습니다.",
     empty: "표시할 스킬이 없습니다.",
     deletedBadge: "삭제됨",
     blockedBadge: (count) => `차단 ${count}`,
@@ -1783,6 +2052,115 @@ const KO_MESSAGES: ConsoleMessages = {
     modalDeleteDesc: (name) =>
       `${name}을(를) 삭제합니다. 복구할 수 없습니다.`,
     modalDeleteConfirm: "삭제 확정",
+  },
+  groups: {
+    title: "그룹",
+    subtitle: "조직 그룹을 구성하고 그룹 리더·구성원 및 배포 스킬을 관리합니다.",
+    summaryTotal: (count) => `${count}개`,
+    summaryActive: "활성화",
+    summaryInactive: "비활성화",
+    unassignedBannerBadge: (count) => `리더 미지정 ${count}개`,
+    unassignedBannerHelp:
+      "리더를 지정하기 전까지 해당 그룹의 가입·스킬 결재를 관리자가 대신 처리합니다.",
+    summaryLoadFailed: "그룹 현황 요약을 불러오지 못했습니다.",
+    inspectorResizeLabel: "그룹 상세 패널 너비 조절",
+    createButton: "그룹 생성",
+    requestCreateButton: "그룹 생성 요청",
+    viewFilterLabel: "보기",
+    viewFilterAria: "그룹 보기 필터",
+    viewAll: "전체 그룹",
+    viewMine: "내 소속 그룹",
+    viewLeading: "내가 리더인 그룹",
+    viewMyRequests: "내 요청",
+    leaderFilterLabel: "리더",
+    leaderFilterAria: "리더 지정 상태 필터",
+    leaderAll: "전체",
+    leaderAssigned: "리더 지정됨",
+    leaderUnassigned: "리더 미지정",
+    searchPlaceholder: "그룹명 또는 설명 검색",
+    searchAria: "그룹 검색",
+    colName: "그룹명",
+    colLeader: "그룹 리더",
+    colMembers: "구성원",
+    colSkills: "배포 스킬",
+    colCreatedAt: "생성일",
+    colReqKind: "구분",
+    colReqTarget: "대상 그룹명",
+    colReqStatus: "상태",
+    colReqDate: "요청일",
+    colReqAction: "작업",
+    empty: "표시할 그룹이 없습니다.",
+    emptyRequests: "제출한 그룹 요청이 없습니다.",
+    leaderBadge: "리더",
+    leaderAssignedBadge: "리더 지정됨",
+    leaderUnassignedBadge: "리더 미지정",
+    leaderUnassignedText: "미지정",
+    leaderUnassignedHelp:
+      "리더 미지정 상태에서는 이 그룹의 가입·스킬 결재를 관리자가 대신 처리합니다.",
+    deletionPendingBadge: "삭제 요청 대기",
+    leaderSectionTitle: "그룹 리더",
+    assignLeader: "리더 지정",
+    changeLeader: "리더 변경",
+    assignLeaderHelp: "그룹 리더는 그룹당 1명이며, 지정 시 자동으로 구성원에 포함됩니다.",
+    leaderSearchLabel: "리더로 지정할 사용자 검색",
+    membersSectionTitle: (count) => `구성원 (${count}명)`,
+    addMemberLabel: "구성원 추가 검색",
+    addMemberButton: "추가",
+    removeMember: "구성원 제외",
+    removeMemberAria: (name, loginId) => `${name} (${loginId}) 제외`,
+    emptyMembers: "등록된 구성원이 없습니다.",
+    skillsSectionTitle: (count) => `배포 스킬 (${count}개)`,
+    emptySkills: "이 그룹에 배포된 스킬이 없습니다.",
+    editGroup: "그룹 편집",
+    deleteGroup: "그룹 삭제",
+    requestDeleteGroup: "그룹 삭제 요청",
+    withdrawRequest: "요청 취소",
+    reqKindCreate: "생성 요청",
+    reqKindDelete: "삭제 요청",
+    reqStatusPending: "대기",
+    reqStatusApproved: "승인",
+    reqStatusRejected: "반려",
+    reqStatusWithdrawn: "취소",
+    createModalTitle: "그룹 생성",
+    requestModalTitle: "그룹 생성 요청",
+    editModalTitle: "그룹 편집",
+    nameLabel: "그룹명",
+    namePlaceholder: "예: 프론트엔드팀",
+    descriptionLabel: "설명 (선택)",
+    descriptionPlaceholder: "그룹의 역할이나 목적을 간단히 입력하세요",
+    initialLeaderLabel: "그룹 리더 (선택)",
+    initialLeaderOptionalHint:
+      "비워 두면 리더 미지정 상태로 생성되며, 리더를 지정할 때까지 이 그룹의 가입·스킬 결재는 관리자가 처리합니다.",
+    requestLeaderLabel: "승인 시 본인을 초대 그룹 리더로 지정 희망",
+    reasonLabel: "요청 사유 (필수)",
+    reasonPlaceholder: "그룹 생성이 필요한 이유를 입력하세요",
+    save: "저장",
+    submitRequest: "요청 제출",
+    deleteModalTitle: "그룹 삭제",
+    deleteModalDesc: (name) =>
+      `그룹 '${name}'을(를) 삭제합니다. 가입 대기 신청은 미지정으로 인계되며 이 그룹에만 배포된 스킬은 배포가 중단됩니다. 되돌릴 수 없습니다.`,
+    deleteModalConfirm: "삭제 확정",
+    deleteRequestModalTitle: "그룹 삭제 요청",
+    deleteRequestModalDesc: (name) =>
+      `관리자에게 그룹 '${name}'의 삭제를 요청합니다. 승인 전까지 그룹은 유지됩니다.`,
+    deleteRequestModalConfirm: "삭제 요청 제출",
+    loadFailed: "그룹 목록을 불러오지 못했습니다.",
+    detailLoadFailed: (name) => `그룹 '${name}'의 상세 정보를 불러오지 못했습니다.`,
+    createFailed: "그룹을 생성하지 못했습니다.",
+    updateFailed: (name) => `그룹 '${name}' 정보를 수정하지 못했습니다.`,
+    deleteFailed: (name) => `그룹 '${name}'을(를) 삭제하지 못했습니다.`,
+    leaderUpdateFailed: (name) => `그룹 '${name}'의 리더를 변경하지 못했습니다.`,
+    memberAddFailed: "구성원을 추가하지 못했습니다.",
+    memberRemoveFailed: (loginId) => `${loginId} 사용자를 구성원에서 제외하지 못했습니다.`,
+    requestCreateFailed: "그룹 생성 요청을 제출하지 못했습니다.",
+    requestDeleteFailed: (name) => `그룹 '${name}' 삭제 요청을 제출하지 못했습니다.`,
+    requestWithdrawFailed: "그룹 요청을 취소하지 못했습니다.",
+    requestsLoadFailed: "그룹 요청 목록을 불러오지 못했습니다.",
+    candidateSearchPlaceholder: "이름 또는 아이디로 검색",
+    candidateSearching: "검색 중...",
+    candidateEmpty: "일치하는 활성 사용자가 없습니다.",
+    candidateFailed: "사용자를 검색하지 못했습니다.",
+    descriptionEmpty: "설명 없음",
   },
   audit: {
     outcomeLabel: "결과",
@@ -1923,7 +2301,15 @@ const KO_MESSAGES: ConsoleMessages = {
       changeLabel: "변경",
       reasonLabel: "사유",
       endedSessionsLabel: "종료된 세션",
-      fields: { name: "이름", email: "이메일", phone: "전화번호", department: "부서" },
+      fields: {
+        name: "이름",
+        email: "이메일",
+        phone: "전화번호",
+        department: "부서",
+        groupName: "그룹명",
+        groupDescription: "설명",
+        groupLeader: "그룹 리더",
+      },
       avatarDefault: "기본",
       endedSessions: (consoleCount, appCount) => `콘솔 ${consoleCount}개, 앱 ${appCount}개`,
     },
@@ -1994,6 +2380,18 @@ const KO_MESSAGES: ConsoleMessages = {
         "artifact.update": "산출물 수정",
         "artifact.delete": "산출물 삭제",
         "artifact.download": "산출물 내려받기",
+        "group.create": "그룹 생성",
+        "group.update": "그룹 정보 수정",
+        "group.delete": "그룹 삭제",
+        "group.leader_change": "그룹 리더 변경",
+        "group.member_add": "그룹 구성원 추가",
+        "group.member_remove": "그룹 구성원 제외",
+        "group.request_create": "그룹 생성 요청",
+        "group.request_delete": "그룹 삭제 요청",
+        "group.request_approve": "그룹 요청 승인",
+        "group.request_reject": "그룹 요청 반려",
+        "group.request_withdraw": "그룹 요청 취소",
+        "skill.scope_change": "스킬 배포 범위 변경",
       },
   },
 };
@@ -2084,10 +2482,11 @@ const EN_MESSAGES: ConsoleMessages = {
       operations: "Operations",
     },
     tabs: {
-      pending: "User Approvals",
+      pending: "Account & Group Approvals",
       reviews: "Skill Approvals",
       history: "Decision History",
       users: "Users",
+      groups: "Groups",
       skills: "Skills",
       audit: "Audit Logs",
       settings: "Settings",
@@ -2153,6 +2552,11 @@ const EN_MESSAGES: ConsoleMessages = {
     allTargets: "All targets",
     targetUsers: "Users",
     targetSkills: "Skills",
+    targetGroups: "Groups",
+    groupLabel: "Group",
+    leaderLabel: "Group Leader",
+    openGroup: "Open group details",
+    groupDeleted: "Deleted group",
     publisherLabel: "Publisher",
     versionLabel: "Version",
     openSkill: "Open skill details",
@@ -2197,7 +2601,16 @@ const EN_MESSAGES: ConsoleMessages = {
     removed: "Removed",
     scopeLabel: "Sharing Scope",
     scopeNone: "None (shared with every approved user)",
-    scopeHelp: "Groups can be chosen once the group feature exists.",
+    scopeHelp:
+      "Approved with the publisher's requested scope. Group-scoped skills are reviewed independently by each target group leader.",
+    scopeOrg: "All users",
+    scopeGroups: "Selected groups",
+    scopeTargetGroup: "Target group",
+    groupReviewPending: "Pending",
+    groupReviewApproved: "Approved",
+    groupReviewRejected: "Rejected",
+    groupReviewWithdrawn: "Withdrawn",
+    colScope: "Scope",
     approve: "Confirm Approval",
     reject: "Enter Rejection Reason",
     ownerInactive: (statusText) =>
@@ -2523,11 +2936,11 @@ const EN_MESSAGES: ConsoleMessages = {
     periodAria: "Period filter",
     searchAria: "Search applicant ID or name",
     searchPlaceholder: "Search ID or name",
-    title: "User Approvals",
+    title: "Account & Group Approvals",
     subtitle:
-      "Check an applicant's identity and purpose, or a deletion request's reason and owned skills, before approving or rejecting with a reason.",
+      "Review signup and deletion requests alongside group creation and deletion requests before approving or rejecting.",
     bulkApprove: (count) => `Approve Selected (${count})`,
-    inspectorResizeLabel: "Resize user approval detail panel",
+    inspectorResizeLabel: "Resize account & group approval detail panel",
     colSelect: "Select",
     colLoginId: "ID",
     colName: "Name",
@@ -2565,7 +2978,41 @@ const EN_MESSAGES: ConsoleMessages = {
     kindSignup: "New",
     kindResubmit: "Resubmission",
     kindDeletion: "Deletion",
+    kindGroupCreate: "Group Creation",
+    kindGroupDelete: "Group Deletion",
     colKind: "Kind",
+    colTarget: "Target",
+    colInfo: "Details",
+    requestedGroupLabel: "Requested Group",
+    requestedGroupNone: "Unassigned",
+    groupRequesterLabel: "Requester",
+    groupRequestedNameLabel: "Group Name",
+    groupDescriptionLabel: "Description",
+    groupLeaderWantedLabel: "Leader Request",
+    groupLeaderWantedYes: "Requester asked to be initial leader",
+    groupLeaderWantedNo: "Leave leader unassigned",
+    groupLeaderAssignLabel: "Initial Leader",
+    groupLeaderUnassigned: "Unassigned (assign later)",
+    groupReasonLabel: "Reason",
+    groupCurrentLeaderLabel: "Current Leader",
+    groupImpactLabel: "Impact",
+    groupImpactSummary: (members, skills, pendingSignups) =>
+      `${members} members · ${skills} skills · ${pendingSignups} pending signups`,
+    groupDeleteWarning:
+      "Deleting this group moves pending signups to unassigned and halts deployment of skills restricted solely to this group.",
+    groupApproveCreate: "Approve Creation",
+    groupApproveDelete: "Approve Deletion",
+    groupApproveDeleteTitle: "Approve Group Deletion",
+    groupApproveDeleteDesc: (name) =>
+      `Deletes group '${name}'. This cannot be undone, so the administrator password is checked again.`,
+    groupApproveDeleteConfirm: "Confirm Deletion",
+    groupApproveFailed: (name) => `Could not approve group request '${name}'.`,
+    groupRejectTitle: "Reject Group Request",
+    groupRejectDesc: (name) =>
+      `Rejects group request '${name}'. The reason is sent to the requester as a notification.`,
+    groupRejectConfirm: "Confirm Rejection",
+    groupRejectFailed: (name) => `Could not reject group request '${name}'.`,
+    groupRequesterInactiveNote: "The requester is not active and cannot be assigned as leader automatically.",
     deletionEmpty: "No account deletion requests are waiting.",
     deletionColReason: "Reason",
     deletionStatusLabel: "Account status",
@@ -2604,10 +3051,13 @@ const EN_MESSAGES: ConsoleMessages = {
     title: "Users",
     subtitle: "Inspect user states and admin roles, or revoke access and sessions.",
     inspectorResizeLabel: "Resize user detail panel",
-    telemetryTotal: "Total Users",
-    telemetryActive: "Active",
-    telemetryLocked: "Locked",
-    telemetryRevoked: "Revoked",
+    summaryTotalLabel: "Total",
+    summaryTotalCount: (count) => String(count),
+    summaryActive: "Active",
+    summaryInactive: "Inactive",
+    summaryDeleted: "Disposed",
+    lockedBannerBadge: (count) => `Locked ${count}`,
+    lockedBannerHelp: "Some accounts are temporarily locked after repeated failed sign-ins.",
     searchPlaceholder: "Search by ID or name",
     statusFilterAria: "Status filter",
     statusFilterLabel: "Status",
@@ -2619,6 +3069,9 @@ const EN_MESSAGES: ConsoleMessages = {
     colLastLogin: "Last Seen",
     empty: "No matching users found.",
     deptLabel: "Department",
+    groupsLabel: "Groups",
+    requestedGroupLabel: "Requested Group",
+    leaderBadge: "Leader",
     sessionsLabel: "Active Sessions",
     purposeLabel: "Purpose",
     emailLabel: "Email",
@@ -2667,10 +3120,13 @@ const EN_MESSAGES: ConsoleMessages = {
     title: "Skills",
     subtitle: "Audit encrypted skill bundles in plaintext, block unsafe versions, or transfer ownership.",
     inspectorResizeLabel: "Resize skill detail panel",
-    telemetryTotal: "Total Skills",
-    telemetryActive: "Active Encrypted",
-    telemetryVersions: "Total Versions",
-    telemetryBlocked: "Blocked Versions",
+    summaryTotalLabel: "Total",
+    summaryTotalCount: (count) => String(count),
+    summaryActive: "Active",
+    summaryInactive: "Inactive",
+    summaryDeleted: "Disposed",
+    blockedBannerBadge: (count) => `Blocked ${count}`,
+    blockedBannerHelp: "Includes skill versions blocked from deployment for policy or security reasons.",
     searchPlaceholder: "Search skill name",
     searchAria: "Search skill name",
     statusFilterAria: "Skill status filter",
@@ -2679,7 +3135,20 @@ const EN_MESSAGES: ConsoleMessages = {
     filterDeleted: "Deleted",
     colName: "Skill name",
     colOwner: "Owner",
+    colScope: "Scope",
     colVersion: "Versions",
+    scopeLabel: "Deployment Scope",
+    scopeOrg: "All users",
+    scopeGroups: "Selected groups",
+    scopeNoneDeployed: "No target groups (hidden)",
+    scopeEdit: "Edit Scope",
+    scopeSave: "Save Scope",
+    scopeCancel: "Cancel",
+    scopeLeaderExclude: (groupName) => `Exclude ${groupName}`,
+    scopeLeaderInclude: (groupName) => `Include ${groupName}`,
+    scopeEmptyGroupsError: "Select at least one group.",
+    scopeUpdateFailed: (name) => `Could not update deployment scope of ${name}.`,
+    scopeGroupsLoadFailed: "Could not load group list.",
     empty: "No skills to display.",
     deletedBadge: "Deleted",
     blockedBadge: (count) => `Blocked ${count}`,
@@ -2743,6 +3212,115 @@ const EN_MESSAGES: ConsoleMessages = {
     modalDeleteDesc: (name) =>
       `Deletes ${name}. This cannot be undone.`,
     modalDeleteConfirm: "Confirm Deletion",
+  },
+  groups: {
+    title: "Groups",
+    subtitle: "Organize groups, assign group leaders, manage members, and inspect deployed skills.",
+    summaryTotal: (count) => String(count),
+    summaryActive: "Active",
+    summaryInactive: "Inactive",
+    unassignedBannerBadge: (count) => `No leader ${count}`,
+    unassignedBannerHelp:
+      "While unassigned, administrators handle sign-up and skill approvals for these groups.",
+    summaryLoadFailed: "Could not load group summary.",
+    inspectorResizeLabel: "Resize group detail panel",
+    createButton: "Create Group",
+    requestCreateButton: "Request New Group",
+    viewFilterLabel: "View",
+    viewFilterAria: "Group view filter",
+    viewAll: "All groups",
+    viewMine: "My groups",
+    viewLeading: "Groups I lead",
+    viewMyRequests: "My requests",
+    leaderFilterLabel: "Leader",
+    leaderFilterAria: "Leader filter",
+    leaderAll: "All",
+    leaderAssigned: "Has leader",
+    leaderUnassigned: "Unassigned",
+    searchPlaceholder: "Search group name or description",
+    searchAria: "Search groups",
+    colName: "Group",
+    colLeader: "Leader",
+    colMembers: "Members",
+    colSkills: "Skills",
+    colCreatedAt: "Created",
+    colReqKind: "Kind",
+    colReqTarget: "Group",
+    colReqStatus: "Status",
+    colReqDate: "Requested",
+    colReqAction: "Action",
+    empty: "No groups to display.",
+    emptyRequests: "You have not submitted any group requests.",
+    leaderBadge: "Leader",
+    leaderAssignedBadge: "Leader assigned",
+    leaderUnassignedBadge: "No leader",
+    leaderUnassignedText: "Unassigned",
+    leaderUnassignedHelp:
+      "While unassigned, administrators handle sign-up and skill approvals for this group.",
+    deletionPendingBadge: "Deletion requested",
+    leaderSectionTitle: "Group Leader",
+    assignLeader: "Assign Leader",
+    changeLeader: "Change Leader",
+    assignLeaderHelp: "Each group has one leader, automatically included in its members.",
+    leaderSearchLabel: "Search user to assign as leader",
+    membersSectionTitle: (count) => `Members (${count})`,
+    addMemberLabel: "Search user to add",
+    addMemberButton: "Add",
+    removeMember: "Remove member",
+    removeMemberAria: (name, loginId) => `Remove ${name} (${loginId})`,
+    emptyMembers: "No members yet.",
+    skillsSectionTitle: (count) => `Deployed Skills (${count})`,
+    emptySkills: "No skills are deployed to this group.",
+    editGroup: "Edit Group",
+    deleteGroup: "Delete Group",
+    requestDeleteGroup: "Request Deletion",
+    withdrawRequest: "Withdraw",
+    reqKindCreate: "Create",
+    reqKindDelete: "Delete",
+    reqStatusPending: "Pending",
+    reqStatusApproved: "Approved",
+    reqStatusRejected: "Rejected",
+    reqStatusWithdrawn: "Withdrawn",
+    createModalTitle: "Create Group",
+    requestModalTitle: "Request New Group",
+    editModalTitle: "Edit Group",
+    nameLabel: "Group Name",
+    namePlaceholder: "e.g. Frontend Team",
+    descriptionLabel: "Description (optional)",
+    descriptionPlaceholder: "Briefly describe the group's role or purpose",
+    initialLeaderLabel: "Group Leader (optional)",
+    initialLeaderOptionalHint:
+      "Leave empty to create without a leader; administrators handle sign-up and skill approvals for this group until a leader is assigned.",
+    requestLeaderLabel: "Request to be assigned as initial leader upon approval",
+    reasonLabel: "Reason (required)",
+    reasonPlaceholder: "Explain why this group is needed",
+    save: "Save",
+    submitRequest: "Submit Request",
+    deleteModalTitle: "Delete Group",
+    deleteModalDesc: (name) =>
+      `Deletes group '${name}'. Pending signups move to unassigned and skills restricted solely to this group stop deploying. This cannot be undone.`,
+    deleteModalConfirm: "Confirm Deletion",
+    deleteRequestModalTitle: "Request Group Deletion",
+    deleteRequestModalDesc: (name) =>
+      `Asks an administrator to delete group '${name}'. The group stays active until approved.`,
+    deleteRequestModalConfirm: "Submit Request",
+    loadFailed: "Could not load groups.",
+    detailLoadFailed: (name) => `Could not load details of group '${name}'.`,
+    createFailed: "Could not create the group.",
+    updateFailed: (name) => `Could not update group '${name}'.`,
+    deleteFailed: (name) => `Could not delete group '${name}'.`,
+    leaderUpdateFailed: (name) => `Could not update the leader of group '${name}'.`,
+    memberAddFailed: "Could not add the member.",
+    memberRemoveFailed: (loginId) => `Could not remove ${loginId} from the group.`,
+    requestCreateFailed: "Could not submit the group creation request.",
+    requestDeleteFailed: (name) => `Could not submit deletion request for '${name}'.`,
+    requestWithdrawFailed: "Could not withdraw the group request.",
+    requestsLoadFailed: "Could not load group requests.",
+    candidateSearchPlaceholder: "Search by name or ID",
+    candidateSearching: "Searching...",
+    candidateEmpty: "No matching active users.",
+    candidateFailed: "Could not search users.",
+    descriptionEmpty: "No description",
   },
   audit: {
     outcomeLabel: "Result",
@@ -2883,7 +3461,15 @@ const EN_MESSAGES: ConsoleMessages = {
       changeLabel: "Change",
       reasonLabel: "Reason",
       endedSessionsLabel: "Ended sessions",
-      fields: { name: "Name", email: "Email", phone: "Phone", department: "Department" },
+      fields: {
+        name: "Name",
+        email: "Email",
+        phone: "Phone",
+        department: "Department",
+        groupName: "Group name",
+        groupDescription: "Description",
+        groupLeader: "Group leader",
+      },
       avatarDefault: "Default",
       endedSessions: (consoleCount, appCount) =>
         `${consoleCount} console, ${appCount} app`,
@@ -2955,6 +3541,18 @@ const EN_MESSAGES: ConsoleMessages = {
         "artifact.update": "Updated an artifact",
         "artifact.delete": "Deleted an artifact",
         "artifact.download": "Downloaded an artifact",
+        "group.create": "Created a group",
+        "group.update": "Updated a group",
+        "group.delete": "Deleted a group",
+        "group.leader_change": "Changed a group leader",
+        "group.member_add": "Added a group member",
+        "group.member_remove": "Removed a group member",
+        "group.request_create": "Requested group creation",
+        "group.request_delete": "Requested group deletion",
+        "group.request_approve": "Approved a group request",
+        "group.request_reject": "Rejected a group request",
+        "group.request_withdraw": "Withdrew a group request",
+        "skill.scope_change": "Changed skill deployment scope",
       },
   },
 };

@@ -432,6 +432,8 @@ async fn approve_one(
             ref_type: "skill".to_owned(),
             skill_id: Some(skill_id.to_owned()),
             version_id: None,
+            group_id: None,
+            request_id: None,
         }),
     )
     .await?;
@@ -531,6 +533,8 @@ pub async fn admin_skill_deletion_reject(
             ref_type: "skill".to_owned(),
             skill_id: Some(skill_id.clone()),
             version_id: None,
+            group_id: None,
+            request_id: None,
         }),
     )
     .await?;

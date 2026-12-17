@@ -168,7 +168,7 @@ describe("Console security and Stage 1 UX invariants", () => {
     // Decisions are made in the detail; the list has no per-row buttons.
     expect(screen.queryByRole("button", { name: "승인" })).toBeNull();
     expect(screen.queryByRole("columnheader", { name: "처리" })).toBeNull();
-    fireEvent.click(screen.getByText("alice.kim", { selector: "td.font-mono" }));
+    fireEvent.click(screen.getByText("alice.kim"));
     fireEvent.click(await screen.findByRole("button", { name: "승인 확정" }));
 
     // Before server resolves, confirmed notice MUST NOT appear
@@ -222,7 +222,7 @@ describe("Console security and Stage 1 UX invariants", () => {
 
     render(<App client={client} initialAdmin={mockAdmin} />);
 
-    expect(await screen.findByRole("columnheader", { name: "부서" })).toBeTruthy();
+    expect(await screen.findByRole("columnheader", { name: "요청 정보" })).toBeTruthy();
     fireEvent.click(await screen.findByText("백엔드개발팀"));
 
     const version = await screen.findByTestId("terms-version");
@@ -616,7 +616,7 @@ describe("Console security and Stage 1 UX invariants", () => {
     render(<App client={client} initialAdmin={mockAdmin} />);
 
     // Default Korean UI
-    expect(screen.getByRole("heading", { name: "사용자 결재" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "계정·그룹 결재" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "설정" }));
     // The settings replace the rail's menu, open on the display page, and title it with its name.
     expect(await screen.findByRole("heading", { name: "콘솔 표시", level: 1 })).toBeTruthy();
@@ -679,7 +679,7 @@ describe("Console security and Stage 1 UX invariants", () => {
 
     // The way back returns to the screen the settings were opened from, with its menu.
     fireEvent.click(screen.getByRole("button", { name: "Back to console" }));
-    expect(screen.getByRole("heading", { name: "User Approvals", level: 1 })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Account & Group Approvals", level: 1 })).toBeTruthy();
     expect(screen.getByRole("navigation", { name: "Admin navigation" })).toBeTruthy();
     expect(screen.queryByRole("navigation", { name: "Settings menu" })).toBeNull();
   });

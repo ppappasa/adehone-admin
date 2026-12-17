@@ -87,7 +87,13 @@ async fn test_auth_010_signup_settings_carry_only_runtime_values() {
     keys.sort_unstable();
     assert_eq!(
         keys,
-        ["links", "signupEnabled", "termsText", "termsVersion"]
+        [
+            "groups",
+            "links",
+            "signupEnabled",
+            "termsText",
+            "termsVersion"
+        ]
     );
     assert_eq!(raw["signupEnabled"], true);
     // No public address is configured here, so there are no links to give.

@@ -247,20 +247,19 @@ describe("Account deletion requests in the user approval screen", () => {
     const api = fakeApi();
     render(<App client={api.client} initialAdmin={adminWith("SYSTEM_ADMIN")} />);
     const carol = await screen.findByText("carol.new");
-    // Columns run 선택, 아이디, 이름, 구분, 부서, 신청 시각, and the login ID has no icon before it.
+    // Columns run 선택, 구분, 대상, 요청 정보, 신청 시각, and the login ID has no icon before it.
     const table = carol.closest("table")!;
     expect([...table.querySelectorAll("thead th")].map((th) => th.textContent)).toEqual([
       "선택",
-      "아이디",
-      "이름",
       "구분",
-      "부서",
+      "대상",
+      "요청 정보",
       "신청 시각",
     ]);
     expect(carol.querySelector("svg")).toBeNull();
     expect(carol.nextElementSibling?.textContent).not.toBe("신규");
     // The kind column is a share of the width (not fixed pixels) and its pill is never clipped.
-    expect(table.querySelectorAll("thead th")[3]!.className).toMatch(/w-\[\d+%\]/);
+    expect(table.querySelectorAll("thead th")[1]!.className).toMatch(/w-\[\d+%\]/);
     expect(within(carol.closest("tr")!).getByText("신규").closest("td")!.className).toContain("ledger-keep");
     // A new signup reads as positive (green), a resubmission needs a look (orange).
     expect(within(carol.closest("tr")!).getByText("신규").className).toContain("--pill-ok-");
@@ -271,7 +270,7 @@ describe("Account deletion requests in the user approval screen", () => {
     const options = within(screen.getByRole("menu"))
       .getAllByRole("menuitemradio")
       .map((o) => o.textContent);
-    expect(options).toEqual(["전체", "신규", "재신청", "폐기"]);
+    expect(options).toEqual(["전체", "신규", "재신청", "폐기", "그룹 생성", "그룹 삭제"]);
     // The menu draws the kinds as the same pills as the list; `전체` stays plain text.
     const items = within(screen.getByRole("menu")).getAllByRole("menuitemradio");
     const pillOf = (name: string) =>

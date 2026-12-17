@@ -48,6 +48,14 @@ export function SignupApplicationFacts({
       <dd className="break-words text-[var(--text-primary)]">{application.name}</dd>
       <dt className={label}>{t.history.departmentLabel}</dt>
       <dd className="break-words text-[var(--text-primary)]">{application.department ?? "-"}</dd>
+      {application.requestedGroupName && (
+        <>
+          <dt className={label}>{t.pending.requestedGroupLabel}</dt>
+          <dd className="break-words text-[var(--text-primary)]">
+            {application.requestedGroupName}
+          </dd>
+        </>
+      )}
       {/* Masked until an audited reveal; submissions from before they were collected have none (ADR-0026). */}
       {revealContact && onError ? (
         <ContactRows

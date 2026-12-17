@@ -152,6 +152,7 @@ async fn signup(server: &TestServer, login_id: &str) {
                     email: Some("applicant@example.com".into()),
                     phone: Some("010-1234-5678".into()),
                     purpose: "Maintenance of the delivered project".into(),
+                    group_id: None,
                     terms_version: form.terms_version,
                 },
             )
@@ -380,9 +381,9 @@ fn admin_operations() -> Vec<(String, String)> {
 async fn admitted(client: &TestClient, history_target: &str) -> BTreeSet<String> {
     // Satisfies every request body, so that only authorization can refuse.
     let body = json!({
-        "version": 1, "reason": "probe", "name": "probe", "roles": [], "items": [],
+        "version": 1, "reason": "probe", "name": format!("probe-{history_target}"), "roles": [], "items": [],
         "assetDisposition": "dispose", "ownerLoginId": "probe.user", "kind": "user",
-        "loginId": "probe.user", "signupEnabled": true,
+        "loginId": "probe.user", "userId": "usr_probe", "signupEnabled": true,
         "maxPendingSignups": 10, "revision": 1, "text": "t",
         "autoDeleteEnabled": true, "userApprovalRetentionDays": 90,
         "skillApprovalRetentionDays": 90, "readNotificationRetentionDays": 30,
@@ -441,8 +442,9 @@ fn set(operations: &[&str]) -> BTreeSet<String> {
     operations.iter().map(|s| (*s).to_owned()).collect()
 }
 
-/// A user-approval deputy also reveals contact details, audited, of what it may read (ADR-0026).
-const USER_DEPUTY: [&str; 10] = [
+/// A user-approval deputy also reveals contact details, audited, of what it may read (ADR-0026),
+/// plus the normal-user group routes available to every active console account (#96).
+const USER_DEPUTY: [&str; 15] = [
     "GET /admin/api/approvals/summary",
     "GET /admin/api/approvals/user-queue",
     "GET /admin/api/users/{id}",
@@ -453,9 +455,14 @@ const USER_DEPUTY: [&str; 10] = [
     "POST /admin/api/users/bulk-approve",
     "GET /admin/api/approvals/history",
     "GET /admin/api/approvals/history/{target_type}/{target_id}",
+    "GET /admin/api/groups",
+    "GET /admin/api/groups/summary",
+    "GET /admin/api/groups/requests",
+    "POST /admin/api/groups/requests",
+    "DELETE /admin/api/groups/requests/{request_id}",
 ];
 
-const SKILL_DEPUTY: [&str; 10] = [
+const SKILL_DEPUTY: [&str; 15] = [
     "GET /admin/api/approvals/summary",
     "GET /admin/api/approvals/skills",
     "GET /admin/api/approvals/skill-queue",
@@ -466,6 +473,11 @@ const SKILL_DEPUTY: [&str; 10] = [
     "POST /admin/api/skills/bulk-approve",
     "GET /admin/api/approvals/history",
     "GET /admin/api/approvals/history/{target_type}/{target_id}",
+    "GET /admin/api/groups",
+    "GET /admin/api/groups/summary",
+    "GET /admin/api/groups/requests",
+    "POST /admin/api/groups/requests",
+    "DELETE /admin/api/groups/requests/{request_id}",
 ];
 
 /// TEST-DEL-002: of every administrator operation in the contract, a deputy reaches exactly the
@@ -658,6 +670,8 @@ async fn test_del_004_skill_deputy_decides_pending_requests_only() {
                 &AdminSkillApproveRequest {
                     version: queue.items[0].version,
                     scope: None,
+                    group_id: None,
+                    target_group_ids: None,
                 },
             )
             .await,
@@ -725,6 +739,8 @@ async fn test_del_004_skill_deputy_decides_pending_requests_only() {
                 &AdminSkillApproveRequest {
                     version: queue.items[0].version,
                     scope: None,
+                    group_id: None,
+                    target_group_ids: None,
                 },
             )
             .await,
@@ -747,8 +763,11 @@ async fn test_del_004_skill_deputy_decides_pending_requests_only() {
 #[tokio::test]
 async fn test_del_005_expiry_and_release_apply_at_once() {
     let w = world().await;
+    // Active users can sign in to the console (ADR-0044, #96), but without an appointment they
+    // have no approval queue access.
+    let plain = console_login(&w.server, "bob.dev", BOB_PASSWORD).await;
     refused(
-        login_attempt(&w.server, "bob.dev", BOB_PASSWORD).await,
+        plain.get("/admin/api/users?status=PENDING").await,
         StatusCode::FORBIDDEN,
         "forbidden",
     );
@@ -759,15 +778,19 @@ async fn test_del_005_expiry_and_release_apply_at_once() {
     );
     let deputy = console_login(&w.server, "bob.dev", BOB_PASSWORD).await;
     w.server.clock.advance(599);
-    expect(deputy.get(SUMMARY).await, StatusCode::OK);
-    w.server.clock.advance(1);
-    refused(
-        deputy.get(SUMMARY).await,
-        StatusCode::FORBIDDEN,
-        "forbidden",
+    let active_summary: ApprovalSummaryResponse =
+        expect(deputy.get(SUMMARY).await, StatusCode::OK).json();
+    assert!(active_summary.pending_users.is_some());
+    expect(
+        deputy.get("/admin/api/users?status=PENDING").await,
+        StatusCode::OK,
     );
+    w.server.clock.advance(1);
+    let expired_summary: ApprovalSummaryResponse =
+        expect(deputy.get(SUMMARY).await, StatusCode::OK).json();
+    assert_eq!(expired_summary.pending_users, None);
     refused(
-        login_attempt(&w.server, "bob.dev", BOB_PASSWORD).await,
+        deputy.get("/admin/api/users?status=PENDING").await,
         StatusCode::FORBIDDEN,
         "forbidden",
     );
@@ -869,8 +892,11 @@ async fn test_del_006_deputy_accounts_are_protected_and_released() {
         StatusCode::OK,
     );
     assert!(deputies(&w.admin).await.is_empty());
+    let bob_reinstated = console_login(&w.server, "bob.dev", BOB_PASSWORD).await;
+    let me: AdminMeResponse = bob_reinstated.get("/admin/api/auth/me").await.json();
+    assert!(me.delegations.is_empty());
     refused(
-        login_attempt(&w.server, "bob.dev", BOB_PASSWORD).await,
+        bob_reinstated.get("/admin/api/users?status=PENDING").await,
         StatusCode::FORBIDDEN,
         "forbidden",
     );

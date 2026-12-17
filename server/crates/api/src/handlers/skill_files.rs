@@ -22,6 +22,7 @@ use crate::auth_extractors::{record_audit_tx, SkillAuth};
 use crate::dto::*;
 use crate::error::ApiError;
 use crate::extract::ApiJson;
+use crate::skill_review::{is_version_visible_to_user, version_visible_sql};
 use crate::state::AppState;
 
 const MAX_STATUS_ITEMS: usize = 200;
@@ -42,8 +43,8 @@ async fn load_readable_version(
     skill_id: &str,
     version_id: &str,
 ) -> Result<VersionAccess, ApiError> {
-    let row = sqlx::query_as::<_, (String, String, String, String, Option<String>)>(
-        r#"SELECT v.blob_sha256, v.wrapped_key_json, v.manifest_json, v.status, v.published_by
+    let row = sqlx::query_as::<_, (String, String, String, String, Option<String>, String)>(
+        r#"SELECT v.blob_sha256, v.wrapped_key_json, v.manifest_json, v.status, v.published_by, s.owner_id
            FROM skill_versions v
            JOIN skills s ON s.id = v.skill_id
            WHERE v.skill_id = ? AND v.id = ? AND s.deleted_at IS NULL"#,
@@ -53,16 +54,29 @@ async fn load_readable_version(
     .fetch_optional(&state.db)
     .await
     .map_err(|_| ApiError::internal("skill version files lookup"))?;
-    let Some((blob_sha256, wrapped_key_json, manifest_json, status, published_by)) = row else {
+    let Some((blob_sha256, wrapped_key_json, manifest_json, status, published_by, owner_id)) = row
+    else {
         return Err(ApiError::not_found());
     };
+    let is_owner = owner_id == caller_id;
     match status.as_str() {
-        "ACTIVE" => {}
+        "ACTIVE" => {
+            if !is_owner
+                && !is_version_visible_to_user(&state.db, skill_id, version_id, caller_id).await?
+            {
+                return Err(ApiError::not_found());
+            }
+        }
         "BLOCKED" => {
+            if !is_owner
+                && !is_version_visible_to_user(&state.db, skill_id, version_id, caller_id).await?
+            {
+                return Err(ApiError::not_found());
+            }
             return Err(ApiError::forbidden(
                 "version_blocked",
                 "This skill version has been blocked by an administrator",
-            ))
+            ));
         }
         _ if published_by.as_deref() == Some(caller_id) => {
             return Err(ApiError::forbidden(
@@ -274,7 +288,7 @@ pub async fn v1_skill_version_file_content(
 )]
 pub async fn v1_skills_status(
     State(state): State<Arc<AppState>>,
-    _auth: SkillAuth,
+    auth: SkillAuth,
     ApiJson(body): ApiJson<SkillStatusRequest>,
 ) -> Result<Json<SkillStatusResponse>, ApiError> {
     if body.items.len() > MAX_STATUS_ITEMS {
@@ -286,31 +300,38 @@ pub async fn v1_skills_status(
     }
     let mut items = Vec::with_capacity(body.items.len());
     for item in body.items {
-        items.push(skill_status(&state, item).await?);
+        items.push(skill_status(&state, &auth.user_id, item).await?);
     }
     Ok(Json(SkillStatusResponse { items }))
 }
 
-/// A skill is only known to this API once a version of it has been approved, so a skill that was
-/// never approved reads as `NOT_FOUND` for everyone, its owner included.
+/// A skill is only known to this API once a version of it has been approved and is visible to the
+/// caller's group scope. Removing a user from a group or narrowing a skill's group scope hides
+/// the skill (`NOT_FOUND`) so the client clears its local cache.
 async fn skill_status(
     state: &AppState,
+    caller_id: &str,
     item: SkillStatusQueryItem,
 ) -> Result<SkillStatusItem, ApiError> {
-    let skill = sqlx::query_as::<_, (Option<String>, bool)>(
-        r#"SELECT s.deleted_at,
-                  EXISTS (SELECT 1 FROM skill_versions v
-                          WHERE v.skill_id = s.id AND v.status IN ('ACTIVE', 'BLOCKED'))
-           FROM skills s WHERE s.id = ?"#,
-    )
+    let vis = version_visible_sql("s", "v", "?2");
+    let skill = sqlx::query_as::<_, (Option<String>, String, bool, bool)>(&format!(
+        r#"SELECT s.deleted_at, s.owner_id,
+                      EXISTS (SELECT 1 FROM skill_versions v
+                              WHERE v.skill_id = s.id AND v.status IN ('ACTIVE', 'BLOCKED')),
+                      EXISTS (SELECT 1 FROM skill_versions v
+                              WHERE v.skill_id = s.id AND v.status IN ('ACTIVE', 'BLOCKED')
+                                AND (s.owner_id = ?2 OR {vis}))
+               FROM skills s WHERE s.id = ?1"#
+    ))
     .bind(&item.skill_id)
+    .bind(caller_id)
     .fetch_optional(&state.db)
     .await
     .map_err(|_| ApiError::internal("skill status lookup"))?;
-    let skill_state = match skill {
-        Some((None, true)) => ApiSkillState::Active,
-        Some((Some(_), true)) => ApiSkillState::Deleted,
-        _ => ApiSkillState::NotFound,
+    let (skill_state, is_owner) = match skill {
+        Some((None, owner_id, true, true)) => (ApiSkillState::Active, owner_id == caller_id),
+        Some((Some(_), owner_id, true, _)) => (ApiSkillState::Deleted, owner_id == caller_id),
+        _ => (ApiSkillState::NotFound, false),
     };
 
     let installed = sqlx::query_as::<_, (String, Option<i64>)>(
@@ -321,8 +342,13 @@ async fn skill_status(
     .fetch_optional(&state.db)
     .await
     .map_err(|_| ApiError::internal("skill version status lookup"))?;
+    let installed_visible = if skill_state == ApiSkillState::Active && !is_owner {
+        is_version_visible_to_user(&state.db, &item.skill_id, &item.version_id, caller_id).await?
+    } else {
+        skill_state != ApiSkillState::NotFound
+    };
     let (version_status, installed_number) = match installed {
-        Some((status, number)) if skill_state != ApiSkillState::NotFound => match status.as_str() {
+        Some((status, number)) if installed_visible => match status.as_str() {
             "ACTIVE" => (ApiSkillVersionState::Active, number),
             "BLOCKED" => (ApiSkillVersionState::Blocked, number),
             _ => (ApiSkillVersionState::NotFound, None),
@@ -331,12 +357,16 @@ async fn skill_status(
     };
 
     let latest = if skill_state == ApiSkillState::Active {
-        sqlx::query_as::<_, (String, Option<i64>)>(
-            r#"SELECT id, version_number FROM skill_versions
-               WHERE skill_id = ? AND status = 'ACTIVE'
-               ORDER BY version_number DESC, created_at DESC, id DESC LIMIT 1"#,
-        )
+        sqlx::query_as::<_, (String, Option<i64>)>(&format!(
+            r#"SELECT v.id, v.version_number
+               FROM skill_versions v
+               JOIN skills s ON s.id = v.skill_id
+               WHERE v.skill_id = ?1 AND v.status = 'ACTIVE'
+                 AND (s.owner_id = ?2 OR {vis})
+               ORDER BY v.version_number DESC, v.created_at DESC, v.id DESC LIMIT 1"#
+        ))
         .bind(&item.skill_id)
+        .bind(caller_id)
         .fetch_optional(&state.db)
         .await
         .map_err(|_| ApiError::internal("latest skill version lookup"))?

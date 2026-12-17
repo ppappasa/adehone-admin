@@ -27,7 +27,7 @@ import { ProfileEditDialog } from "./ProfileEditDialog";
 export interface AccountSettingsProps {
   api: AdminApiClient;
   /** The signed-in account's roles and deputy appointments, as `/auth/me` gave them. */
-  admin: Pick<AdminMeResponse, "roles" | "delegations">;
+  admin: Pick<AdminMeResponse, "roles" | "delegations" | "leaderGroups">;
   lang?: ConsoleLanguage;
   onError: (failure: Failure) => void;
   /** The account's name as the server now holds it, for the console's own header and footer. */
@@ -311,9 +311,14 @@ export function AccountSettings({
                 {account.groups.map((group) => (
                   <li
                     key={group.id}
-                    className="rounded-full border border-[var(--border-default)] bg-[var(--surface-subtle)] px-2.5 py-0.5 text-[12px] text-[var(--text-secondary)]"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-default)] bg-[var(--surface-subtle)] px-2.5 py-0.5 text-[12px] text-[var(--text-secondary)]"
                   >
-                    {group.name}
+                    <span>{group.name}</span>
+                    {group.isLeader && (
+                      <span className="rounded-full bg-[var(--accent-soft)] px-1.5 py-px text-[10.5px] font-semibold text-[var(--accent-ink)]">
+                        {t.groups.leaderBadge}
+                      </span>
+                    )}
                   </li>
                 ))}
               </ul>

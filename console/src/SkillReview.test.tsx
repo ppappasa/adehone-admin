@@ -589,7 +589,7 @@ describe("Skill decision history", () => {
 
   it("filters by target and offers only the decisions that target can have", async () => {
     const { calls } = await openHistory(["SYSTEM_ADMIN"]);
-    expect(choices("대상")).toEqual(["전체", "사용자", "스킬"]);
+    expect(choices("대상")).toEqual(["전체", "사용자", "스킬", "그룹"]);
     expect(choices("처리")).toContain("차단 해제");
 
     pick("처리", "차단");

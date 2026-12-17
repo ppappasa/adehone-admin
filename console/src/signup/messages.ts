@@ -8,6 +8,7 @@ export const SIGNUP_FIELDS = [
   "newPassword",
   "name",
   "department",
+  "groupId",
   "email",
   "phone",
   "purpose",
@@ -47,6 +48,9 @@ interface Messages {
   name: string;
   department: string;
   departmentHint: string;
+  group: string;
+  groupHint: string;
+  groupUnassigned: string;
   email: string;
   phone: string;
   phoneHint: string;
@@ -97,6 +101,9 @@ const ko: Messages = {
   name: "이름",
   department: "부서 (선택)",
   departmentHint: "직접 적습니다. 비워 둘 수 있습니다.",
+  group: "소속 그룹 (선택)",
+  groupHint: "가입 후 소속될 그룹을 고릅니다. 그룹 리더가 지정된 경우 해당 리더가 결재합니다.",
+  groupUnassigned: "미지정",
   email: "이메일 (선택)",
   phone: "전화번호 (선택)",
   phoneHint: "국내·국제 형식 모두 가능합니다. 예: 010-1234-5678, +82 10-1234-5678",
@@ -134,6 +141,7 @@ const ko: Messages = {
     password: "사용할 수 없는 비밀번호입니다. 길이, 아이디 포함 여부, 흔한 비밀번호인지 확인하세요.",
     name: "이름을 확인해 주세요.",
     department: "부서를 확인해 주세요.",
+    groupId: "선택한 그룹을 다시 확인해 주세요.",
     email: "이메일 형식이 맞지 않습니다.",
     phone: "전화번호 형식이 맞지 않습니다. 숫자 7~15자리여야 합니다.",
     purpose: "사용 목적은 10~500자로 적어 주세요.",
@@ -147,6 +155,7 @@ const ko: Messages = {
     invalid_status_transition:
       "반려된 신청이 아닙니다. adehone에서 로그인해 신청 상태를 확인하세요.",
     idempotency_conflict: "신청을 처리하지 못했습니다. 다시 눌러 주세요.",
+    invalid_group: "선택한 그룹이 삭제되었거나 유효하지 않습니다. 그룹 목록을 다시 확인해 주세요.",
     too_many_attempts: "시도가 너무 많습니다. 잠시 뒤 다시 시도하세요.",
   },
   fallbackError: "신청을 보내지 못했습니다. 잠시 뒤 다시 시도하세요.",
@@ -177,6 +186,9 @@ const en: Messages = {
   name: "Name",
   department: "Department (optional)",
   departmentHint: "Write it yourself. You can leave it empty.",
+  group: "Group (optional)",
+  groupHint: "Choose a group to join. If it has a leader, that leader reviews your request.",
+  groupUnassigned: "Unassigned",
   email: "Email (optional)",
   phone: "Phone number (optional)",
   phoneHint: "Domestic or international. For example 010-1234-5678 or +82 10-1234-5678",
@@ -216,6 +228,7 @@ const en: Messages = {
       "This password cannot be used. Check its length, that it does not contain your ID, and that it is not a common password.",
     name: "Check the name.",
     department: "Check the department.",
+    groupId: "Check the selected group.",
     email: "The email format is not valid.",
     phone: "The phone number format is not valid. It needs 7 to 15 digits.",
     purpose: "Write the purpose in 10 to 500 characters.",
@@ -228,6 +241,7 @@ const en: Messages = {
     invalid_status_transition:
       "This request was not rejected. Sign in to adehone to see its status.",
     idempotency_conflict: "The request could not be handled. Press the button again.",
+    invalid_group: "The selected group is no longer available. Reload and choose again.",
     too_many_attempts: "Too many attempts. Try again in a moment.",
   },
   fallbackError: "Could not send the request. Try again in a moment.",
