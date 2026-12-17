@@ -4,7 +4,6 @@ import {
   ApiClientError,
   type AdminApiClient,
   type AdminUserListItemDto,
-  type ApiApprovalTargetType,
   type DelegateDto,
 } from "../lib/api-client";
 import { describeFailure, errorMessage, type Failure } from "../lib/admin-errors";
@@ -22,7 +21,9 @@ export interface DelegateSettingsProps {
   onError: (failure: Failure) => void;
 }
 
-const KINDS: ApiApprovalTargetType[] = ["user", "skill"];
+type DelegateKind = "user" | "skill";
+
+const KINDS: DelegateKind[] = ["user", "skill"];
 
 interface Draft {
   user: AdminUserListItemDto | null;
@@ -33,7 +34,7 @@ interface Draft {
 const EMPTY: Draft = { user: null, until: "" };
 
 type Pending =
-  | { type: "appoint"; kind: ApiApprovalTargetType; draft: Draft }
+  | { type: "appoint"; kind: DelegateKind; draft: Draft }
   | { type: "release"; delegate: DelegateDto };
 
 const INPUT =
@@ -49,14 +50,14 @@ export function DelegateSettings({
   onError,
 }: DelegateSettingsProps) {
   const [items, setItems] = useState<DelegateDto[]>([]);
-  const [drafts, setDrafts] = useState<Record<ApiApprovalTargetType, Draft>>({
+  const [drafts, setDrafts] = useState<Record<DelegateKind, Draft>>({
     user: EMPTY,
     skill: EMPTY,
   });
   const [pending, setPending] = useState<Pending | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const appointButtons = useRef<Partial<Record<ApiApprovalTargetType, HTMLButtonElement | null>>>(
+  const appointButtons = useRef<Partial<Record<DelegateKind, HTMLButtonElement | null>>>(
     {}
   );
   const t = getMessages(lang);
@@ -75,14 +76,14 @@ export function DelegateSettings({
   }, [load]);
 
   // Moving on to the button lets a keyboard user confirm the person just chosen.
-  const [chosen, setChosen] = useState<ApiApprovalTargetType | null>(null);
+  const [chosen, setChosen] = useState<DelegateKind | null>(null);
   useEffect(() => {
     if (!chosen) return;
     appointButtons.current[chosen]?.focus();
     setChosen(null);
   }, [chosen]);
 
-  const setDraft = (kind: ApiApprovalTargetType, patch: Partial<Draft>) =>
+  const setDraft = (kind: DelegateKind, patch: Partial<Draft>) =>
     setDrafts((prev) => ({ ...prev, [kind]: { ...prev[kind], ...patch } }));
 
   const ready = (draft: Draft) =>
@@ -93,11 +94,11 @@ export function DelegateSettings({
     setPending(next);
   }
 
-  function requestAppointment(kind: ApiApprovalTargetType) {
+  function requestAppointment(kind: DelegateKind) {
     if (ready(drafts[kind])) choose({ type: "appoint", kind, draft: drafts[kind] });
   }
 
-  function unavailable(kind: ApiApprovalTargetType, user: AdminUserListItemDto): string | null {
+  function unavailable(kind: DelegateKind, user: AdminUserListItemDto): string | null {
     if (user.id === adminId) return t.delegates.oneself;
     if (items.some((d) => d.kind === kind && d.userId === user.id)) {
       return t.delegates.alreadyAppointed;
@@ -142,7 +143,7 @@ export function DelegateSettings({
     }
   }
 
-  const kindTitle = (kind: ApiApprovalTargetType) =>
+  const kindTitle = (kind: string) =>
     kind === "user" ? t.delegates.userTitle : t.delegates.skillTitle;
 
   return (

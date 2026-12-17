@@ -506,7 +506,10 @@ async fn test_ntf_006_notification_retention() {
     insert_notice(&w, "ntf_unread_40", 40, None).await;
     insert_notice(&w, "ntf_unread_20", 20, None).await;
     assert_eq!(w.server.run_retention().await.notifications_deleted, 0);
-    change_settings(&admin, |body| body["readNotificationRetentionDays"] = json!(5)).await;
+    change_settings(&admin, |body| {
+        body["readNotificationRetentionDays"] = json!(5)
+    })
+    .await;
     assert_eq!(w.server.run_retention().await.notifications_deleted, 1);
     assert_eq!(
         remaining_notices(&w).await,

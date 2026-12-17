@@ -137,6 +137,7 @@ async fn test_key_001_restart_preserves_encrypted_data_identity_and_reservations
                 email: Some("applicant@example.com".into()),
                 phone: Some("010-1234-5678".into()),
                 purpose: "Trying to reuse a deleted login id".into(),
+                group_id: None,
                 terms_version: form.terms_version,
             },
         )

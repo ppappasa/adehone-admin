@@ -72,6 +72,15 @@ impl From<ApiAdminRole> for AdminRole {
     }
 }
 
+/// Minimal group reference (`id` and `name` only). Safe for unauthenticated signup settings
+/// and skill scope summaries.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupRefDto {
+    pub id: String,
+    pub name: String,
+}
+
 /// Values the signup web page and the client's signup link need from the server. The page draws
 /// the form from the contract; only values an administrator or the installation sets come from
 /// here (ADR-0015, ADR-0035).
@@ -84,6 +93,9 @@ pub struct SignupSettingsResponse {
     pub terms_version: String,
     /// Text of the privacy terms the user agrees to.
     pub terms_text: String,
+    /// Active groups available to pick at signup (id and name only, sorted by name).
+    #[serde(default)]
+    pub groups: Vec<GroupRefDto>,
     /// Addresses of the open account pages, for the links under the client's sign-in. `null`
     /// until the installation sets `ADEHONE_PUBLIC_URL` (ADR-0042, ADR-0044). A link carries
     /// only the address and the path, never a login ID, password or reason.
@@ -121,6 +133,9 @@ pub struct SignupRequest {
     pub phone: Option<String>,
     /// Purpose of use. Required: 10 to 500 characters after trimming.
     pub purpose: String,
+    /// Optional single group ID selected at signup (`null` or absent means unassigned).
+    #[serde(default)]
+    pub group_id: Option<String>,
     pub terms_version: String,
 }
 
@@ -147,6 +162,9 @@ pub struct SignupResubmitRequest {
     pub phone: Option<String>,
     /// Purpose of use. Required: 10 to 500 characters after trimming.
     pub purpose: String,
+    /// Optional single group ID selected at resubmission (`null` or absent means unassigned).
+    #[serde(default)]
+    pub group_id: Option<String>,
     pub terms_version: String,
 }
 
@@ -190,6 +208,9 @@ pub struct UserMeResponse {
     pub approved_at: Option<String>,
     /// `false` while an administrator has switched the user's skill access off (ADR-0011).
     pub skill_access: bool,
+    /// Active groups the user belongs to.
+    #[serde(default)]
+    pub groups: Vec<AdminAccountGroupDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -218,13 +239,17 @@ pub struct SessionStatusResponse {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct NotificationRefDto {
-    /// Target kind. Currently `skill`; clients ignore unknown values.
+    /// Target kind. Currently `skill` or `group`; clients ignore unknown values.
     #[serde(rename = "type")]
     pub ref_type: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skill_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -408,6 +433,9 @@ pub struct SkillSummaryDto {
     pub owner: SkillPersonDto,
     pub contribution_policy: ApiContributionPolicy,
     pub visibility: String,
+    /// Groups this skill is deployed to when `visibility == "groups"`.
+    #[serde(default)]
+    pub allowed_groups: Vec<GroupRefDto>,
     /// Newest `ACTIVE` version, if any.
     #[serde(default)]
     pub latest_version_id: Option<String>,
@@ -532,6 +560,12 @@ pub struct SkillVersionDto {
     /// version's publisher only, until it is approved; the finalize response carries it too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scan_warnings: Option<SkillScanWarningsDto>,
+    /// Deployment scope requested for this version (`org` or `groups`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_scope: Option<ApiSkillScope>,
+    /// Per-group review status when `targetScope == "groups"`. Shown to publisher/owner.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub group_reviews: Vec<SkillVersionGroupReviewDto>,
     pub created_at: String,
 }
 
@@ -545,6 +579,9 @@ pub struct SkillDetailResponse {
     pub contribution_policy: ApiContributionPolicy,
     pub stats: SkillStatsDto,
     pub visibility: String,
+    /// Groups this skill is deployed to when `visibility == "groups"`.
+    #[serde(default)]
+    pub allowed_groups: Vec<GroupRefDto>,
     pub can_manage: bool,
     pub created_at: String,
     pub versions: Vec<SkillVersionDto>,
@@ -570,6 +607,14 @@ pub struct SkillUploadReserveRequest {
     /// `owner_only`; ignored otherwise (change it with `PATCH /skills/{id}/policy`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contribution_policy: Option<ApiContributionPolicy>,
+    /// Deployment scope requested for this upload (`org` or `groups`). Defaults to `org` for new
+    /// skills, or inherits the existing skill's scope when omitted for a new version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_scope: Option<ApiSkillScope>,
+    /// Target group IDs when `targetScope == "groups"`. Every ID must be an active group the
+    /// caller belongs to. Non-owner contributors cannot expand or alter an existing skill's scope.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_group_ids: Option<Vec<String>>,
 }
 
 /// Change a skill's contribution policy. Owner only.
@@ -735,6 +780,12 @@ pub struct AdminMeResponse {
     pub roles: Vec<ApiAdminRole>,
     /// Deputy approver appointments in effect; they are not roles.
     pub delegations: Vec<ApiApprovalTargetType>,
+    /// Active groups where this account is the designated leader.
+    #[serde(default)]
+    pub leader_groups: Vec<AdminAccountGroupDto>,
+    /// Total number of active groups this account belongs to.
+    #[serde(default)]
+    pub member_group_count: u64,
     pub csrf_token: String,
     /// The account's avatar (`initial`, or `01` to `23` in `face-`, `critter-`, `geo-`, `pixel-`),
     /// for the console's sidebar. The server always sends it; a missing value reads as `initial`.
@@ -831,11 +882,13 @@ pub struct AdminAccountUpdateRequest {
     pub department: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminAccountGroupDto {
     pub id: String,
     pub name: String,
+    #[serde(default)]
+    pub is_leader: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -923,6 +976,9 @@ pub struct AdminUserListItemDto {
     /// for a decision is a resubmission rather than a first signup.
     #[serde(default)]
     pub resubmitted: bool,
+    /// Requested group chosen at signup/resubmission (when active and set).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested_group: Option<GroupRefDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -949,6 +1005,9 @@ pub struct AdminUserSummaryResponse {
     pub revoked: u64,
     /// `ACTIVE` accounts locked right now after repeated sign-in failures; part of `active`.
     pub locked: u64,
+    /// Accounts in `DELETED` that had been approved at least once (`managed=true&status=DELETED`).
+    #[serde(default)]
+    pub deleted: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -1022,6 +1081,12 @@ pub struct AdminUserDetailResponse {
     #[serde(default)]
     pub skill_access_changed_at: Option<String>,
     pub roles: Vec<ApiAdminRole>,
+    /// Requested group selected at signup/resubmission, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested_group: Option<GroupRefDto>,
+    /// Active groups this user currently belongs to.
+    #[serde(default)]
+    pub groups: Vec<AdminAccountGroupDto>,
     pub status_history: Vec<UserStatusHistoryItemDto>,
     pub active_sessions: Vec<SessionSummaryDto>,
 }
@@ -1520,11 +1585,87 @@ impl ApiSkillVersionStatus {
     }
 }
 
-/// Sharing scope chosen at approval. `org` means no scope was designated: every approved user.
+/// Sharing scope: `org` deploys to every approved user; `groups` restricts deployment to the
+/// approved target groups.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum ApiSkillScope {
     Org,
+    Groups,
+}
+
+impl ApiSkillScope {
+    pub fn as_db_str(self) -> &'static str {
+        match self {
+            Self::Org => "org",
+            Self::Groups => "groups",
+        }
+    }
+
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        match raw {
+            "org" => Some(Self::Org),
+            "groups" => Some(Self::Groups),
+            _ => None,
+        }
+    }
+}
+
+fn default_org_visibility() -> String {
+    "org".to_owned()
+}
+
+fn default_org_scope() -> ApiSkillScope {
+    ApiSkillScope::Org
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ApiSkillVersionGroupReviewStatus {
+    Pending,
+    Approved,
+    Rejected,
+    Withdrawn,
+}
+
+impl ApiSkillVersionGroupReviewStatus {
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        Some(match raw {
+            "PENDING" => Self::Pending,
+            "APPROVED" => Self::Approved,
+            "REJECTED" => Self::Rejected,
+            "WITHDRAWN" => Self::Withdrawn,
+            _ => return None,
+        })
+    }
+
+    pub fn as_db_str(self) -> &'static str {
+        match self {
+            Self::Pending => "PENDING",
+            Self::Approved => "APPROVED",
+            Self::Rejected => "REJECTED",
+            Self::Withdrawn => "WITHDRAWN",
+        }
+    }
+}
+
+/// Per-group independent approval state for a skill version (`targetScope == "groups"`).
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillVersionGroupReviewDto {
+    pub group_id: String,
+    pub group_name: String,
+    pub status: ApiSkillVersionGroupReviewStatus,
+    pub version: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decided_by_login_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decided_at: Option<String>,
+    /// Whether the current console caller may approve/reject this group's review.
+    #[serde(default)]
+    pub can_decide: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -1537,7 +1678,13 @@ pub struct AdminSkillSummaryDto {
     pub owner_name: String,
     pub owner_status: ApiUserStatus,
     pub status: ApiSkillStatus,
-    /// Optimistic lock counter for owner change and deletion.
+    /// `org` (all approved users) or `groups` (restricted to `allowedGroups`).
+    #[serde(default = "default_org_visibility")]
+    pub visibility: String,
+    /// Active groups this skill is currently deployed to when `visibility == "groups"`.
+    #[serde(default)]
+    pub allowed_groups: Vec<GroupRefDto>,
+    /// Optimistic lock counter for owner change, scope change, and deletion.
     pub version: i64,
     pub version_count: i64,
     pub pending_version_count: i64,
@@ -1568,6 +1715,9 @@ pub struct AdminSkillCountsResponse {
     pub versions: u64,
     /// Versions of those skills in `BLOCKED`.
     pub blocked_versions: u64,
+    /// Deleted skills that had an approved version (`managed=true&status=DELETED`).
+    #[serde(default)]
+    pub deleted: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -1637,6 +1787,12 @@ pub struct AdminSkillVersionDto {
     pub skills: Vec<AdminBundledSkillDto>,
     #[serde(default)]
     pub release_notes: Option<String>,
+    /// Deployment scope requested for this version (`org` or `groups`).
+    #[serde(default = "default_org_scope")]
+    pub target_scope: ApiSkillScope,
+    /// Per-group independent approval statuses when `targetScope == "groups"`.
+    #[serde(default)]
+    pub group_reviews: Vec<SkillVersionGroupReviewDto>,
     pub created_at: String,
 }
 
@@ -1666,25 +1822,64 @@ pub struct AdminSkillFileContentResponse {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminSkillApproveRequest {
-    /// Optimistic lock value of the version.
+    /// Optimistic lock value of the version (or of the group review when `groupId` is given).
     pub version: i64,
-    /// Defaults to `org` (no scope designated), the only value accepted today.
+    /// Optional scope override for global administrators (`org` or `groups`).
     #[serde(default)]
     #[schema(value_type = Option<ApiSkillScope>)]
     pub scope: Option<String>,
+    /// Target group ID when approving a single group's independent review.
+    #[serde(default)]
+    pub group_id: Option<String>,
+    /// Optional replacement list of target group IDs when a global administrator overrides scope
+    /// to `groups` at approval time.
+    #[serde(default)]
+    pub target_group_ids: Option<Vec<String>>,
 }
 
-/// One pending version to approve in a bulk approval.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSkillRejectRequest {
+    pub version: i64,
+    #[serde(default)]
+    pub reason: Option<String>,
+    /// Target group ID when rejecting a single group's independent review.
+    #[serde(default)]
+    pub group_id: Option<String>,
+}
+
+/// Updates a deployed skill's visibility and group deployment scope (`PATCH /admin/api/skills/{id}/scope`).
+/// Global administrators (`SYSTEM_ADMIN`, `SKILL_ADMIN`) supply `visibility` and (for `groups`)
+/// `groupIds`. Group leaders supply only `addGroupId` or `removeGroupId` for a group they lead.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSkillScopeUpdateRequest {
+    pub version: i64,
+    #[serde(default)]
+    pub visibility: Option<ApiSkillScope>,
+    #[serde(default)]
+    pub group_ids: Option<Vec<String>>,
+    #[serde(default)]
+    pub add_group_id: Option<String>,
+    #[serde(default)]
+    pub remove_group_id: Option<String>,
+}
+
+/// One pending version (or per-group version review) to approve in a bulk approval.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminSkillBulkApproveItemDto {
     pub skill_id: String,
     pub version_id: String,
-    /// Optimistic lock value of the version.
+    /// Optimistic lock value of the version (or of the group review when `groupId` is set).
     pub version: i64,
+    /// When approving a per-group review item, keeps that group's scope instead of widening to `org`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_id: Option<String>,
 }
 
-/// Approves several pending versions at once, each with the `org` scope.
+/// Approves several pending versions or per-group reviews at once while preserving each item's
+/// requested scope.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminSkillBulkApproveRequest {
@@ -1697,6 +1892,8 @@ pub struct AdminSkillBulkApproveRequest {
 pub struct AdminSkillBulkApproveResultItemDto {
     pub skill_id: String,
     pub version_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_id: Option<String>,
     pub ok: bool,
     /// The error code the single approval would have answered with.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1835,6 +2032,20 @@ pub struct AdminSkillReviewItemDto {
     pub scan_warning_count: u32,
     #[serde(default)]
     pub release_notes: Option<String>,
+    /// Deployment scope of this version (`org` or `groups`).
+    #[serde(default = "default_org_scope")]
+    pub target_scope: ApiSkillScope,
+    /// When this row represents a specific group's pending review, that group's ID.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_name: Option<String>,
+    /// Optimistic lock version of the per-group review row when `groupId` is set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_review_version: Option<i64>,
+    /// All target groups requested for this version (for display badges).
+    #[serde(default)]
+    pub target_groups: Vec<GroupRefDto>,
     pub requested_at: String,
 }
 
@@ -1951,7 +2162,7 @@ pub struct AdminSkillQueueListResponse {
     pub total: u64,
 }
 
-/// What a row of the merged user queue holds (issue #61).
+/// What a row of the merged account & group queue holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ApiUserQueueEntryKind {
@@ -1959,20 +2170,26 @@ pub enum ApiUserQueueEntryKind {
     Signup,
     /// An account deletion request (ADR-0027); `deletionRequest` is set.
     Deletion,
+    /// A group creation request; `groupRequest` is set.
+    GroupCreate,
+    /// A group deletion request; `groupRequest` is set.
+    GroupDelete,
 }
 
-/// One row of the merged user queue: a pending sign-up or an account deletion request.
+/// One row of the merged account & group queue: a pending sign-up, account deletion request, or
+/// group create/delete request.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminUserQueueEntryDto {
     pub kind: ApiUserQueueEntryKind,
-    /// The row's request time, which orders the queue: the sign-up time or the deletion request
-    /// time.
+    /// The row's request time, which orders the queue.
     pub requested_at: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub user: Option<AdminUserListItemDto>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub deletion_request: Option<AdminUserDeletionRequestDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group_request: Option<GroupRequestDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -2074,9 +2291,12 @@ pub struct ApprovalSummaryResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pending_skill_deletions: Option<u64>,
     /// Pending account deletion requests. Present for system administrators only, who alone
-    /// decide them (ADR-0027). The user approval badge is `pendingUsers + pendingUserDeletions`.
+    /// decide them (ADR-0027).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pending_user_deletions: Option<u64>,
+    /// Pending group creation/deletion requests. Present for `SYSTEM_ADMIN` and `USER_ADMIN`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pending_group_requests: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -2084,6 +2304,7 @@ pub struct ApprovalSummaryResponse {
 pub enum ApiApprovalTargetType {
     User,
     Skill,
+    Group,
 }
 
 /// `REQUESTED`, `RESUBMITTED`, `WITHDRAWN`, `OWNER_DELETED`, `DELETE_REQUESTED` and
@@ -2098,6 +2319,7 @@ pub enum ApiApprovalTargetType {
 pub enum ApiApprovalAction {
     Requested,
     Resubmitted,
+    Created,
     Approved,
     Rejected,
     Revoked,
@@ -2143,6 +2365,9 @@ pub struct ApprovalHistoryItemDto {
     /// Skills only: who published it. Absent for deleted accounts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub publisher_login_id: Option<String>,
+    /// Optional group name for per-group skill review decisions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_name: Option<String>,
     pub action: ApiApprovalAction,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub actor_id: Option<String>,
@@ -2185,6 +2410,9 @@ pub struct ApprovalHistoryEntryDto {
     pub actor_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// Optional group name for per-group skill review decisions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_name: Option<String>,
     pub created_at: String,
     /// Users only. On a `REQUESTED` or `RESUBMITTED` step, what the applicant submitted with it;
     /// on `APPROVED` or `REJECTED`, the submission that decision was about. Absent when the
@@ -2210,6 +2438,8 @@ pub struct SignupApplicationDto {
     /// The submitted phone number hidden for display; see `emailMasked`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phone_masked: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested_group_name: Option<String>,
     pub purpose: String,
     pub submitted_at: String,
 }
@@ -2246,15 +2476,19 @@ pub struct ApprovalHistoryDetailResponse {
     /// Present when `targetType` is `skill`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skill: Option<ApprovalSkillTargetDto>,
+    /// Present when `targetType` is `group`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<ApprovalGroupTargetDto>,
+    /// Decisions and direct lifecycle steps (`CREATED` for a directly created group), oldest first.
     pub entries: Vec<ApprovalHistoryEntryDto>,
-    /// Users only. Changes to the account's name, email, phone number or department, oldest
+    /// Changes to an account's profile details or a group's name, description or leader, oldest
     /// first, from the audit log (ADR-0034). They are not decisions, so they are not in
-    /// `entries` and do not count as the account's latest step or as history to delete.
+    /// `entries` and do not count as the target's latest decision or as history to delete.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub profile_changes: Vec<ApprovalProfileChangeDto>,
 }
 
-/// A profile detail an account change touched. Names only, never the values.
+/// A detail an account or group change touched. Names only, never the values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum ApiProfileField {
@@ -2262,6 +2496,9 @@ pub enum ApiProfileField {
     Email,
     Phone,
     Department,
+    GroupName,
+    GroupDescription,
+    GroupLeader,
 }
 
 /// One change to an account's own details, made by the account holder or by an administrator.
@@ -2315,7 +2552,256 @@ pub struct ApprovalSkillVersionDto {
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+pub struct ApprovalGroupTargetDto {
+    pub deleted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leader_login_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct ApprovalHistoryDeleteRequest {
+    pub version: i64,
+    pub reason: String,
+}
+
+// ---------------------------------------------------------------------------
+// Group management & group requests (#96)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupPersonDto {
+    pub id: String,
+    pub login_id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupMemberDto {
+    pub user_id: String,
+    pub login_id: String,
+    pub name: String,
+    pub is_leader: bool,
+    pub added_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupSkillSummaryDto {
+    pub id: String,
+    pub name: String,
+    pub visibility: String,
+    pub owner_login_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_version_number: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupSummaryDto {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub leader: Option<GroupPersonDto>,
+    pub member_count: u64,
+    pub skill_count: u64,
+    pub version: i64,
+    pub is_member: bool,
+    pub is_leader: bool,
+    pub has_pending_deletion_request: bool,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupSummaryCountsResponse {
+    /// Active groups visible to the signed-in console user.
+    pub total: u64,
+    /// Enabled groups visible to the caller (currently equals `total`).
+    pub active: u64,
+    /// Disabled groups visible to the caller (`0` until group deactivation is added).
+    pub inactive: u64,
+    /// Visible active groups that currently have a leader assigned.
+    pub leader_assigned: u64,
+    /// Visible active groups without a leader assigned.
+    pub leader_unassigned: u64,
+    /// Visible active groups with a pending deletion request.
+    pub deletion_pending: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupListResponse {
+    pub items: Vec<GroupSummaryDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+    pub total: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ApiGroupRequestKind {
+    Create,
+    Delete,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ApiGroupRequestStatus {
+    Pending,
+    Approved,
+    Rejected,
+    Withdrawn,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupRequestDto {
+    pub id: String,
+    pub kind: ApiGroupRequestKind,
+    pub status: ApiGroupRequestStatus,
+    pub version: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_id: Option<String>,
+    pub requested_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested_description: Option<String>,
+    pub request_leader: bool,
+    pub reason: String,
+    pub requester_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requester_login_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requester_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requester_status: Option<ApiUserStatus>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_leader: Option<GroupPersonDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub member_count: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skill_count: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_signup_count: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decided_by_login_id: Option<String>,
+    pub created_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decided_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupRequestListResponse {
+    pub items: Vec<GroupRequestDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+    pub total: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupDetailResponse {
+    pub group: GroupSummaryDto,
+    pub members: Vec<GroupMemberDto>,
+    pub skills: Vec<GroupSkillSummaryDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_deletion_request: Option<GroupRequestDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupCreateRequest {
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub leader_user_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupUpdateRequest {
+    pub version: i64,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupDeleteRequest {
+    pub version: i64,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupLeaderUpdateRequest {
+    pub version: i64,
+    pub user_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupMemberAddRequest {
+    pub user_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupCandidateDto {
+    pub id: String,
+    pub login_id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupCandidateListResponse {
+    pub items: Vec<GroupCandidateDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupCreateRequestBody {
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub request_leader: bool,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupDeleteRequestBody {
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupRequestApproveRequest {
+    pub version: i64,
+    /// Optional leader user ID when approving a `CREATE` request (`null` leaves leader unassigned).
+    #[serde(default)]
+    pub leader_user_id: Option<String>,
+    /// Optional reason recorded on the approval audit entry.
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupRequestRejectRequest {
     pub version: i64,
     pub reason: String,
 }

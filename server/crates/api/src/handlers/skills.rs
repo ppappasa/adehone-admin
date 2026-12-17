@@ -23,7 +23,8 @@ use crate::auth_extractors::{record_audit_tx, SkillAuth};
 use crate::dto::*;
 use crate::error::ApiError;
 use crate::extract::ApiJson;
-use crate::handlers::notifications::notify_tx;
+use crate::handlers::groups::{load_skill_allowed_groups, load_version_group_reviews};
+use crate::handlers::notifications::{notify_tx, skill_ref};
 use crate::idempotency::{
     extract_idempotency_key, hash_json_payload, lookup_idempotency, IDEMPOTENCY_TTL_SECONDS,
 };
@@ -32,8 +33,8 @@ use crate::secret_scan::{load_rules, scan_archive, summarize, ScanFailure};
 use crate::skill_catalog::{empty_stats, load_stats, record_download_tx};
 use crate::skill_review::{
     deletion_pending, deletion_status_from_db, has_approved_version, has_pending_deletion_request,
-    has_pending_version, has_published_version, record_review_tx, review_pending, ReviewAction,
-    ReviewEntry,
+    has_pending_version, has_published_version, is_version_visible_to_user, record_review_tx,
+    review_pending, version_visible_sql, ReviewAction, ReviewEntry,
 };
 use crate::state::AppState;
 
@@ -70,6 +71,7 @@ struct VersionRow {
     base_version_id: Option<String>,
     scan_findings_json: Option<String>,
     reject_source: Option<String>,
+    target_scope: String,
 }
 
 const VERSION_SELECT: &str = r#"
@@ -78,7 +80,7 @@ SELECT id, skill_id, bundle_digest, archive_sha256, compressed_bytes, manifest_j
        published_by AS publisher_id,
        (SELECT login_id FROM users WHERE id = skill_versions.published_by) AS publisher_login_id,
        (SELECT name FROM users WHERE id = skill_versions.published_by) AS publisher_name,
-       base_version_id, scan_findings_json, reject_source
+       base_version_id, scan_findings_json, reject_source, target_scope
 FROM skill_versions
 "#;
 
@@ -89,7 +91,11 @@ fn version_status(raw: &str) -> Result<ApiSkillVersionStatus, ApiError> {
 
 impl VersionRow {
     /// The rejection reason is only for the version's publisher.
-    fn into_dto(self, caller_id: &str) -> Result<SkillVersionDto, ApiError> {
+    fn into_dto(
+        self,
+        caller_id: &str,
+        group_reviews: Vec<SkillVersionGroupReviewDto>,
+    ) -> Result<SkillVersionDto, ApiError> {
         let for_owner = self.publisher_id.as_deref() == Some(caller_id);
         let status = version_status(&self.status)?;
         // Findings belong to the publisher only. A system rejection carries the rejection; any
@@ -100,6 +106,7 @@ impl VersionRow {
             status,
             ApiSkillVersionStatus::Active | ApiSkillVersionStatus::Blocked
         );
+        let target_scope = ApiSkillScope::from_db_str(&self.target_scope);
         Ok(SkillVersionDto {
             status,
             version_number: self.version_number.map(|n| n.max(0) as u32),
@@ -116,6 +123,8 @@ impl VersionRow {
             scan_warnings: findings
                 .filter(|_| !system_rejected && !approved)
                 .and_then(|json| serde_json::from_str(json).ok()),
+            target_scope,
+            group_reviews,
             id: self.id,
             skill_id: self.skill_id,
             bundle_digest: self.bundle_digest,
@@ -209,6 +218,7 @@ pub async fn v1_skills_list(
     };
     let cursor = decode_sorted_cursor(query.cursor.as_deref(), sort)?;
 
+    let vis_v = version_visible_sql("s", "v", "?3");
     #[allow(clippy::type_complexity)]
     let rows = sqlx::query_as::<
         _,
@@ -222,7 +232,7 @@ pub async fn v1_skills_list(
             String,
             String,
         ),
-    >(
+    >(&format!(
         r#"SELECT s.id, s.name, s.owner_id, s.visibility, s.created_at, s.contribution_policy,
                   COALESCE(u.login_id, ''), COALESCE(u.name, '')
            FROM skills s
@@ -233,14 +243,16 @@ pub async fn v1_skills_list(
              AND CASE
                    WHEN ?2 IS NULL THEN EXISTS (
                      SELECT 1 FROM skill_versions v
-                     WHERE v.skill_id = s.id AND v.status IN ('ACTIVE', 'BLOCKED'))
+                     WHERE v.skill_id = s.id AND v.status IN ('ACTIVE', 'BLOCKED')
+                       AND (s.owner_id = ?3 OR {vis_v}))
                    ELSE s.owner_id = ?2
                         OR EXISTS (SELECT 1 FROM skill_versions p
                                    WHERE p.skill_id = s.id AND p.published_by = ?2)
-                 END"#,
-    )
+                 END"#
+    ))
     .bind(&q_like)
     .bind(mine.then_some(auth.user_id.as_str()))
+    .bind(&auth.user_id)
     .fetch_all(&state.db)
     .await
     .map_err(|_| ApiError::internal("list skills"))?;
@@ -290,14 +302,18 @@ pub async fn v1_skills_list(
         keyed.into_iter().take(PAGE_SIZE)
     {
         last_key = Some(key);
-        let latest = sqlx::query_as::<_, (String, String, Option<i64>, Option<String>)>(
-            r#"SELECT id, manifest_json, version_number, approved_at
-               FROM skill_versions
-               WHERE skill_id = ? AND status = 'ACTIVE'
-               ORDER BY version_number DESC, created_at DESC, id DESC
-               LIMIT 1"#,
-        )
+        let latest_vis = version_visible_sql("s", "v", "?2");
+        let latest = sqlx::query_as::<_, (String, String, Option<i64>, Option<String>)>(&format!(
+            r#"SELECT v.id, v.manifest_json, v.version_number, v.approved_at
+               FROM skill_versions v
+               JOIN skills s ON s.id = v.skill_id
+               WHERE v.skill_id = ?1 AND v.status = 'ACTIVE'
+                 AND (s.owner_id = ?2 OR {latest_vis})
+               ORDER BY v.version_number DESC, v.created_at DESC, v.id DESC
+               LIMIT 1"#
+        ))
         .bind(&id)
+        .bind(&auth.user_id)
         .fetch_optional(&state.db)
         .await
         .map_err(|_| ApiError::internal("latest skill version"))?;
@@ -321,6 +337,12 @@ pub async fn v1_skills_list(
             None => (None, None, None, created_at.clone()),
         };
 
+        let allowed_groups = if visibility == "groups" {
+            load_skill_allowed_groups(&state.db, &id).await?
+        } else {
+            Vec::new()
+        };
+
         let latest_request = if mine {
             latest_request(&state, &id, &auth.user_id).await?
         } else {
@@ -341,6 +363,7 @@ pub async fn v1_skills_list(
             name,
             owner_id,
             visibility,
+            allowed_groups,
             latest_version_id,
             description,
             created_at,
@@ -493,17 +516,32 @@ pub async fn v1_skill_detail(
     };
 
     let can_manage = owner_id == auth.user_id;
-    // A skill exists for others once a version is approved. Before that only its owner and the
-    // publishers of its versions know it.
+    let vis_v = version_visible_sql("s", "v", "?2");
+    let (has_visible_approved,): (bool,) = sqlx::query_as(&format!(
+        r#"SELECT EXISTS(
+             SELECT 1 FROM skill_versions v
+             JOIN skills s ON s.id = v.skill_id
+             WHERE v.skill_id = ?1 AND v.status IN ('ACTIVE', 'BLOCKED')
+               AND {vis_v}
+           )"#
+    ))
+    .bind(&id)
+    .bind(&auth.user_id)
+    .fetch_one(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("check visible approved version"))?;
+
+    // A skill exists for others once a version is approved and visible in their group scope.
     if !can_manage
-        && !has_approved_version(&state.db, &id).await?
+        && !has_visible_approved
         && !has_published_version(&state.db, &id, &auth.user_id).await?
     {
         return Err(ApiError::not_found());
     }
 
-    // Unapproved versions belong to their publisher alone, the owner included (ADR-0017).
-    let versions = sqlx::query_as::<_, VersionRow>(&format!(
+    // Unapproved versions belong to their publisher alone; approved versions must be visible
+    // to the caller's group scope (unless caller is owner).
+    let version_rows = sqlx::query_as::<_, VersionRow>(&format!(
         r#"{VERSION_SELECT}
            WHERE skill_id = ?1 AND (status IN ('ACTIVE', 'BLOCKED') OR published_by = ?2)
            ORDER BY created_at DESC, id DESC"#
@@ -512,10 +550,32 @@ pub async fn v1_skill_detail(
     .bind(&auth.user_id)
     .fetch_all(&state.db)
     .await
-    .map_err(|_| ApiError::internal("skill versions lookup"))?
-    .into_iter()
-    .map(|row| row.into_dto(&auth.user_id))
-    .collect::<Result<Vec<_>, _>>()?;
+    .map_err(|_| ApiError::internal("skill versions lookup"))?;
+
+    let mut versions = Vec::with_capacity(version_rows.len());
+    for row in version_rows {
+        let is_publisher = row.publisher_id.as_deref() == Some(auth.user_id.as_str());
+        let is_approved = matches!(row.status.as_str(), "ACTIVE" | "BLOCKED");
+        if is_approved
+            && !can_manage
+            && !is_publisher
+            && !is_version_visible_to_user(&state.db, &id, &row.id, &auth.user_id).await?
+        {
+            continue;
+        }
+        let group_reviews = if (can_manage || is_publisher) && row.target_scope == "groups" {
+            load_version_group_reviews(&state.db, &row.id, None).await?
+        } else {
+            Vec::new()
+        };
+        versions.push(row.into_dto(&auth.user_id, group_reviews)?);
+    }
+
+    let allowed_groups = if visibility == "groups" {
+        load_skill_allowed_groups(&state.db, &id).await?
+    } else {
+        Vec::new()
+    };
 
     let stats = load_stats(&state.db, state.clock.now_unix())
         .await?
@@ -561,11 +621,65 @@ pub async fn v1_skill_detail(
         name,
         owner_id,
         visibility,
+        allowed_groups,
         can_manage,
         created_at,
         versions,
         deletion_request,
     }))
+}
+
+/// Validates and deduplicates `target_group_ids` for a `groups`-scoped upload reservation:
+/// every group must exist (not deleted) and the caller must belong to every selected group.
+async fn validate_caller_target_groups_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    user_id: &str,
+    raw_ids: &[String],
+) -> Result<Vec<String>, ApiError> {
+    let mut ids = Vec::new();
+    for raw in raw_ids {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if !ids.iter().any(|existing: &String| existing == trimmed) {
+            ids.push(trimmed.to_owned());
+        }
+    }
+    if ids.is_empty() {
+        return Err(ApiError::bad_request(
+            "validation_error",
+            "targetGroupIds must include at least one group when targetScope is 'groups'",
+        ));
+    }
+    for gid in &ids {
+        let exists: Option<(i64,)> =
+            sqlx::query_as("SELECT 1 FROM groups WHERE id = ? AND deleted_at IS NULL")
+                .bind(gid)
+                .fetch_optional(&mut **tx)
+                .await
+                .map_err(|_| ApiError::internal("check target group exists"))?;
+        if exists.is_none() {
+            return Err(ApiError::bad_request(
+                "invalid_group",
+                "Selected target group does not exist",
+            ));
+        }
+        let is_member: Option<(i64,)> =
+            sqlx::query_as("SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?")
+                .bind(gid)
+                .bind(user_id)
+                .fetch_optional(&mut **tx)
+                .await
+                .map_err(|_| ApiError::internal("check caller group membership"))?;
+        if is_member.is_none() {
+            return Err(ApiError::forbidden(
+                "not_group_member",
+                "You can only deploy a skill to groups you belong to",
+            ));
+        }
+    }
+    Ok(ids)
 }
 
 /// Reserves a server-issued `packageId` (`skillId`) and `versionId` for 30 minutes (`Idempotency-Key` supported).
@@ -617,28 +731,53 @@ pub async fn v1_skill_upload_reserve(
         .await
         .map_err(|_| ApiError::internal("begin upload reserve tx"))?;
 
-    let skill_id = if let Some(ref existing_skill_id) = req.skill_id {
-        let row = sqlx::query_as::<_, (String, String, String)>(
-            "SELECT owner_id, name, contribution_policy FROM skills WHERE id = ? AND deleted_at IS NULL",
+    let (skill_id, target_scope, target_group_ids) = if let Some(ref existing_skill_id) =
+        req.skill_id
+    {
+        let row = sqlx::query_as::<_, (String, String, String, String)>(
+            "SELECT owner_id, name, contribution_policy, visibility FROM skills WHERE id = ? AND deleted_at IS NULL",
         )
         .bind(existing_skill_id)
         .fetch_optional(&mut *tx)
         .await
         .map_err(|_| ApiError::internal("lookup target skill"))?;
 
-        let Some((owner_id, existing_name, policy)) = row else {
+        let Some((owner_id, existing_name, policy, current_visibility)) = row else {
             return Err(ApiError::not_found());
         };
-        // The owner always may. Anyone else only on a skill with an approved version whose policy
-        // is `open`; a skill nobody approved does not exist for them.
-        if owner_id != auth.user_id {
-            if !has_approved_version(&mut *tx, existing_skill_id).await? {
+        let is_owner = owner_id == auth.user_id;
+        // The owner always may. Anyone else only on a skill with an approved version visible to
+        // them whose policy is `open`.
+        if !is_owner {
+            let vis_v = version_visible_sql("s", "v", "?2");
+            let (visible_approved,): (bool,) = sqlx::query_as(&format!(
+                r#"SELECT EXISTS(
+                     SELECT 1 FROM skill_versions v
+                     JOIN skills s ON s.id = v.skill_id
+                     WHERE v.skill_id = ?1 AND v.status IN ('ACTIVE', 'BLOCKED') AND {vis_v}
+                   )"#
+            ))
+            .bind(existing_skill_id)
+            .bind(&auth.user_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal("check contributor visibility"))?;
+            if !visible_approved {
                 return Err(ApiError::not_found());
             }
             if policy_from_db(&policy)? != ApiContributionPolicy::Open {
                 return Err(ApiError::forbidden(
                     "not_skill_owner",
                     "Only the skill owner can publish a new version",
+                ));
+            }
+            // Non-owner contributors cannot expand or alter an existing skill's deployment scope.
+            if req.target_scope.is_some()
+                || req.target_group_ids.as_ref().is_some_and(|v| !v.is_empty())
+            {
+                return Err(ApiError::forbidden(
+                    "forbidden",
+                    "Contributors cannot change an existing skill's deployment scope",
                 ));
             }
         }
@@ -657,11 +796,82 @@ pub async fn v1_skill_upload_reserve(
         if let Some(ref base) = req.base_version_id {
             check_base_version(&mut tx, existing_skill_id, base, &auth.user_id).await?;
         }
-        existing_skill_id.clone()
+
+        // Resolve target scope for this new version.
+        let (scope, group_ids) = if !is_owner
+            || (req.target_scope.is_none()
+                && req.target_group_ids.as_ref().map_or(true, Vec::is_empty))
+        {
+            if current_visibility == "groups" {
+                let scoped: Vec<(String,)> = sqlx::query_as(
+                    r#"SELECT sgs.group_id
+                       FROM skill_group_scopes sgs
+                       JOIN groups g ON g.id = sgs.group_id
+                       WHERE sgs.skill_id = ? AND g.deleted_at IS NULL
+                       ORDER BY LOWER(g.name) ASC, g.id ASC"#,
+                )
+                .bind(existing_skill_id)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(|_| ApiError::internal("load inherited skill group scopes"))?;
+                let inherited: Vec<String> = scoped.into_iter().map(|(id,)| id).collect();
+                if inherited.is_empty() {
+                    return Err(ApiError::bad_request(
+                        "validation_error",
+                        "Skill has no active target groups; specify targetScope and targetGroupIds",
+                    ));
+                }
+                (ApiSkillScope::Groups, Some(inherited))
+            } else {
+                (ApiSkillScope::Org, None)
+            }
+        } else {
+            let requested_scope = req.target_scope.unwrap_or_else(|| {
+                if req.target_group_ids.as_ref().is_some_and(|v| !v.is_empty()) {
+                    ApiSkillScope::Groups
+                } else {
+                    ApiSkillScope::Org
+                }
+            });
+            match requested_scope {
+                ApiSkillScope::Org => (ApiSkillScope::Org, None),
+                ApiSkillScope::Groups => {
+                    let raw = req.target_group_ids.as_deref().unwrap_or(&[]);
+                    let valid =
+                        validate_caller_target_groups_tx(&mut tx, &auth.user_id, raw).await?;
+                    (ApiSkillScope::Groups, Some(valid))
+                }
+            }
+        };
+        (existing_skill_id.clone(), scope, group_ids)
     } else {
         if req.base_version_id.is_some() {
             return Err(invalid_base_version());
         }
+        let requested_scope = req.target_scope.unwrap_or_else(|| {
+            if req.target_group_ids.as_ref().is_some_and(|v| !v.is_empty()) {
+                ApiSkillScope::Groups
+            } else {
+                ApiSkillScope::Org
+            }
+        });
+        let (scope, group_ids) = match requested_scope {
+            ApiSkillScope::Org => {
+                if req.target_group_ids.as_ref().is_some_and(|v| !v.is_empty()) {
+                    return Err(ApiError::bad_request(
+                        "validation_error",
+                        "targetGroupIds cannot be set when targetScope is 'org'",
+                    ));
+                }
+                (ApiSkillScope::Org, None)
+            }
+            ApiSkillScope::Groups => {
+                let raw = req.target_group_ids.as_deref().unwrap_or(&[]);
+                let valid = validate_caller_target_groups_tx(&mut tx, &auth.user_id, raw).await?;
+                (ApiSkillScope::Groups, Some(valid))
+            }
+        };
+
         // Ensure bundle name is unique across non-deleted skills and active unexpired reservations.
         let taken_skill = sqlx::query_as::<_, (i64,)>(
             "SELECT 1 FROM skills WHERE name = ? AND deleted_at IS NULL LIMIT 1",
@@ -696,8 +906,14 @@ pub async fn v1_skill_upload_reserve(
             ));
         }
 
-        generate_prefixed_id("pkg")
+        (generate_prefixed_id("pkg"), scope, group_ids)
     };
+
+    let target_group_ids_json = target_group_ids
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|_| ApiError::internal("serialize target group ids"))?;
 
     let upload_id = generate_prefixed_id("upl");
     let version_id = generate_prefixed_id("ver");
@@ -705,8 +921,8 @@ pub async fn v1_skill_upload_reserve(
     sqlx::query(
         r#"INSERT INTO skill_uploads
            (id, user_id, skill_id, version_id, name, status, expires_at, created_at,
-            base_version_id, contribution_policy)
-           VALUES (?, ?, ?, ?, ?, 'RESERVED', ?, ?, ?, ?)"#,
+            base_version_id, contribution_policy, target_scope, target_group_ids_json)
+           VALUES (?, ?, ?, ?, ?, 'RESERVED', ?, ?, ?, ?, ?, ?)"#,
     )
     .bind(&upload_id)
     .bind(&auth.user_id)
@@ -723,6 +939,8 @@ pub async fn v1_skill_upload_reserve(
                 .unwrap_or(ApiContributionPolicy::OwnerOnly),
         )
     }))
+    .bind(target_scope.as_db_str())
+    .bind(&target_group_ids_json)
     .execute(&mut *tx)
     .await
     .map_err(|_| ApiError::internal("insert skill_uploads"))?;
@@ -925,10 +1143,13 @@ pub async fn v1_skill_upload_finalize(
             Option<String>,
             Option<String>,
             Option<String>,
+            String,
+            Option<String>,
         ),
     >(
         r#"SELECT user_id, skill_id, version_id, name, status, expires_at,
-                  temp_blob_sha256, temp_wrapped_key_json, base_version_id, contribution_policy
+                  temp_blob_sha256, temp_wrapped_key_json, base_version_id, contribution_policy,
+                  target_scope, target_group_ids_json
            FROM skill_uploads
            WHERE id = ?"#,
     )
@@ -948,10 +1169,18 @@ pub async fn v1_skill_upload_finalize(
         temp_key_json_opt,
         base_version_id,
         upload_policy,
+        upload_target_scope,
+        upload_target_groups_json,
     )) = row
     else {
         return Err(ApiError::not_found());
     };
+    let parsed_target_scope =
+        ApiSkillScope::from_db_str(&upload_target_scope).unwrap_or(ApiSkillScope::Org);
+    let parsed_target_groups: Vec<String> = upload_target_groups_json
+        .as_deref()
+        .and_then(|raw| serde_json::from_str(raw).ok())
+        .unwrap_or_default();
 
     if owner_id != auth.user_id {
         return Err(ApiError::forbidden(
@@ -1109,7 +1338,7 @@ pub async fn v1_skill_upload_finalize(
     };
     let rejection_reason = rejection.as_ref().map(summarize);
 
-    let resp = SkillVersionDto {
+    let mut resp = SkillVersionDto {
         id: version_id,
         skill_id,
         bundle_digest: verified.manifest.bundle_digest,
@@ -1132,6 +1361,8 @@ pub async fn v1_skill_upload_finalize(
         rejection_reason,
         auto_rejection: rejection,
         scan_warnings,
+        target_scope: Some(parsed_target_scope),
+        group_reviews: Vec::new(),
         created_at: now_iso,
     };
     let request = ShareRequest {
@@ -1145,6 +1376,8 @@ pub async fn v1_skill_upload_finalize(
             .map(|key| (route.as_str(), key, req_hash.as_str())),
         version: &resp,
         contribution_policy: upload_policy.as_deref(),
+        target_scope: parsed_target_scope,
+        target_group_ids: &parsed_target_groups,
     };
     if let Err(err) = commit_share_request(&state, &auth.user_id, now_unix, request).await {
         // Nothing refers to the new ciphertext when the request was not recorded.
@@ -1152,6 +1385,10 @@ pub async fn v1_skill_upload_finalize(
             let _ = state.blobs.delete_ciphertext(&final_blob_sha).await;
         }
         return Err(err);
+    }
+
+    if parsed_target_scope == ApiSkillScope::Groups {
+        resp.group_reviews = load_version_group_reviews(&state.db, &resp.id, None).await?;
     }
 
     // Clean up temporary encrypted upload blob now that finalized ciphertext is committed.
@@ -1205,6 +1442,8 @@ struct ShareRequest<'a> {
     version: &'a SkillVersionDto,
     /// Policy a new skill starts with; ignored when the skill exists.
     contribution_policy: Option<&'a str>,
+    target_scope: ApiSkillScope,
+    target_group_ids: &'a [String],
 }
 
 /// Stores a finalized upload as a pending version: skill, version, history, audit log and the
@@ -1270,16 +1509,32 @@ async fn commit_share_request(
                 .execute(&mut *tx)
                 .await
                 .map_err(|_| ApiError::internal("bump skill version"))?;
+            // Supersede any remaining pending per-group reviews on older (partially-approved)
+            // versions so queues never accumulate stale reviews alongside the new version.
+            sqlx::query(
+                r#"UPDATE skill_version_group_reviews
+                   SET status = 'WITHDRAWN', decided_by = ?, decision_reason = 'superseded by new version',
+                       decided_at = ?, version = version + 1
+                   WHERE status = 'PENDING'
+                     AND version_id IN (SELECT id FROM skill_versions WHERE skill_id = ?)"#,
+            )
+            .bind(user_id)
+            .bind(&version.created_at)
+            .bind(skill_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal("withdraw superseded group reviews"))?;
         }
         None => {
             let insert_skill = sqlx::query(
                 r#"INSERT INTO skills
                    (id, owner_id, name, visibility, status, created_at, contribution_policy)
-                   VALUES (?, ?, ?, 'org', 'ACTIVE', ?, ?)"#,
+                   VALUES (?, ?, ?, ?, 'ACTIVE', ?, ?)"#,
             )
             .bind(skill_id)
             .bind(user_id)
             .bind(request.bundle_name)
+            .bind(request.target_scope.as_db_str())
             .bind(&version.created_at)
             .bind(request.contribution_policy.unwrap_or("owner_only"))
             .execute(&mut *tx)
@@ -1311,8 +1566,9 @@ async fn commit_share_request(
         r#"INSERT INTO skill_versions
            (id, skill_id, bundle_digest, archive_sha256, blob_sha256, compressed_bytes,
             manifest_json, wrapped_key_json, release_notes, status, published_by, created_at,
-            base_version_id, reject_reason, reject_source, scan_findings_json, closed_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
+            base_version_id, reject_reason, reject_source, scan_findings_json, closed_at,
+            target_scope)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
     )
     .bind(&version.id)
     .bind(skill_id)
@@ -1336,9 +1592,42 @@ async fn commit_share_request(
     .bind(&findings_json)
     // The retention period of a rejected version starts here.
     .bind(auto_rejection.map(|_| format_unix_utc(now_unix)))
+    .bind(request.target_scope.as_db_str())
     .execute(&mut *tx)
     .await
     .map_err(|_| ApiError::internal("insert skill_version"))?;
+
+    if auto_rejection.is_none() && request.target_scope == ApiSkillScope::Groups {
+        let mut active_count = 0usize;
+        for gid in request.target_group_ids {
+            let active: Option<(i64,)> =
+                sqlx::query_as("SELECT 1 FROM groups WHERE id = ? AND deleted_at IS NULL")
+                    .bind(gid)
+                    .fetch_optional(&mut *tx)
+                    .await
+                    .map_err(|_| ApiError::internal("check target group active on finalize"))?;
+            if active.is_some() {
+                sqlx::query(
+                    r#"INSERT OR IGNORE INTO skill_version_group_reviews
+                       (version_id, group_id, status, created_at, version)
+                       VALUES (?, ?, 'PENDING', ?, 1)"#,
+                )
+                .bind(&version.id)
+                .bind(gid)
+                .bind(&version.created_at)
+                .execute(&mut *tx)
+                .await
+                .map_err(|_| ApiError::internal("insert skill version group review"))?;
+                active_count += 1;
+            }
+        }
+        if active_count == 0 {
+            return Err(ApiError::bad_request(
+                "invalid_group",
+                "None of the target groups remain active",
+            ));
+        }
+    }
 
     record_review_tx(
         &mut tx,
@@ -1466,11 +1755,7 @@ async fn record_auto_rejection_tx(
         "skill.version_rejected",
         "스킬이 자동 반려되었습니다",
         reason,
-        Some(&NotificationRefDto {
-            ref_type: "skill".to_owned(),
-            skill_id: Some(version.skill_id.clone()),
-            version_id: Some(version.id.clone()),
-        }),
+        Some(&skill_ref(&version.skill_id, Some(&version.id))),
     )
     .await?;
     Ok(())
@@ -1550,6 +1835,17 @@ pub async fn v1_skill_version_withdraw(
     .execute(&mut *tx)
     .await
     .map_err(|_| ApiError::internal("withdraw version"))?;
+    sqlx::query(
+        r#"UPDATE skill_version_group_reviews
+           SET status = 'WITHDRAWN', decided_by = ?, decided_at = ?, version = version + 1
+           WHERE version_id = ? AND status = 'PENDING'"#,
+    )
+    .bind(&auth.user_id)
+    .bind(format_unix_utc(now_unix))
+    .bind(&version_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("withdraw version group reviews"))?;
     sqlx::query("UPDATE skills SET version = version + 1 WHERE id = ?")
         .bind(&skill_id)
         .execute(&mut *tx)
@@ -1580,15 +1876,20 @@ pub async fn v1_skill_version_withdraw(
         Some(&json!({ "skillId": skill_id })),
     )
     .await?;
-    let withdrawn = sqlx::query_as::<_, VersionRow>(&format!("{VERSION_SELECT} WHERE id = ?"))
+    let withdrawn_row = sqlx::query_as::<_, VersionRow>(&format!("{VERSION_SELECT} WHERE id = ?"))
         .bind(&version_id)
         .fetch_one(&mut *tx)
         .await
-        .map_err(|_| ApiError::internal("read withdrawn version"))?
-        .into_dto(&auth.user_id)?;
+        .map_err(|_| ApiError::internal("read withdrawn version"))?;
     tx.commit()
         .await
         .map_err(|_| ApiError::internal("commit withdraw"))?;
+    let group_reviews = if withdrawn_row.target_scope == "groups" {
+        load_version_group_reviews(&state.db, &version_id, None).await?
+    } else {
+        Vec::new()
+    };
+    let withdrawn = withdrawn_row.into_dto(&auth.user_id, group_reviews)?;
     Ok(Json(withdrawn))
 }
 
@@ -1639,6 +1940,12 @@ pub async fn v1_skill_version_content(
     else {
         return Err(ApiError::not_found());
     };
+    if matches!(status.as_str(), "ACTIVE" | "BLOCKED")
+        && owner_id != auth.user_id
+        && !is_version_visible_to_user(&state.db, &skill_id, &version_id, &auth.user_id).await?
+    {
+        return Err(ApiError::not_found());
+    }
     require_distributable(&status, published_by == auth.user_id)?;
 
     // Each permit holds one decrypted archive in memory, the same bound as upload validation.

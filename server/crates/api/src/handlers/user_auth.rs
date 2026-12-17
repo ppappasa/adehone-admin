@@ -25,6 +25,7 @@ use crate::contact::{self, Contact};
 use crate::dto::*;
 use crate::error::ApiError;
 use crate::extract::ApiJson;
+use crate::handlers::groups::{load_active_group_refs, load_group_ref, load_user_groups};
 use crate::state::AppState;
 
 const ACCESS_TOKEN_TTL_SECONDS: i64 = 10 * 60; // 10 minutes
@@ -77,6 +78,7 @@ async fn insert_signup_application_tx(
     history_id: &str,
     user_id: &str,
     profile: &SignupProfile,
+    requested_group: Option<&GroupRefDto>,
     created_at: &str,
 ) -> Result<(), ApiError> {
     let sealed = contact::seal(
@@ -86,8 +88,9 @@ async fn insert_signup_application_tx(
     )?;
     sqlx::query(
         r#"INSERT INTO signup_applications
-           (history_id, user_id, name, department, contact_sealed, purpose, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)"#,
+           (history_id, user_id, name, department, contact_sealed, purpose,
+            requested_group_id, requested_group_name, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
     )
     .bind(history_id)
     .bind(user_id)
@@ -95,6 +98,8 @@ async fn insert_signup_application_tx(
     .bind(&profile.department)
     .bind(&sealed)
     .bind(&profile.purpose)
+    .bind(requested_group.map(|g| g.id.as_str()))
+    .bind(requested_group.map(|g| g.name.as_str()))
     .bind(created_at)
     .execute(&mut **tx)
     .await
@@ -185,10 +190,12 @@ pub async fn v1_signup_settings(
 ) -> Result<Json<SignupSettingsResponse>, ApiError> {
     let settings = load_settings(&state.db).await?;
     let (terms_version, terms_text) = load_published_terms(&state.db).await?;
+    let groups = load_active_group_refs(&state.db).await?;
     Ok(Json(SignupSettingsResponse {
         signup_enabled: settings.signup_enabled,
         terms_version,
         terms_text,
+        groups,
         links: signup_links(&state),
     }))
 }
@@ -322,6 +329,21 @@ pub async fn v1_signups(
         ));
     }
 
+    let requested_group = match req
+        .group_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        None => None,
+        Some(gid) => {
+            let group = load_group_ref(&state.db, gid).await?.ok_or_else(|| {
+                ApiError::bad_request("invalid_group", "Selected group does not exist")
+            })?;
+            Some(group)
+        }
+    };
+
     // Hash password outside write transaction so SQLite write lock is held minimally.
     let pw_hash = hash_password(&req.password).map_err(|_| ApiError::internal("hash password"))?;
     let user_id = generate_prefixed_id("usr");
@@ -335,9 +357,9 @@ pub async fn v1_signups(
 
     let insert_res = sqlx::query(
         r#"INSERT INTO users
-           (id, login_id, password_hash, name, department, contact_sealed, purpose, status,
-            version, must_change_password, failed_count, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING', 1, 0, 0, ?)"#,
+           (id, login_id, password_hash, name, department, contact_sealed, purpose,
+            requested_group_id, status, version, must_change_password, failed_count, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 1, 0, 0, ?)"#,
     )
     .bind(&user_id)
     .bind(&normalized_login)
@@ -350,6 +372,7 @@ pub async fn v1_signups(
         &profile.contact,
     )?)
     .bind(&profile.purpose)
+    .bind(requested_group.as_ref().map(|g| g.id.as_str()))
     .bind(&now_iso)
     .execute(&mut *tx)
     .await;
@@ -391,7 +414,16 @@ pub async fn v1_signups(
     .execute(&mut *tx)
     .await
     .map_err(|_| ApiError::internal("insert status history"))?;
-    insert_signup_application_tx(&state, &mut tx, &hist_id, &user_id, &profile, &now_iso).await?;
+    insert_signup_application_tx(
+        &state,
+        &mut tx,
+        &hist_id,
+        &user_id,
+        &profile,
+        requested_group.as_ref(),
+        &now_iso,
+    )
+    .await?;
 
     record_audit_tx(
         &mut tx,
@@ -513,6 +545,21 @@ pub async fn v1_signups_resubmit(
         ));
     }
 
+    let requested_group = match req
+        .group_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        None => None,
+        Some(gid) => {
+            let group = load_group_ref(&state.db, gid).await?.ok_or_else(|| {
+                ApiError::bad_request("invalid_group", "Selected group does not exist")
+            })?;
+            Some(group)
+        }
+    };
+
     let new_hash = if let Some(ref np) = req.new_password {
         validate_password(np, &normalized_login)?;
         Some(hash_password(np).map_err(|_| ApiError::internal("hash new password"))?)
@@ -534,6 +581,7 @@ pub async fn v1_signups_resubmit(
                department = ?,
                contact_sealed = ?,
                purpose = ?,
+               requested_group_id = ?,
                status = 'PENDING',
                rejection_reason = NULL,
                failed_count = 0,
@@ -550,6 +598,7 @@ pub async fn v1_signups_resubmit(
         &profile.contact,
     )?)
     .bind(&profile.purpose)
+    .bind(requested_group.as_ref().map(|g| g.id.as_str()))
     .bind(&user_id)
     .execute(&mut *tx)
     .await
@@ -588,7 +637,16 @@ pub async fn v1_signups_resubmit(
     .execute(&mut *tx)
     .await
     .map_err(|_| ApiError::internal("insert resubmit history"))?;
-    insert_signup_application_tx(&state, &mut tx, &hist_id, &user_id, &profile, &now_iso).await?;
+    insert_signup_application_tx(
+        &state,
+        &mut tx,
+        &hist_id,
+        &user_id,
+        &profile,
+        requested_group.as_ref(),
+        &now_iso,
+    )
+    .await?;
 
     record_audit_tx(
         &mut tx,
@@ -1126,6 +1184,8 @@ pub async fn v1_me(
     let own = contact::open(&state, &contact::user_aad(&auth.user_id), sealed.as_deref())?
         .unwrap_or_default();
 
+    let groups = load_user_groups(&state.db, &auth.user_id).await?;
+
     Ok(Json(UserMeResponse {
         id: auth.user_id,
         login_id: auth.login_id,
@@ -1136,6 +1196,7 @@ pub async fn v1_me(
         status: ApiUserStatus::Active,
         approved_at,
         skill_access: auth.skill_access,
+        groups,
     }))
 }
 

@@ -266,6 +266,7 @@ const APPROVAL_ACTION_STYLE: Record<
 > = {
   REQUESTED: { Icon: Clock, ...WARN_TONE },
   RESUBMITTED: { Icon: Clock, ...WARN_TONE },
+  CREATED: { Icon: CheckCircle2, ...OK_TONE },
   APPROVED: { Icon: CheckCircle2, ...OK_TONE },
   REINSTATED: { Icon: RotateCcw, ...OK_TONE },
   REJECTED: { Icon: Ban, ...DANGER_TONE },

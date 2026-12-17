@@ -681,9 +681,9 @@ async fn test_skill_005_listing_pagination_and_user_disposal() {
     let live: AdminSkillListResponse = admin.get("/admin/api/skills?status=ACTIVE").await.json();
     assert!(live.items.is_empty());
     assert_eq!(live.total, 0);
-    // Deleted skills drop out of the summary.
+    // Deleted skills drop out of `total`/`versions`, and count under `deleted`.
     let counts: AdminSkillCountsResponse = admin.get("/admin/api/skills/summary").await.json();
-    assert_eq!((counts.total, counts.versions), (0, 0));
+    assert_eq!((counts.total, counts.versions, counts.deleted), (0, 0, 1));
     let d = detail(&admin, &published.skill_id).await;
     assert_eq!(d.skill.status, ApiSkillStatus::Deleted);
     assert_eq!(d.skill.owner_status, ApiUserStatus::Deleted);

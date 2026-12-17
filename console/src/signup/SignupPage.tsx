@@ -36,6 +36,7 @@ interface Values {
   newPassword: string;
   name: string;
   department: string;
+  groupId: string;
   email: string;
   phone: string;
   purpose: string;
@@ -49,6 +50,7 @@ const EMPTY: Values = {
   newPassword: "",
   name: "",
   department: "",
+  groupId: "",
   email: "",
   phone: "",
   purpose: "",
@@ -330,6 +332,7 @@ export function SignupPage({
       loginId: values.loginId.trim(),
       name: values.name.trim(),
       department: values.department.trim() || null,
+      groupId: values.groupId || undefined,
       email: values.email.trim() || undefined,
       phone: values.phone.trim() || undefined,
       purpose: values.purpose.trim(),
@@ -372,7 +375,10 @@ export function SignupPage({
             await loadSettings();
           }
           if (e.code === "idempotency_conflict") keyRef.current = null;
-          if (e.code === "signup_disabled") await loadSettings();
+          if (e.code === "signup_disabled" || e.code === "invalid_group") {
+            setValues((v) => (e.code === "invalid_group" ? { ...v, groupId: "" } : v));
+            await loadSettings();
+          }
           setFormError(failureText(e));
         }
       } else {
@@ -423,7 +429,10 @@ export function SignupPage({
   }
 
   function textField(
-    name: Exclude<keyof Values, "password" | "passwordConfirm" | "currentPassword" | "newPassword" | "purpose">,
+    name: Exclude<
+      keyof Values,
+      "password" | "passwordConfirm" | "currentPassword" | "newPassword" | "purpose" | "groupId"
+    >,
     label: string,
     options: { hint?: string; autoComplete?: string; type?: string; extra?: ReactNode } = {}
   ) {
@@ -569,6 +578,28 @@ export function SignupPage({
           )}
           {textField("name", t.name, { autoComplete: "name" })}
           {textField("department", t.department, { hint: t.departmentHint })}
+          {field(
+            "groupId",
+            t.group,
+            ({ id, describedBy, invalid }) => (
+              <select
+                id={id}
+                value={values.groupId}
+                onChange={(e) => edit("groupId", e.target.value)}
+                aria-invalid={invalid || undefined}
+                aria-describedby={describedBy}
+                className={INPUT_CLASS}
+              >
+                <option value="">{t.groupUnassigned}</option>
+                {(settings.groups ?? []).map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+              </select>
+            ),
+            t.groupHint
+          )}
           {textField("email", t.email, { autoComplete: "email", type: "email" })}
           {textField("phone", t.phone, { hint: t.phoneHint, autoComplete: "tel", type: "tel" })}
           {field(
@@ -661,6 +692,7 @@ const SIGNUP_FIELDS_SET: ReadonlySet<string> = new Set<string>([
   "currentPassword",
   "name",
   "department",
+  "groupId",
   "email",
   "phone",
   "purpose",

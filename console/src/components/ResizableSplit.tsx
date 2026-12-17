@@ -21,6 +21,14 @@ interface ResizableSplitProps {
   resizeTitle?: string;
 }
 
+/** Shared inspector bounds matching the Skills detail pane (`480px` default, `340–780px`, `0.62` max ratio). */
+export const WIDE_INSPECTOR_SIZE = {
+  defaultWidth: 480,
+  minWidth: 340,
+  maxWidth: 780,
+  maxRatio: 0.62,
+} as const;
+
 /**
  * A list with the detail of its chosen row beside it. The detail opens only once a row is
  * chosen, sliding in from the right, and closes from its X button; its width can be resized

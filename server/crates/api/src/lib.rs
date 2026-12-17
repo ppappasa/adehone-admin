@@ -34,8 +34,8 @@ use crate::dto::{HealthResponse, ReadyzResponse};
 use crate::error::ApiError;
 use crate::handlers::{
     admin, admin_skill_deletions, admin_skills, admin_terms, admin_user_deletions, approvals,
-    artifacts, delegates, notifications, secret_scan_rules, skill_contribution, skill_deletion,
-    skill_files, skills, user_auth, user_deletion,
+    artifacts, delegates, groups, notifications, secret_scan_rules, skill_contribution,
+    skill_deletion, skill_files, skills, user_auth, user_deletion,
 };
 pub use crate::state::{bootstrap_system_admin, AppState};
 
@@ -290,6 +290,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             patch(admin_skills::admin_skill_owner_update),
         )
         .route(
+            "/admin/api/skills/:id/scope",
+            patch(admin_skills::admin_skill_scope_update),
+        )
+        .route(
             "/admin/api/skills/:id/versions/:version_id/files",
             get(admin_skills::admin_skill_version_file),
         )
@@ -312,6 +316,57 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route(
             "/admin/api/skills/:id/versions/:version_id/reject",
             post(admin_skills::admin_skill_version_reject),
+        )
+        // Group management & group create/delete requests (#96)
+        .route(
+            "/admin/api/groups",
+            get(groups::admin_groups_list).post(groups::admin_groups_create),
+        )
+        .route(
+            "/admin/api/groups/summary",
+            get(groups::admin_groups_summary),
+        )
+        .route(
+            "/admin/api/groups/requests",
+            get(groups::admin_group_requests_list).post(groups::admin_group_create_request),
+        )
+        .route(
+            "/admin/api/groups/requests/:request_id",
+            delete(groups::admin_group_request_withdraw),
+        )
+        .route(
+            "/admin/api/groups/requests/:request_id/approve",
+            post(groups::admin_group_request_approve),
+        )
+        .route(
+            "/admin/api/groups/requests/:request_id/reject",
+            post(groups::admin_group_request_reject),
+        )
+        .route(
+            "/admin/api/groups/:id",
+            get(groups::admin_group_detail)
+                .patch(groups::admin_group_update)
+                .delete(groups::admin_group_delete),
+        )
+        .route(
+            "/admin/api/groups/:id/leader",
+            put(groups::admin_group_leader_update),
+        )
+        .route(
+            "/admin/api/groups/:id/member-candidates",
+            get(groups::admin_group_member_candidates),
+        )
+        .route(
+            "/admin/api/groups/:id/members",
+            post(groups::admin_group_member_add),
+        )
+        .route(
+            "/admin/api/groups/:id/members/:user_id",
+            delete(groups::admin_group_member_remove),
+        )
+        .route(
+            "/admin/api/groups/:id/deletion-requests",
+            post(groups::admin_group_delete_request),
         )
         // Deputy approvers (ADR-0009)
         .route(

@@ -184,6 +184,7 @@ pub async fn setup_admin_and_users(server: &TestServer) -> (TestClient, ActiveUs
                             email: Some("applicant@example.com".into()),
                             phone: Some("010-1234-5678".into()),
                             purpose: "Internal engineering skill sharing workflow".into(),
+                            group_id: None,
                             terms_version: terms,
                         },
                     )
@@ -259,6 +260,8 @@ pub async fn approve_version(admin: &TestClient, skill_id: &str, version_id: &st
             &AdminSkillApproveRequest {
                 version,
                 scope: None,
+                group_id: None,
+                target_group_ids: None,
             },
         )
         .await;

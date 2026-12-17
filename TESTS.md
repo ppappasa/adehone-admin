@@ -3143,6 +3143,56 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `npm --prefix console test`, `npm --prefix console run build && npm --prefix console run check:csp`, `ADEHONE_REQUIRE_CONSOLE=1 cargo test -p adehone-api --test e2e`
 - Evidence: Exit 0 — 307 console tests passed, CSP check OK, e2e passed (2026-12-16)
 
+### TEST-MIG-018 — Upgrade Migration Adds Group Tables and Preserves Existing Data
+
+- State: covered
+- Purpose: rule protection, migration safety
+- Source: issue #96, [ADR-0045](docs/adr/0045-group-management-and-scoped-approvals.md), `docs/group-management-design.md` §3
+- Representative input: Existing database migrated through `0027`, upgraded with `0028_groups.sql`, verified for case-insensitive active group name uniqueness, partial uniqueness after soft delete, and `WITHDRAWN` group review status
+- Observable expectation: All new group tables/columns and indexes exist, pre-existing users/skills keep `visibility = 'org'` and `requested_group_id = NULL`, duplicate active names fail while soft-deleted names can be reused
+- Level: integration
+- Execution group: Default server tests
+- Boundary: Real SQLite schema migration harness (`adehone-storage`)
+- Test file: `server/crates/storage/tests/upgrade_groups.rs`
+- Test node: `test_mig_018_upgrade_adds_group_tables_and_preserves_existing_rows`
+- Command: `cargo test -p adehone-storage --test upgrade_groups`
+- Evidence: Exit 0 — passed (2026-12-17)
+
+### TEST-GRP-001 through TEST-GRP-005 — Group Lifecycle, Scoped Leader Approvals, and Per-Group Skill Deployment
+
+- State: covered
+- Purpose: rule protection, critical path, security boundary
+- Source: issue #96, [ADR-0045](docs/adr/0045-group-management-and-scoped-approvals.md), `docs/group-management-design.md` §2–§5
+- Representative input:
+  - `TEST-GRP-001`: Admin group CRUD with nullable initial leader, regular-user `CREATE` request & leader `DELETE` request approval/rejection, open console login for plain users, `409 leader_cannot_be_removed` and `409 group_leader_protected`, `USER_ADMIN` privilege escalation guard on leader accounts (`403 privilege_escalation_forbidden`).
+  - `TEST-GRP-002`: Unauthenticated `signup-settings` group list (`id`/`name` only), signup & resubmit with group selection, leader approval + auto-enrollment, leader blocked from revoking/resetting/deleting `ACTIVE` users and from reading other groups' PII/history, unassigned/leaderless signups handled by global admins.
+  - `TEST-GRP-003`: Multi-group skill upload (`TeamA`, `TeamB`), independent approval by Leader A (immediate deploy to A while B pending/rejected), version × group visibility isolation (`v2` approved for A only never leaks to B), partial-approval `v2` auto-withdrawing stale `v1` pending review, `bulk-approve` preserving `groupId` scope, non-owner `open` contributor scope lock.
+  - `TEST-GRP-004`: Group deletion moves pending signups to unassigned and halts sole-group skill deployment without widening to `org`; `POST /v1/adehone/skills/status` reports removed/unscoped skills as unavailable.
+  - `TEST-GRP-005`: Leader-scoped `GET /admin/api/skills` and `PATCH /admin/api/skills/{id}/scope` (own-group exclude/re-include only; block/owner/delete/other-group rejected with `403`).
+- Observable expectation: Every permission boundary, optimistic lock, audit record, and isolation rule holds over real HTTP + SQLite
+- Level: contract, integration
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, in-process SQLite WAL, `ManualClock`
+- Test file: `tests/contract/tests/groups.rs`
+- Test node: `test_grp_001_group_lifecycle_requests_and_leader_protection`, `test_grp_002_signup_group_routing_and_leader_scope_boundaries`, `test_grp_003_multi_group_independent_skill_approval_and_isolation`, `test_grp_004_group_deletion_and_membership_removal_safety`, `test_grp_005_leader_skill_scope_management_and_restrictions`
+- Command: `cargo test -p adehone-contract-tests --test groups`
+- Evidence: Exit 0 — 5 passed (2026-12-17)
+
+### TEST-UI-045 — Groups Panel, Unified Account & Group Approvals, Scoped Skill Review/Scope UI, and Signup Group Dropdown
+
+- State: covered
+- Purpose: rule protection, critical path
+- Source: issue #96, [ADR-0045](docs/adr/0045-group-management-and-scoped-approvals.md), `docs/group-management-design.md` §6
+- Representative input: Regular active user landing on `그룹` and submitting a group creation request; admin inspecting a leaderless group and assigning a leader; `USER_ADMIN` approving a `GROUP_CREATE` request in `계정·그룹 결재`; group leader reviewing a group-scoped skill (preserving `groupId` & `groupReviewVersion`) and toggling own-group deployment in `스킬` without delete/owner/block controls; `SignupPage` selecting an optional group with `미지정` default
+- Observable expectation: Menus, badges, Proposal A inspector controls, `btn-outline` button tiers, plain-text rendering, and API payloads match the OpenAPI contract
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: Vitest jsdom with fake `fetch`
+- Test file: `console/src/Groups.test.tsx`
+- Test node: `Groups & Scoped Approvals UI (#96)`
+- Command: `npm --prefix console test && npm --prefix console run build && npm --prefix console run check:csp`
+- Evidence: Exit 0 — 318 console tests passed, CSP check OK (2026-12-17)
+
 ## 5. Manual Verification Exits
 
 Use only when automation is genuinely unavailable.

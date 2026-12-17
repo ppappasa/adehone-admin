@@ -67,6 +67,10 @@ pub struct AdminAuth {
     pub roles: HashSet<AdminRole>,
     /// Deputy appointments in effect. They grant nothing through [`AdminAuth::require_role`].
     pub delegations: HashSet<DelegateKind>,
+    /// Active groups where this account is the designated leader.
+    pub leader_group_ids: HashSet<String>,
+    /// Active groups where this account is a member (includes `leader_group_ids`).
+    pub member_group_ids: HashSet<String>,
     pub reauth_at_unix: Option<i64>,
     pub csrf_token_hash: String,
     /// The account's own console idle timeout in minutes (ADR-0023).
@@ -86,15 +90,48 @@ impl AdminAuth {
         }
     }
 
+    /// Whether the caller may directly create/delete groups, set initial leaders, and decide
+    /// group create/delete requests (`SYSTEM_ADMIN` or `USER_ADMIN`).
+    pub fn is_group_admin(&self) -> bool {
+        self.has_any_role(&[AdminRole::SystemAdmin, AdminRole::UserAdmin])
+    }
+
+    pub fn is_group_leader(&self) -> bool {
+        !self.leader_group_ids.is_empty()
+    }
+
+    pub fn leads_group(&self, group_id: &str) -> bool {
+        self.leader_group_ids.contains(group_id)
+    }
+
+    pub fn is_member_of(&self, group_id: &str) -> bool {
+        self.member_group_ids.contains(group_id)
+    }
+
     /// Whether the roles decide this kind in their own right, with the management that goes
     /// with it.
     pub fn manages(&self, kind: DelegateKind) -> bool {
         self.has_any_role(&kind.deciding_roles())
     }
 
-    /// Whether pending requests of this kind may be decided, by role or as a deputy.
+    /// Whether pending requests of this kind may be decided globally, by role or as a deputy.
     pub fn decides(&self, kind: DelegateKind) -> bool {
         self.manages(kind) || self.delegations.contains(&kind)
+    }
+
+    /// Whether the caller has any user-approval access (global decider or group leader).
+    pub fn can_decide_users(&self) -> bool {
+        self.decides(DelegateKind::User) || self.is_group_leader()
+    }
+
+    /// Whether the caller has any skill-approval access (global decider or group leader).
+    pub fn can_decide_skills(&self) -> bool {
+        self.decides(DelegateKind::Skill) || self.is_group_leader()
+    }
+
+    /// Whether the caller may open the `콘텐츠 통제 > 스킬` screen (global skill manager or group leader).
+    pub fn can_view_skills_panel(&self) -> bool {
+        self.manages(DelegateKind::Skill) || self.is_group_leader()
     }
 
     /// Admits deputies. Endpoints that do not call this stay closed to them.
@@ -370,9 +407,28 @@ async fn authenticate_admin(
         .filter_map(|(r,)| AdminRole::from_db_str(&r))
         .collect();
     let delegations = active_delegations(&state.db, &user_id, now_unix).await?;
-    if roles.is_empty() && delegations.is_empty() {
-        return Err(ApiError::forbidden("forbidden", "No admin role assigned"));
-    }
+
+    let leader_rows = sqlx::query_as::<_, (String,)>(
+        "SELECT id FROM groups WHERE leader_id = ? AND deleted_at IS NULL",
+    )
+    .bind(&user_id)
+    .fetch_all(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("group leader lookup"))?;
+    let leader_group_ids: HashSet<String> = leader_rows.into_iter().map(|(id,)| id).collect();
+
+    let member_rows = sqlx::query_as::<_, (String,)>(
+        r#"SELECT gm.group_id
+           FROM group_members gm
+           JOIN groups g ON g.id = gm.group_id
+           WHERE gm.user_id = ? AND g.deleted_at IS NULL"#,
+    )
+    .bind(&user_id)
+    .fetch_all(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("group membership lookup"))?;
+    let mut member_group_ids: HashSet<String> = member_rows.into_iter().map(|(id,)| id).collect();
+    member_group_ids.extend(leader_group_ids.iter().cloned());
 
     if idle_timeout == IdleTimeout::Slide {
         // Slide the account's idle timeout forward.
@@ -393,6 +449,8 @@ async fn authenticate_admin(
         name,
         roles,
         delegations,
+        leader_group_ids,
+        member_group_ids,
         reauth_at_unix,
         csrf_token_hash: csrf_hash,
         idle_minutes: u32::try_from(idle_minutes).unwrap_or(30),
@@ -497,8 +555,14 @@ fn parse_stored_settings(raw: &str) -> Option<AdminSettingsDto> {
     for (key, default) in [
         ("userApprovalRetentionDays", legacy),
         ("skillApprovalRetentionDays", legacy),
-        ("readNotificationRetentionDays", DEFAULT_READ_NOTIFICATION_DAYS),
-        ("unreadNotificationRetentionDays", DEFAULT_UNREAD_NOTIFICATION_DAYS),
+        (
+            "readNotificationRetentionDays",
+            DEFAULT_READ_NOTIFICATION_DAYS,
+        ),
+        (
+            "unreadNotificationRetentionDays",
+            DEFAULT_UNREAD_NOTIFICATION_DAYS,
+        ),
     ] {
         let field = fields.entry(key).or_insert(Value::from(default));
         if let Some(days) = field.as_u64() {

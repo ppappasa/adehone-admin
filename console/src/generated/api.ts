@@ -163,9 +163,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Lists everything waiting in the user queue, newest first: pending sign-ups and
-         * @description resubmissions and, for system administrators, account deletion requests (issue #61). Others
-         *     who decide sign-ups, user administrators and deputies, get sign-ups only (ADR-0027).
+         * Lists everything waiting in the account & group queue, newest first: pending sign-ups and
+         * @description resubmissions, group create/delete requests (`SYSTEM_ADMIN`/`USER_ADMIN`), and account deletion
+         *     requests (`SYSTEM_ADMIN`). Group leaders see only pending sign-ups for groups they lead.
          */
         get: operations["admin_approvals_user_queue"];
         put?: never;
@@ -453,6 +453,229 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/api/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lists active groups visible to the signed-in console user. */
+        get: operations["admin_groups_list"];
+        put?: never;
+        /** Creates a group directly (`SYSTEM_ADMIN` or `USER_ADMIN`). Initial leader is optional. */
+        post: operations["admin_groups_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/groups/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lists group creation/deletion requests. Non-admins only see their own requests. */
+        get: operations["admin_group_requests_list"];
+        put?: never;
+        /** Submits a request to create a new group (available to any signed-in `ACTIVE` console user). */
+        post: operations["admin_group_create_request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/groups/requests/{request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Withdraws a pending group request (requester, or current leader for a deletion request). */
+        delete: operations["admin_group_request_withdraw"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/groups/requests/{request_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approves a pending group creation or deletion request (`SYSTEM_ADMIN` or `USER_ADMIN`).
+         * @description Deletion requests require recent password re-authentication.
+         */
+        post: operations["admin_group_request_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/groups/requests/{request_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rejects a pending group creation or deletion request with a mandatory reason
+         * @description (`SYSTEM_ADMIN` or `USER_ADMIN`).
+         */
+        post: operations["admin_group_request_reject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/groups/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Returns summary counts across active groups visible to the signed-in console user. */
+        get: operations["admin_groups_summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/groups/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Returns details of an active group (metadata, leader, members, deployed skills). */
+        get: operations["admin_group_detail"];
+        put?: never;
+        post?: never;
+        /**
+         * Soft-deletes a group directly (`SYSTEM_ADMIN` or `USER_ADMIN`, recent re-authentication,
+         * @description mandatory reason).
+         */
+        delete: operations["admin_group_delete"];
+        options?: never;
+        head?: never;
+        /** Updates a group's name and/or description (`SYSTEM_ADMIN`, `USER_ADMIN`, or current leader). */
+        patch: operations["admin_group_update"];
+        trace?: never;
+    };
+    "/admin/api/groups/{id}/deletion-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Submits a request to delete an active group (only the group's current leader). */
+        post: operations["admin_group_delete_request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/groups/{id}/leader": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Assigns the initial leader (admin only) or transfers leadership to another `ACTIVE` user
+         * @description (admin or current leader). Automatically enrolls the new leader as a group member.
+         */
+        put: operations["admin_group_leader_update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/groups/{id}/member-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Searches `ACTIVE` users (`id`, `loginId`, `name` only — no contact/history PII) that can be
+         * @description added as group members or designated as leader.
+         */
+        get: operations["admin_group_member_candidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/groups/{id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Adds an `ACTIVE` user to a group (`SYSTEM_ADMIN`, `USER_ADMIN`, or current group leader). */
+        post: operations["admin_group_member_add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/groups/{id}/members/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Removes a non-leader member from a group (`SYSTEM_ADMIN`, `USER_ADMIN`, or current group leader). */
+        delete: operations["admin_group_member_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/api/secret-scan/rules": {
         parameters: {
             query?: never;
@@ -549,8 +772,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Approves several pending versions with the `org` scope, each in its own transaction, and
-         * @description answers with one outcome per item, so one stale row does not hold back the others.
+         * Approves several pending versions or per-group reviews, preserving each item's requested
+         * @description scope so a group-scoped version is never widened to `org`.
          */
         post: operations["admin_skills_bulk_approve"];
         delete?: never;
@@ -678,6 +901,28 @@ export interface paths {
         patch: operations["admin_skill_owner_update"];
         trace?: never;
     };
+    "/admin/api/skills/{id}/scope": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Updates a skill's deployment scope (`org` vs `groups`).
+         * @description Global skill administrators (`SYSTEM_ADMIN`/`SKILL_ADMIN`) may replace `visibility` and
+         *     `groupIds`. Group leaders may only toggle (`addGroupId` / `removeGroupId`) a group they lead
+         *     on a `groups`-scoped skill.
+         */
+        patch: operations["admin_skill_scope_update"];
+        trace?: never;
+    };
     "/admin/api/skills/{id}/versions/{version_id}/approve": {
         parameters: {
             query?: never;
@@ -741,7 +986,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Rejects a pending share request with a reason the owner can read. */
+        /**
+         * Rejects a pending share request (globally or for a specific target group) with a reason the
+         * @description publisher can read.
+         */
         post: operations["admin_skill_version_reject"];
         delete?: never;
         options?: never;
@@ -1789,6 +2037,7 @@ export interface components {
     schemas: {
         AdminAccountGroupDto: {
             id: string;
+            isLeader?: boolean;
             name: string;
         };
         /**
@@ -1912,7 +2161,14 @@ export interface components {
             /** @description Deputy approver appointments in effect; they are not roles. */
             delegations: components["schemas"]["ApiApprovalTargetType"][];
             id: string;
+            /** @description Active groups where this account is the designated leader. */
+            leaderGroups?: components["schemas"]["AdminAccountGroupDto"][];
             loginId: string;
+            /**
+             * Format: int64
+             * @description Total number of active groups this account belongs to.
+             */
+            memberGroupCount?: number;
             name: string;
             roles: components["schemas"]["ApiAdminRole"][];
         };
@@ -2025,24 +2281,36 @@ export interface components {
             version: number;
         };
         AdminSkillApproveRequest: {
+            /** @description Target group ID when approving a single group's independent review. */
+            groupId?: string | null;
             scope?: components["schemas"]["ApiSkillScope"] | null;
             /**
+             * @description Optional replacement list of target group IDs when a global administrator overrides scope
+             *     to `groups` at approval time.
+             */
+            targetGroupIds?: string[] | null;
+            /**
              * Format: int64
-             * @description Optimistic lock value of the version.
+             * @description Optimistic lock value of the version (or of the group review when `groupId` is given).
              */
             version: number;
         };
-        /** @description One pending version to approve in a bulk approval. */
+        /** @description One pending version (or per-group version review) to approve in a bulk approval. */
         AdminSkillBulkApproveItemDto: {
+            /** @description When approving a per-group review item, keeps that group's scope instead of widening to `org`. */
+            groupId?: string | null;
             skillId: string;
             /**
              * Format: int64
-             * @description Optimistic lock value of the version.
+             * @description Optimistic lock value of the version (or of the group review when `groupId` is set).
              */
             version: number;
             versionId: string;
         };
-        /** @description Approves several pending versions at once, each with the `org` scope. */
+        /**
+         * @description Approves several pending versions or per-group reviews at once while preserving each item's
+         *     requested scope.
+         */
         AdminSkillBulkApproveRequest: {
             /** @description At most 50 versions, one page of the review queue. */
             items: components["schemas"]["AdminSkillBulkApproveItemDto"][];
@@ -2054,6 +2322,7 @@ export interface components {
         AdminSkillBulkApproveResultItemDto: {
             /** @description The error code the single approval would have answered with. */
             errorCode?: string | null;
+            groupId?: string | null;
             ok: boolean;
             skillId: string;
             versionId: string;
@@ -2073,6 +2342,11 @@ export interface components {
              * @description Versions of those skills in `BLOCKED`.
              */
             blockedVersions: number;
+            /**
+             * Format: int64
+             * @description Deleted skills that had an approved version (`managed=true&status=DELETED`).
+             */
+            deleted?: number;
             /**
              * Format: int64
              * @description Skills that are not deleted and have had an approved version (`ACTIVE` or `BLOCKED`).
@@ -2206,6 +2480,13 @@ export interface components {
              */
             total: number;
         };
+        AdminSkillRejectRequest: {
+            /** @description Target group ID when rejecting a single group's independent review. */
+            groupId?: string | null;
+            reason?: string | null;
+            /** Format: int64 */
+            version: number;
+        };
         /** @description One share request waiting for a decision. */
         AdminSkillReviewItemDto: {
             /** @description A base version was given and it is not the newest approved version: the screen warns. */
@@ -2214,6 +2495,14 @@ export interface components {
             baseVersionId?: string | null;
             /** Format: int32 */
             baseVersionNumber?: number | null;
+            /** @description When this row represents a specific group's pending review, that group's ID. */
+            groupId?: string | null;
+            groupName?: string | null;
+            /**
+             * Format: int64
+             * @description Optimistic lock version of the per-group review row when `groupId` is set.
+             */
+            groupReviewVersion?: number | null;
             hasScripts: boolean;
             /** @description The publisher is not the skill's owner ("a version from someone other than the owner"). */
             isContribution: boolean;
@@ -2240,6 +2529,9 @@ export interface components {
             scanWarningCount: number;
             skillId: string;
             skillName: string;
+            /** @description All target groups requested for this version (for display badges). */
+            targetGroups?: components["schemas"]["GroupRefDto"][];
+            targetScope?: components["schemas"]["ApiSkillScope"];
             /**
              * Format: int64
              * @description Optimistic lock value of the version, required to decide it.
@@ -2256,7 +2548,22 @@ export interface components {
              */
             total: number;
         };
+        /**
+         * @description Updates a deployed skill's visibility and group deployment scope (`PATCH /admin/api/skills/{id}/scope`).
+         *     Global administrators (`SYSTEM_ADMIN`, `SKILL_ADMIN`) supply `visibility` and (for `groups`)
+         *     `groupIds`. Group leaders supply only `addGroupId` or `removeGroupId` for a group they lead.
+         */
+        AdminSkillScopeUpdateRequest: {
+            addGroupId?: string | null;
+            groupIds?: string[] | null;
+            removeGroupId?: string | null;
+            /** Format: int64 */
+            version: number;
+            visibility?: components["schemas"]["ApiSkillScope"] | null;
+        };
         AdminSkillSummaryDto: {
+            /** @description Active groups this skill is currently deployed to when `visibility == "groups"`. */
+            allowedGroups?: components["schemas"]["GroupRefDto"][];
             /**
              * Format: int64
              * @description Versions that were approved, whether or not they are blocked now.
@@ -2281,11 +2588,13 @@ export interface components {
             status: components["schemas"]["ApiSkillStatus"];
             /**
              * Format: int64
-             * @description Optimistic lock counter for owner change and deletion.
+             * @description Optimistic lock counter for owner change, scope change, and deletion.
              */
             version: number;
             /** Format: int64 */
             versionCount: number;
+            /** @description `org` (all approved users) or `groups` (restricted to `allowedGroups`). */
+            visibility?: string;
         };
         AdminSkillVersionDto: {
             archiveSha256: string;
@@ -2297,6 +2606,8 @@ export interface components {
             compressedBytes: number;
             createdAt: string;
             description: string;
+            /** @description Per-group independent approval statuses when `targetScope == "groups"`. */
+            groupReviews?: components["schemas"]["SkillVersionGroupReviewDto"][];
             id: string;
             /** @description The publisher is not the skill's current owner. */
             isContribution: boolean;
@@ -2308,6 +2619,7 @@ export interface components {
             scanWarnings?: components["schemas"]["SkillScanWarningsDto"] | null;
             skills: components["schemas"]["AdminBundledSkillDto"][];
             status: components["schemas"]["ApiSkillVersionStatus"];
+            targetScope?: components["schemas"]["ApiSkillScope"];
             /**
              * Format: int64
              * @description Optimistic lock counter for approval, rejection, block and unblock.
@@ -2428,6 +2740,8 @@ export interface components {
             emailMasked?: string | null;
             /** Format: int64 */
             failedCount: number;
+            /** @description Active groups this user currently belongs to. */
+            groups?: components["schemas"]["AdminAccountGroupDto"][];
             id: string;
             lastLoginAt?: string | null;
             lockedUntil?: string | null;
@@ -2437,6 +2751,7 @@ export interface components {
             /** @description The phone number hidden for display (`***-****-5678`); see `emailMasked`. */
             phoneMasked?: string | null;
             purpose: string;
+            requestedGroup?: components["schemas"]["GroupRefDto"] | null;
             roles: components["schemas"]["ApiAdminRole"][];
             /** @description `false` while skill access is switched off. */
             skillAccess: boolean;
@@ -2469,6 +2784,7 @@ export interface components {
             locked: boolean;
             loginId: string;
             name: string;
+            requestedGroup?: components["schemas"]["GroupRefDto"] | null;
             /**
              * @description The account was resubmitted after a rejection. On a `PENDING` row the request waiting
              *     for a decision is a resubmission rather than a first signup.
@@ -2490,14 +2806,15 @@ export interface components {
              */
             total: number;
         };
-        /** @description One row of the merged user queue: a pending sign-up or an account deletion request. */
+        /**
+         * @description One row of the merged account & group queue: a pending sign-up, account deletion request, or
+         *     group create/delete request.
+         */
         AdminUserQueueEntryDto: {
             deletionRequest?: components["schemas"]["AdminUserDeletionRequestDto"] | null;
+            groupRequest?: components["schemas"]["GroupRequestDto"] | null;
             kind: components["schemas"]["ApiUserQueueEntryKind"];
-            /**
-             * @description The row's request time, which orders the queue: the sign-up time or the deletion request
-             *     time.
-             */
+            /** @description The row's request time, which orders the queue. */
             requestedAt: string;
             user?: components["schemas"]["AdminUserListItemDto"] | null;
         };
@@ -2520,6 +2837,11 @@ export interface components {
              * @description Accounts in `ACTIVE`, locked or not.
              */
             active: number;
+            /**
+             * Format: int64
+             * @description Accounts in `DELETED` that had been approved at least once (`managed=true&status=DELETED`).
+             */
+            deleted?: number;
             /**
              * Format: int64
              * @description `ACTIVE` accounts locked right now after repeated sign-in failures; part of `active`.
@@ -2560,9 +2882,9 @@ export interface components {
          *     item has no actor; the console shows `시스템`).
          * @enum {string}
          */
-        ApiApprovalAction: "REQUESTED" | "RESUBMITTED" | "APPROVED" | "REJECTED" | "REVOKED" | "REINSTATED" | "DELETED" | "BLOCKED" | "UNBLOCKED" | "WITHDRAWN" | "OWNER_DELETED" | "AUTO_REJECTED" | "DELETE_REQUESTED" | "DELETE_REQUEST_REJECTED" | "DELETE_REQUEST_WITHDRAWN" | "SKILL_ACCESS_REVOKED" | "SKILL_ACCESS_GRANTED";
+        ApiApprovalAction: "REQUESTED" | "RESUBMITTED" | "CREATED" | "APPROVED" | "REJECTED" | "REVOKED" | "REINSTATED" | "DELETED" | "BLOCKED" | "UNBLOCKED" | "WITHDRAWN" | "OWNER_DELETED" | "AUTO_REJECTED" | "DELETE_REQUESTED" | "DELETE_REQUEST_REJECTED" | "DELETE_REQUEST_WITHDRAWN" | "SKILL_ACCESS_REVOKED" | "SKILL_ACCESS_GRANTED";
         /** @enum {string} */
-        ApiApprovalTargetType: "user" | "skill";
+        ApiApprovalTargetType: "user" | "skill" | "group";
         /**
          * @description Who may publish new versions of a skill besides its owner.
          * @enum {string}
@@ -2573,11 +2895,15 @@ export interface components {
          * @enum {string}
          */
         ApiDeletionRequestStatus: "PENDING" | "APPROVED" | "REJECTED" | "WITHDRAWN";
+        /** @enum {string} */
+        ApiGroupRequestKind: "CREATE" | "DELETE";
+        /** @enum {string} */
+        ApiGroupRequestStatus: "PENDING" | "APPROVED" | "REJECTED" | "WITHDRAWN";
         /**
-         * @description A profile detail an account change touched. Names only, never the values.
+         * @description A detail an account or group change touched. Names only, never the values.
          * @enum {string}
          */
-        ApiProfileField: "name" | "email" | "phone" | "department";
+        ApiProfileField: "name" | "email" | "phone" | "department" | "groupName" | "groupDescription" | "groupLeader";
         /**
          * @description Who rejected a version.
          * @enum {string}
@@ -2612,14 +2938,17 @@ export interface components {
         /** @enum {string} */
         ApiSkillRequestKind: "NEW_SKILL" | "NEW_VERSION";
         /**
-         * @description Sharing scope chosen at approval. `org` means no scope was designated: every approved user.
+         * @description Sharing scope: `org` deploys to every approved user; `groups` restricts deployment to the
+         *     approved target groups.
          * @enum {string}
          */
-        ApiSkillScope: "org";
+        ApiSkillScope: "org" | "groups";
         /** @enum {string} */
         ApiSkillState: "ACTIVE" | "DELETED" | "NOT_FOUND";
         /** @enum {string} */
         ApiSkillStatus: "ACTIVE" | "DELETED";
+        /** @enum {string} */
+        ApiSkillVersionGroupReviewStatus: "PENDING" | "APPROVED" | "REJECTED" | "WITHDRAWN";
         /** @enum {string} */
         ApiSkillVersionState: "ACTIVE" | "BLOCKED" | "NOT_FOUND";
         /** @enum {string} */
@@ -2630,12 +2959,16 @@ export interface components {
          */
         ApiTermsStatus: "UNPUBLISHED" | "PUBLISHED" | "RETIRED";
         /**
-         * @description What a row of the merged user queue holds (issue #61).
+         * @description What a row of the merged account & group queue holds.
          * @enum {string}
          */
-        ApiUserQueueEntryKind: "SIGNUP" | "DELETION";
+        ApiUserQueueEntryKind: "SIGNUP" | "DELETION" | "GROUP_CREATE" | "GROUP_DELETE";
         /** @enum {string} */
         ApiUserStatus: "PENDING" | "ACTIVE" | "REJECTED" | "REVOKED" | "DELETED";
+        ApprovalGroupTargetDto: {
+            deleted: boolean;
+            leaderLoginId?: string | null;
+        };
         ApprovalHistoryDeleteRequest: {
             reason: string;
             /** Format: int64 */
@@ -2648,13 +2981,15 @@ export interface components {
          *     ADR-0026).
          */
         ApprovalHistoryDetailResponse: {
+            /** @description Decisions and direct lifecycle steps (`CREATED` for a directly created group), oldest first. */
             entries: components["schemas"]["ApprovalHistoryEntryDto"][];
+            group?: components["schemas"]["ApprovalGroupTargetDto"] | null;
             /** @description The user's name (absent once deleted), or the skill's bundle name. */
             name?: string | null;
             /**
-             * @description Users only. Changes to the account's name, email, phone number or department, oldest
+             * @description Changes to an account's profile details or a group's name, description or leader, oldest
              *     first, from the audit log (ADR-0034). They are not decisions, so they are not in
-             *     `entries` and do not count as the account's latest step or as history to delete.
+             *     `entries` and do not count as the target's latest decision or as history to delete.
              */
             profileChanges?: components["schemas"]["ApprovalProfileChangeDto"][];
             skill?: components["schemas"]["ApprovalSkillTargetDto"] | null;
@@ -2679,6 +3014,8 @@ export interface components {
             actorName?: string | null;
             application?: components["schemas"]["SignupApplicationDto"] | null;
             createdAt: string;
+            /** @description Optional group name for per-group skill review decisions. */
+            groupName?: string | null;
             id: string;
             reason?: string | null;
             /** @description Skills only. */
@@ -2695,6 +3032,8 @@ export interface components {
              */
             actorName?: string | null;
             createdAt: string;
+            /** @description Optional group name for per-group skill review decisions. */
+            groupName?: string | null;
             id: string;
             /** @description Skills only: who published it. Absent for deleted accounts. */
             publisherLoginId?: string | null;
@@ -2751,6 +3090,11 @@ export interface components {
         ApprovalSummaryResponse: {
             /**
              * Format: int64
+             * @description Pending group creation/deletion requests. Present for `SYSTEM_ADMIN` and `USER_ADMIN`.
+             */
+            pendingGroupRequests?: number | null;
+            /**
+             * Format: int64
              * @description Pending skill deletion requests. Absent for deputy approvers, who cannot decide them
              *     (ADR-0009, ADR-0018). The approval badge is `pendingSkills + pendingSkillDeletions`.
              */
@@ -2760,7 +3104,7 @@ export interface components {
             /**
              * Format: int64
              * @description Pending account deletion requests. Present for system administrators only, who alone
-             *     decide them (ADR-0027). The user approval badge is `pendingUsers + pendingUserDeletions`.
+             *     decide them (ADR-0027).
              */
             pendingUserDeletions?: number | null;
             /** Format: int64 */
@@ -2878,6 +3222,182 @@ export interface components {
             details?: unknown;
             message: string;
         };
+        GroupCandidateDto: {
+            id: string;
+            loginId: string;
+            name: string;
+        };
+        GroupCandidateListResponse: {
+            items: components["schemas"]["GroupCandidateDto"][];
+        };
+        GroupCreateRequest: {
+            description?: string | null;
+            leaderUserId?: string | null;
+            name: string;
+        };
+        GroupCreateRequestBody: {
+            description?: string | null;
+            name: string;
+            reason: string;
+            requestLeader?: boolean;
+        };
+        GroupDeleteRequest: {
+            reason: string;
+            /** Format: int64 */
+            version: number;
+        };
+        GroupDeleteRequestBody: {
+            reason: string;
+        };
+        GroupDetailResponse: {
+            group: components["schemas"]["GroupSummaryDto"];
+            members: components["schemas"]["GroupMemberDto"][];
+            pendingDeletionRequest?: components["schemas"]["GroupRequestDto"] | null;
+            skills: components["schemas"]["GroupSkillSummaryDto"][];
+        };
+        GroupLeaderUpdateRequest: {
+            userId: string;
+            /** Format: int64 */
+            version: number;
+        };
+        GroupListResponse: {
+            items: components["schemas"]["GroupSummaryDto"][];
+            nextCursor?: string | null;
+            /** Format: int64 */
+            total: number;
+        };
+        GroupMemberAddRequest: {
+            userId: string;
+        };
+        GroupMemberDto: {
+            addedAt: string;
+            isLeader: boolean;
+            loginId: string;
+            name: string;
+            userId: string;
+        };
+        GroupPersonDto: {
+            id: string;
+            loginId: string;
+            name: string;
+        };
+        /**
+         * @description Minimal group reference (`id` and `name` only). Safe for unauthenticated signup settings
+         *     and skill scope summaries.
+         */
+        GroupRefDto: {
+            id: string;
+            name: string;
+        };
+        GroupRequestApproveRequest: {
+            /** @description Optional leader user ID when approving a `CREATE` request (`null` leaves leader unassigned). */
+            leaderUserId?: string | null;
+            /** @description Optional reason recorded on the approval audit entry. */
+            reason?: string | null;
+            /** Format: int64 */
+            version: number;
+        };
+        GroupRequestDto: {
+            createdAt: string;
+            currentLeader?: components["schemas"]["GroupPersonDto"] | null;
+            decidedAt?: string | null;
+            decidedByLoginId?: string | null;
+            decisionReason?: string | null;
+            groupId?: string | null;
+            id: string;
+            kind: components["schemas"]["ApiGroupRequestKind"];
+            /** Format: int64 */
+            memberCount?: number | null;
+            /** Format: int64 */
+            pendingSignupCount?: number | null;
+            reason: string;
+            requestLeader: boolean;
+            requestedDescription?: string | null;
+            requestedName: string;
+            requesterId: string;
+            requesterLoginId?: string | null;
+            requesterName?: string | null;
+            requesterStatus?: components["schemas"]["ApiUserStatus"] | null;
+            /** Format: int64 */
+            skillCount?: number | null;
+            status: components["schemas"]["ApiGroupRequestStatus"];
+            /** Format: int64 */
+            version: number;
+        };
+        GroupRequestListResponse: {
+            items: components["schemas"]["GroupRequestDto"][];
+            nextCursor?: string | null;
+            /** Format: int64 */
+            total: number;
+        };
+        GroupRequestRejectRequest: {
+            reason: string;
+            /** Format: int64 */
+            version: number;
+        };
+        GroupSkillSummaryDto: {
+            id: string;
+            /** Format: int32 */
+            latestVersionNumber?: number | null;
+            name: string;
+            ownerLoginId: string;
+            visibility: string;
+        };
+        GroupSummaryCountsResponse: {
+            /**
+             * Format: int64
+             * @description Enabled groups visible to the caller (currently equals `total`).
+             */
+            active: number;
+            /**
+             * Format: int64
+             * @description Visible active groups with a pending deletion request.
+             */
+            deletionPending: number;
+            /**
+             * Format: int64
+             * @description Disabled groups visible to the caller (`0` until group deactivation is added).
+             */
+            inactive: number;
+            /**
+             * Format: int64
+             * @description Visible active groups that currently have a leader assigned.
+             */
+            leaderAssigned: number;
+            /**
+             * Format: int64
+             * @description Visible active groups without a leader assigned.
+             */
+            leaderUnassigned: number;
+            /**
+             * Format: int64
+             * @description Active groups visible to the signed-in console user.
+             */
+            total: number;
+        };
+        GroupSummaryDto: {
+            createdAt: string;
+            description?: string | null;
+            hasPendingDeletionRequest: boolean;
+            id: string;
+            isLeader: boolean;
+            isMember: boolean;
+            leader?: components["schemas"]["GroupPersonDto"] | null;
+            /** Format: int64 */
+            memberCount: number;
+            name: string;
+            /** Format: int64 */
+            skillCount: number;
+            updatedAt: string;
+            /** Format: int64 */
+            version: number;
+        };
+        GroupUpdateRequest: {
+            description?: string | null;
+            name?: string | null;
+            /** Format: int64 */
+            version: number;
+        };
         HealthResponse: {
             status: string;
             version: string;
@@ -2912,8 +3432,10 @@ export interface components {
         };
         /** @description What a notification points at, so the client can open the matching screen. */
         NotificationRefDto: {
+            groupId?: string | null;
+            requestId?: string | null;
             skillId?: string | null;
-            /** @description Target kind. Currently `skill`; clients ignore unknown values. */
+            /** @description Target kind. Currently `skill` or `group`; clients ignore unknown values. */
             type: string;
             versionId?: string | null;
         };
@@ -3110,6 +3632,7 @@ export interface components {
             purpose: string;
             /** @description ID of the `REQUESTED` or `RESUBMITTED` history entry that carried it. */
             requestId: string;
+            requestedGroupName?: string | null;
             submittedAt: string;
         };
         /** @description Links to the open account pages. Independent of `signupEnabled`. */
@@ -3130,6 +3653,8 @@ export interface components {
              *     characters, stored as written after trimming, and not required to be unique (ADR-0026).
              */
             email?: string | null;
+            /** @description Optional single group ID selected at signup (`null` or absent means unassigned). */
+            groupId?: string | null;
             loginId: string;
             name: string;
             password: string;
@@ -3155,6 +3680,8 @@ export interface components {
              *     characters, stored as written after trimming, and not required to be unique (ADR-0026).
              */
             email?: string | null;
+            /** @description Optional single group ID selected at resubmission (`null` or absent means unassigned). */
+            groupId?: string | null;
             loginId: string;
             name: string;
             newPassword?: string | null;
@@ -3174,6 +3701,8 @@ export interface components {
          *     here (ADR-0015, ADR-0035).
          */
         SignupSettingsResponse: {
+            /** @description Active groups available to pick at signup (id and name only, sorted by name). */
+            groups?: components["schemas"]["GroupRefDto"][];
             links?: components["schemas"]["SignupLinks"] | null;
             /** @description `false` while an administrator has paused new signups. */
             signupEnabled: boolean;
@@ -3225,6 +3754,8 @@ export interface components {
             request: components["schemas"]["SkillDeletionRequestDto"];
         };
         SkillDetailResponse: {
+            /** @description Groups this skill is deployed to when `visibility == "groups"`. */
+            allowedGroups?: components["schemas"]["GroupRefDto"][];
             canManage: boolean;
             contributionPolicy: components["schemas"]["ApiContributionPolicy"];
             createdAt: string;
@@ -3363,6 +3894,8 @@ export interface components {
             items: components["schemas"]["SkillStatusItem"][];
         };
         SkillSummaryDto: {
+            /** @description Groups this skill is deployed to when `visibility == "groups"`. */
+            allowedGroups?: components["schemas"]["GroupRefDto"][];
             contributionPolicy: components["schemas"]["ApiContributionPolicy"];
             createdAt: string;
             description?: string | null;
@@ -3400,6 +3933,12 @@ export interface components {
             name: string;
             /** @description The skill to add a version to. Absent for a new skill. */
             skillId?: string | null;
+            /**
+             * @description Target group IDs when `targetScope == "groups"`. Every ID must be an active group the
+             *     caller belongs to. Non-owner contributors cannot expand or alter an existing skill's scope.
+             */
+            targetGroupIds?: string[] | null;
+            targetScope?: components["schemas"]["ApiSkillScope"] | null;
         };
         SkillUploadReserveResponse: {
             expiresAt: string;
@@ -3416,6 +3955,8 @@ export interface components {
             /** Format: int64 */
             compressedBytes: number;
             createdAt: string;
+            /** @description Per-group review status when `targetScope == "groups"`. Shown to publisher/owner. */
+            groupReviews?: components["schemas"]["SkillVersionGroupReviewDto"][];
             id: string;
             manifest: unknown;
             publisher?: components["schemas"]["SkillPersonDto"] | null;
@@ -3425,11 +3966,25 @@ export interface components {
             scanWarnings?: components["schemas"]["SkillScanWarningsDto"] | null;
             skillId: string;
             status: components["schemas"]["ApiSkillVersionStatus"];
+            targetScope?: components["schemas"]["ApiSkillScope"] | null;
             /**
              * Format: int32
              * @description Sequence number among the skill's approved versions. Absent until approved.
              */
             versionNumber?: number | null;
+        };
+        /** @description Per-group independent approval state for a skill version (`targetScope == "groups"`). */
+        SkillVersionGroupReviewDto: {
+            /** @description Whether the current console caller may approve/reject this group's review. */
+            canDecide?: boolean;
+            decidedAt?: string | null;
+            decidedByLoginId?: string | null;
+            decisionReason?: string | null;
+            groupId: string;
+            groupName: string;
+            status: components["schemas"]["ApiSkillVersionGroupReviewStatus"];
+            /** Format: int64 */
+            version: number;
         };
         /** @description Adds terms as unpublished (`SYSTEM_ADMIN`). */
         TermsCreateRequest: {
@@ -3528,6 +4083,8 @@ export interface components {
             department?: string | null;
             /** @description Absent for accounts made before email was collected, or by `bootstrap-admin` (ADR-0026). */
             email?: string | null;
+            /** @description Active groups the user belongs to. */
+            groups?: components["schemas"]["AdminAccountGroupDto"][];
             id: string;
             loginId: string;
             name: string;
@@ -4012,11 +4569,11 @@ export interface operations {
     admin_approvals_user_queue: {
         parameters: {
             query?: {
-                /** @description Login ID or name contains this text, ignoring case */
+                /** @description Login ID, name, or group name contains this text, ignoring case */
                 q?: string | null;
-                /** @description Earliest request time (sign-up or deletion request), `YYYY-MM-DDTHH:MM:SSZ` */
+                /** @description Earliest request time, `YYYY-MM-DDTHH:MM:SSZ` */
                 from?: string | null;
-                /** @description Latest request time (sign-up or deletion request), `YYYY-MM-DDTHH:MM:SSZ` */
+                /** @description Latest request time, `YYYY-MM-DDTHH:MM:SSZ` */
                 to?: string | null;
                 /** @description `nextCursor` of the previous page */
                 cursor?: string | null;
@@ -4027,7 +4584,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Pending sign-ups and account deletion requests */
+            /** @description Pending sign-ups, account deletion requests, and group requests */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4054,7 +4611,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Requires SystemAdmin, UserAdmin or a user deputy */
+            /** @description Requires SystemAdmin, UserAdmin, user deputy, or group leader */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -4790,6 +5347,848 @@ export interface operations {
             };
         };
     };
+    admin_groups_list: {
+        parameters: {
+            query?: {
+                /** @description `all`, `led`, or `member` */
+                view?: string | null;
+                /** @description `all`, `assigned`, or `unassigned` */
+                leader?: string | null;
+                /** @description Matches group name or leader login ID/name */
+                q?: string | null;
+                /** @description Pagination cursor */
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Group list */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupListResponse"];
+                };
+            };
+            /** @description Invalid filter or cursor */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Console login required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_groups_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Group created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupDetailResponse"];
+                };
+            };
+            /** @description Validation error or invalid leader */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin or UserAdmin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Duplicate group name (`group_name_taken`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_group_requests_list: {
+        parameters: {
+            query?: {
+                /** @description `mine` or `all` (admin only) */
+                scope?: string | null;
+                /** @description `PENDING`, `APPROVED`, `REJECTED`, or `WITHDRAWN` */
+                status?: string | null;
+                /** @description `CREATE` or `DELETE` */
+                kind?: string | null;
+                /** @description Pagination cursor */
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Group requests */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupRequestListResponse"];
+                };
+            };
+            /** @description Invalid filter */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Only administrators may request `scope=all` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_group_create_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupCreateRequestBody"];
+            };
+        };
+        responses: {
+            /** @description Group creation request submitted */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupRequestDto"];
+                };
+            };
+            /** @description Validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Duplicate active group name or pending request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_group_request_withdraw: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Group request ID */
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request withdrawn */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not authorized to withdraw this request */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Request not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Request is no longer pending (`request_closed`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_group_request_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Group request ID */
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupRequestApproveRequest"];
+            };
+        };
+        responses: {
+            /** @description Group request approved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupRequestDto"];
+                };
+            };
+            /** @description Invalid leader or validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires admin role (and recent reauth for DELETE) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Request not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Version conflict, closed request, or duplicate group name */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_group_request_reject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Group request ID */
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupRequestRejectRequest"];
+            };
+        };
+        responses: {
+            /** @description Group request rejected */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupRequestDto"];
+                };
+            };
+            /** @description Reason required */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin or UserAdmin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Request not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Version conflict or closed request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_groups_summary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Group summary counts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupSummaryCountsResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_group_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Group ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Group detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupDetailResponse"];
+                };
+            };
+            /** @description Not authorized to view this group */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Group not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_group_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Group ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupDeleteRequest"];
+            };
+        };
+        responses: {
+            /** @description Group deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Reason required */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires admin role and recent reauth */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Group not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Version conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_group_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Group ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Group updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupDetailResponse"];
+                };
+            };
+            /** @description Validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Group not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Version conflict or duplicate name */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_group_delete_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Group ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupDeleteRequestBody"];
+            };
+        };
+        responses: {
+            /** @description Group deletion request submitted */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupRequestDto"];
+                };
+            };
+            /** @description Reason required */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Only the group's leader may request deletion */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Group not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Pending deletion request already exists (`group_request_exists`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_group_leader_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Group ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupLeaderUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Leader updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupDetailResponse"];
+                };
+            };
+            /** @description Target user is not ACTIVE (`invalid_leader`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Group not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Version conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_group_member_candidates: {
+        parameters: {
+            query?: {
+                /** @description Login ID or name substring */
+                q?: string | null;
+                /** @description When true, excludes current members of this group */
+                excludeMembers?: boolean | null;
+            };
+            header?: never;
+            path: {
+                /** @description Group ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Candidate active users */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupCandidateListResponse"];
+                };
+            };
+            /** @description Requires admin role or leadership of this group */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Group not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_group_member_add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Group ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupMemberAddRequest"];
+            };
+        };
+        responses: {
+            /** @description Member added */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupDetailResponse"];
+                };
+            };
+            /** @description User is not ACTIVE (`invalid_member`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Group not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Already a member (`already_group_member`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_group_member_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Group ID */
+                id: string;
+                /** @description User ID to remove */
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Member removed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupDetailResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Group or membership not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Current leader cannot be removed (`leader_cannot_be_removed`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     admin_secret_scan_rules_list: {
         parameters: {
             query?: never;
@@ -5373,7 +6772,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Requires SystemAdmin or SkillAdmin */
+            /** @description Requires SystemAdmin, SkillAdmin, or group leader */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -5414,7 +6813,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Requires SystemAdmin or SkillAdmin */
+            /** @description Requires SystemAdmin, SkillAdmin, skill deputy, or target group leader */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -5720,6 +7119,69 @@ export interface operations {
             };
         };
     };
+    admin_skill_scope_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Skill package ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminSkillScopeUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Skill deployment scope updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSkillDetailResponse"];
+                };
+            };
+            /** @description Invalid scope payload or inactive group */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Skill not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Version conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     admin_skill_version_approve: {
         parameters: {
             query?: never;
@@ -5948,7 +7410,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AdminStateTransitionRequest"];
+                "application/json": components["schemas"]["AdminSkillRejectRequest"];
             };
         };
         responses: {

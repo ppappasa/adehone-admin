@@ -46,3 +46,4 @@
 | [0042](0042-signup-page-and-link.md) | Serve the signup page at `/signup` and give the client its link in `signup-settings` | accepted | 2026-12-16 |
 | [0043](0043-signup-email-phone-purpose-optional.md) | Make the signup email and phone number optional | accepted | 2026-12-16 |
 | [0044](0044-open-account-pages-and-recovery.md) | Open account pages live at four fixed paths, and recovery is by an administrator unless mail or SMS is set up | accepted | 2026-12-16 |
+| [0045](0045-group-management-and-scoped-approvals.md) | Group management, single group leader, and per-group independent skill approval | accepted | 2026-12-17 |

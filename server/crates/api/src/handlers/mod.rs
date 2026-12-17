@@ -6,6 +6,7 @@ pub mod admin_user_deletions;
 pub mod approvals;
 pub mod artifacts;
 pub mod delegates;
+pub mod groups;
 pub mod notifications;
 pub mod secret_scan_rules;
 pub mod skill_contribution;

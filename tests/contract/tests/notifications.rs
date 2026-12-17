@@ -18,6 +18,8 @@ async fn notify(server: &TestServer, user: &ActiveUser, kind: &str, title: &str)
         ref_type: "skill".to_owned(),
         skill_id: Some("skl_1".to_owned()),
         version_id: Some("ver_1".to_owned()),
+        group_id: None,
+        request_id: None,
     };
     let mut tx = server.db.begin().await.unwrap();
     let id = notify_tx(

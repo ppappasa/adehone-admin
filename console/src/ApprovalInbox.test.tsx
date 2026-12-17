@@ -200,7 +200,7 @@ function fakeApi(
     const url = String(input);
     calls.push(url);
     if (url === "/admin/api/users/summary") {
-      return json({ total: 12, active: 9, revoked: 2, locked: 1 });
+      return json({ total: 12, active: 9, revoked: 2, locked: 1, deleted: 1 });
     }
     if (options.pendingPages && url.startsWith("/admin/api/users?status=PENDING")) {
       // 51 requests: a full first page and one more.
@@ -259,11 +259,12 @@ describe("Approval inbox navigation", () => {
     render(<App client={client} initialAdmin={adminWith("SYSTEM_ADMIN")} />);
 
     expect(menuLabels()).toEqual([
-      "사용자 결재",
+      "계정·그룹 결재",
       "스킬 결재",
       "스킬",
       "감사 로그",
       "사용자",
+      "그룹",
       "처리 이력",
     ]);
     expect(screen.getByText("결재함")).toBeTruthy();
@@ -276,7 +277,7 @@ describe("Approval inbox navigation", () => {
 
     // The ledger page is empty here: the badge must come from the count endpoint.
     expect((await screen.findByTestId("pending-badge")).textContent).toBe("73");
-    expect(screen.getByRole("button", { name: "사용자 결재, 대기 73건" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "계정·그룹 결재, 대기 73건" })).toBeTruthy();
     // The badge is ink black with white digits (tokens), not a white pill with an edge.
     const badgeClass = screen.getByTestId("pending-badge").className;
     expect(badgeClass).toContain("bg-[var(--count-bg)]");
@@ -295,7 +296,7 @@ describe("Approval inbox navigation", () => {
     expect(screen.queryByTestId("pending-badge")).toBeNull();
     fireEvent.focus(screen.getByRole("button", { name: "사이드바 열기" }));
     expect((await screen.findByTestId("pending-badge")).textContent).toBe("73");
-    expect(screen.getByRole("button", { name: "사용자 결재, 대기 73건" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "계정·그룹 결재, 대기 73건" })).toBeTruthy();
   });
 
   it("returns to sign-in when the count poll finds the session expired", async () => {
@@ -313,7 +314,7 @@ describe("Approval inbox navigation", () => {
     const { client, calls } = fakeApi({ pending: 5 });
     render(<App client={client} initialAdmin={adminWith("AUDITOR")} />);
 
-    expect(menuLabels()).toEqual(["감사 로그", "처리 이력"]);
+    expect(menuLabels()).toEqual(["감사 로그", "그룹", "처리 이력"]);
     fireEvent.click(screen.getByRole("button", { name: "처리 이력" }));
     fireEvent.click(await screen.findByText("(alice.kim)"));
     // Without access to the user screen, the flow stays here.
@@ -350,7 +351,7 @@ describe("Approval inbox navigation", () => {
   it("offers skill administrators the skill queue and history, never the user queue", () => {
     const { client } = fakeApi();
     render(<App client={client} initialAdmin={adminWith("SKILL_ADMIN")} />);
-    expect(menuLabels()).toEqual(["스킬 결재", "스킬", "처리 이력"]);
+    expect(menuLabels()).toEqual(["스킬 결재", "스킬", "그룹", "처리 이력"]);
     expect(screen.getByRole("heading", { name: "스킬 결재" })).toBeTruthy();
   });
 });
@@ -388,7 +389,7 @@ describe("History filter menus", () => {
       within(screen.getByRole("menu", { name: "대상 필터" }))
         .getAllByRole("menuitemradio")
         .map((i) => i.textContent)
-    ).toEqual(["전체", "사용자", "스킬"]);
+    ).toEqual(["전체", "사용자", "스킬", "그룹"]);
     fireEvent.mouseDown(document.body);
     expect(screen.queryByRole("menu")).toBeNull();
   });
@@ -529,24 +530,18 @@ describe("User summary", () => {
     render(<App client={client} initialAdmin={adminWith("SYSTEM_ADMIN")} />);
     fireEvent.click(screen.getByRole("button", { name: "사용자" }));
     const summary = await screen.findByTestId("user-summary");
-    const cards = () =>
-      Array.from(summary.children).map((card) => [
-        card.children[0]?.textContent,
-        card.children[1]?.textContent,
-      ]);
+    const items = () =>
+      Array.from(summary.children).map((el) => el.textContent?.replace(/^·/, "").trim());
     await waitFor(() =>
-      expect(cards()).toEqual([
-        ["총 사용자", "12명"],
-        ["사용 승인", "9명"],
-        ["승인 철회", "2명"],
-        ["일시 잠금", "1명"],
-      ])
+      expect(items()).toEqual(["총 13명", "활성화 9", "비활성화 2", "폐기 1"])
     );
+    const lockedBanner = await screen.findByTestId("user-locked-banner");
+    expect(within(lockedBanner).getByText("일시 잠금 1명")).toBeTruthy();
     // The list below is empty and filtered; the summary does not follow it.
     fireEvent.click(screen.getByRole("button", { name: /^상태:/ }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: "승인 철회" }));
     await waitFor(() => expect(calls.some((u) => u.includes("status=REVOKED"))).toBe(true));
-    expect(cards()[0]).toEqual(["총 사용자", "12명"]);
+    expect(items()[0]).toBe("총 13명");
     expect(calls.filter((u) => u === "/admin/api/users/summary").length).toBeGreaterThan(1);
   });
 });

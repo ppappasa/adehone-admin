@@ -32,8 +32,9 @@ pub(crate) async fn active_delegations<'e>(
         .collect())
 }
 
-/// Only a system administrator may change an account that holds an admin role or a deputy
-/// appointment; otherwise resetting its password would hand its permissions to someone else.
+/// Only a system administrator may change an account that holds an admin role, a deputy
+/// appointment, or an active group leader assignment; otherwise resetting its password would hand
+/// its permissions (including skill approval) to someone else.
 pub(crate) async fn require_may_modify_tx(
     tx: &mut Transaction<'_, Sqlite>,
     admin: &AdminAuth,
@@ -44,7 +45,15 @@ pub(crate) async fn require_may_modify_tx(
     if admin.roles.contains(&AdminRole::SystemAdmin) {
         return Ok(());
     }
+    let is_group_leader: (bool,) = sqlx::query_as(
+        "SELECT EXISTS(SELECT 1 FROM groups WHERE leader_id = ? AND deleted_at IS NULL)",
+    )
+    .bind(target_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|_| ApiError::internal("check group leader protection"))?;
     if !target_roles.is_empty()
+        || is_group_leader.0
         || !active_delegations(&mut **tx, target_id, now_unix)
             .await?
             .is_empty()

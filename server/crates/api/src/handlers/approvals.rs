@@ -20,6 +20,7 @@ use crate::extract::ApiJson;
 use crate::handlers::admin::{list_users_page, UserFilter};
 use crate::handlers::admin_skill_deletions::{decides_skill_deletions, pending_skill_deletions};
 use crate::handlers::admin_user_deletions::{decides_user_deletions, pending_user_deletions};
+use crate::handlers::groups::pending_group_requests_page;
 use crate::pagination::{
     decode_cursor, encode_cursor, merge_pages, parse_choice, parse_timestamp, Keyed, KeyedPage,
     QueueSearch, PAGE_SIZE,
@@ -46,6 +47,7 @@ const SKILL_HISTORY_ROLES: [AdminRole; 3] = [
 enum Target {
     User,
     Skill,
+    Group,
 }
 
 impl Target {
@@ -53,24 +55,28 @@ impl Target {
         match raw {
             "user" => Some(Self::User),
             "skill" => Some(Self::Skill),
+            "group" => Some(Self::Group),
             _ => None,
         }
     }
 
-    fn kind(self) -> DelegateKind {
+    fn has_global_read(self, admin: &AdminAuth) -> bool {
         match self {
-            Self::User => DelegateKind::User,
-            Self::Skill => DelegateKind::Skill,
+            Self::User => {
+                admin.has_any_role(&USER_HISTORY_ROLES)
+                    || admin.delegations.contains(&DelegateKind::User)
+            }
+            Self::Skill => {
+                admin.has_any_role(&SKILL_HISTORY_ROLES)
+                    || admin.delegations.contains(&DelegateKind::Skill)
+            }
+            Self::Group => admin.has_any_role(&USER_HISTORY_ROLES),
         }
     }
 
-    /// Readers by role, plus whoever decides this kind as a deputy.
+    /// Readers by role, deputy, or group leader (scoped to leader groups).
     fn is_readable_by(self, admin: &AdminAuth) -> bool {
-        let roles = match self {
-            Self::User => &USER_HISTORY_ROLES,
-            Self::Skill => &SKILL_HISTORY_ROLES,
-        };
-        admin.has_any_role(roles) || admin.delegations.contains(&self.kind())
+        self.has_global_read(admin) || admin.is_group_leader()
     }
 
     fn require_readable_by(self, admin: &AdminAuth) -> Result<(), ApiError> {
@@ -85,6 +91,7 @@ impl Target {
         match self {
             Self::User => USER_HISTORY_SOURCE,
             Self::Skill => SKILL_HISTORY_SOURCE,
+            Self::Group => GROUP_HISTORY_SOURCE,
         }
     }
 }
@@ -110,6 +117,8 @@ const USER_HISTORY_SOURCE: &str = r#"
            CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.login_id END AS target_login_id,
            CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.name END AS target_name,
            NULL AS publisher_login_id,
+           NULL AS group_id,
+           NULL AS group_name,
            CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.login_id END AS actor_login_id,
            CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.name END AS actor_name,
            0 AS src, h.rowid AS seq
@@ -123,6 +132,8 @@ const USER_HISTORY_SOURCE: &str = r#"
            CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.login_id END AS target_login_id,
            CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.name END AS target_name,
            NULL AS publisher_login_id,
+           NULL AS group_id,
+           NULL AS group_name,
            CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.login_id END AS actor_login_id,
            CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.name END AS actor_name,
            1 AS src, h.rowid AS seq
@@ -136,6 +147,8 @@ const USER_HISTORY_SOURCE: &str = r#"
            CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.login_id END AS target_login_id,
            CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.name END AS target_name,
            NULL AS publisher_login_id,
+           NULL AS group_id,
+           NULL AS group_name,
            CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.login_id END AS actor_login_id,
            CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.name END AS actor_name,
            2 AS src, r.rowid AS seq
@@ -152,6 +165,8 @@ const USER_HISTORY_SOURCE: &str = r#"
            CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.login_id END AS target_login_id,
            CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.name END AS target_name,
            NULL AS publisher_login_id,
+           NULL AS group_id,
+           NULL AS group_name,
            CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.login_id END AS actor_login_id,
            CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.name END AS actor_name,
            2 AS src, r.rowid AS seq
@@ -171,6 +186,8 @@ const SKILL_HISTORY_SOURCE: &str = r#"
            NULL AS target_login_id,
            s.name AS target_name,
            CASE WHEN p.status = 'DELETED' THEN NULL ELSE p.login_id END AS publisher_login_id,
+           h.group_id AS group_id,
+           h.group_name AS group_name,
            CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.login_id END AS actor_login_id,
            CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.name END AS actor_name,
            0 AS src, h.rowid AS seq
@@ -180,6 +197,54 @@ const SKILL_HISTORY_SOURCE: &str = r#"
     LEFT JOIN users p
       ON p.id = CASE WHEN h.version_id IS NULL THEN s.owner_id ELSE v.published_by END
     LEFT JOIN users a ON a.id = h.actor_id
+"#;
+
+/// Group create/delete request lifecycle derived from `group_requests`.
+const GROUP_HISTORY_SOURCE: &str = r#"
+    SELECT r.id, 'group' AS target_type, COALESCE(r.group_id, r.id) AS target_id,
+           NULL AS version_id, r.reason,
+           r.requester_id AS actor_id, r.created_at,
+           CASE WHEN r.kind = 'DELETE' THEN 'DELETE_REQUESTED' ELSE 'REQUESTED' END AS action,
+           COALESCE(g.deleted_at IS NOT NULL, 0) AS target_deleted,
+           NULL AS target_login_id,
+           COALESCE(g.name, r.requested_name) AS target_name,
+           CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.login_id END AS publisher_login_id,
+           r.group_id AS group_id,
+           NULL AS group_name,
+           CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.login_id END AS actor_login_id,
+           CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.name END AS actor_name,
+           0 AS src, r.rowid AS seq
+    FROM group_requests r
+    LEFT JOIN groups g ON g.id = r.group_id
+    LEFT JOIN users u ON u.id = r.requester_id
+    UNION ALL
+    SELECT r.id || ':closed', 'group' AS target_type, COALESCE(r.group_id, r.id) AS target_id,
+           NULL AS version_id, r.decision_reason AS reason,
+           CASE WHEN r.status = 'WITHDRAWN' THEN r.requester_id ELSE r.decided_by END AS actor_id,
+           COALESCE(r.closed_at, r.decided_at, r.created_at) AS created_at,
+           CASE
+             WHEN r.kind = 'CREATE' AND r.status = 'APPROVED' THEN 'APPROVED'
+             WHEN r.kind = 'CREATE' AND r.status = 'REJECTED' THEN 'REJECTED'
+             WHEN r.kind = 'CREATE' AND r.status = 'WITHDRAWN' THEN 'WITHDRAWN'
+             WHEN r.kind = 'DELETE' AND r.status = 'APPROVED' THEN 'DELETED'
+             WHEN r.kind = 'DELETE' AND r.status = 'REJECTED' THEN 'DELETE_REQUEST_REJECTED'
+             ELSE 'DELETE_REQUEST_WITHDRAWN'
+           END AS action,
+           COALESCE(g.deleted_at IS NOT NULL, 0) AS target_deleted,
+           NULL AS target_login_id,
+           COALESCE(g.name, r.requested_name) AS target_name,
+           CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.login_id END AS publisher_login_id,
+           r.group_id AS group_id,
+           NULL AS group_name,
+           CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.login_id END AS actor_login_id,
+           CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.name END AS actor_name,
+           1 AS src, r.rowid AS seq
+    FROM group_requests r
+    LEFT JOIN groups g ON g.id = r.group_id
+    LEFT JOIN users u ON u.id = r.requester_id
+    LEFT JOIN users a
+      ON a.id = CASE WHEN r.status = 'WITHDRAWN' THEN r.requester_id ELSE r.decided_by END
+    WHERE r.status IN ('APPROVED', 'REJECTED', 'WITHDRAWN')
 "#;
 
 #[derive(Debug, FromRow)]
@@ -196,6 +261,9 @@ struct HistoryRow {
     target_login_id: Option<String>,
     target_name: Option<String>,
     publisher_login_id: Option<String>,
+    #[allow(dead_code)]
+    group_id: Option<String>,
+    group_name: Option<String>,
     actor_login_id: Option<String>,
     actor_name: Option<String>,
 }
@@ -205,6 +273,7 @@ impl HistoryRow {
         let target_type = match Target::parse(&self.target_type) {
             Some(Target::User) => ApiApprovalTargetType::User,
             Some(Target::Skill) => ApiApprovalTargetType::Skill,
+            Some(Target::Group) => ApiApprovalTargetType::Group,
             None => return Err(ApiError::internal("unknown history target type")),
         };
         Ok(ApprovalHistoryItemDto {
@@ -217,6 +286,7 @@ impl HistoryRow {
             target_name: self.target_name,
             version_id: self.version_id,
             publisher_login_id: self.publisher_login_id,
+            group_name: self.group_name,
             actor_id: self.actor_id,
             actor_login_id: self.actor_login_id,
             actor_name: self.actor_name,
@@ -234,6 +304,7 @@ impl HistoryRow {
             actor_login_id: self.actor_login_id,
             actor_name: self.actor_name,
             reason: self.reason,
+            group_name: self.group_name,
             created_at: self.created_at,
             application: None,
         })
@@ -244,6 +315,7 @@ fn parse_action(raw: &str) -> Option<ApiApprovalAction> {
     Some(match raw {
         "REQUESTED" => ApiApprovalAction::Requested,
         "RESUBMITTED" => ApiApprovalAction::Resubmitted,
+        "CREATED" => ApiApprovalAction::Created,
         "APPROVED" => ApiApprovalAction::Approved,
         "REJECTED" => ApiApprovalAction::Rejected,
         "REVOKED" => ApiApprovalAction::Revoked,
@@ -291,6 +363,14 @@ pub async fn admin_approvals_summary(
     PassiveAdminAuth(admin): PassiveAdminAuth,
 ) -> Result<Json<ApprovalSummaryResponse>, ApiError> {
     let mut summary = ApprovalSummaryResponse::default();
+    let leader_ids_json = if admin.is_group_leader() {
+        let mut ids: Vec<&str> = admin.leader_group_ids.iter().map(String::as_str).collect();
+        ids.sort();
+        Some(serde_json::to_string(&ids).map_err(|_| ApiError::internal("encode leader groups"))?)
+    } else {
+        None
+    };
+
     if admin.decides(DelegateKind::User) {
         let (pending,): (i64,) =
             sqlx::query_as("SELECT COUNT(*) FROM users WHERE status = 'PENDING'")
@@ -298,19 +378,95 @@ pub async fn admin_approvals_summary(
                 .await
                 .map_err(|_| ApiError::internal("count pending users"))?;
         summary.pending_users = Some(pending.max(0) as u64);
-    }
-    if admin.decides(DelegateKind::Skill) {
+    } else if let Some(ref ids_json) = leader_ids_json {
         let (pending,): (i64,) = sqlx::query_as(
-            r#"SELECT COUNT(*) FROM skill_versions v
-               JOIN skills s ON s.id = v.skill_id
-               WHERE v.status = 'PENDING' AND s.deleted_at IS NULL"#,
+            r#"SELECT COUNT(*) FROM users
+               WHERE status = 'PENDING'
+                 AND requested_group_id IN (SELECT value FROM json_each(?))"#,
         )
+        .bind(ids_json)
         .fetch_one(&state.db)
         .await
-        .map_err(|_| ApiError::internal("count pending skills"))?;
-        summary.pending_skills = Some(pending.max(0) as u64);
+        .map_err(|_| ApiError::internal("count leader pending users"))?;
+        summary.pending_users = Some(pending.max(0) as u64);
     }
-    // Deputies decide versions only; deletion requests belong to the skill administrators.
+
+    if admin.is_group_admin() {
+        let (pending,): (i64,) =
+            sqlx::query_as("SELECT COUNT(*) FROM group_requests WHERE status = 'PENDING'")
+                .fetch_one(&state.db)
+                .await
+                .map_err(|_| ApiError::internal("count pending group requests"))?;
+        summary.pending_group_requests = Some(pending.max(0) as u64);
+    }
+
+    if admin.can_decide_skills() {
+        let mut pending_total: i64 = 0;
+        if admin.decides(DelegateKind::Skill) {
+            let (org_pending,): (i64,) = sqlx::query_as(
+                r#"SELECT COUNT(*) FROM skill_versions v
+                   JOIN skills s ON s.id = v.skill_id
+                   WHERE v.status = 'PENDING' AND v.target_scope = 'org' AND s.deleted_at IS NULL"#,
+            )
+            .fetch_one(&state.db)
+            .await
+            .map_err(|_| ApiError::internal("count pending org skills"))?;
+            pending_total += org_pending.max(0);
+        }
+
+        let (group_pending,): (i64,) = if admin.manages(DelegateKind::Skill) {
+            sqlx::query_as(
+                r#"SELECT COUNT(*)
+                   FROM skill_version_group_reviews r
+                   JOIN skill_versions v ON v.id = r.version_id
+                   JOIN skills s ON s.id = v.skill_id
+                   JOIN groups g ON g.id = r.group_id
+                   WHERE r.status = 'PENDING'
+                     AND v.status IN ('PENDING', 'ACTIVE')
+                     AND s.deleted_at IS NULL AND g.deleted_at IS NULL"#,
+            )
+            .fetch_one(&state.db)
+            .await
+            .map_err(|_| ApiError::internal("count pending group skill reviews"))?
+        } else if admin.delegations.contains(&DelegateKind::Skill) {
+            sqlx::query_as(
+                r#"SELECT COUNT(*)
+                   FROM skill_version_group_reviews r
+                   JOIN skill_versions v ON v.id = r.version_id
+                   JOIN skills s ON s.id = v.skill_id
+                   JOIN groups g ON g.id = r.group_id
+                   WHERE r.status = 'PENDING'
+                     AND v.status IN ('PENDING', 'ACTIVE')
+                     AND s.deleted_at IS NULL AND g.deleted_at IS NULL
+                     AND (g.leader_id IS NULL
+                          OR (?1 IS NOT NULL AND r.group_id IN (SELECT value FROM json_each(?1))))"#,
+            )
+            .bind(&leader_ids_json)
+            .fetch_one(&state.db)
+            .await
+            .map_err(|_| ApiError::internal("count deputy group skill reviews"))?
+        } else {
+            sqlx::query_as(
+                r#"SELECT COUNT(*)
+                   FROM skill_version_group_reviews r
+                   JOIN skill_versions v ON v.id = r.version_id
+                   JOIN skills s ON s.id = v.skill_id
+                   JOIN groups g ON g.id = r.group_id
+                   WHERE r.status = 'PENDING'
+                     AND v.status IN ('PENDING', 'ACTIVE')
+                     AND s.deleted_at IS NULL AND g.deleted_at IS NULL
+                     AND r.group_id IN (SELECT value FROM json_each(?1))"#,
+            )
+            .bind(&leader_ids_json)
+            .fetch_one(&state.db)
+            .await
+            .map_err(|_| ApiError::internal("count leader group skill reviews"))?
+        };
+        pending_total += group_pending.max(0);
+        summary.pending_skills = Some(pending_total as u64);
+    }
+
+    // Deputies and group leaders decide versions only; deletion requests belong to skill administrators.
     if admin.manages(DelegateKind::Skill) {
         let (pending,): (i64,) = sqlx::query_as(
             r#"SELECT COUNT(*) FROM skill_deletion_requests r
@@ -361,12 +517,21 @@ struct ReviewRow {
     created_at: String,
     /// Warnings of `warn` rules; a pending version is never a system rejection (5.13).
     scan_findings_json: Option<String>,
+    target_scope: String,
+    group_id: Option<String>,
+    group_name: Option<String>,
+    group_review_version: Option<i64>,
 }
 
 impl ReviewRow {
-    fn into_item(self) -> Result<AdminSkillReviewItemDto, ApiError> {
+    fn into_item(
+        self,
+        target_groups: Vec<GroupRefDto>,
+    ) -> Result<AdminSkillReviewItemDto, ApiError> {
         let manifest: BundleManifest = serde_json::from_str(&self.manifest_json)
             .map_err(|_| ApiError::internal("parse stored manifest"))?;
+        let target_scope =
+            ApiSkillScope::from_db_str(&self.target_scope).unwrap_or(ApiSkillScope::Org);
         Ok(AdminSkillReviewItemDto {
             is_contribution: self
                 .publisher_id
@@ -411,6 +576,11 @@ impl ReviewRow {
             owner_login_id: self.owner_login_id,
             owner_name: self.owner_name,
             release_notes: self.release_notes,
+            target_scope,
+            group_id: self.group_id,
+            group_name: self.group_name,
+            group_review_version: self.group_review_version,
+            target_groups,
             requested_at: self.created_at,
         })
     }
@@ -440,7 +610,9 @@ pub async fn admin_approvals_skills(
     admin: AdminAuth,
     Query(query): Query<SkillQueueQuery>,
 ) -> Result<Json<AdminSkillReviewListResponse>, ApiError> {
-    admin.require_decider(DelegateKind::Skill)?;
+    if !admin.can_decide_skills() {
+        return Err(ApiError::forbidden("forbidden", "Insufficient admin role"));
+    }
     let kind = parse_choice(query.kind.as_deref(), &["new_skill", "new_version"], "kind")?;
     let search = QueueSearch::parse(
         query.q.as_deref(),
@@ -448,8 +620,8 @@ pub async fn admin_approvals_skills(
         query.to.as_deref(),
         query.cursor.as_deref(),
     )?;
-    let page = pending_skill_versions(&state, &search, kind).await?;
-    let (items, next_cursor, total) = merge_pages(vec![page]);
+    let pages = pending_skill_versions(&state, &admin, &search, kind).await?;
+    let (items, next_cursor, total) = merge_pages(pages);
     Ok(Json(AdminSkillReviewListResponse {
         items,
         next_cursor,
@@ -502,15 +674,22 @@ pub async fn admin_approvals_skill_queue(
     admin: AdminAuth,
     Query(query): Query<QueueQuery>,
 ) -> Result<Json<AdminSkillQueueListResponse>, ApiError> {
-    admin.require_decider(DelegateKind::Skill)?;
+    if !admin.can_decide_skills() {
+        return Err(ApiError::forbidden("forbidden", "Insufficient admin role"));
+    }
     let search = query.search()?;
-    let versions = pending_skill_versions(&state, &search, None).await?;
-    let mut pages = vec![map_page(versions, |item| AdminSkillQueueEntryDto {
-        kind: ApiSkillQueueEntryKind::Version,
-        requested_at: item.requested_at.clone(),
-        version_request: Some(item),
-        deletion_request: None,
-    })];
+    let version_pages = pending_skill_versions(&state, &admin, &search, None).await?;
+    let mut pages: Vec<KeyedPage<AdminSkillQueueEntryDto>> = version_pages
+        .into_iter()
+        .map(|page| {
+            map_page(page, |item| AdminSkillQueueEntryDto {
+                kind: ApiSkillQueueEntryKind::Version,
+                requested_at: item.requested_at.clone(),
+                version_request: Some(item),
+                deletion_request: None,
+            })
+        })
+        .collect();
     if decides_skill_deletions(&admin) {
         let deletions = pending_skill_deletions(&state, &search).await?;
         pages.push(map_page(deletions, |item| AdminSkillQueueEntryDto {
@@ -528,24 +707,24 @@ pub async fn admin_approvals_skill_queue(
     }))
 }
 
-/// Lists everything waiting in the user queue, newest first: pending sign-ups and
-/// resubmissions and, for system administrators, account deletion requests (issue #61). Others
-/// who decide sign-ups, user administrators and deputies, get sign-ups only (ADR-0027).
+/// Lists everything waiting in the account & group queue, newest first: pending sign-ups and
+/// resubmissions, group create/delete requests (`SYSTEM_ADMIN`/`USER_ADMIN`), and account deletion
+/// requests (`SYSTEM_ADMIN`). Group leaders see only pending sign-ups for groups they lead.
 #[utoipa::path(
     get,
     path = "/admin/api/approvals/user-queue",
     tag = "admin-approvals",
     params(
-        ("q" = Option<String>, Query, description = "Login ID or name contains this text, ignoring case"),
-        ("from" = Option<String>, Query, description = "Earliest request time (sign-up or deletion request), `YYYY-MM-DDTHH:MM:SSZ`"),
-        ("to" = Option<String>, Query, description = "Latest request time (sign-up or deletion request), `YYYY-MM-DDTHH:MM:SSZ`"),
+        ("q" = Option<String>, Query, description = "Login ID, name, or group name contains this text, ignoring case"),
+        ("from" = Option<String>, Query, description = "Earliest request time, `YYYY-MM-DDTHH:MM:SSZ`"),
+        ("to" = Option<String>, Query, description = "Latest request time, `YYYY-MM-DDTHH:MM:SSZ`"),
         ("cursor" = Option<String>, Query, description = "`nextCursor` of the previous page")
     ),
     responses(
-        (status = 200, description = "Pending sign-ups and account deletion requests", body = AdminUserQueueListResponse),
+        (status = 200, description = "Pending sign-ups, account deletion requests, and group requests", body = AdminUserQueueListResponse),
         (status = 400, description = "Invalid cursor or time", body = ErrorBody),
         (status = 401, description = "Admin login required", body = ErrorBody),
-        (status = 403, description = "Requires SystemAdmin, UserAdmin or a user deputy", body = ErrorBody)
+        (status = 403, description = "Requires SystemAdmin, UserAdmin, user deputy, or group leader", body = ErrorBody)
     )
 )]
 pub async fn admin_approvals_user_queue(
@@ -553,13 +732,23 @@ pub async fn admin_approvals_user_queue(
     admin: AdminAuth,
     Query(query): Query<QueueQuery>,
 ) -> Result<Json<AdminUserQueueListResponse>, ApiError> {
-    admin.require_decider(DelegateKind::User)?;
+    if !admin.can_decide_users() && !admin.is_group_admin() {
+        return Err(ApiError::forbidden("forbidden", "Insufficient admin role"));
+    }
     let search = query.search()?;
+    let requested_group_ids = if admin.decides(DelegateKind::User) {
+        None
+    } else {
+        let mut ids: Vec<String> = admin.leader_group_ids.iter().cloned().collect();
+        ids.sort();
+        Some(ids)
+    };
     let filter = UserFilter {
         status: Some("PENDING"),
         skill_access: None,
         kind: None,
         managed: false,
+        requested_group_ids,
     };
     let signups = list_users_page(&state, &search, &filter).await?;
     let mut pages = vec![map_page(signups, |user| AdminUserQueueEntryDto {
@@ -567,6 +756,7 @@ pub async fn admin_approvals_user_queue(
         requested_at: user.created_at.clone(),
         user: Some(user),
         deletion_request: None,
+        group_request: None,
     })];
     if decides_user_deletions(&admin) {
         let deletions = pending_user_deletions(&state, &search).await?;
@@ -575,6 +765,20 @@ pub async fn admin_approvals_user_queue(
             requested_at: item.requested_at.clone(),
             user: None,
             deletion_request: Some(item),
+            group_request: None,
+        }));
+    }
+    if admin.is_group_admin() {
+        let group_reqs = pending_group_requests_page(&state.db, &search, None).await?;
+        pages.push(map_page(group_reqs, |item| AdminUserQueueEntryDto {
+            kind: match item.kind {
+                ApiGroupRequestKind::Create => ApiUserQueueEntryKind::GroupCreate,
+                ApiGroupRequestKind::Delete => ApiUserQueueEntryKind::GroupDelete,
+            },
+            requested_at: item.created_at.clone(),
+            user: None,
+            deletion_request: None,
+            group_request: Some(item),
         }));
     }
     let (items, next_cursor, total) = merge_pages(pages);
@@ -600,15 +804,144 @@ fn map_page<T, U>(page: KeyedPage<T>, f: impl Fn(T) -> U) -> KeyedPage<U> {
     }
 }
 
+async fn load_version_target_groups(
+    state: &AppState,
+    version_id: &str,
+) -> Result<Vec<GroupRefDto>, ApiError> {
+    let rows = sqlx::query_as::<_, (String, String)>(
+        r#"SELECT g.id, g.name
+           FROM skill_version_group_reviews r
+           JOIN groups g ON g.id = r.group_id
+           WHERE r.version_id = ?
+           ORDER BY LOWER(g.name) ASC, g.id ASC"#,
+    )
+    .bind(version_id)
+    .fetch_all(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("load version target groups"))?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, name)| GroupRefDto { id, name })
+        .collect())
+}
+
 /// Share requests waiting for a decision past the search's cursor, newest first, for the version
-/// queue and the merged skill queue.
+/// queue and the merged skill queue. Returns separate pages for `org`-scoped versions and
+/// per-group review entries so `merge_pages` interleaves them deterministically.
 pub(crate) async fn pending_skill_versions(
     state: &AppState,
+    admin: &AdminAuth,
     search: &QueueSearch<'_>,
     kind: Option<&str>,
-) -> Result<KeyedPage<AdminSkillReviewItemDto>, ApiError> {
+) -> Result<Vec<KeyedPage<AdminSkillReviewItemDto>>, ApiError> {
     let (cursor_created_at, cursor_id) = &search.cursor;
-    let rows = sqlx::query_as::<_, ReviewRow>(&format!(
+    let mut pages = Vec::new();
+
+    if admin.decides(DelegateKind::Skill) {
+        let rows = sqlx::query_as::<_, ReviewRow>(&format!(
+            r#"SELECT s.id AS skill_id, s.name AS skill_name, v.id AS version_id, v.version,
+                      s.owner_id, u.login_id AS owner_login_id, COALESCE(u.name, '') AS owner_name,
+                      u.status AS owner_status,
+                      v.published_by AS publisher_id, pu.login_id AS publisher_login_id,
+                      pu.name AS publisher_name, pu.status AS publisher_status,
+                      v.base_version_id,
+                      (SELECT b.version_number FROM skill_versions b
+                       WHERE b.id = v.base_version_id AND b.skill_id = s.id) AS base_version_number,
+                      (SELECT l.id FROM skill_versions l
+                       WHERE l.skill_id = s.id AND l.status = 'ACTIVE'
+                       ORDER BY l.version_number DESC, l.created_at DESC, l.id DESC LIMIT 1) AS latest_version_id,
+                      (SELECT l.version_number FROM skill_versions l
+                       WHERE l.skill_id = s.id AND l.status = 'ACTIVE'
+                       ORDER BY l.version_number DESC, l.created_at DESC, l.id DESC LIMIT 1) AS latest_version_number,
+                      EXISTS(SELECT 1 FROM skill_versions a
+                             WHERE a.skill_id = s.id AND a.status IN ('ACTIVE', 'BLOCKED'))
+                        AS approved_before,
+                      v.manifest_json, v.release_notes, v.created_at, v.scan_findings_json,
+                      v.target_scope,
+                      NULL AS group_id,
+                      NULL AS group_name,
+                      NULL AS group_review_version
+               FROM skill_versions v
+               JOIN skills s ON s.id = v.skill_id
+               JOIN users u ON u.id = s.owner_id
+               LEFT JOIN users pu ON pu.id = v.published_by
+               WHERE v.target_scope = 'org' AND {QUEUE_FILTERS}
+                 AND (?5 IS NULL OR v.created_at < ?5 OR (v.created_at = ?5 AND v.id < ?6))
+               ORDER BY v.created_at DESC, v.id DESC
+               LIMIT ?7"#
+        ))
+        .bind(&search.q_like)
+        .bind(kind)
+        .bind(search.from)
+        .bind(search.to)
+        .bind(cursor_created_at)
+        .bind(cursor_id)
+        .bind(PAGE_SIZE as i64 + 1)
+        .fetch_all(&state.db)
+        .await
+        .map_err(|_| ApiError::internal("list pending org skills"))?;
+
+        let (total,): (i64,) = sqlx::query_as(&format!(
+            r#"SELECT COUNT(*)
+               FROM skill_versions v
+               JOIN skills s ON s.id = v.skill_id
+               JOIN users u ON u.id = s.owner_id
+               WHERE v.target_scope = 'org' AND {QUEUE_FILTERS}"#
+        ))
+        .bind(&search.q_like)
+        .bind(kind)
+        .bind(search.from)
+        .bind(search.to)
+        .fetch_one(&state.db)
+        .await
+        .map_err(|_| ApiError::internal("count pending org skills"))?;
+
+        let keyed = rows
+            .into_iter()
+            .map(|row| {
+                let (created_at, id) = (row.created_at.clone(), row.version_id.clone());
+                row.into_item(Vec::new()).map(|item| Keyed {
+                    created_at,
+                    id,
+                    item,
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        pages.push(KeyedPage {
+            rows: keyed,
+            total: total.max(0) as u64,
+        });
+    }
+
+    // Per-group pending reviews visible to the caller.
+    let leader_ids_json = if admin.is_group_leader() {
+        let mut ids: Vec<&str> = admin.leader_group_ids.iter().map(String::as_str).collect();
+        ids.sort();
+        Some(serde_json::to_string(&ids).map_err(|_| ApiError::internal("encode leader groups"))?)
+    } else {
+        None
+    };
+    let group_scope_clause = if admin.manages(DelegateKind::Skill) {
+        "1 = 1"
+    } else if admin.delegations.contains(&DelegateKind::Skill) {
+        "(g.leader_id IS NULL OR (?5 IS NOT NULL AND r.group_id IN (SELECT value FROM json_each(?5))))"
+    } else {
+        "(?5 IS NOT NULL AND r.group_id IN (SELECT value FROM json_each(?5)))"
+    };
+
+    let group_filters = format!(
+        r#"r.status = 'PENDING' AND v.status IN ('PENDING', 'ACTIVE')
+           AND s.deleted_at IS NULL AND g.deleted_at IS NULL
+           AND {group_scope_clause}
+           AND (?1 IS NULL OR LOWER(s.name) LIKE ?1 OR LOWER(u.login_id) LIKE ?1 OR LOWER(g.name) LIKE ?1)
+           AND (?2 IS NULL OR (?2 = 'new_version') = EXISTS(
+                SELECT 1 FROM skill_versions a
+                WHERE a.skill_id = s.id AND a.status IN ('ACTIVE', 'BLOCKED')))
+           AND (?3 IS NULL OR r.created_at >= ?3)
+           AND (?4 IS NULL OR r.created_at <= ?4)"#
+    );
+
+    let group_rows = sqlx::query_as::<_, ReviewRow>(&format!(
         r#"SELECT s.id AS skill_id, s.name AS skill_name, v.id AS version_id, v.version,
                   s.owner_id, u.login_id AS owner_login_id, COALESCE(u.name, '') AS owner_name,
                   u.status AS owner_status,
@@ -626,56 +959,75 @@ pub(crate) async fn pending_skill_versions(
                   EXISTS(SELECT 1 FROM skill_versions a
                          WHERE a.skill_id = s.id AND a.status IN ('ACTIVE', 'BLOCKED'))
                     AS approved_before,
-                  v.manifest_json, v.release_notes, v.created_at, v.scan_findings_json
-           FROM skill_versions v
+                  v.manifest_json, v.release_notes, r.created_at AS created_at, v.scan_findings_json,
+                  v.target_scope,
+                  r.group_id AS group_id,
+                  g.name AS group_name,
+                  r.version AS group_review_version
+           FROM skill_version_group_reviews r
+           JOIN skill_versions v ON v.id = r.version_id
            JOIN skills s ON s.id = v.skill_id
+           JOIN groups g ON g.id = r.group_id
            JOIN users u ON u.id = s.owner_id
            LEFT JOIN users pu ON pu.id = v.published_by
-           WHERE {QUEUE_FILTERS}
-             AND (?5 IS NULL OR v.created_at < ?5 OR (v.created_at = ?5 AND v.id < ?6))
-           ORDER BY v.created_at DESC, v.id DESC
-           LIMIT ?7"#
+           WHERE {group_filters}
+             AND (?6 IS NULL OR r.created_at < ?6
+                  OR (r.created_at = ?6 AND (v.id || ':' || r.group_id) < ?7))
+           ORDER BY r.created_at DESC, (v.id || ':' || r.group_id) DESC
+           LIMIT ?8"#
     ))
     .bind(&search.q_like)
     .bind(kind)
     .bind(search.from)
     .bind(search.to)
+    .bind(&leader_ids_json)
     .bind(cursor_created_at)
     .bind(cursor_id)
     .bind(PAGE_SIZE as i64 + 1)
     .fetch_all(&state.db)
     .await
-    .map_err(|_| ApiError::internal("list pending skills"))?;
-    let (total,): (i64,) = sqlx::query_as(&format!(
+    .map_err(|_| ApiError::internal("list pending group skill reviews"))?;
+
+    let (group_total,): (i64,) = sqlx::query_as(&format!(
         r#"SELECT COUNT(*)
-           FROM skill_versions v
+           FROM skill_version_group_reviews r
+           JOIN skill_versions v ON v.id = r.version_id
            JOIN skills s ON s.id = v.skill_id
+           JOIN groups g ON g.id = r.group_id
            JOIN users u ON u.id = s.owner_id
-           WHERE {QUEUE_FILTERS}"#
+           WHERE {group_filters}"#
     ))
     .bind(&search.q_like)
     .bind(kind)
     .bind(search.from)
     .bind(search.to)
+    .bind(&leader_ids_json)
     .fetch_one(&state.db)
     .await
-    .map_err(|_| ApiError::internal("count pending skills"))?;
+    .map_err(|_| ApiError::internal("count pending group skill reviews"))?;
 
-    let rows = rows
-        .into_iter()
-        .map(|row| {
-            let (created_at, id) = (row.created_at.clone(), row.version_id.clone());
-            row.into_item().map(|item| Keyed {
-                created_at,
-                id,
-                item,
-            })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(KeyedPage {
-        rows,
-        total: total.max(0) as u64,
-    })
+    let mut group_keyed = Vec::with_capacity(group_rows.len());
+    for row in group_rows {
+        let target_groups = load_version_target_groups(state, &row.version_id).await?;
+        let created_at = row.created_at.clone();
+        let key_id = format!(
+            "{}:{}",
+            row.version_id,
+            row.group_id.as_deref().unwrap_or_default()
+        );
+        let item = row.into_item(target_groups)?;
+        group_keyed.push(Keyed {
+            created_at,
+            id: key_id,
+            item,
+        });
+    }
+    pages.push(KeyedPage {
+        rows: group_keyed,
+        total: group_total.max(0) as u64,
+    });
+
+    Ok(pages)
 }
 
 /// Lists administrator decisions, newest first.
@@ -709,7 +1061,7 @@ pub async fn admin_approvals_history(
             vec![target]
         }
         None => {
-            let readable: Vec<Target> = [Target::User, Target::Skill]
+            let readable: Vec<Target> = [Target::User, Target::Skill, Target::Group]
                 .into_iter()
                 .filter(|t| t.is_readable_by(&admin))
                 .collect();
@@ -725,6 +1077,7 @@ pub async fn admin_approvals_history(
             Some(
                 ApiApprovalAction::Requested
                 | ApiApprovalAction::Resubmitted
+                | ApiApprovalAction::Created
                 | ApiApprovalAction::Withdrawn
                 | ApiApprovalAction::OwnerDeleted
                 | ApiApprovalAction::DeleteRequested
@@ -739,32 +1092,66 @@ pub async fn admin_approvals_history(
     let to = parse_timestamp(query.to.as_deref())?;
     let (cursor_created_at, cursor_id) = decode_cursor(query.cursor.as_deref())?;
 
+    let leader_ids_json = if admin.is_group_leader() {
+        let mut ids: Vec<&str> = admin.leader_group_ids.iter().map(String::as_str).collect();
+        ids.sort();
+        Some(serde_json::to_string(&ids).map_err(|_| ApiError::internal("encode leader groups"))?)
+    } else {
+        None
+    };
+    let user_global = i64::from(Target::User.has_global_read(&admin));
+    let skill_global = i64::from(Target::Skill.has_global_read(&admin));
+    let group_global = i64::from(Target::Group.has_global_read(&admin));
+
     let source = targets
         .iter()
         .map(|t| t.history_source())
         .collect::<Vec<_>>()
         .join(" UNION ALL ");
+    let leader_scope_filter = r#"(
+        (d.target_type = 'group' AND (?11 = 1 OR (
+            ?7 IS NOT NULL AND d.group_id IN (SELECT value FROM json_each(?7))
+        )))
+        OR (d.target_type = 'user' AND (?5 = 1 OR (
+            d.action IN ('APPROVED', 'REJECTED')
+            AND ?7 IS NOT NULL
+            AND (
+                EXISTS(SELECT 1 FROM users tu WHERE tu.id = d.target_id
+                       AND tu.requested_group_id IN (SELECT value FROM json_each(?7)))
+                OR EXISTS(SELECT 1 FROM signup_applications sa WHERE sa.user_id = d.target_id
+                          AND sa.requested_group_id IN (SELECT value FROM json_each(?7)))
+            )
+        )))
+        OR (d.target_type = 'skill' AND (?6 = 1 OR (
+            ?7 IS NOT NULL AND d.group_id IN (SELECT value FROM json_each(?7))
+        )))
+    )"#;
     let sql = format!(
         r#"SELECT * FROM ({source}) AS d
            WHERE d.action NOT IN ('REQUESTED', 'RESUBMITTED', 'WITHDRAWN', 'OWNER_DELETED',
                                 'DELETE_REQUESTED', 'DELETE_REQUEST_WITHDRAWN')
+             AND {leader_scope_filter}
              AND (?1 IS NULL OR d.action = ?1)
              AND (?2 IS NULL OR LOWER(COALESCE(d.target_login_id, '')) LIKE ?2
                   OR LOWER(COALESCE(d.target_name, '')) LIKE ?2)
              AND (?3 IS NULL OR d.created_at >= ?3)
              AND (?4 IS NULL OR d.created_at <= ?4)
-             AND (?5 IS NULL OR d.created_at < ?5 OR (d.created_at = ?5 AND d.id < ?6))
+             AND (?8 IS NULL OR d.created_at < ?8 OR (d.created_at = ?8 AND d.id < ?9))
            ORDER BY d.created_at DESC, d.id DESC
-           LIMIT ?7"#
+           LIMIT ?10"#
     );
     let mut rows = sqlx::query_as::<_, HistoryRow>(&sql)
         .bind(action)
         .bind(&q_like)
         .bind(from)
         .bind(to)
+        .bind(user_global)
+        .bind(skill_global)
+        .bind(&leader_ids_json)
         .bind(&cursor_created_at)
         .bind(&cursor_id)
         .bind(PAGE_SIZE as i64 + 1)
+        .bind(group_global)
         .fetch_all(&state.db)
         .await
         .map_err(|_| ApiError::internal("list decision history"))?;
@@ -772,6 +1159,7 @@ pub async fn admin_approvals_history(
         r#"SELECT COUNT(*) FROM ({source}) AS d
            WHERE d.action NOT IN ('REQUESTED', 'RESUBMITTED', 'WITHDRAWN', 'OWNER_DELETED',
                                 'DELETE_REQUESTED', 'DELETE_REQUEST_WITHDRAWN')
+             AND {leader_scope_filter}
              AND (?1 IS NULL OR d.action = ?1)
              AND (?2 IS NULL OR LOWER(COALESCE(d.target_login_id, '')) LIKE ?2
                   OR LOWER(COALESCE(d.target_name, '')) LIKE ?2)
@@ -783,6 +1171,13 @@ pub async fn admin_approvals_history(
         .bind(&q_like)
         .bind(from)
         .bind(to)
+        .bind(user_global)
+        .bind(skill_global)
+        .bind(&leader_ids_json)
+        .bind::<Option<String>>(None)
+        .bind::<Option<String>>(None)
+        .bind(0_i64)
+        .bind(group_global)
         .fetch_one(&state.db)
         .await
         .map_err(|_| ApiError::internal("count decision history"))?;
@@ -852,10 +1247,91 @@ pub async fn admin_approvals_history_detail(
     let target = Target::parse(&target_type).ok_or_else(ApiError::not_found)?;
     target.require_readable_by(&admin)?;
     match target {
-        Target::User => user_history_detail(&state, target_id).await,
-        Target::Skill => skill_history_detail(&state, target_id).await,
+        Target::User => {
+            if !Target::User.has_global_read(&admin) {
+                require_leader_user_history_scope(&state, &admin, &target_id).await?;
+            }
+            user_history_detail(&state, target_id).await
+        }
+        Target::Skill => {
+            if !Target::Skill.has_global_read(&admin) {
+                require_leader_skill_history_scope(&state, &admin, &target_id).await?;
+            }
+            skill_history_detail(&state, target_id).await
+        }
+        Target::Group => {
+            if !Target::Group.has_global_read(&admin) {
+                require_leader_group_history_scope(&state, &admin, &target_id).await?;
+            }
+            group_history_detail(&state, target_id).await
+        }
     }
     .map(Json)
+}
+
+async fn require_leader_user_history_scope(
+    state: &AppState,
+    admin: &AdminAuth,
+    user_id: &str,
+) -> Result<(), ApiError> {
+    let mut ids: Vec<&str> = admin.leader_group_ids.iter().map(String::as_str).collect();
+    ids.sort();
+    let ids_json = serde_json::to_string(&ids).map_err(|_| ApiError::internal("encode groups"))?;
+    let (allowed,): (bool,) = sqlx::query_as(
+        r#"SELECT EXISTS(
+             SELECT 1 FROM users WHERE id = ?1 AND requested_group_id IN (SELECT value FROM json_each(?2))
+             UNION ALL
+             SELECT 1 FROM signup_applications WHERE user_id = ?1
+               AND requested_group_id IN (SELECT value FROM json_each(?2))
+           )"#,
+    )
+    .bind(user_id)
+    .bind(&ids_json)
+    .fetch_one(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("check leader user history scope"))?;
+    if !allowed {
+        return Err(ApiError::forbidden(
+            "forbidden",
+            "Group leaders may only view history of applicants for groups they lead",
+        ));
+    }
+    Ok(())
+}
+
+async fn require_leader_skill_history_scope(
+    state: &AppState,
+    admin: &AdminAuth,
+    skill_id: &str,
+) -> Result<(), ApiError> {
+    let mut ids: Vec<&str> = admin.leader_group_ids.iter().map(String::as_str).collect();
+    ids.sort();
+    let ids_json = serde_json::to_string(&ids).map_err(|_| ApiError::internal("encode groups"))?;
+    let (allowed,): (bool,) = sqlx::query_as(
+        r#"SELECT EXISTS(
+             SELECT 1 FROM skill_review_history
+              WHERE skill_id = ?1 AND group_id IN (SELECT value FROM json_each(?2))
+             UNION ALL
+             SELECT 1 FROM skill_group_scopes
+              WHERE skill_id = ?1 AND group_id IN (SELECT value FROM json_each(?2))
+             UNION ALL
+             SELECT 1 FROM skill_version_group_reviews r
+              JOIN skill_versions v ON v.id = r.version_id
+              WHERE v.skill_id = ?1 AND r.group_id IN (SELECT value FROM json_each(?2))
+           )"#,
+    )
+    .bind(skill_id)
+    .bind(&ids_json)
+    .fetch_one(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("check leader skill history scope"))?;
+    if !allowed {
+        return Err(ApiError::forbidden(
+            "forbidden",
+            "Group leaders may only view history of skills targeting groups they lead",
+        ));
+    }
+    Ok(())
 }
 
 /// Returns the full email and phone number of one signup submission, recording the view in the
@@ -886,17 +1362,27 @@ pub async fn admin_application_contact_reveal(
         .begin()
         .await
         .map_err(|_| ApiError::internal("begin contact view tx"))?;
-    let row: Option<(Option<String>,)> = sqlx::query_as(
-        "SELECT contact_sealed FROM signup_applications WHERE history_id = ? AND user_id = ?",
+    let row: Option<(Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT contact_sealed, requested_group_id FROM signup_applications WHERE history_id = ? AND user_id = ?",
     )
     .bind(&request_id)
     .bind(&user_id)
     .fetch_optional(&mut *tx)
     .await
     .map_err(|_| ApiError::internal("load submission contact"))?;
-    let Some((sealed,)) = row else {
+    let Some((sealed, requested_group_id)) = row else {
         return Err(ApiError::not_found());
     };
+    if !Target::User.has_global_read(&admin)
+        && !requested_group_id
+            .as_deref()
+            .is_some_and(|gid| admin.leads_group(gid))
+    {
+        return Err(ApiError::forbidden(
+            "forbidden",
+            "Group leaders may only reveal contacts for applications targeting groups they lead",
+        ));
+    }
     let revealed = contact::open(
         &state,
         &contact::application_aad(&request_id),
@@ -956,6 +1442,7 @@ async fn user_history_detail(
                 .into(),
         }),
         skill: None,
+        group: None,
         entries,
         profile_changes,
     })
@@ -1039,11 +1526,12 @@ async fn attach_applications(
             String,
             Option<String>,
             Option<String>,
+            Option<String>,
             String,
             String,
         ),
     >(
-        r#"SELECT history_id, name, department, contact_sealed, purpose, created_at
+        r#"SELECT history_id, name, department, contact_sealed, requested_group_name, purpose, created_at
            FROM signup_applications
            WHERE user_id = ?"#,
     )
@@ -1054,7 +1542,15 @@ async fn attach_applications(
     let mut submitted: std::collections::HashMap<String, SignupApplicationDto> = rows
         .into_iter()
         .map(
-            |(request_id, name, department, sealed, purpose, submitted_at)| {
+            |(
+                request_id,
+                name,
+                department,
+                sealed,
+                requested_group_name,
+                purpose,
+                submitted_at,
+            )| {
                 // Hidden here; the full values need the audited reveal (ADR-0026).
                 let (email_masked, phone_masked) = contact::open_masked(
                     state,
@@ -1069,6 +1565,7 @@ async fn attach_applications(
                         department,
                         email_masked,
                         phone_masked,
+                        requested_group_name,
                         purpose,
                         submitted_at,
                     },
@@ -1147,9 +1644,253 @@ async fn skill_history_detail(
             department: department.filter(|_| !owner_deleted),
             versions,
         }),
+        group: None,
         entries,
         profile_changes: Vec::new(),
     })
+}
+
+async fn require_leader_group_history_scope(
+    state: &AppState,
+    admin: &AdminAuth,
+    target_id: &str,
+) -> Result<(), ApiError> {
+    if admin.leader_group_ids.contains(target_id) {
+        return Ok(());
+    }
+    let mut ids: Vec<&str> = admin.leader_group_ids.iter().map(String::as_str).collect();
+    ids.sort();
+    let ids_json = serde_json::to_string(&ids).map_err(|_| ApiError::internal("encode groups"))?;
+    let (allowed,): (bool,) = sqlx::query_as(
+        r#"SELECT EXISTS(
+             SELECT 1 FROM group_requests
+             WHERE id = ?1 AND group_id IN (SELECT value FROM json_each(?2))
+           )"#,
+    )
+    .bind(target_id)
+    .bind(&ids_json)
+    .fetch_one(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("check leader group history scope"))?;
+    if !allowed {
+        return Err(ApiError::forbidden(
+            "forbidden",
+            "Group leaders may only view history of groups they lead",
+        ));
+    }
+    Ok(())
+}
+
+async fn group_history_detail(
+    state: &AppState,
+    target_id: String,
+) -> Result<ApprovalHistoryDetailResponse, ApiError> {
+    let group_row = sqlx::query_as::<_, (String, i64, bool, Option<String>)>(
+        r#"SELECT g.name, g.version, g.deleted_at IS NOT NULL,
+                  CASE WHEN l.status = 'DELETED' THEN NULL ELSE l.login_id END
+           FROM groups g
+           LEFT JOIN users l ON l.id = g.leader_id
+           WHERE g.id = ?"#,
+    )
+    .bind(&target_id)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("load group history target"))?;
+
+    let mut is_group_target = false;
+    let (name, version, deleted, leader_login_id) = match group_row {
+        Some((name, version, deleted, leader_login_id)) => {
+            is_group_target = true;
+            (name, version, deleted, leader_login_id)
+        }
+        None => {
+            let req_row: Option<(String, i64)> = sqlx::query_as(
+                "SELECT COALESCE(requested_name, ''), version FROM group_requests WHERE id = ?",
+            )
+            .bind(&target_id)
+            .fetch_optional(&state.db)
+            .await
+            .map_err(|_| ApiError::internal("load group request history target"))?;
+            let Some((name, version)) = req_row else {
+                return Err(ApiError::not_found());
+            };
+            (name, version, false, None)
+        }
+    };
+
+    let mut entries = load_entries(state, Target::Group, &target_id).await?;
+    let profile_changes = if is_group_target {
+        let direct = load_group_direct_lifecycle(state, &target_id, &entries).await?;
+        if !direct.is_empty() {
+            entries.extend(direct);
+            entries.sort_by(|a, b| {
+                a.created_at
+                    .cmp(&b.created_at)
+                    .then_with(|| a.id.cmp(&b.id))
+            });
+        }
+        load_group_changes(state, &target_id).await?
+    } else {
+        Vec::new()
+    };
+    Ok(ApprovalHistoryDetailResponse {
+        target_type: ApiApprovalTargetType::Group,
+        target_id,
+        target_deleted: deleted,
+        name: Some(name),
+        version,
+        user: None,
+        skill: None,
+        group: Some(ApprovalGroupTargetDto {
+            deleted,
+            leader_login_id,
+        }),
+        entries,
+        profile_changes,
+    })
+}
+
+/// Loads direct creation (`group.create`) or direct deletion (`group.delete`, when not already
+/// covered by an approved `DELETE` request) from `audit_logs` so directly managed groups also show
+/// a complete lifecycle flow alongside request-based approvals.
+async fn load_group_direct_lifecycle(
+    state: &AppState,
+    group_id: &str,
+    existing: &[ApprovalHistoryEntryDto],
+) -> Result<Vec<ApprovalHistoryEntryDto>, ApiError> {
+    let has_deleted_entry = existing
+        .iter()
+        .any(|e| e.action == ApiApprovalAction::Deleted);
+    #[allow(clippy::type_complexity)]
+    let rows = sqlx::query_as::<
+        _,
+        (
+            String,
+            String,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            String,
+        ),
+    >(
+        r#"SELECT l.id, l.action, l.actor_id, l.metadata_json,
+                  CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.login_id END,
+                  CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.name END,
+                  l.created_at
+           FROM audit_logs l
+           LEFT JOIN users a ON a.id = l.actor_id
+           WHERE l.target_type = 'group' AND l.target_id = ?
+             AND l.action IN ('group.create', 'group.delete')
+             AND l.result = 'SUCCESS'
+           ORDER BY l.created_at ASC, l.rowid ASC"#,
+    )
+    .bind(group_id)
+    .fetch_all(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("load group direct lifecycle"))?;
+
+    let mut out = Vec::new();
+    for (id, action, actor_id, metadata_json, actor_login_id, actor_name, created_at) in rows {
+        let parsed_action = match action.as_str() {
+            "group.create" => ApiApprovalAction::Created,
+            "group.delete" if !has_deleted_entry => ApiApprovalAction::Deleted,
+            _ => continue,
+        };
+        let reason = metadata_json
+            .as_deref()
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
+            .and_then(|v| v.get("reason").and_then(|r| r.as_str()).map(str::to_owned));
+        out.push(ApprovalHistoryEntryDto {
+            id,
+            action: parsed_action,
+            version_id: None,
+            actor_id,
+            actor_login_id,
+            actor_name,
+            reason,
+            group_name: None,
+            created_at,
+            application: None,
+        });
+    }
+    Ok(out)
+}
+
+/// Loads group detail & leader updates (`group.update`, `group.leader_update`) from `audit_logs`,
+/// mirroring how `load_profile_changes` records user detail edits for `DecisionTimeline`.
+async fn load_group_changes(
+    state: &AppState,
+    group_id: &str,
+) -> Result<Vec<ApprovalProfileChangeDto>, ApiError> {
+    #[allow(clippy::type_complexity)]
+    let rows = sqlx::query_as::<
+        _,
+        (
+            String,
+            String,
+            String,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        ),
+    >(
+        r#"SELECT l.id, l.action, l.created_at, l.actor_id, l.metadata_json,
+                  CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.login_id END,
+                  CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.name END
+           FROM audit_logs l
+           LEFT JOIN users a ON a.id = l.actor_id
+           WHERE l.target_type = 'group' AND l.target_id = ?
+             AND l.action IN ('group.update', 'group.leader_update')
+             AND l.result = 'SUCCESS'
+           ORDER BY l.created_at ASC, l.rowid ASC"#,
+    )
+    .bind(group_id)
+    .fetch_all(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("load group changes"))?;
+
+    Ok(rows
+        .into_iter()
+        .filter_map(
+            |(id, action, created_at, actor_id, metadata, actor_login_id, actor_name)| {
+                let fields: Vec<ApiProfileField> = if action == "group.leader_update" {
+                    vec![ApiProfileField::GroupLeader]
+                } else {
+                    let meta = metadata
+                        .as_deref()
+                        .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok());
+                    let has_flags = meta.as_ref().is_some_and(|v| {
+                        v.get("nameChanged").is_some() || v.get("descriptionChanged").is_some()
+                    });
+                    if let Some(ref v) = meta.filter(|_| has_flags) {
+                        [
+                            ("nameChanged", ApiProfileField::GroupName),
+                            ("descriptionChanged", ApiProfileField::GroupDescription),
+                        ]
+                        .into_iter()
+                        .filter(|(flag, _)| v.get(*flag) == Some(&serde_json::Value::Bool(true)))
+                        .map(|(_, field)| field)
+                        .collect()
+                    } else {
+                        vec![
+                            ApiProfileField::GroupName,
+                            ApiProfileField::GroupDescription,
+                        ]
+                    }
+                };
+                (!fields.is_empty()).then_some(ApprovalProfileChangeDto {
+                    id,
+                    created_at,
+                    fields,
+                    actor_id,
+                    actor_login_id,
+                    actor_name,
+                })
+            },
+        )
+        .collect())
 }
 
 fn pending_review_exists() -> ApiError {
@@ -1202,6 +1943,10 @@ pub async fn admin_approvals_history_delete(
             Vec::new(),
         ),
         Target::Skill => delete_skill_history_tx(&mut tx, &target_id, req.version).await?,
+        Target::Group => (
+            delete_group_history_tx(&mut tx, &target_id).await?,
+            Vec::new(),
+        ),
     };
     let mut metadata = metadata;
     metadata["reason"] = Value::String(reason);
@@ -1374,6 +2119,33 @@ async fn delete_skill_history_tx(
         json!({ "scope": "history", "entries": entries, "removedVersions": closed.len() }),
         blobs,
     ))
+}
+
+async fn delete_group_history_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    target_id: &str,
+) -> Result<Value, ApiError> {
+    let (pending,): (bool,) = sqlx::query_as(
+        "SELECT EXISTS(SELECT 1 FROM group_requests WHERE (group_id = ?1 OR id = ?1) AND status = 'PENDING')",
+    )
+    .bind(target_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|_| ApiError::internal("check pending group request"))?;
+    if pending {
+        return Err(pending_review_exists());
+    }
+    let deleted = sqlx::query(
+        "DELETE FROM group_requests WHERE (group_id = ?1 OR id = ?1) AND status <> 'PENDING'",
+    )
+    .bind(target_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|_| ApiError::internal("delete group request history"))?;
+    if deleted.rows_affected() == 0 {
+        return Err(ApiError::not_found());
+    }
+    Ok(json!({ "scope": "group_history", "entries": deleted.rows_affected() }))
 }
 
 #[derive(Debug, Deserialize)]

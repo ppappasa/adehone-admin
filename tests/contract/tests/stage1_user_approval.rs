@@ -86,6 +86,7 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
         email: Some("applicant@example.com".into()),
         phone: Some("010-1234-5678".into()),
         purpose: "Internal backend development and skill sharing".into(),
+        group_id: None,
         terms_version: terms_version.clone(),
     };
     let s1 = server
@@ -209,6 +210,7 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
                 email: Some("applicant@example.com".into()),
                 phone: Some("010-1234-5678".into()),
                 purpose: "Core payments service backend engineering team".into(),
+                group_id: None,
                 terms_version,
             },
         )
@@ -300,6 +302,7 @@ async fn test_auth_002_immediate_revocation_and_refresh_family_protection() {
                 email: Some("applicant@example.com".into()),
                 phone: Some("010-1234-5678".into()),
                 purpose: "Developer tooling and internal skill evaluation".into(),
+                group_id: None,
                 terms_version,
             },
         )
@@ -483,6 +486,7 @@ async fn test_auth_003_and_004_profile_update_and_user_deletion() {
                     email: Some("applicant@example.com".into()),
                     phone: Some("010-1234-5678".into()),
                     purpose: "Security engineering internal automation".into(),
+                    group_id: None,
                     terms_version: terms_version.clone(),
                 },
             )
@@ -589,6 +593,7 @@ async fn test_auth_003_and_004_profile_update_and_user_deletion() {
                 email: Some("applicant@example.com".into()),
                 phone: Some("010-1234-5678".into()),
                 purpose: "Attempting to reuse deleted login ID".into(),
+                group_id: None,
                 terms_version,
             },
         )
@@ -661,6 +666,7 @@ async fn test_auth_005_006_007_concurrency_rbac_and_isolation() {
                     email: Some("applicant@example.com".into()),
                     phone: Some("010-1234-5678".into()),
                     purpose: "Platform reliability engineering team".into(),
+                    group_id: None,
                     terms_version: terms_version.clone(),
                 },
             )
@@ -730,6 +736,7 @@ async fn test_auth_005_006_007_concurrency_rbac_and_isolation() {
                     email: Some("applicant@example.com".into()),
                     phone: Some("010-1234-5678".into()),
                     purpose: "User onboarding administration".into(),
+                    group_id: None,
                     terms_version,
                 },
             )
@@ -845,6 +852,7 @@ async fn test_auth_008_forced_password_change_temp_expiry_and_lockout() {
                     email: Some("applicant@example.com".into()),
                     phone: Some("010-1234-5678".into()),
                     purpose: "Frontend platform engineering and tooling".into(),
+                    group_id: None,
                     terms_version,
                 },
             )

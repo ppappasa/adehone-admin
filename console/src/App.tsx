@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   UserCheck,
   Users,
+  UsersRound,
   X,
 } from "lucide-react";
 import {
@@ -27,6 +28,7 @@ import {
   type ApiAdminRole,
   type ApiApprovalTargetType,
   type AuditLogListResponse,
+  type GroupRequestDto,
 } from "./lib/api-client";
 import { describeFailure, errorMessage, type Failure } from "./lib/admin-errors";
 import {
@@ -48,7 +50,7 @@ import { useIdleSignOut } from "./lib/idle-sign-out";
 import { isImeComposing } from "./lib/ime";
 import { ActionConfirmModal } from "./components/ActionConfirmModal";
 import { BusyButton } from "./components/BusyButton";
-import { DANGER_CHIP, OK_CHIP, WARN_CHIP } from "./components/chips";
+import { DANGER_CHIP, OK_CHIP, OUTLINE_CHIP, WARN_CHIP } from "./components/chips";
 import { LANGUAGE_OPTIONS, LanguageSwitch } from "./components/LanguageSwitch";
 import { readRememberedLoginId, writeRememberedLoginId } from "./lib/remembered-login";
 import {
@@ -70,8 +72,11 @@ import { PeriodFilter } from "./components/PeriodFilter";
 import { ListToolbar, ToolbarSearch } from "./components/ToolbarSearch";
 import { DelegateSettings } from "./components/DelegateSettings";
 import { FailureBanner } from "./components/FailureBanner";
+import { GroupRequestDetail } from "./components/GroupRequestDetail";
+import { GroupsPanel } from "./components/GroupsPanel";
 import { HistoryPanel } from "./components/HistoryPanel";
-import { ResizableSplit } from "./components/ResizableSplit";
+import { ResizableSplit, WIDE_INSPECTOR_SIZE } from "./components/ResizableSplit";
+import { ConditionalStatusBanner, HeaderSummaryPill } from "./components/SummaryHeaderStrip";
 import { ResizeHandle } from "./components/ResizeHandle";
 import { useResizableWidth } from "./components/useResizableWidth";
 import { useRailFold } from "./components/useRailFold";
@@ -95,6 +100,7 @@ type NavTab =
   | "reviews"
   | "history"
   | "users"
+  | "groups"
   | "skills"
   | "settings"
   | "audit";
@@ -122,38 +128,46 @@ const SKILL_HISTORY_ROLES: ApiAdminRole[] = ["SYSTEM_ADMIN", "SKILL_ADMIN", "AUD
 const HISTORY_ROLES: ApiAdminRole[] = ["SYSTEM_ADMIN", "USER_ADMIN", "SKILL_ADMIN", "AUDITOR"];
 const SUMMARY_POLL_MS = 60_000;
 
-/** The user approval queue's request kinds; `""` lists signups and resubmissions together. */
-type PendingKind = "" | "signup" | "resubmit" | "deletion";
+/** The account & group approval queue's request kinds; `""` lists every permitted kind together. */
+type PendingKind = "" | "signup" | "resubmit" | "deletion" | "group_create" | "group_delete";
 
-/** The pill of each request kind: a signup is positive, a resubmission needs a look, a deletion is negative. */
+/** The pill of each request kind. */
 const PENDING_KIND_CHIP: Record<Exclude<PendingKind, "">, string> = {
   signup: OK_CHIP,
   resubmit: WARN_CHIP,
   deletion: DANGER_CHIP,
+  group_create: OK_CHIP,
+  group_delete: DANGER_CHIP,
 };
 
 /**
- * One row of the user queue. The "all" view lists account deletion requests among sign-ups,
- * newest first (issue #61); the other kinds list sign-ups only.
+ * One row of the account & group queue. The "all" view lists sign-ups, account deletion requests,
+ * and group creation/deletion requests together, newest first.
  */
 type PendingRow =
   | { kind: "signup"; key: string; user: AdminUserListItemDto }
-  | { kind: "deletion"; key: string; request: AdminUserDeletionRequestDto };
+  | { kind: "deletion"; key: string; request: AdminUserDeletionRequestDto }
+  | { kind: "group"; key: string; request: GroupRequestDto };
 
-// Menu visibility only (docs/user-approval.md §9); the server enforces every permission.
+// Menu visibility only (docs/group-management-design.md §2, §6); the server enforces every permission.
 const NAV_ITEMS = [
-  { id: "pending", group: "inbox", Icon: UserCheck, roles: USER_ROLES, deputies: ["user"] },
-  { id: "reviews", group: "inbox", Icon: PackageCheck, roles: SKILL_ROLES, deputies: ["skill"] },
-  { id: "skills", group: "content", Icon: Package, roles: SKILL_ROLES },
+  { id: "pending", group: "inbox", Icon: UserCheck, roles: USER_ROLES, deputies: ["user"], allowLeader: true },
+  { id: "reviews", group: "inbox", Icon: PackageCheck, roles: SKILL_ROLES, deputies: ["skill"], allowLeader: true },
+  { id: "skills", group: "content", Icon: Package, roles: SKILL_ROLES, allowLeader: true },
   { id: "audit", group: "content", Icon: FileClock, roles: AUDIT_ROLES },
   { id: "users", group: "operations", Icon: Users, roles: USER_ROLES },
-  { id: "history", group: "operations", Icon: History, roles: HISTORY_ROLES, deputies: ["user", "skill"] },
+  { id: "groups", group: "operations", Icon: UsersRound, roles: [], allowAll: true },
+  { id: "history", group: "operations", Icon: History, roles: HISTORY_ROLES, deputies: ["user", "skill"], allowLeader: true },
 ] as const satisfies readonly {
   id: NavTab;
   group: NavGroupKey;
   roles: readonly ApiAdminRole[];
   /** Deputy appointments that also open the screen. */
   deputies?: readonly ApiApprovalTargetType[];
+  /** Group leaders also open the screen (scoped to their led groups). */
+  allowLeader?: boolean;
+  /** Every signed-in active user sees the screen. */
+  allowAll?: boolean;
   [key: string]: unknown;
 }[];
 
@@ -221,7 +235,11 @@ function Console({
         ? t.pending.kindResubmit
         : kind === "deletion"
           ? t.pending.kindDeletion
-          : t.pending.kindAll;
+          : kind === "group_create"
+            ? t.pending.kindGroupCreate
+            : kind === "group_delete"
+              ? t.pending.kindGroupDelete
+              : t.pending.kindAll;
 
   const [theme, setTheme] = useState<ConsoleTheme>(() => readStoredTheme());
   const [isNarrowDesktop, setIsNarrowDesktop] = useState<boolean>(() => {
@@ -274,6 +292,8 @@ function Console({
   );
   const [selectedPendingDeletion, setSelectedPendingDeletion] =
     useState<AdminUserDeletionRequestDto | null>(null);
+  const [selectedPendingGroupRequest, setSelectedPendingGroupRequest] =
+    useState<GroupRequestDto | null>(null);
   /** Account deletion request IDs ticked for bulk approval (ADR-0028). */
   const [checkedPendingDeletions, setCheckedPendingDeletions] = useState<Set<string>>(new Set());
   /** The password dialog a bulk approval with deletion requests opens first. */
@@ -285,13 +305,16 @@ function Console({
   // Exact server count; the pending list itself is paginated.
   const [pendingCount, setPendingCount] = useState<number | null>(null);
   const [pendingSkillCount, setPendingSkillCount] = useState<number | null>(null);
-  // Whether the caller may decide deletion requests (deputies may not).
+  // Whether the caller may decide deletion requests (deputies and leaders may not).
   const [deletionsEnabled, setDeletionsEnabled] = useState(false);
   // Account deletion requests; counted only for system administrators, who decide them.
   const [pendingUserDeletionCount, setPendingUserDeletionCount] = useState<number | null>(null);
+  // Group creation/deletion requests; counted for SYSTEM_ADMIN and USER_ADMIN.
+  const [pendingGroupCount, setPendingGroupCount] = useState<number | null>(null);
   const [pendingKind, setPendingKind] = useState<PendingKind>("");
-  // The skill to show when another screen links to the skill list.
+  // The skill or group to show when another screen links to its list.
   const [linkedSkillId, setLinkedSkillId] = useState<string | undefined>(undefined);
+  const [linkedGroupId, setLinkedGroupId] = useState<string | undefined>(undefined);
   const summarySeq = useRef(0);
   const [selectedPendingIds, setSelectedPendingIds] = useState<Set<string>>(new Set());
   const [selectedPendingDetail, setSelectedPendingDetail] =
@@ -351,21 +374,30 @@ function Console({
   const holds = (roles: readonly ApiAdminRole[]) =>
     admin?.roles.some((r) => roles.includes(r)) ?? false;
   const delegations = admin?.delegations ?? [];
-  // Managing goes with a role; deciding pending requests may also come from a deputy appointment.
+  const leaderGroups = admin?.leaderGroups ?? [];
+  const isGroupLeader = leaderGroups.length > 0;
+  // Managing goes with a role; deciding pending requests may also come from a deputy appointment or group leadership.
   const canManageUsers = holds(USER_ROLES);
   const canManageSkills = holds(SKILL_ROLES);
-  const canDecideUsers = canManageUsers || delegations.includes("user");
-  const canDecideSkills = canManageSkills || delegations.includes("skill");
+  const canDecideUsers = canManageUsers || delegations.includes("user") || isGroupLeader;
+  const canDecideSkills = canManageSkills || delegations.includes("skill") || isGroupLeader;
   const canDecide = canDecideUsers || canDecideSkills;
   const isDeputy = delegations.length > 0;
   const historyTargets: ApiApprovalTargetType[] = [
-    ...(holds(USER_HISTORY_ROLES) || delegations.includes("user") ? (["user"] as const) : []),
-    ...(holds(SKILL_HISTORY_ROLES) || delegations.includes("skill") ? (["skill"] as const) : []),
+    ...(holds(USER_HISTORY_ROLES) || delegations.includes("user") || isGroupLeader
+      ? (["user"] as const)
+      : []),
+    ...(holds(SKILL_HISTORY_ROLES) || delegations.includes("skill") || isGroupLeader
+      ? (["skill"] as const)
+      : []),
+    ...(holds(USER_HISTORY_ROLES) || isGroupLeader ? (["group"] as const) : []),
   ];
   const navItems = NAV_ITEMS.filter(
     (item) =>
+      ("allowAll" in item && item.allowAll) ||
       holds(item.roles) ||
-      ("deputies" in item && item.deputies.some((kind) => delegations.includes(kind)))
+      ("deputies" in item && item.deputies.some((kind) => delegations.includes(kind))) ||
+      ("allowLeader" in item && item.allowLeader && isGroupLeader)
   );
   const tab: NavTab =
     selectedTab === "settings" || navItems.some((item) => item.id === selectedTab)
@@ -448,6 +480,7 @@ function Console({
       setPendingSkillCount(null);
       setDeletionsEnabled(false);
       setPendingUserDeletionCount(null);
+      setPendingGroupCount(null);
       return;
     }
     try {
@@ -462,6 +495,7 @@ function Console({
         );
         setDeletionsEnabled(res.pendingSkillDeletions != null);
         setPendingUserDeletionCount(res.pendingUserDeletions ?? null);
+        setPendingGroupCount(res.pendingGroupRequests ?? null);
         // An appointment can lapse or be added while the console is open; the counts show it.
         if (
           isDeputy &&
@@ -533,9 +567,28 @@ function Console({
               return [{ kind: "deletion", key: entry.deletionRequest.id, request: entry.deletionRequest }];
             if (entry.kind === "SIGNUP" && entry.user)
               return [{ kind: "signup", key: entry.user.id, user: entry.user }];
+            if (
+              (entry.kind === "GROUP_CREATE" || entry.kind === "GROUP_DELETE") &&
+              entry.groupRequest
+            )
+              return [{ kind: "group", key: entry.groupRequest.id, request: entry.groupRequest }];
             return [];
           });
           return { ...res, items: rows };
+        }
+        if (pendingKind === "group_create" || pendingKind === "group_delete") {
+          const res = await api.listGroupRequests({
+            ...bounds,
+            kind: pendingKind === "group_create" ? "CREATE" : "DELETE",
+            status: "PENDING",
+            cursor,
+          });
+          return {
+            ...res,
+            items: res.items.map(
+              (request): PendingRow => ({ kind: "group", key: request.id, request })
+            ),
+          };
         }
         const res = await api.listUsers({ ...bounds, status: "PENDING", kind: pendingKind, cursor });
         return {
@@ -565,16 +618,20 @@ function Console({
           ? prev
           : null
       );
+      setSelectedPendingGroupRequest((prev) =>
+        prev && res.items.some((row) => row.kind === "group" && row.key === prev.id)
+          ? prev
+          : null
+      );
     },
     [api, refreshSummary, pendingFilters, pendingKind, pendingPager.cursorUpTo, pendingPager.loaded]
   );
 
   // The rail count is polled; when it moves while the queue is open, the list follows it.
-  // The "all" view lists account deletion requests too, so their count moves it as well.
   const pendingQueueCount =
-    pendingCount === null && pendingUserDeletionCount === null
+    pendingCount === null && pendingUserDeletionCount === null && pendingGroupCount === null
       ? null
-      : (pendingCount ?? 0) + (pendingUserDeletionCount ?? 0);
+      : (pendingCount ?? 0) + (pendingUserDeletionCount ?? 0) + (pendingGroupCount ?? 0);
   const lastPendingCount = useRef<number | null>(null);
   useEffect(() => {
     const previous = lastPendingCount.current;
@@ -658,6 +715,7 @@ function Console({
     setCheckedPendingDeletions(new Set());
     setSelectedPendingDetail(null);
     setSelectedPendingDeletion(null);
+    setSelectedPendingGroupRequest(null);
     await refreshCurrentPage();
   }
 
@@ -1222,7 +1280,9 @@ function Console({
                     const label = t.rail.tabs[id];
                     const waiting =
                       id === "pending"
-                        ? (pendingCount ?? 0) + (pendingUserDeletionCount ?? 0)
+                        ? (pendingCount ?? 0) +
+                          (pendingUserDeletionCount ?? 0) +
+                          (pendingGroupCount ?? 0)
                         : id === "reviews"
                           ? (pendingSkillCount ?? 0)
                           : 0;
@@ -1234,6 +1294,7 @@ function Console({
                         type="button"
                         onClick={() => {
                           setLinkedSkillId(undefined);
+                          setLinkedGroupId(undefined);
                           setTab(id);
                         }}
                         title={description}
@@ -1388,9 +1449,14 @@ function Console({
                   label={t.pending.kindFilterLabel}
                   menuLabel={t.pending.kindAria}
                   value={pendingKind}
-                  options={(pendingUserDeletionCount != null
-                    ? (["", "signup", "resubmit", "deletion"] as const)
-                    : (["", "signup", "resubmit"] as const)
+                  options={(
+                    [
+                      "",
+                      "signup",
+                      "resubmit",
+                      ...(pendingUserDeletionCount != null ? (["deletion"] as const) : []),
+                      ...(canManageUsers ? (["group_create", "group_delete"] as const) : []),
+                    ] as const
                   ).map((value) => ({
                     value,
                     label: pendingKindLabel(value),
@@ -1404,6 +1470,7 @@ function Console({
                     setCheckedPendingDeletions(new Set());
                     setSelectedPendingDetail(null);
                     setSelectedPendingDeletion(null);
+                    setSelectedPendingGroupRequest(null);
                     setPendingKind(value);
                   }}
                 />
@@ -1446,13 +1513,19 @@ function Console({
                 />
               ) : (
               <ResizableSplit
-                open={selectedPendingDetail !== null || selectedPendingDeletion !== null}
+                open={
+                  selectedPendingDetail !== null ||
+                  selectedPendingDeletion !== null ||
+                  selectedPendingGroupRequest !== null
+                }
                 onClose={() => {
                   setSelectedPendingDetail(null);
                   setSelectedPendingDeletion(null);
+                  setSelectedPendingGroupRequest(null);
                 }}
                 closeLabel={t.common.closeDetail}
                 storageKey="console:inspector-width"
+                {...WIDE_INSPECTOR_SIZE}
                 ariaLabel={t.pending.inspectorResizeLabel}
                 resizeTitle={t.common.dragToResizeTitle}
                 left={
@@ -1464,18 +1537,21 @@ function Console({
                             <th className="w-16 min-w-16 whitespace-nowrap px-4 py-2">
                               {t.pending.colSelect}
                             </th>
-                            <th className="px-4 py-2">{t.pending.colLoginId}</th>
-                            <th className="px-4 py-2">{t.pending.colName}</th>
-                            <th className="w-[14%] px-4 py-2">{t.pending.colKind}</th>
-                            <th className="px-4 py-2">{t.pending.colDepartment}</th>
-                            <th className="px-4 py-2">{t.pending.colRequestedAt}</th>
+                            <th className="w-[14%] whitespace-nowrap px-4 py-2">
+                              {t.pending.colKind}
+                            </th>
+                            <th className="px-4 py-2">{t.pending.colTarget}</th>
+                            <th className="px-4 py-2">{t.pending.colInfo}</th>
+                            <th className="whitespace-nowrap px-4 py-2">
+                              {t.pending.colRequestedAt}
+                            </th>
                           </tr>
                         </thead>
                         <tbody>
                           {pendingRows.length === 0 ? (
                             <tr>
                               <td
-                                colSpan={6}
+                                colSpan={5}
                                 className="px-4 py-10 text-center text-[12.5px] text-[var(--text-muted)]"
                               >
                                 {t.pending.empty}
@@ -1483,11 +1559,55 @@ function Console({
                             </tr>
                           ) : (
                             pendingRows.map((row) => {
+                              if (row.kind === "group") {
+                                const gr = row.request;
+                                const open = selectedPendingGroupRequest?.id === gr.id;
+                                const isDel = gr.kind === "DELETE";
+                                const choose = () => {
+                                  setSelectedPendingDetail(null);
+                                  setSelectedPendingDeletion(null);
+                                  setSelectedPendingGroupRequest(gr);
+                                };
+                                return (
+                                  <tr
+                                    key={`group:${gr.id}`}
+                                    onClick={choose}
+                                    aria-selected={open}
+                                    className={`h-[44px] cursor-pointer border-b border-[var(--border-soft)] ${
+                                      open ? "ledger-row-selected" : "hover:bg-[var(--surface-hover)]"
+                                    }`}
+                                  >
+                                    <td className="ledger-keep px-4 py-2.5 text-[var(--text-muted)]">
+                                      -
+                                    </td>
+                                    <td className="ledger-keep whitespace-nowrap px-4 py-2.5">
+                                      <span className={isDel ? DANGER_CHIP : OK_CHIP}>
+                                        {pendingKindLabel(isDel ? "group_delete" : "group_create")}
+                                      </span>
+                                    </td>
+                                    <td className="px-4 py-2.5 font-medium text-[var(--text-primary)]">
+                                      {gr.requestedName}
+                                    </td>
+                                    <td className="px-4 py-2.5 text-[12px] text-[var(--text-secondary)]">
+                                      {gr.requesterName || "-"}{" "}
+                                      {gr.requesterLoginId && (
+                                        <span className="font-mono text-[var(--text-muted)]">
+                                          ({gr.requesterLoginId})
+                                        </span>
+                                      )}
+                                    </td>
+                                    <td className="tabular-nums whitespace-nowrap px-4 py-2.5 text-[12px] text-[var(--text-muted)]">
+                                      <Timestamp value={gr.createdAt} />
+                                    </td>
+                                  </tr>
+                                );
+                              }
                               if (row.kind === "deletion") {
                                 const r = row.request;
                                 const open = selectedPendingDeletion?.id === r.id;
                                 const choose = () => {
                                   setSelectedPendingDetail(null);
+                                  setSelectedPendingGroupRequest(null);
                                   setSelectedPendingDeletion(r);
                                 };
                                 return (
@@ -1515,19 +1635,21 @@ function Console({
                                         }}
                                       />
                                     </td>
-                                    <td className="px-4 py-2.5 font-mono text-[12px] text-[var(--text-primary)]">
-                                      {r.loginId}
-                                    </td>
-                                    <td className="px-4 py-2.5 font-medium text-[var(--text-primary)]">
-                                      {r.name || "-"}
-                                    </td>
                                     <td className="ledger-keep whitespace-nowrap px-4 py-2.5">
                                       <span className={DANGER_CHIP}>{pendingKindLabel("deletion")}</span>
+                                    </td>
+                                    <td className="px-4 py-2.5">
+                                      <span className="font-medium text-[var(--text-primary)]">
+                                        {r.name || "-"}
+                                      </span>{" "}
+                                      <span className="font-mono text-[12px] text-[var(--text-muted)]">
+                                        (<span>{r.loginId}</span>)
+                                      </span>
                                     </td>
                                     <td className="px-4 py-2.5 text-[var(--text-secondary)]">
                                       {r.department ?? "-"}
                                     </td>
-                                    <td className="tabular-nums px-4 py-2.5 text-[12px] text-[var(--text-muted)]">
+                                    <td className="tabular-nums whitespace-nowrap px-4 py-2.5 text-[12px] text-[var(--text-muted)]">
                                       <Timestamp value={r.requestedAt} />
                                     </td>
                                   </tr>
@@ -1540,6 +1662,7 @@ function Console({
                                   key={u.id}
                                   onClick={() => {
                                     setSelectedPendingDeletion(null);
+                                    setSelectedPendingGroupRequest(null);
                                     setSelectedPendingResubmitted(Boolean(u.resubmitted));
                                     openUserDetail(u.id, t.common.detailLoadFailed(u.loginId), setSelectedPendingDetail);
                                   }}
@@ -1563,21 +1686,28 @@ function Console({
                                       }}
                                     />
                                   </td>
-                                  <td className="px-4 py-2.5 font-mono text-[12px] text-[var(--text-primary)]">
-                                    {u.loginId}
-                                  </td>
-                                  <td className="px-4 py-2.5 font-medium text-[var(--text-primary)]">
-                                    {u.name}
-                                  </td>
                                   <td className="ledger-keep whitespace-nowrap px-4 py-2.5">
                                     <span className={u.resubmitted ? WARN_CHIP : OK_CHIP}>
                                       {pendingKindLabel(u.resubmitted ? "resubmit" : "signup")}
                                     </span>
                                   </td>
-                                  <td className="px-4 py-2.5 text-[var(--text-secondary)]">
-                                    {u.department ?? "-"}
+                                  <td className="px-4 py-2.5">
+                                    <span className="font-medium text-[var(--text-primary)]">
+                                      {u.name}
+                                    </span>{" "}
+                                    <span className="font-mono text-[12px] text-[var(--text-muted)]">
+                                      (<span>{u.loginId}</span>)
+                                    </span>
                                   </td>
-                                  <td className="tabular-nums px-4 py-2.5 text-[12px] text-[var(--text-muted)]">
+                                  <td className="px-4 py-2.5 text-[var(--text-secondary)]">
+                                    <span className="inline-flex flex-wrap items-center gap-1.5">
+                                      {u.requestedGroup && (
+                                        <span className={OUTLINE_CHIP}>{u.requestedGroup.name}</span>
+                                      )}
+                                      <span>{u.department ?? (u.requestedGroup ? "" : "-")}</span>
+                                    </span>
+                                  </td>
+                                  <td className="tabular-nums whitespace-nowrap px-4 py-2.5 text-[12px] text-[var(--text-muted)]">
                                     <Timestamp value={u.createdAt} />
                                   </td>
                                 </tr>
@@ -1596,7 +1726,19 @@ function Console({
                   </div>
                 }
                 right={
-                  selectedPendingDeletion ? (
+                  selectedPendingGroupRequest ? (
+                    <GroupRequestDetail
+                      key={selectedPendingGroupRequest.id}
+                      api={api}
+                      lang={language}
+                      item={selectedPendingGroupRequest}
+                      onClosed={async () => {
+                        setSelectedPendingGroupRequest(null);
+                        await loadPending(false, pendingPager.page);
+                      }}
+                      onError={setFailure}
+                    />
+                  ) : selectedPendingDeletion ? (
                     <UserDeletionDetail
                       key={selectedPendingDeletion.id}
                       api={api}
@@ -1695,6 +1837,12 @@ function Console({
                             text={selectedPendingDetail.termsText}
                             lang={language}
                           />
+                          <dt className="text-[var(--text-muted)]">{t.pending.requestedGroupLabel}</dt>
+                          <dd className="break-words text-[var(--text-primary)]">
+                            {selectedPendingDetail.requestedGroup
+                              ? selectedPendingDetail.requestedGroup.name
+                              : t.pending.requestedGroupNone}
+                          </dd>
                         </dl>
                     </InspectorPane>
                   ) : (
@@ -1723,13 +1871,17 @@ function Console({
               lang={language}
               targets={historyTargets}
               onOpenSkill={
-                canManageSkills
+                canManageSkills || isGroupLeader
                   ? (skillId) => {
                       setLinkedSkillId(skillId);
                       setTab("skills");
                     }
                   : undefined
               }
+              onOpenGroup={(groupId) => {
+                setLinkedGroupId(groupId);
+                setTab("groups");
+              }}
               onError={setFailure}
               deletableBy={isSystemAdmin ? admin.id : undefined}
               onOpenUser={
@@ -1750,7 +1902,7 @@ function Console({
 
           {tab === "users" && (
             <section className="flex min-h-0 flex-1 flex-col">
-              <div className="flex items-start justify-between gap-4 px-6 py-4">
+              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--border-default)] px-6 py-4">
                 <div>
                   <h1 className="text-[19px] font-bold leading-tight tracking-[-0.025em] text-[var(--text-primary)]">
                     {t.users.title}
@@ -1759,46 +1911,47 @@ function Console({
                     {t.users.subtitle}
                   </p>
                 </div>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <HeaderSummaryPill
+                    testId="user-summary"
+                    items={[
+                      {
+                        label: t.users.summaryTotalLabel,
+                        value: userSummary
+                          ? t.users.summaryTotalCount(
+                              userSummary.total + (userSummary.deleted ?? 0)
+                            )
+                          : "-",
+                      },
+                      {
+                        label: t.users.summaryActive,
+                        value: userSummary ? userSummary.active : "-",
+                        tone: "ok",
+                      },
+                      {
+                        label: t.users.summaryInactive,
+                        value: userSummary ? userSummary.revoked : "-",
+                        tone: "muted",
+                      },
+                      {
+                        label: t.users.summaryDeleted,
+                        value: userSummary ? (userSummary.deleted ?? 0) : "-",
+                        tone:
+                          userSummary && (userSummary.deleted ?? 0) > 0 ? "danger" : "muted",
+                      },
+                    ]}
+                  />
+                </div>
               </div>
 
-              {/* Counts over every account but deleted ones, whatever the list below shows. */}
-              <div
-                data-testid="user-summary"
-                className="grid grid-cols-4 divide-x divide-[var(--border-default)] border-y border-[var(--border-default)] bg-[var(--surface-subtle)]"
-              >
-                <div className="px-5 py-2.5">
-                  <div className="text-[11.5px] text-[var(--text-muted)]">
-                    {t.users.telemetryTotal}
-                  </div>
-                  <div className="tabular-nums mt-0.5 text-[15px] font-bold text-[var(--text-primary)]">
-                    {userSummary ? countLabel(userSummary.total, "명", "users", language) : "-"}
-                  </div>
-                </div>
-                <div className="px-5 py-2.5">
-                  <div className="text-[11.5px] text-[var(--text-muted)]">
-                    {t.users.telemetryActive}
-                  </div>
-                  <div className="tabular-nums mt-0.5 text-[15px] font-bold text-[var(--status-ok)]">
-                    {userSummary ? countLabel(userSummary.active, "명", "active", language) : "-"}
-                  </div>
-                </div>
-                <div className="px-5 py-2.5">
-                  <div className="text-[11.5px] text-[var(--text-muted)]">
-                    {t.users.telemetryRevoked}
-                  </div>
-                  <div className="tabular-nums mt-0.5 text-[15px] font-bold text-[var(--status-danger)]">
-                    {userSummary ? countLabel(userSummary.revoked, "명", "revoked", language) : "-"}
-                  </div>
-                </div>
-                <div className="px-5 py-2.5">
-                  <div className="text-[11.5px] text-[var(--text-muted)]">
-                    {t.users.telemetryLocked}
-                  </div>
-                  <div className="tabular-nums mt-0.5 text-[15px] font-bold text-[var(--status-warn)]">
-                    {userSummary ? countLabel(userSummary.locked, "명", "locked", language) : "-"}
-                  </div>
-                </div>
-              </div>
+              {userSummary && userSummary.locked > 0 && (
+                <ConditionalStatusBanner
+                  testId="user-locked-banner"
+                  tone="warn"
+                  badge={t.users.lockedBannerBadge(userSummary.locked)}
+                  message={t.users.lockedBannerHelp}
+                />
+              )}
 
               <ListToolbar>
                 <FilterMenu
@@ -1842,6 +1995,7 @@ function Console({
                 onClose={() => setSelectedUser(null)}
                 closeLabel={t.common.closeDetail}
                 storageKey="console:inspector-width"
+                {...WIDE_INSPECTOR_SIZE}
                 ariaLabel={t.users.inspectorResizeLabel}
                 resizeTitle={t.common.dragToResizeTitle}
                 left={
@@ -2082,6 +2236,31 @@ function Console({
                             text={selectedUser.termsText}
                             lang={language}
                           />
+                          <dt className="text-[var(--text-muted)]">{t.users.groupsLabel}</dt>
+                          <dd className="text-[var(--text-primary)]">
+                            {selectedUser.groups && selectedUser.groups.length > 0 ? (
+                              <span className="inline-flex flex-wrap gap-1">
+                                {selectedUser.groups.map((grp) => (
+                                  <span key={grp.id} className={OUTLINE_CHIP}>
+                                    {grp.name}
+                                    {grp.isLeader ? ` · ${t.users.leaderBadge}` : ""}
+                                  </span>
+                                ))}
+                              </span>
+                            ) : (
+                              "-"
+                            )}
+                          </dd>
+                          {selectedUser.requestedGroup && (
+                            <>
+                              <dt className="text-[var(--text-muted)]">
+                                {t.users.requestedGroupLabel}
+                              </dt>
+                              <dd className="text-[var(--text-primary)]">
+                                {selectedUser.requestedGroup.name}
+                              </dd>
+                            </>
+                          )}
                           <dt className="text-[var(--text-muted)]">{t.users.sessionsLabel}</dt>
                           <dd className="tabular-nums text-[var(--text-primary)]">
                             {countLabel(selectedUser.activeSessions.length, "건", "active", language)}
@@ -2156,11 +2335,56 @@ function Console({
             </section>
           )}
 
+          {tab === "groups" && (
+            <GroupsPanel
+              api={api}
+              lang={language}
+              isGroupAdmin={canManageUsers}
+              isGroupLeader={isGroupLeader}
+              canReadGroupFlow={holds(USER_HISTORY_ROLES)}
+              canManageSkills={canManageSkills}
+              initialGroupId={linkedGroupId}
+              onOpenUser={
+                canManageUsers
+                  ? (userId) => {
+                      setSelectedUser(null);
+                      setTab("users");
+                      openUserDetail(
+                        userId,
+                        t.common.screenLoadFailed(t.rail.tabs.users),
+                        setSelectedUser
+                      );
+                    }
+                  : undefined
+              }
+              onOpenSkill={
+                canManageSkills || isGroupLeader
+                  ? (skillId) => {
+                      setLinkedSkillId(skillId);
+                      setTab("skills");
+                    }
+                  : undefined
+              }
+              onChanged={() => {
+                void refreshSummary();
+                void api
+                  .getMe()
+                  .then((me) => {
+                    if (me && Array.isArray(me.roles)) setAdmin(me);
+                  })
+                  .catch(() => undefined);
+              }}
+              onError={setFailure}
+            />
+          )}
+
           {tab === "skills" && (
             <SkillsPanel
               api={api}
               lang={language}
               initialSkillId={linkedSkillId}
+              canManageAll={canManageSkills}
+              leaderGroups={leaderGroups}
               onError={setFailure}
             />
           )}
@@ -2363,6 +2587,7 @@ function Console({
                 onClose={() => setSelectedAudit(null)}
                 closeLabel={t.common.closeDetail}
                 storageKey="console:inspector-width"
+                {...WIDE_INSPECTOR_SIZE}
                 ariaLabel={t.audit.inspectorResizeLabel}
                 resizeTitle={t.common.dragToResizeTitle}
                 left={

@@ -552,6 +552,8 @@ async fn test_ctb_004_approval_data_and_owner_notice() {
     let approve = |lock: i64| AdminSkillApproveRequest {
         version: lock,
         scope: None,
+        group_id: None,
+        target_group_ids: None,
     };
     refused(
         w.admin

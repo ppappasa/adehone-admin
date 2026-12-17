@@ -119,7 +119,7 @@ function setup(
     if (url.endsWith("/block")) return onBlock();
     if (url === "/admin/api/approvals/history/skill/pkg_1") return json(SKILL_FLOW);
     if (url === "/admin/api/skills/summary") {
-      return json({ total: 57, approved: 41, versions: 133, blockedVersions: 2 });
+      return json({ total: 57, approved: 41, versions: 133, blockedVersions: 2, deleted: 3 });
     }
     if (url.startsWith("/admin/api/skills/pkg_1")) return json(shown);
     if (url.startsWith("/admin/api/skills")) return json({ items: [listed] });
@@ -151,12 +151,11 @@ function confirmBlock() {
   fireEvent.click(confirm);
 }
 
-/** The label and value of each card in a summary ribbon. */
-function cards(testId: string) {
-  return Array.from(screen.getByTestId(testId).children).map((card) => [
-    card.children[0]?.textContent,
-    card.children[1]?.textContent,
-  ]);
+/** The text of each metric item in a header summary pill. */
+function pillItems(testId: string) {
+  return Array.from(screen.getByTestId(testId).children).map((el) =>
+    el.textContent?.replace(/^·/, "").trim()
+  );
 }
 
 describe("Skill summary", () => {
@@ -164,13 +163,15 @@ describe("Skill summary", () => {
     const { calls } = setup();
     await screen.findByRole("button", { name: "corp.guard" });
     await waitFor(() =>
-      expect(cards("skill-summary")).toEqual([
-        ["전체 스킬", "57개"],
-        ["암호화 배포 중", "41개"],
-        ["누적 버전", "133건"],
-        ["차단된 버전", "2건"],
+      expect(pillItems("skill-summary")).toEqual([
+        "총 60개",
+        "활성화 41",
+        "비활성화 16",
+        "폐기 3",
       ])
     );
+    const blockedBanner = await screen.findByTestId("skill-blocked-banner");
+    expect(within(blockedBanner).getByText("차단된 버전 2건")).toBeTruthy();
     expect(calls.some((c) => c.url === "/admin/api/skills/summary")).toBe(true);
   });
 
@@ -227,6 +228,7 @@ describe("Stage 3 console skill governance", () => {
     expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual([
       "스킬 결재",
       "스킬",
+      "그룹",
       "처리 이력",
     ]);
     expect(calls.every((c) => /^\/admin\/api\/(skills|approvals\/(skills|skill-queue|summary))/.test(c.url))).toBe(

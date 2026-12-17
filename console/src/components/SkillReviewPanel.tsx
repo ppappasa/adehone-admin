@@ -63,6 +63,15 @@ export interface SkillReviewPanelProps {
 interface Review {
   detail: AdminSkillDetailResponse;
   target: AdminSkillVersionDto;
+  /** Non-null when this review item is for a single group's independent approval. */
+  groupId?: string | null;
+  groupName?: string | null;
+  groupReviewVersion?: number | null;
+}
+
+/** Unique key for a review queue row: a version can have separate pending rows per target group. */
+function reviewRowKey(item: Pick<AdminSkillReviewItemDto, "versionId" | "groupId">): string {
+  return item.groupId ? `${item.versionId}:${item.groupId}` : item.versionId;
 }
 
 /**
@@ -144,7 +153,7 @@ export function SkillReviewPanel({
               if (entry.kind === "DELETION" && entry.deletionRequest)
                 return [{ kind: "deletion", key: entry.deletionRequest.id, item: entry.deletionRequest }];
               if (entry.kind === "VERSION" && entry.versionRequest)
-                return [{ kind: "version", key: entry.versionRequest.versionId, item: entry.versionRequest }];
+                return [{ kind: "version", key: reviewRowKey(entry.versionRequest), item: entry.versionRequest }];
               return [];
             });
             return { ...res, items: merged };
@@ -153,7 +162,7 @@ export function SkillReviewPanel({
           return {
             ...res,
             items: res.items.map(
-              (item): QueueRow => ({ kind: "version", key: item.versionId, item })
+              (item): QueueRow => ({ kind: "version", key: reviewRowKey(item), item })
             ),
           };
         };
@@ -164,7 +173,7 @@ export function SkillReviewPanel({
         setRows(res.items);
         setChecked((prev) => {
           const listed = new Set(
-            res.items.flatMap((row) => (row.kind === "version" ? [row.item.versionId] : []))
+            res.items.flatMap((row) => (row.kind === "version" ? [row.key] : []))
           );
           return new Set([...prev].filter((id) => listed.has(id)));
         });
@@ -230,14 +239,26 @@ export function SkillReviewPanel({
       const detail = await api.getSkillDetail(item.skillId);
       if (seq !== detailSeq.current) return;
       const target = detail.versions.find((v) => v.id === item.versionId);
-      if (!target || target.status !== "PENDING" || detail.skill.status !== "ACTIVE") {
+      const groupReview = item.groupId
+        ? target?.groupReviews?.find((r) => r.groupId === item.groupId)
+        : undefined;
+      const stillPending = item.groupId
+        ? groupReview?.status === "PENDING"
+        : target?.status === "PENDING";
+      if (!target || !stillPending || detail.skill.status !== "ACTIVE") {
         clearSelection();
         onError(explainFailure(t.reviews.openFailed(detail.skill.name), t.reviews.alreadyDecided));
         onDecided?.();
         await loadList(pager.page);
         return;
       }
-      setReview({ detail, target });
+      setReview({
+        detail,
+        target,
+        groupId: item.groupId ?? null,
+        groupName: item.groupName ?? groupReview?.groupName ?? null,
+        groupReviewVersion: groupReview?.version ?? item.groupReviewVersion ?? null,
+      });
     } catch (e) {
       if (seq !== detailSeq.current) return;
       // Nothing to show, so the detail closes rather than wait on screen.
@@ -288,12 +309,13 @@ export function SkillReviewPanel({
 
   async function approve(current: Review) {
     setBusy(true);
-    setApproving(current.target.id);
+    setApproving(current.groupId ? `${current.target.id}:${current.groupId}` : current.target.id);
     try {
       await api.approveSkillVersion(
         current.detail.skill.id,
         current.target.id,
-        current.target.version
+        current.groupId ? (current.groupReviewVersion ?? current.target.version) : current.target.version,
+        current.groupId ? { groupId: current.groupId } : { scope: "org" }
       );
       await finish();
     } catch (e) {
@@ -336,7 +358,7 @@ export function SkillReviewPanel({
       };
     }
     return {
-      versions: items.filter((item) => checked.has(item.versionId)),
+      versions: items.filter((item) => checked.has(reviewRowKey(item))),
       deletions: rows.flatMap((row) =>
         row.kind === "deletion" && checkedDeletions.has(row.key) ? [row.item] : []
       ),
@@ -381,16 +403,34 @@ export function SkillReviewPanel({
           items: versions.map((item) => ({
             skillId: item.skillId,
             versionId: item.versionId,
-            version: item.version,
+            version: item.groupId ? (item.groupReviewVersion ?? item.version) : item.version,
+            ...(item.groupId ? { groupId: item.groupId } : {}),
           })),
         });
         // The open request may have just been approved; its detail would be stale.
-        if (selected && res.results.some((r) => r.ok && r.versionId === selected.versionId)) {
+        if (
+          selected &&
+          res.results.some(
+            (r) =>
+              r.ok &&
+              r.versionId === selected.versionId &&
+              (selected.groupId == null || !r.groupId || r.groupId === selected.groupId)
+          )
+        ) {
           clearSelection();
         }
         for (const r of res.results.filter((r) => !r.ok)) {
-          const name = versions.find((item) => item.versionId === r.versionId)?.skillName;
-          refused.push({ name: name ?? r.versionId, code: r.errorCode ?? "" });
+          const matched = versions.find(
+            (item) =>
+              item.versionId === r.versionId &&
+              (item.groupId ?? null) === (r.groupId ?? null)
+          );
+          const name = matched
+            ? matched.groupName
+              ? `${matched.skillName} (${matched.groupName})`
+              : matched.skillName
+            : r.versionId;
+          refused.push({ name, code: r.errorCode ?? "" });
         }
       }
       if (deletions.length > 0) {
@@ -436,8 +476,11 @@ export function SkillReviewPanel({
       await api.rejectSkillVersion(
         rejecting.detail.skill.id,
         rejecting.target.id,
-        rejecting.target.version,
-        payload.reason
+        rejecting.groupId
+          ? (rejecting.groupReviewVersion ?? rejecting.target.version)
+          : rejecting.target.version,
+        payload.reason,
+        rejecting.groupId ?? undefined
       );
       await finish();
     } catch (e) {
@@ -456,7 +499,8 @@ export function SkillReviewPanel({
 
   function renderReview(current: Review) {
     const { detail, target } = current;
-    const approvingThis = approving === target.id;
+    const approvingThis =
+      approving === (current.groupId ? `${target.id}:${current.groupId}` : target.id);
     const diff = diffAgainstApproved(detail.versions, target);
     // Approval needs an active publisher; without one on record, an active owner.
     const approverStatus = selected?.publisherStatus ?? detail.skill.ownerStatus;
@@ -697,18 +741,58 @@ export function SkillReviewPanel({
             <legend className="px-1 text-[11.5px] font-semibold text-[var(--text-muted)]">
               {t.reviews.scopeLabel}
             </legend>
-            <label className="flex items-center gap-2 text-[12.5px] text-[var(--text-primary)]">
-              <input
-                type="radio"
-                name="share-scope"
-                value="org"
-                checked
-                readOnly
-                className="accent-[var(--text-primary)]"
-              />
-              <span>{t.reviews.scopeNone}</span>
-            </label>
-            <p className="mt-1 text-[11.5px] text-[var(--text-muted)]">{t.reviews.scopeHelp}</p>
+            {current.groupId ? (
+              <div className="space-y-2 text-[12px]">
+                <div className="flex items-center gap-2">
+                  <span className="text-[var(--text-muted)]">{t.reviews.scopeTargetGroup}</span>
+                  <span className={OUTLINE_CHIP}>{current.groupName ?? current.groupId}</span>
+                </div>
+                {target.groupReviews && target.groupReviews.length > 0 && (
+                  <ul className="space-y-1 border-t border-[var(--border-soft)] pt-2">
+                    {target.groupReviews.map((gr) => (
+                      <li key={gr.groupId} className="flex items-center justify-between gap-2">
+                        <span className="text-[var(--text-primary)]">{gr.groupName}</span>
+                        <span
+                          className={
+                            gr.status === "APPROVED"
+                              ? OK_CHIP
+                              : gr.status === "REJECTED"
+                                ? DANGER_CHIP
+                                : gr.status === "PENDING"
+                                  ? WARN_CHIP
+                                  : MUTED_CHIP
+                          }
+                        >
+                          {gr.status === "APPROVED"
+                            ? t.reviews.groupReviewApproved
+                            : gr.status === "REJECTED"
+                              ? t.reviews.groupReviewRejected
+                              : gr.status === "PENDING"
+                                ? t.reviews.groupReviewPending
+                                : t.reviews.groupReviewWithdrawn}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <p className="text-[11.5px] text-[var(--text-muted)]">{t.reviews.scopeHelp}</p>
+              </div>
+            ) : (
+              <>
+                <label className="flex items-center gap-2 text-[12.5px] text-[var(--text-primary)]">
+                  <input
+                    type="radio"
+                    name="share-scope"
+                    value="org"
+                    checked
+                    readOnly
+                    className="accent-[var(--text-primary)]"
+                  />
+                  <span>{t.reviews.scopeNone}</span>
+                </label>
+                <p className="mt-1 text-[11.5px] text-[var(--text-muted)]">{t.reviews.scopeHelp}</p>
+              </>
+            )}
           </fieldset>
         </div>
       </InspectorPane>
@@ -907,13 +991,15 @@ export function SkillReviewPanel({
                           );
                         }
                         const item = row.item;
+                        const rowKey = row.key;
+                        const isSelected = selected !== null && reviewRowKey(selected) === rowKey;
                         return (
                         <tr
-                          key={item.versionId}
+                          key={rowKey}
                           onClick={() => select(item)}
-                          aria-selected={selected?.versionId === item.versionId}
+                          aria-selected={isSelected}
                           className={`h-[44px] cursor-pointer border-b border-[var(--border-soft)] ${
-                            selected?.versionId === item.versionId
+                            isSelected
                               ? "ledger-row-selected"
                               : "hover:bg-[var(--surface-hover)]"
                           }`}
@@ -924,28 +1010,35 @@ export function SkillReviewPanel({
                           >
                             <input
                               type="checkbox"
-                              aria-label={t.reviews.selectAria(item.skillName)}
-                              checked={checked.has(item.versionId)}
+                              aria-label={t.reviews.selectAria(
+                                item.groupName ? `${item.skillName} (${item.groupName})` : item.skillName
+                              )}
+                              checked={checked.has(rowKey)}
                               onChange={(e) => {
                                 const next = new Set(checked);
-                                if (e.target.checked) next.add(item.versionId);
-                                else next.delete(item.versionId);
+                                if (e.target.checked) next.add(rowKey);
+                                else next.delete(rowKey);
                                 setChecked(next);
                               }}
                             />
                           </td>
                           <td className="px-4 py-2.5">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                select(item);
-                              }}
-                              title={item.skillName}
-                              className="block max-w-full cursor-pointer truncate text-left font-mono text-[12.5px] font-medium text-[var(--text-primary)]"
-                            >
-                              {item.skillName}
-                            </button>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  select(item);
+                                }}
+                                title={item.skillName}
+                                className="block max-w-full cursor-pointer truncate text-left font-mono text-[12.5px] font-medium text-[var(--text-primary)]"
+                              >
+                                {item.skillName}
+                              </button>
+                              {item.groupName && (
+                                <span className={`${OUTLINE_CHIP} shrink-0`}>{item.groupName}</span>
+                              )}
+                            </div>
                           </td>
                           <td className="whitespace-nowrap px-4 py-2.5 text-[12px] text-[var(--text-secondary)]">
                             <PersonLabel

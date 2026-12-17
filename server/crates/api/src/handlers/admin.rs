@@ -28,6 +28,9 @@ use crate::delegation::{active_delegations, release_all_tx, require_may_modify_t
 use crate::dto::*;
 use crate::error::ApiError;
 use crate::extract::ApiJson;
+use crate::handlers::groups::{
+    ensure_not_active_group_leader_tx, load_group_ref, load_leader_groups, load_user_groups,
+};
 use crate::handlers::notifications::{notify_tx, skill_ref};
 use crate::pagination::{
     decode_cursor, encode_cursor, merge_pages, parse_choice, parse_timestamp, Keyed, KeyedPage,
@@ -204,12 +207,8 @@ pub async fn admin_auth_login(
         .filter_map(|(r,)| AdminRole::from_db_str(&r).map(ApiAdminRole::from))
         .collect();
     let delegations = active_delegations(&state.db, &user_id, now_unix).await?;
-    if roles.is_empty() && delegations.is_empty() {
-        return Err(ApiError::forbidden(
-            "forbidden",
-            "Account has no administrator role",
-        ));
-    }
+    let leader_groups = load_leader_groups(&state.db, &user_id).await?;
+    let member_group_count = load_user_groups(&state.db, &user_id).await?.len() as u64;
 
     let session_id = generate_prefixed_id("adm");
     let cookie_token = generate_opaque_token();
@@ -260,6 +259,8 @@ pub async fn admin_auth_login(
         name: name_opt.unwrap_or_default(),
         roles,
         delegations: delegation_list(&delegations),
+        leader_groups,
+        member_group_count,
         csrf_token,
         avatar,
     };
@@ -346,12 +347,16 @@ pub async fn admin_auth_me(
     roles.sort_by_key(|r| format!("{r:?}"));
 
     let avatar = own_avatar(&state, &admin.user_id).await?;
+    let leader_groups = load_leader_groups(&state.db, &admin.user_id).await?;
+    let member_group_count = admin.member_group_ids.len() as u64;
     Ok(Json(AdminMeResponse {
         id: admin.user_id,
         login_id: admin.login_id,
         name: admin.name,
         roles,
         delegations: delegation_list(&admin.delegations),
+        leader_groups,
+        member_group_count,
         csrf_token,
         avatar,
     }))
@@ -794,6 +799,7 @@ async fn load_own_account(
     .map_err(|_| ApiError::internal("account lookup"))?;
     let own =
         contact::open(state, &contact::user_aad(user_id), sealed.as_deref())?.unwrap_or_default();
+    let groups = load_user_groups(&state.db, user_id).await?;
     Ok(AdminAccountResponse {
         id: user_id.to_owned(),
         login_id,
@@ -802,7 +808,7 @@ async fn load_own_account(
         email: own.email.clone(),
         phone: own.phone.clone(),
         avatar,
-        groups: Vec::new(),
+        groups,
         password_check_locked_seconds: locked_until
             .as_deref()
             .and_then(|s| s.parse::<i64>().ok())
@@ -1129,7 +1135,8 @@ fn user_filters(managed: bool) -> String {
              AND (?3 IS NULL OR created_at >= ?3)
              AND (?4 IS NULL OR created_at <= ?4)
              AND (?5 IS NULL OR (?5 = 'blocked') = (skill_access_revoked_at IS NOT NULL))
-             AND (?6 IS NULL OR (?6 = 'resubmit') = {RESUBMITTED})"#
+             AND (?6 IS NULL OR (?6 = 'resubmit') = {RESUBMITTED})
+             AND (?7 IS NULL OR requested_group_id IN (SELECT value FROM json_each(?7)))"#
     )
 }
 
@@ -1159,7 +1166,9 @@ pub async fn admin_users_list(
     admin: AdminAuth,
     Query(query): Query<AdminUsersQuery>,
 ) -> Result<Json<AdminUserListResponse>, ApiError> {
-    admin.require_decider(DelegateKind::User)?;
+    if !admin.can_decide_users() {
+        return Err(ApiError::forbidden("forbidden", "Insufficient admin role"));
+    }
     if !admin.manages(DelegateKind::User) && query.status.as_deref() != Some("PENDING") {
         return Err(deputy_pending_only());
     }
@@ -1175,11 +1184,19 @@ pub async fn admin_users_list(
         query.to.as_deref(),
         query.cursor.as_deref(),
     )?;
+    let leader_group_filter = if admin.decides(DelegateKind::User) {
+        None
+    } else {
+        let mut ids: Vec<String> = admin.leader_group_ids.iter().cloned().collect();
+        ids.sort();
+        Some(ids)
+    };
     let filter = UserFilter {
         status: query.status.as_deref(),
         skill_access,
         kind,
         managed: query.managed.unwrap_or(false),
+        requested_group_ids: leader_group_filter,
     };
     let page = list_users_page(&state, &search, &filter).await?;
     let (items, next_cursor, total) = merge_pages(vec![page]);
@@ -1200,6 +1217,9 @@ pub(crate) struct UserFilter<'a> {
     pub kind: Option<&'a str>,
     /// Only accounts approved at least once.
     pub managed: bool,
+    /// When set (for group-leader-only callers), restricts rows to signups requesting one of
+    /// these active group IDs.
+    pub requested_group_ids: Option<Vec<String>>,
 }
 
 /// Users past the search's cursor, newest sign-up first, for the user list and the merged user
@@ -1212,6 +1232,12 @@ pub(crate) async fn list_users_page(
     let now_unix = state.clock.now_unix();
     let (cursor_created_at, cursor_id) = &search.cursor;
     let filters = user_filters(filter.managed);
+    let group_ids_json = filter
+        .requested_group_ids
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|_| ApiError::internal("encode requested group filter"))?;
 
     #[allow(clippy::type_complexity)]
     let rows = sqlx::query_as::<
@@ -1228,15 +1254,16 @@ pub(crate) async fn list_users_page(
             String,
             Option<String>,
             bool,
+            Option<String>,
         ),
     >(&format!(
         r#"SELECT id, login_id, name, department, status, version, locked_until, last_login_at, created_at,
-                  skill_access_revoked_at, {RESUBMITTED} AS resubmitted
+                  skill_access_revoked_at, {RESUBMITTED} AS resubmitted, requested_group_id
            FROM users
            WHERE {filters}
-             AND (?7 IS NULL OR created_at < ?7 OR (created_at = ?7 AND id < ?8))
+             AND (?8 IS NULL OR created_at < ?8 OR (created_at = ?8 AND id < ?9))
            ORDER BY created_at DESC, id DESC
-           LIMIT ?9"#
+           LIMIT ?10"#
     ))
     .bind(filter.status)
     .bind(&search.q_like)
@@ -1244,6 +1271,7 @@ pub(crate) async fn list_users_page(
     .bind(search.to)
     .bind(filter.skill_access)
     .bind(filter.kind)
+    .bind(&group_ids_json)
     .bind(cursor_created_at)
     .bind(cursor_id)
     .bind(PAGE_SIZE as i64 + 1)
@@ -1257,6 +1285,7 @@ pub(crate) async fn list_users_page(
         .bind(search.to)
         .bind(filter.skill_access)
         .bind(filter.kind)
+        .bind(&group_ids_json)
         .fetch_one(&state.db)
         .await
         .map_err(|_| ApiError::internal("count users"))?;
@@ -1274,6 +1303,7 @@ pub(crate) async fn list_users_page(
         created_at,
         skill_access_revoked_at,
         resubmitted,
+        requested_group_id,
     ) in rows
     {
         let role_rows =
@@ -1286,6 +1316,11 @@ pub(crate) async fn list_users_page(
             .into_iter()
             .filter_map(|(r,)| AdminRole::from_db_str(&r).map(ApiAdminRole::from))
             .collect();
+
+        let requested_group = match requested_group_id.as_deref() {
+            Some(gid) => load_group_ref(&state.db, gid).await?,
+            None => None,
+        };
 
         let locked = locked_until
             .as_deref()
@@ -1311,6 +1346,7 @@ pub(crate) async fn list_users_page(
                 last_login_at,
                 created_at,
                 resubmitted,
+                requested_group,
             },
         });
     }
@@ -1339,15 +1375,16 @@ pub async fn admin_users_summary(
     admin.require_role(&[AdminRole::SystemAdmin, AdminRole::UserAdmin])?;
     let now_unix = state.clock.now_unix();
     // `locked_until` holds Unix seconds as text, so it is compared as a number.
-    let (total, active, revoked, locked): (i64, i64, i64, i64) = sqlx::query_as(
-        r#"SELECT COUNT(*),
+    let (total, active, revoked, locked, deleted): (i64, i64, i64, i64, i64) = sqlx::query_as(
+        r#"SELECT COALESCE(SUM(status <> 'DELETED'), 0),
                   COALESCE(SUM(status = 'ACTIVE'), 0),
                   COALESCE(SUM(status = 'REVOKED'), 0),
                   COALESCE(SUM(status = 'ACTIVE'
                                AND locked_until IS NOT NULL
-                               AND CAST(locked_until AS INTEGER) > ?1), 0)
+                               AND CAST(locked_until AS INTEGER) > ?1), 0),
+                  COALESCE(SUM(status = 'DELETED'), 0)
            FROM users
-           WHERE status <> 'DELETED' AND approved_at IS NOT NULL"#,
+           WHERE approved_at IS NOT NULL"#,
     )
     .bind(now_unix)
     .fetch_one(&state.db)
@@ -1359,6 +1396,7 @@ pub async fn admin_users_summary(
         active: count(active),
         revoked: count(revoked),
         locked: count(locked),
+        deleted: count(deleted),
     }))
 }
 
@@ -1378,10 +1416,24 @@ pub async fn admin_user_detail(
     admin: AdminAuth,
     Path(user_id): Path<String>,
 ) -> Result<Json<AdminUserDetailResponse>, ApiError> {
-    admin.require_decider(DelegateKind::User)?;
+    if !admin.can_decide_users() {
+        return Err(ApiError::forbidden("forbidden", "Insufficient admin role"));
+    }
     let detail = load_user_detail(&state, &user_id).await?;
     if !admin.manages(DelegateKind::User) && detail.status != ApiUserStatus::Pending {
         return Err(deputy_pending_only());
+    }
+    if !admin.decides(DelegateKind::User) {
+        let in_led_group = detail
+            .requested_group
+            .as_ref()
+            .is_some_and(|g| admin.leads_group(&g.id));
+        if !in_led_group {
+            return Err(ApiError::forbidden(
+                "forbidden",
+                "Group leaders may only view pending applicants for groups they lead",
+            ));
+        }
     }
     Ok(Json(detail))
 }
@@ -1404,20 +1456,22 @@ pub async fn admin_user_contact_reveal(
     admin: AdminAuth,
     Path(user_id): Path<String>,
 ) -> Result<Json<ContactRevealResponse>, ApiError> {
-    admin.require_decider(DelegateKind::User)?;
+    if !admin.can_decide_users() {
+        return Err(ApiError::forbidden("forbidden", "Insufficient admin role"));
+    }
     let now_unix = state.clock.now_unix();
     let mut tx = state
         .db
         .begin()
         .await
         .map_err(|_| ApiError::internal("begin contact view tx"))?;
-    let row: Option<(String, Option<String>)> =
-        sqlx::query_as("SELECT status, contact_sealed FROM users WHERE id = ?")
+    let row: Option<(String, Option<String>, Option<String>)> =
+        sqlx::query_as("SELECT status, contact_sealed, requested_group_id FROM users WHERE id = ?")
             .bind(&user_id)
             .fetch_optional(&mut *tx)
             .await
             .map_err(|_| ApiError::internal("load user contact"))?;
-    let Some((status, sealed)) = row else {
+    let Some((status, sealed, requested_group_id)) = row else {
         return Err(ApiError::not_found());
     };
     if status == "DELETED" {
@@ -1425,6 +1479,16 @@ pub async fn admin_user_contact_reveal(
     }
     if !admin.manages(DelegateKind::User) && status != "PENDING" {
         return Err(deputy_pending_only());
+    }
+    if !admin.decides(DelegateKind::User)
+        && !requested_group_id
+            .as_deref()
+            .is_some_and(|gid| admin.leads_group(gid))
+    {
+        return Err(ApiError::forbidden(
+            "forbidden",
+            "Group leaders may only view contact details of pending applicants for groups they lead",
+        ));
     }
     let revealed =
         contact::open(&state, &contact::user_aad(&user_id), sealed.as_deref())?.unwrap_or_default();
@@ -1571,14 +1635,23 @@ async fn load_user_detail(
         .map(|(id, expires_at)| SessionSummaryDto { id, expires_at })
         .collect();
 
-    let (skill_access_changed_at, skill_access_reason): (Option<String>, Option<String>) =
-        sqlx::query_as(
-            "SELECT skill_access_revoked_at, skill_access_revoked_reason FROM users WHERE id = ?",
-        )
-        .bind(user_id)
-        .fetch_one(&state.db)
-        .await
-        .map_err(|_| ApiError::internal("detail skill access"))?;
+    let (skill_access_changed_at, skill_access_reason, requested_group_id): (
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    ) = sqlx::query_as(
+        "SELECT skill_access_revoked_at, skill_access_revoked_reason, requested_group_id FROM users WHERE id = ?",
+    )
+    .bind(user_id)
+    .fetch_one(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("detail skill access"))?;
+
+    let requested_group = match requested_group_id.as_deref() {
+        Some(gid) => load_group_ref(&state.db, gid).await?,
+        None => None,
+    };
+    let groups = load_user_groups(&state.db, user_id).await?;
 
     // A resubmission records a new agreement; the latest one is the one in force. Both can fall
     // in the same second, so insertion order breaks the tie.
@@ -1624,6 +1697,8 @@ async fn load_user_detail(
         skill_access_reason,
         skill_access_changed_at,
         roles,
+        requested_group,
+        groups,
         status_history,
         active_sessions,
     })
@@ -1757,14 +1832,16 @@ async fn transition_user_status(
 ) -> Result<(), ApiError> {
     let full = admin.manages(DelegateKind::User);
     if !full {
-        // Only the actions that decide a pending signup are open to deputy approvers.
+        // Only the actions that decide a pending signup are open to deputy approvers and group leaders.
         if !matches!(
             action_name,
             "user.approve" | "user.reject" | "user.bulk_approve"
         ) {
             return Err(ApiError::forbidden("forbidden", "Insufficient admin role"));
         }
-        admin.require_decider(DelegateKind::User)?;
+        if !admin.can_decide_users() {
+            return Err(ApiError::forbidden("forbidden", "Insufficient admin role"));
+        }
     }
     let now_unix = state.clock.now_unix();
     let now_iso = format_unix_utc(now_unix);
@@ -1782,13 +1859,15 @@ async fn transition_user_status(
         .execute(&mut *tx)
         .await
         .map_err(|_| ApiError::internal("lock user for transition"))?;
-    let row = sqlx::query_as::<_, (String, i64)>("SELECT status, version FROM users WHERE id = ?")
-        .bind(user_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(|_| ApiError::internal("fetch user for transition"))?;
+    let row = sqlx::query_as::<_, (String, i64, Option<String>)>(
+        "SELECT status, version, requested_group_id FROM users WHERE id = ?",
+    )
+    .bind(user_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("fetch user for transition"))?;
 
-    let Some((current_status_str, current_version)) = row else {
+    let Some((current_status_str, current_version, requested_group_id)) = row else {
         return Err(ApiError::not_found());
     };
     let current_status = UserStatus::from_db_str(&current_status_str)
@@ -1802,6 +1881,16 @@ async fn transition_user_status(
     }
     if !full && current_status != UserStatus::Pending {
         return Err(deputy_pending_only());
+    }
+    if !admin.decides(DelegateKind::User)
+        && !requested_group_id
+            .as_deref()
+            .is_some_and(|gid| admin.leads_group(gid))
+    {
+        return Err(ApiError::forbidden(
+            "forbidden",
+            "Group leaders may only decide pending applicants for groups they lead",
+        ));
     }
     validate_status_transition(current_status, target_status)?;
 
@@ -1823,6 +1912,9 @@ async fn transition_user_status(
         )?;
     } else if user_id == admin.user_id {
         return Err(DomainError::SelfActionForbidden.into());
+    }
+    if target_status == UserStatus::Revoked {
+        ensure_not_active_group_leader_tx(&mut tx, user_id).await?;
     }
     require_may_modify_tx(&mut tx, admin, user_id, &target_roles, now_unix).await?;
 
@@ -1856,6 +1948,29 @@ async fn transition_user_status(
             "version_conflict",
             "User was modified concurrently",
         ));
+    }
+
+    if current_status == UserStatus::Pending && target_status == UserStatus::Active {
+        if let Some(ref gid) = requested_group_id {
+            let group_active: Option<(i64,)> =
+                sqlx::query_as("SELECT 1 FROM groups WHERE id = ? AND deleted_at IS NULL")
+                    .bind(gid)
+                    .fetch_optional(&mut *tx)
+                    .await
+                    .map_err(|_| ApiError::internal("check requested group active"))?;
+            if group_active.is_some() {
+                sqlx::query(
+                    "INSERT OR IGNORE INTO group_members (group_id, user_id, added_by, added_at) VALUES (?, ?, ?, ?)",
+                )
+                .bind(gid)
+                .bind(user_id)
+                .bind(&admin.user_id)
+                .bind(&now_iso)
+                .execute(&mut *tx)
+                .await
+                .map_err(|_| ApiError::internal("auto-enroll approved user in group"))?;
+            }
+        }
     }
 
     if target_status == UserStatus::Revoked {
@@ -2063,7 +2178,9 @@ pub async fn admin_users_bulk_approve(
     admin: AdminAuth,
     ApiJson(req): ApiJson<BulkApproveRequest>,
 ) -> Result<Json<BulkApproveResponse>, ApiError> {
-    admin.require_decider(DelegateKind::User)?;
+    if !admin.can_decide_users() {
+        return Err(ApiError::forbidden("forbidden", "Insufficient admin role"));
+    }
     let mut results = Vec::with_capacity(req.items.len());
     for item in req.items {
         match transition_user_status(
@@ -2226,6 +2343,7 @@ pub(crate) async fn delete_user_tx(
         true,
         other_sysadmins,
     )?;
+    ensure_not_active_group_leader_tx(tx, &user_id).await?;
 
     // Ciphertext of disposed artifacts is removed once the deletion commits.
     let mut disposed_blobs: Vec<String> = Vec::new();
@@ -2362,6 +2480,7 @@ pub(crate) async fn delete_user_tx(
                department = NULL,
                contact_sealed = NULL,
                purpose = NULL,
+               requested_group_id = NULL,
                rejection_reason = NULL,
                status = 'DELETED',
                must_change_password = 0,
@@ -2391,6 +2510,11 @@ pub(crate) async fn delete_user_tx(
         .execute(&mut **tx)
         .await
         .map_err(|_| ApiError::internal("delete admin_roles"))?;
+    sqlx::query("DELETE FROM group_members WHERE user_id = ?")
+        .bind(&user_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| ApiError::internal("delete group_members"))?;
     release_all_tx(tx, now_unix, &admin.user_id, &user_id, "account_deleted").await?;
 
     sqlx::query("DELETE FROM admin_sessions WHERE user_id = ?")
@@ -3011,10 +3135,22 @@ pub async fn admin_settings_update(
 ) -> Result<Json<AdminSettingsDto>, ApiError> {
     admin.require_role(&[AdminRole::SystemAdmin])?;
     for (field, days) in [
-        ("userApprovalRetentionDays", req.user_approval_retention_days),
-        ("skillApprovalRetentionDays", req.skill_approval_retention_days),
-        ("readNotificationRetentionDays", req.read_notification_retention_days),
-        ("unreadNotificationRetentionDays", req.unread_notification_retention_days),
+        (
+            "userApprovalRetentionDays",
+            req.user_approval_retention_days,
+        ),
+        (
+            "skillApprovalRetentionDays",
+            req.skill_approval_retention_days,
+        ),
+        (
+            "readNotificationRetentionDays",
+            req.read_notification_retention_days,
+        ),
+        (
+            "unreadNotificationRetentionDays",
+            req.unread_notification_retention_days,
+        ),
     ] {
         if !(1..=MAX_RETENTION_DAYS).contains(&days) {
             return Err(ApiError::bad_request(

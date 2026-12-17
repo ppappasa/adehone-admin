@@ -229,6 +229,19 @@ pub fn skill_ref(skill_id: &str, version_id: Option<&str>) -> NotificationRefDto
         ref_type: "skill".to_owned(),
         skill_id: Some(skill_id.to_owned()),
         version_id: version_id.map(str::to_owned),
+        group_id: None,
+        request_id: None,
+    }
+}
+
+/// The reference of a notification about a group or group request.
+pub fn group_ref(group_id: Option<&str>, request_id: Option<&str>) -> NotificationRefDto {
+    NotificationRefDto {
+        ref_type: "group".to_owned(),
+        skill_id: None,
+        version_id: None,
+        group_id: group_id.map(str::to_owned),
+        request_id: request_id.map(str::to_owned),
     }
 }
 

@@ -61,7 +61,18 @@ pub(crate) async fn record_review_tx(
     now_unix: i64,
     entry: ReviewEntry<'_>,
 ) -> Result<(), ApiError> {
-    insert_review_tx(tx, now_unix, entry, None).await
+    insert_review_tx(tx, now_unix, entry, None, None, None).await
+}
+
+/// Appends a per-group review decision entry inside the transaction.
+pub(crate) async fn record_group_review_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    now_unix: i64,
+    entry: ReviewEntry<'_>,
+    group_id: &str,
+    group_name: &str,
+) -> Result<(), ApiError> {
+    insert_review_tx(tx, now_unix, entry, None, Some(group_id), Some(group_name)).await
 }
 
 /// Appends a step of a deletion request. `request_id` lets retention remove the step together
@@ -72,7 +83,7 @@ pub(crate) async fn record_deletion_request_review_tx(
     entry: ReviewEntry<'_>,
     request_id: &str,
 ) -> Result<(), ApiError> {
-    insert_review_tx(tx, now_unix, entry, Some(request_id)).await
+    insert_review_tx(tx, now_unix, entry, Some(request_id), None, None).await
 }
 
 async fn insert_review_tx(
@@ -80,11 +91,14 @@ async fn insert_review_tx(
     now_unix: i64,
     entry: ReviewEntry<'_>,
     request_id: Option<&str>,
+    group_id: Option<&str>,
+    group_name: Option<&str>,
 ) -> Result<(), ApiError> {
     sqlx::query(
         r#"INSERT INTO skill_review_history
-           (id, skill_id, version_id, action, scope, reason, actor_id, created_at, request_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
+           (id, skill_id, version_id, action, scope, reason, actor_id, created_at, request_id,
+            group_id, group_name)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
     )
     .bind(generate_prefixed_id("srh"))
     .bind(entry.skill_id)
@@ -95,10 +109,62 @@ async fn insert_review_tx(
     .bind(entry.actor_id)
     .bind(format_unix_utc(now_unix))
     .bind(request_id)
+    .bind(group_id)
+    .bind(group_name)
     .execute(&mut **tx)
     .await
     .map_err(|_| ApiError::internal("insert skill review history"))?;
     Ok(())
+}
+
+/// SQL predicate asserting that an approved (`ACTIVE`/`BLOCKED`) version `v` of skill `s` is
+/// accessible to user `user_param` under `s.visibility` (`'org'` or `'groups'`) and per-group
+/// independent approvals (`skill_version_group_reviews`).
+pub(crate) fn version_visible_sql(s: &str, v: &str, user_param: &str) -> String {
+    format!(
+        r#"({s}.visibility = 'org' OR (
+            {s}.visibility = 'groups' AND EXISTS(
+                SELECT 1
+                FROM skill_group_scopes sgs
+                JOIN group_members gm ON gm.group_id = sgs.group_id AND gm.user_id = {user_param}
+                JOIN groups grp ON grp.id = sgs.group_id AND grp.deleted_at IS NULL
+                WHERE sgs.skill_id = {s}.id
+                  AND ({v}.target_scope = 'org'
+                       OR EXISTS(
+                           SELECT 1 FROM skill_version_group_reviews gr
+                           WHERE gr.version_id = {v}.id
+                             AND gr.group_id = sgs.group_id
+                             AND gr.status = 'APPROVED'
+                       ))
+            )
+        ))"#
+    )
+}
+
+/// Checks whether a single version row (`ACTIVE`/`BLOCKED`) is visible to `user_id`.
+pub(crate) async fn is_version_visible_to_user<'e>(
+    db: impl SqliteExecutor<'e>,
+    skill_id: &str,
+    version_id: &str,
+    user_id: &str,
+) -> Result<bool, ApiError> {
+    let vis = version_visible_sql("s", "v", "?3");
+    let (visible,): (bool,) = sqlx::query_as(&format!(
+        r#"SELECT EXISTS(
+             SELECT 1 FROM skill_versions v
+             JOIN skills s ON s.id = v.skill_id
+             WHERE v.id = ?1 AND s.id = ?2 AND s.deleted_at IS NULL
+               AND v.status IN ('ACTIVE', 'BLOCKED')
+               AND {vis}
+           )"#
+    ))
+    .bind(version_id)
+    .bind(skill_id)
+    .bind(user_id)
+    .fetch_one(db)
+    .await
+    .map_err(|_| ApiError::internal("check version visibility"))?;
+    Ok(visible)
 }
 
 /// Whether any version was ever approved. Only such skills exist for users other than the owner.
@@ -175,6 +241,20 @@ pub(crate) async fn record_skill_deletion_tx(
     .fetch_optional(&mut **tx)
     .await
     .map_err(|_| ApiError::internal("withdraw pending version of deleted skill"))?;
+    sqlx::query(
+        r#"UPDATE skill_version_group_reviews
+           SET status = 'WITHDRAWN', decided_by = ?, decision_reason = ?, decided_at = ?,
+               version = version + 1
+           WHERE status = 'PENDING'
+             AND version_id IN (SELECT id FROM skill_versions WHERE skill_id = ?)"#,
+    )
+    .bind(actor_id)
+    .bind(reason)
+    .bind(format_unix_utc(now_unix))
+    .bind(skill_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|_| ApiError::internal("withdraw pending group reviews of deleted skill"))?;
     // A deletion request that is still open has just been fulfilled by another route.
     sqlx::query(
         r#"UPDATE skill_deletion_requests

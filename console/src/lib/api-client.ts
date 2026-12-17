@@ -82,6 +82,36 @@ export type SecretScanRuleUpdateRequest = components["schemas"]["SecretScanRuleU
 export type SecretScanTestRequest = components["schemas"]["SecretScanTestRequest"];
 export type SecretScanTestResponse = components["schemas"]["SecretScanTestResponse"];
 export type SkillScanWarningsDto = components["schemas"]["SkillScanWarningsDto"];
+export type ApiSkillScope = components["schemas"]["ApiSkillScope"];
+export type ApiSkillVersionGroupReviewStatus =
+  components["schemas"]["ApiSkillVersionGroupReviewStatus"];
+export type SkillVersionGroupReviewDto = components["schemas"]["SkillVersionGroupReviewDto"];
+export type AdminSkillApproveRequest = components["schemas"]["AdminSkillApproveRequest"];
+export type AdminSkillScopeUpdateRequest = components["schemas"]["AdminSkillScopeUpdateRequest"];
+export type ApiGroupRequestKind = components["schemas"]["ApiGroupRequestKind"];
+export type ApiGroupRequestStatus = components["schemas"]["ApiGroupRequestStatus"];
+export type ApiUserQueueEntryKind = components["schemas"]["ApiUserQueueEntryKind"];
+export type AdminAccountGroupDto = components["schemas"]["AdminAccountGroupDto"];
+export type GroupRefDto = components["schemas"]["GroupRefDto"];
+export type GroupPersonDto = components["schemas"]["GroupPersonDto"];
+export type GroupSummaryDto = components["schemas"]["GroupSummaryDto"];
+export type GroupSummaryCountsResponse = components["schemas"]["GroupSummaryCountsResponse"];
+export type GroupListResponse = components["schemas"]["GroupListResponse"];
+export type GroupMemberDto = components["schemas"]["GroupMemberDto"];
+export type GroupSkillSummaryDto = components["schemas"]["GroupSkillSummaryDto"];
+export type GroupDetailResponse = components["schemas"]["GroupDetailResponse"];
+export type GroupCandidateDto = components["schemas"]["GroupCandidateDto"];
+export type GroupCandidateListResponse = components["schemas"]["GroupCandidateListResponse"];
+export type GroupCreateRequest = components["schemas"]["GroupCreateRequest"];
+export type GroupUpdateRequest = components["schemas"]["GroupUpdateRequest"];
+export type GroupDeleteRequest = components["schemas"]["GroupDeleteRequest"];
+export type GroupLeaderUpdateRequest = components["schemas"]["GroupLeaderUpdateRequest"];
+export type GroupCreateRequestBody = components["schemas"]["GroupCreateRequestBody"];
+export type GroupDeleteRequestBody = components["schemas"]["GroupDeleteRequestBody"];
+export type GroupRequestDto = components["schemas"]["GroupRequestDto"];
+export type GroupRequestListResponse = components["schemas"]["GroupRequestListResponse"];
+export type GroupRequestApproveRequest = components["schemas"]["GroupRequestApproveRequest"];
+export type GroupRequestRejectRequest = components["schemas"]["GroupRequestRejectRequest"];
 
 export class ApiClientError extends Error {
   readonly status: number;
@@ -604,16 +634,27 @@ export class AdminApiClient {
     );
   }
 
-  /** Approval shares the version with every approved user (`org`, no scope designated). */
+  /** Approves a skill version (or a single group's independent review when `options.groupId` is set). */
   async approveSkillVersion(
     skillId: string,
     versionId: string,
-    version: number
+    version: number,
+    options: {
+      groupId?: string;
+      scope?: ApiSkillScope;
+      targetGroupIds?: string[];
+    } = {}
   ): Promise<AdminSkillDetailResponse> {
+    const body: AdminSkillApproveRequest = {
+      version,
+      ...(options.groupId ? { groupId: options.groupId } : {}),
+      ...(options.scope ? { scope: options.scope } : options.groupId ? {} : { scope: "org" }),
+      ...(options.targetGroupIds ? { targetGroupIds: options.targetGroupIds } : {}),
+    };
     return this.request<AdminSkillDetailResponse>(
       "POST",
       `/admin/api/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/approve`,
-      { version, scope: "org" }
+      body
     );
   }
 
@@ -621,12 +662,24 @@ export class AdminApiClient {
     skillId: string,
     versionId: string,
     version: number,
-    reason: string
+    reason: string,
+    groupId?: string
   ): Promise<AdminSkillDetailResponse> {
     return this.request<AdminSkillDetailResponse>(
       "POST",
       `/admin/api/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/reject`,
-      { version, reason }
+      { version, reason, ...(groupId ? { groupId } : {}) }
+    );
+  }
+
+  async updateSkillScope(
+    skillId: string,
+    body: AdminSkillScopeUpdateRequest
+  ): Promise<AdminSkillDetailResponse> {
+    return this.request<AdminSkillDetailResponse>(
+      "PATCH",
+      `/admin/api/skills/${encodeURIComponent(skillId)}/scope`,
+      body
     );
   }
 
@@ -773,5 +826,167 @@ export class AdminApiClient {
       version,
       reason,
     });
+  }
+
+  async getGroupSummary(): Promise<GroupSummaryCountsResponse> {
+    return this.request<GroupSummaryCountsResponse>("GET", "/admin/api/groups/summary");
+  }
+
+  async listGroups(params: {
+    q?: string;
+    view?: "all" | "led" | "member";
+    leader?: "all" | "assigned" | "unassigned";
+    cursor?: string;
+  } = {}): Promise<GroupListResponse> {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set("q", params.q);
+    if (params.view) qs.set("view", params.view);
+    if (params.leader) qs.set("leader", params.leader);
+    if (params.cursor) qs.set("cursor", params.cursor);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return this.request<GroupListResponse>("GET", `/admin/api/groups${suffix}`);
+  }
+
+  async createGroup(body: GroupCreateRequest): Promise<GroupDetailResponse> {
+    return this.request<GroupDetailResponse>("POST", "/admin/api/groups", body);
+  }
+
+  async getGroupDetail(groupId: string): Promise<GroupDetailResponse> {
+    return this.request<GroupDetailResponse>(
+      "GET",
+      `/admin/api/groups/${encodeURIComponent(groupId)}`
+    );
+  }
+
+  async updateGroup(groupId: string, body: GroupUpdateRequest): Promise<GroupDetailResponse> {
+    return this.request<GroupDetailResponse>(
+      "PATCH",
+      `/admin/api/groups/${encodeURIComponent(groupId)}`,
+      body
+    );
+  }
+
+  async deleteGroup(groupId: string, body: GroupDeleteRequest): Promise<void> {
+    await this.request<void>(
+      "DELETE",
+      `/admin/api/groups/${encodeURIComponent(groupId)}`,
+      body
+    );
+  }
+
+  async updateGroupLeader(
+    groupId: string,
+    body: GroupLeaderUpdateRequest
+  ): Promise<GroupDetailResponse> {
+    return this.request<GroupDetailResponse>(
+      "PUT",
+      `/admin/api/groups/${encodeURIComponent(groupId)}/leader`,
+      body
+    );
+  }
+
+  async searchGroupCandidates(
+    groupId?: string,
+    params: { q?: string; excludeMembers?: boolean } = {}
+  ): Promise<GroupCandidateListResponse> {
+    if (groupId) {
+      const qs = new URLSearchParams();
+      if (params.q) qs.set("q", params.q);
+      if (params.excludeMembers) qs.set("excludeMembers", "true");
+      const suffix = qs.toString() ? `?${qs.toString()}` : "";
+      return this.request<GroupCandidateListResponse>(
+        "GET",
+        `/admin/api/groups/${encodeURIComponent(groupId)}/member-candidates${suffix}`
+      );
+    }
+    const res = await this.listUsers({ status: "ACTIVE", q: params.q || undefined });
+    return {
+      items: res.items.slice(0, 20).map((u) => ({
+        id: u.id,
+        loginId: u.loginId,
+        name: u.name,
+      })),
+    };
+  }
+
+  async addGroupMember(groupId: string, userId: string): Promise<GroupDetailResponse> {
+    return this.request<GroupDetailResponse>(
+      "POST",
+      `/admin/api/groups/${encodeURIComponent(groupId)}/members`,
+      { userId }
+    );
+  }
+
+  async removeGroupMember(groupId: string, userId: string): Promise<GroupDetailResponse> {
+    return this.request<GroupDetailResponse>(
+      "DELETE",
+      `/admin/api/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}`
+    );
+  }
+
+  async listGroupRequests(params: {
+    kind?: ApiGroupRequestKind;
+    status?: ApiGroupRequestStatus;
+    mine?: boolean;
+    q?: string;
+    from?: string;
+    to?: string;
+    cursor?: string;
+  } = {}): Promise<GroupRequestListResponse> {
+    const qs = new URLSearchParams();
+    if (params.kind) qs.set("kind", params.kind);
+    if (params.status) qs.set("status", params.status);
+    if (params.mine) qs.set("mine", "true");
+    if (params.q) qs.set("q", params.q);
+    if (params.from) qs.set("from", params.from);
+    if (params.to) qs.set("to", params.to);
+    if (params.cursor) qs.set("cursor", params.cursor);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return this.request<GroupRequestListResponse>("GET", `/admin/api/groups/requests${suffix}`);
+  }
+
+  async createGroupRequest(body: GroupCreateRequestBody): Promise<GroupRequestDto> {
+    return this.request<GroupRequestDto>("POST", "/admin/api/groups/requests", body);
+  }
+
+  async createGroupDeletionRequest(
+    groupId: string,
+    body: GroupDeleteRequestBody
+  ): Promise<GroupRequestDto> {
+    return this.request<GroupRequestDto>(
+      "POST",
+      `/admin/api/groups/${encodeURIComponent(groupId)}/deletion-requests`,
+      body
+    );
+  }
+
+  async withdrawGroupRequest(requestId: string): Promise<GroupRequestDto> {
+    return this.request<GroupRequestDto>(
+      "POST",
+      `/admin/api/groups/requests/${encodeURIComponent(requestId)}/withdraw`,
+      {}
+    );
+  }
+
+  async approveGroupRequest(
+    requestId: string,
+    body: GroupRequestApproveRequest
+  ): Promise<GroupRequestDto> {
+    return this.request<GroupRequestDto>(
+      "POST",
+      `/admin/api/groups/requests/${encodeURIComponent(requestId)}/approve`,
+      body
+    );
+  }
+
+  async rejectGroupRequest(
+    requestId: string,
+    body: GroupRequestRejectRequest
+  ): Promise<GroupRequestDto> {
+    return this.request<GroupRequestDto>(
+      "POST",
+      `/admin/api/groups/requests/${encodeURIComponent(requestId)}/reject`,
+      body
+    );
   }
 }
