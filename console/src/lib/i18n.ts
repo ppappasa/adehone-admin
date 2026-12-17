@@ -73,18 +73,18 @@ export function userStatusLabel(
     return lang === "en" ? "Temporarily Locked" : "일시 잠금";
   }
   const ko: Record<string, string> = {
-    ACTIVE: "사용 승인",
+    ACTIVE: "활성화",
     PENDING: "승인 대기",
-    REVOKED: "승인 철회",
+    REVOKED: "비활성화",
     REJECTED: "반려됨",
-    DELETED: "삭제됨",
+    DELETED: "폐기",
   };
   const en: Record<string, string> = {
     ACTIVE: "Active",
     PENDING: "Pending",
-    REVOKED: "Revoked",
+    REVOKED: "Inactive",
     REJECTED: "Rejected",
-    DELETED: "Deleted",
+    DELETED: "Disposed",
   };
   return (lang === "en" ? en : ko)[status] ?? status;
 }
@@ -101,8 +101,13 @@ export function approvalActionLabel(
     CREATED: targetType === "group" ? "그룹 생성" : "생성",
     APPROVED: "승인",
     REJECTED: "반려",
-    REVOKED: "철회",
-    REINSTATED: "재승인",
+    REVOKED: "비활성화",
+    REINSTATED: "활성화",
+    DISABLED: "비활성화",
+    ENABLED: "활성화",
+    AUTO_DEACTIVATED: "자동 비활성화",
+    REACTIVATION_REQUESTED: "활성화 요청",
+    REACTIVATION_REJECTED: "활성화 요청 반려",
     DELETED: "삭제",
     BLOCKED: "차단",
     UNBLOCKED: "차단 해제",
@@ -137,8 +142,13 @@ export function approvalActionLabel(
     CREATED: targetType === "group" ? "Group created" : "Created",
     APPROVED: "Approved",
     REJECTED: "Rejected",
-    REVOKED: "Revoked",
-    REINSTATED: "Reinstated",
+    REVOKED: "Deactivated",
+    REINSTATED: "Activated",
+    DISABLED: "Deactivated",
+    ENABLED: "Activated",
+    AUTO_DEACTIVATED: "Deactivated automatically",
+    REACTIVATION_REQUESTED: "Activation requested",
+    REACTIVATION_REJECTED: "Activation request rejected",
     DELETED: "Deleted",
     BLOCKED: "Blocked",
     UNBLOCKED: "Unblocked",
@@ -309,6 +319,13 @@ export interface ConsoleMessages {
       resubmit: string;
       revokedTitle: string;
       revokedBody: string;
+      dormantTitle: string;
+      dormantBody: string;
+      dormantReasonLabel: string;
+      dormantSubmit: string;
+      dormantPending: string;
+      dormantRejected: (reason: string) => string;
+      dormantFailed: string;
     };
     /** The box under the password that keeps the login ID, and only that, in this browser. */
     rememberId: string;
@@ -747,6 +764,17 @@ export interface ConsoleMessages {
     kindDeletion: string;
     kindGroupCreate: string;
     kindGroupDelete: string;
+    kindReactivation: string;
+    reactivationReasonLabel: string;
+    reactivationLastActive: string;
+    reactivationNotice: string;
+    reactivationApprove: string;
+    reactivationReject: string;
+    reactivationRejectTitle: string;
+    reactivationRejectDesc: (loginId: string) => string;
+    reactivationRejectConfirm: string;
+    reactivationApproveFailed: (loginId: string) => string;
+    reactivationRejectFailed: (loginId: string) => string;
     colKind: string;
     colTarget: string;
     colInfo: string;
@@ -859,6 +887,10 @@ export interface ConsoleMessages {
     skillAccessOnModalDesc: (loginId: string) => string;
     skillAccessOnModalConfirm: string;
     skillAccessBadge: string;
+    revokedReasonLabel: string;
+    revokedReasonAdmin: string;
+    revokedReasonInactivity: string;
+    lastActiveLabel: string;
     adminRolesHeading: string;
     revokeModalTitle: string;
     revokeModalDesc: (loginId: string) => string;
@@ -964,6 +996,19 @@ export interface ConsoleMessages {
     modalDeleteTitle: string;
     modalDeleteDesc: (name: string) => string;
     modalDeleteConfirm: string;
+    filterDisabled: string;
+    disabledBadge: string;
+    disabledNotice: string;
+    disableSkill: string;
+    enableSkill: string;
+    disableFailed: (name: string) => string;
+    enableFailed: (name: string) => string;
+    modalDisableTitle: string;
+    modalDisableDesc: (name: string) => string;
+    modalDisableConfirm: string;
+    modalEnableTitle: string;
+    modalEnableDesc: (name: string) => string;
+    modalEnableConfirm: string;
   };
   groups: {
     title: string;
@@ -1068,6 +1113,25 @@ export interface ConsoleMessages {
     candidateEmpty: string;
     candidateFailed: string;
     descriptionEmpty: string;
+    statusFilterLabel: string;
+    statusFilterAria: string;
+    statusAll: string;
+    statusActive: string;
+    statusDisabled: string;
+    statusDeleted: string;
+    summaryDeleted: string;
+    disabledNotice: string;
+    deletedNotice: string;
+    disableGroup: string;
+    enableGroup: string;
+    disableFailed: (name: string) => string;
+    enableFailed: (name: string) => string;
+    disableModalTitle: string;
+    disableModalDesc: (name: string) => string;
+    disableModalConfirm: string;
+    enableModalTitle: string;
+    enableModalDesc: (name: string) => string;
+    enableModalConfirm: string;
   };
   audit: {
     outcomeLabel: string;
@@ -1110,7 +1174,8 @@ export interface ConsoleMessages {
       | "delegates"
       | "terms"
       | "filterRules"
-      | "server",
+      | "server"
+      | "inactivity",
       { title: string }
     >;
     languageLabel: string;
@@ -1138,6 +1203,15 @@ export interface ConsoleMessages {
     durationLabel: (minutes: number) => string;
     sessionIdleFailed: string;
     sessionLoadFailed: string;
+    inactivityLabel: string;
+    inactivityHelp: string;
+    inactivityAria: string;
+    inactivityDays: (days: number) => string;
+    inactivityModalTitle: string;
+    inactivityModalDesc: (days: number) => string;
+    inactivityModalConfirm: string;
+    inactivityLoadFailed: string;
+    inactivitySaveFailed: string;
     passwordCurrentLabel: string;
     passwordNewLabel: string;
     passwordConfirmLabel: string;
@@ -1309,8 +1383,16 @@ const KO_MESSAGES: ConsoleMessages = {
       rejectedTitle: "가입 신청이 반려되었습니다",
       rejectedReason: (reason) => `반려 사유: ${reason}`,
       resubmit: "다시 신청하기",
-      revokedTitle: "사용 승인이 철회되었습니다",
+      revokedTitle: "계정이 비활성화되었습니다",
       revokedBody: "자세한 내용은 관리자에게 문의하세요.",
+      dormantTitle: "오래 사용하지 않아 계정이 비활성화되었습니다",
+      dormantBody:
+        "활성화를 요청하면 관리자 또는 그룹 리더가 확인합니다. 승인되면 다시 로그인할 수 있습니다.",
+      dormantReasonLabel: "요청 사유 (필수)",
+      dormantSubmit: "활성화 요청",
+      dormantPending: "활성화 요청을 보냈습니다. 승인되면 로그인할 수 있습니다.",
+      dormantRejected: (reason) => `이전 요청이 반려되었습니다. 사유: ${reason}`,
+      dormantFailed: "활성화 요청을 보내지 못했습니다.",
     },
     links: {
       label: "계정 도움말",
@@ -1822,6 +1904,18 @@ const KO_MESSAGES: ConsoleMessages = {
     kindDeletion: "폐기",
     kindGroupCreate: "그룹 생성",
     kindGroupDelete: "그룹 삭제",
+    kindReactivation: "활성화 요청",
+    reactivationReasonLabel: "요청 사유",
+    reactivationLastActive: "마지막 사용",
+    reactivationNotice: "승인하면 계정이 바로 활성화되고 미접속 기간을 처음부터 다시 셉니다.",
+    reactivationApprove: "활성화 승인",
+    reactivationReject: "반려 (사유 입력)",
+    reactivationRejectTitle: "활성화 요청 반려",
+    reactivationRejectDesc: (loginId) =>
+      `${loginId}의 활성화 요청을 반려합니다. 사유는 신청자가 다음 로그인 때 확인합니다.`,
+    reactivationRejectConfirm: "반려 확정",
+    reactivationApproveFailed: (loginId) => `${loginId} 활성화 요청을 승인하지 못했습니다.`,
+    reactivationRejectFailed: (loginId) => `${loginId} 활성화 요청을 반려하지 못했습니다.`,
     colKind: "구분",
     colTarget: "대상",
     colInfo: "요청 정보",
@@ -1916,15 +2010,15 @@ const KO_MESSAGES: ConsoleMessages = {
     purposeLabel: "사용 목적",
     emailLabel: "이메일",
     phoneLabel: "전화번호",
-    reinstate: "재승인",
-    reinstateFailed: (loginId) => `${loginId} 계정을 재승인하지 못했습니다.`,
+    reinstate: "활성화",
+    reinstateFailed: (loginId) => `${loginId} 계정을 활성화하지 못했습니다.`,
     resetPassword: "비밀번호 초기화",
     resetPasswordFailed: (loginId) => `${loginId} 계정의 비밀번호를 초기화하지 못했습니다.`,
     revokeSessions: "세션 강제 종료",
     revokeSessionsFailed: (loginId) => `${loginId} 계정의 세션을 종료하지 못했습니다.`,
     unlock: "잠금 해제",
     unlockFailed: (loginId) => `${loginId} 계정의 잠금을 해제하지 못했습니다.`,
-    revoke: "승인 철회",
+    revoke: "비활성화",
     delete: "삭제",
     skillAccessLabel: "스킬 사용",
     skillAccessAllowed: "허용",
@@ -1942,10 +2036,14 @@ const KO_MESSAGES: ConsoleMessages = {
     skillAccessOnModalDesc: (loginId) => `${loginId}의 스킬 사용을 다시 허용합니다.`,
     skillAccessOnModalConfirm: "허용 확정",
     skillAccessBadge: "스킬 차단",
+    revokedReasonLabel: "비활성화 구분",
+    revokedReasonAdmin: "관리자 처리",
+    revokedReasonInactivity: "장기 미접속 (자동)",
+    lastActiveLabel: "마지막 사용",
     adminRolesHeading: "관리자 역할",
-    revokeModalTitle: "사용자 승인 철회",
+    revokeModalTitle: "사용자 비활성화",
     revokeModalDesc: (loginId) => `${loginId}의 모든 세션이 즉시 종료됩니다.`,
-    revokeModalConfirm: "철회 확정",
+    revokeModalConfirm: "비활성화 확정",
     deleteModalTitle: "사용자 영구 삭제",
     deleteModalDesc: (loginId) =>
       `${loginId} 계정을 삭제하고 개인정보를 지웁니다. 복구할 수 없습니다.`,
@@ -1971,8 +2069,9 @@ const KO_MESSAGES: ConsoleMessages = {
     searchAria: "스킬 이름 검색",
     statusFilterAria: "스킬 상태 필터",
     filterAll: "전체",
-    filterActive: "사용 중",
-    filterDeleted: "삭제됨",
+    filterActive: "활성화",
+    filterDisabled: "비활성화",
+    filterDeleted: "폐기",
     colName: "스킬명",
     colOwner: "소유자",
     colScope: "배포 범위",
@@ -1990,7 +2089,21 @@ const KO_MESSAGES: ConsoleMessages = {
     scopeUpdateFailed: (name) => `${name}의 배포 범위를 변경하지 못했습니다.`,
     scopeGroupsLoadFailed: "그룹 목록을 불러오지 못했습니다.",
     empty: "표시할 스킬이 없습니다.",
-    deletedBadge: "삭제됨",
+    deletedBadge: "폐기",
+    disabledBadge: "비활성화",
+    disabledNotice:
+      "비활성화된 스킬입니다. 새로 설치할 수 없고 새 버전을 올리거나 승인할 수 없으며, 이미 설치한 사용자는 계속 쓸 수 있습니다.",
+    disableSkill: "비활성화",
+    enableSkill: "활성화",
+    disableFailed: (name) => `${name} 스킬을 비활성화하지 못했습니다.`,
+    enableFailed: (name) => `${name} 스킬을 활성화하지 못했습니다.`,
+    modalDisableTitle: "스킬 비활성화",
+    modalDisableDesc: (name) =>
+      `${name}의 새 설치와 새 버전 승인을 막습니다. 이미 설치한 사용자의 파일은 회수되지 않습니다.`,
+    modalDisableConfirm: "비활성화 확정",
+    modalEnableTitle: "스킬 활성화",
+    modalEnableDesc: (name) => `${name}을(를) 다시 설치할 수 있게 합니다.`,
+    modalEnableConfirm: "활성화 확정",
     blockedBadge: (count) => `차단 ${count}`,
     packageIdLabel: "패키지 ID",
     ownerLabel: "소유자",
@@ -2161,6 +2274,27 @@ const KO_MESSAGES: ConsoleMessages = {
     candidateEmpty: "일치하는 활성 사용자가 없습니다.",
     candidateFailed: "사용자를 검색하지 못했습니다.",
     descriptionEmpty: "설명 없음",
+    statusFilterLabel: "상태",
+    statusFilterAria: "그룹 상태 필터",
+    statusAll: "전체",
+    statusActive: "활성화",
+    statusDisabled: "비활성화",
+    statusDeleted: "폐기",
+    summaryDeleted: "폐기",
+    disabledNotice:
+      "비활성화된 그룹입니다. 그룹 배포 스킬이 구성원에게 제공되지 않고, 리더의 결재 권한이 멈추며, 가입할 때 선택할 수 없습니다. 구성원과 리더 지정은 유지됩니다.",
+    deletedNotice: "폐기된 그룹입니다. 기록만 볼 수 있습니다.",
+    disableGroup: "비활성화",
+    enableGroup: "활성화",
+    disableFailed: (name) => `그룹 '${name}'을(를) 비활성화하지 못했습니다.`,
+    enableFailed: (name) => `그룹 '${name}'을(를) 활성화하지 못했습니다.`,
+    disableModalTitle: "그룹 비활성화",
+    disableModalDesc: (name) =>
+      `그룹 '${name}'의 기능을 멈춥니다. 대기 중인 결재는 관리자가 처리합니다. 다시 활성화할 수 있습니다.`,
+    disableModalConfirm: "비활성화 확정",
+    enableModalTitle: "그룹 활성화",
+    enableModalDesc: (name) => `그룹 '${name}'의 배포와 리더 결재를 다시 시작합니다.`,
+    enableModalConfirm: "활성화 확정",
   },
   audit: {
     outcomeLabel: "결과",
@@ -2203,6 +2337,7 @@ const KO_MESSAGES: ConsoleMessages = {
       terms: { title: "약관 관리" },
       filterRules: { title: "필터 규칙" },
       server: { title: "서버 정보" },
+      inactivity: { title: "계정 비활성화" },
     },
     languageLabel: "언어 설정",
     languageHelp: "관리 콘솔 화면과 오류 메시지 표시 언어를 선택합니다. (기본값: 한국어)",
@@ -2229,6 +2364,17 @@ const KO_MESSAGES: ConsoleMessages = {
     durationLabel: koDuration,
     sessionIdleFailed: "세션 만료 시간을 바꾸지 못했습니다.",
     sessionLoadFailed: "세션 만료 시간을 불러오지 못했습니다.",
+    inactivityLabel: "미접속 자동 비활성화 기간",
+    inactivityHelp:
+      "마지막 로그인(앱·콘솔) 또는 앱 토큰 갱신 뒤 이 기간이 지나면 계정을 비활성화합니다. 마지막 시스템 관리자와 그룹 리더는 제외합니다. (기본값: 30일)",
+    inactivityAria: "미접속 자동 비활성화 기간",
+    inactivityDays: (days) => `${days}일`,
+    inactivityModalTitle: "비활성화 기간 변경",
+    inactivityModalDesc: (days) =>
+      `${days}일 동안 쓰지 않은 계정을 비활성화합니다. 기존 계정에도 적용되며 1시간 안에 반영됩니다.`,
+    inactivityModalConfirm: "변경 확정",
+    inactivityLoadFailed: "비활성화 기간을 불러오지 못했습니다.",
+    inactivitySaveFailed: "비활성화 기간을 바꾸지 못했습니다.",
     passwordCurrentLabel: "현재 비밀번호",
     passwordNewLabel: "새 비밀번호",
     passwordConfirmLabel: "새 비밀번호 확인",
@@ -2328,8 +2474,12 @@ const KO_MESSAGES: ConsoleMessages = {
         "user.approve": "사용자 승인",
         "user.bulk_approve": "사용자 선택 승인",
         "user.reject": "사용자 반려",
-        "user.revoke": "사용자 승인 철회",
-        "user.reinstate": "사용자 재승인",
+        "user.revoke": "사용자 비활성화",
+        "user.reinstate": "사용자 활성화",
+        "user.auto_deactivate": "사용자 자동 비활성화",
+        "user.reactivation_request": "계정 활성화 요청",
+        "user.reactivation_approve": "계정 활성화 요청 승인",
+        "user.reactivation_reject": "계정 활성화 요청 반려",
         "user.update": "사용자 정보 수정",
         "user.unlock": "사용자 잠금 해제",
         "user.delete": "사용자 삭제",
@@ -2364,6 +2514,7 @@ const KO_MESSAGES: ConsoleMessages = {
         "skill.download": "스킬 내려받기",
         "skill.policy_change": "스킬 정책 변경",
         "settings.update": "운영 설정 변경",
+        "settings.inactivity_update": "비활성화 기간 변경",
         "scan_rule.create": "필터 규칙 추가",
         "scan_rule.update": "필터 규칙 수정",
         "scan_rule.delete": "필터 규칙 삭제",
@@ -2392,6 +2543,10 @@ const KO_MESSAGES: ConsoleMessages = {
         "group.request_reject": "그룹 요청 반려",
         "group.request_withdraw": "그룹 요청 취소",
         "skill.scope_change": "스킬 배포 범위 변경",
+        "skill.disable": "스킬 비활성화",
+        "skill.enable": "스킬 활성화",
+        "group.disable": "그룹 비활성화",
+        "group.enable": "그룹 활성화",
       },
   },
 };
@@ -2462,8 +2617,16 @@ const EN_MESSAGES: ConsoleMessages = {
       rejectedTitle: "Your signup request was rejected",
       rejectedReason: (reason) => `Reason: ${reason}`,
       resubmit: "Resubmit",
-      revokedTitle: "Your access approval was revoked",
+      revokedTitle: "Your account is inactive",
       revokedBody: "Contact an administrator for details.",
+      dormantTitle: "Your account became inactive after a long period without use",
+      dormantBody:
+        "Request activation and an administrator or your group leader will review it. You can sign in again once approved.",
+      dormantReasonLabel: "Reason (required)",
+      dormantSubmit: "Request Activation",
+      dormantPending: "Your activation request was sent. You can sign in once it is approved.",
+      dormantRejected: (reason) => `Your previous request was rejected. Reason: ${reason}`,
+      dormantFailed: "Could not send the activation request.",
     },
     links: {
       label: "Account help",
@@ -2980,6 +3143,19 @@ const EN_MESSAGES: ConsoleMessages = {
     kindDeletion: "Deletion",
     kindGroupCreate: "Group Creation",
     kindGroupDelete: "Group Deletion",
+    kindReactivation: "Activation",
+    reactivationReasonLabel: "Reason",
+    reactivationLastActive: "Last used",
+    reactivationNotice:
+      "Approving activates the account at once and starts its inactivity period over.",
+    reactivationApprove: "Approve Activation",
+    reactivationReject: "Reject (with reason)",
+    reactivationRejectTitle: "Reject Activation Request",
+    reactivationRejectDesc: (loginId) =>
+      `Rejects the activation request of ${loginId}. The reason is shown at their next sign-in.`,
+    reactivationRejectConfirm: "Confirm Rejection",
+    reactivationApproveFailed: (loginId) => `Could not approve the activation of ${loginId}.`,
+    reactivationRejectFailed: (loginId) => `Could not reject the activation of ${loginId}.`,
     colKind: "Kind",
     colTarget: "Target",
     colInfo: "Details",
@@ -3076,15 +3252,15 @@ const EN_MESSAGES: ConsoleMessages = {
     purposeLabel: "Purpose",
     emailLabel: "Email",
     phoneLabel: "Phone",
-    reinstate: "Reinstate",
-    reinstateFailed: (loginId) => `Could not reinstate ${loginId}.`,
+    reinstate: "Activate",
+    reinstateFailed: (loginId) => `Could not activate ${loginId}.`,
     resetPassword: "Reset Password",
     resetPasswordFailed: (loginId) => `Could not reset the password of ${loginId}.`,
     revokeSessions: "Terminate Sessions",
     revokeSessionsFailed: (loginId) => `Could not terminate the sessions of ${loginId}.`,
     unlock: "Unlock",
     unlockFailed: (loginId) => `Could not unlock ${loginId}.`,
-    revoke: "Revoke",
+    revoke: "Deactivate",
     delete: "Delete",
     skillAccessLabel: "Skill access",
     skillAccessAllowed: "Allowed",
@@ -3102,10 +3278,14 @@ const EN_MESSAGES: ConsoleMessages = {
     skillAccessOnModalDesc: (loginId) => `Allows ${loginId} to use skills again.`,
     skillAccessOnModalConfirm: "Confirm Allow",
     skillAccessBadge: "Skills blocked",
+    revokedReasonLabel: "Inactive by",
+    revokedReasonAdmin: "Administrator",
+    revokedReasonInactivity: "Long period without use (automatic)",
+    lastActiveLabel: "Last used",
     adminRolesHeading: "Admin Roles",
-    revokeModalTitle: "Revoke User Approval",
+    revokeModalTitle: "Deactivate User",
     revokeModalDesc: (loginId) => `All active sessions for ${loginId} will be terminated immediately.`,
-    revokeModalConfirm: "Confirm Revocation",
+    revokeModalConfirm: "Confirm Deactivation",
     deleteModalTitle: "Permanently Delete User",
     deleteModalDesc: (loginId) =>
       `Deletes ${loginId} and wipes personal data. This cannot be undone.`,
@@ -3132,7 +3312,8 @@ const EN_MESSAGES: ConsoleMessages = {
     statusFilterAria: "Skill status filter",
     filterAll: "All",
     filterActive: "Active",
-    filterDeleted: "Deleted",
+    filterDisabled: "Inactive",
+    filterDeleted: "Disposed",
     colName: "Skill name",
     colOwner: "Owner",
     colScope: "Scope",
@@ -3150,7 +3331,21 @@ const EN_MESSAGES: ConsoleMessages = {
     scopeUpdateFailed: (name) => `Could not update deployment scope of ${name}.`,
     scopeGroupsLoadFailed: "Could not load group list.",
     empty: "No skills to display.",
-    deletedBadge: "Deleted",
+    deletedBadge: "Disposed",
+    disabledBadge: "Inactive",
+    disabledNotice:
+      "This skill is inactive. It takes no new installs, uploads or approvals; whoever already installed it can keep using it.",
+    disableSkill: "Deactivate",
+    enableSkill: "Activate",
+    disableFailed: (name) => `Could not deactivate skill ${name}.`,
+    enableFailed: (name) => `Could not activate skill ${name}.`,
+    modalDisableTitle: "Deactivate Skill",
+    modalDisableDesc: (name) =>
+      `Stops new installs and version approvals of ${name}. Files already installed are not recalled.`,
+    modalDisableConfirm: "Confirm Deactivation",
+    modalEnableTitle: "Activate Skill",
+    modalEnableDesc: (name) => `Lets ${name} be installed again.`,
+    modalEnableConfirm: "Confirm Activation",
     blockedBadge: (count) => `Blocked ${count}`,
     packageIdLabel: "Package ID",
     ownerLabel: "Owner",
@@ -3321,6 +3516,27 @@ const EN_MESSAGES: ConsoleMessages = {
     candidateEmpty: "No matching active users.",
     candidateFailed: "Could not search users.",
     descriptionEmpty: "No description",
+    statusFilterLabel: "Status",
+    statusFilterAria: "Group status filter",
+    statusAll: "All",
+    statusActive: "Active",
+    statusDisabled: "Inactive",
+    statusDeleted: "Disposed",
+    summaryDeleted: "Disposed",
+    disabledNotice:
+      "This group is inactive. Its group skills are not offered to members, its leader cannot decide requests, and it cannot be chosen at sign-up. Members and leader are kept.",
+    deletedNotice: "This group was disposed of. Only its record can be read.",
+    disableGroup: "Deactivate",
+    enableGroup: "Activate",
+    disableFailed: (name) => `Could not deactivate group '${name}'.`,
+    enableFailed: (name) => `Could not activate group '${name}'.`,
+    disableModalTitle: "Deactivate Group",
+    disableModalDesc: (name) =>
+      `Stops group '${name}'. Administrators decide its pending requests. It can be activated again.`,
+    disableModalConfirm: "Confirm Deactivation",
+    enableModalTitle: "Activate Group",
+    enableModalDesc: (name) => `Restores deployment and leader approvals of group '${name}'.`,
+    enableModalConfirm: "Confirm Activation",
   },
   audit: {
     outcomeLabel: "Result",
@@ -3363,6 +3579,7 @@ const EN_MESSAGES: ConsoleMessages = {
       terms: { title: "Terms" },
       filterRules: { title: "Filter Rules" },
       server: { title: "Server Information" },
+      inactivity: { title: "Account Inactivity" },
     },
     languageLabel: "Language",
     languageHelp: "Select the display language for console UI and error messages. (Default: Korean)",
@@ -3389,6 +3606,17 @@ const EN_MESSAGES: ConsoleMessages = {
     durationLabel: enDuration,
     sessionIdleFailed: "Could not change the session timeout.",
     sessionLoadFailed: "Could not load the session timeout.",
+    inactivityLabel: "Deactivate unused accounts after",
+    inactivityHelp:
+      "An account is made inactive this long after its last sign-in (app or console) or app token refresh. The last system administrator and group leaders are exempt. (Default: 30 days)",
+    inactivityAria: "Inactivity period",
+    inactivityDays: (days) => `${days} days`,
+    inactivityModalTitle: "Change Inactivity Period",
+    inactivityModalDesc: (days) =>
+      `Accounts unused for ${days} days are made inactive. This applies to existing accounts within an hour.`,
+    inactivityModalConfirm: "Confirm Change",
+    inactivityLoadFailed: "Could not load the inactivity period.",
+    inactivitySaveFailed: "Could not change the inactivity period.",
     passwordCurrentLabel: "Current password",
     passwordNewLabel: "New password",
     passwordConfirmLabel: "Confirm new password",
@@ -3489,8 +3717,12 @@ const EN_MESSAGES: ConsoleMessages = {
         "user.approve": "Approved a user",
         "user.bulk_approve": "Approved selected users",
         "user.reject": "Rejected a user",
-        "user.revoke": "Revoked a user's approval",
-        "user.reinstate": "Reinstated a user",
+        "user.revoke": "Deactivated a user",
+        "user.reinstate": "Activated a user",
+        "user.auto_deactivate": "Deactivated a user automatically",
+        "user.reactivation_request": "Requested account activation",
+        "user.reactivation_approve": "Approved an account activation",
+        "user.reactivation_reject": "Rejected an account activation",
         "user.update": "Edited a user",
         "user.unlock": "Unlocked a user",
         "user.delete": "Deleted a user",
@@ -3525,6 +3757,7 @@ const EN_MESSAGES: ConsoleMessages = {
         "skill.download": "Downloaded a skill",
         "skill.policy_change": "Changed a skill policy",
         "settings.update": "Changed operating settings",
+        "settings.inactivity_update": "Changed the inactivity period",
         "scan_rule.create": "Added a filter rule",
         "scan_rule.update": "Edited a filter rule",
         "scan_rule.delete": "Deleted a filter rule",
@@ -3553,6 +3786,10 @@ const EN_MESSAGES: ConsoleMessages = {
         "group.request_reject": "Rejected a group request",
         "group.request_withdraw": "Withdrew a group request",
         "skill.scope_change": "Changed skill deployment scope",
+        "skill.disable": "Deactivated a skill",
+        "skill.enable": "Activated a skill",
+        "group.disable": "Deactivated a group",
+        "group.enable": "Activated a group",
       },
   },
 };

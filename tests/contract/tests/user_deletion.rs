@@ -644,7 +644,16 @@ async fn test_udr_006_direct_delete_history_and_retention() {
         ApiUserStatus::Active
     );
 
-    // A direct deletion fulfils a pending request. The app session lapsed meanwhile.
+    // A direct deletion fulfils a pending request. The app session lapsed meanwhile, and after
+    // 91 days unused the account needs the sign-in to count as recent (ADR-0047).
+    sqlx::query("UPDATE users SET last_active_at = ? WHERE id = ?")
+        .bind(synapse_lab_domain::format_unix_utc(
+            synapse_lab_domain::Clock::now_unix(&*w.server.clock),
+        ))
+        .bind(&w.alice_id)
+        .execute(&w.server.db)
+        .await
+        .unwrap();
     let login: AuthLoginResponse = expect(
         w.server
             .client()

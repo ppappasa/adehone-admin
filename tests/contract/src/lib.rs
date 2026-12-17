@@ -138,6 +138,14 @@ impl TestServer {
             .expect("retention pass")
     }
 
+    /// Runs one pass of the hourly job that makes unused accounts inactive (ADR-0047), and
+    /// returns how many it made inactive.
+    pub async fn run_inactivity_sweep(&self) -> usize {
+        synapse_lab_api::lifecycle::run_once(&self.state)
+            .await
+            .expect("inactivity pass")
+    }
+
     /// One retention pass whose failure the caller wants to observe.
     pub async fn try_retention(&self) -> Result<RetentionReport, synapse_lab_api::error::ApiError> {
         synapse_lab_api::retention::run_once(&self.state).await

@@ -506,12 +506,12 @@ describe("User status filter", () => {
     const items = within(menu).getAllByRole("menuitemradio");
     // Pending and rejected signups were never approved: they are decided on the approval screen
     // and read in the history, so the list has no filter for them (ADR-0039).
-    expect(items.map((i) => i.textContent)).toEqual(["전체", "사용 승인", "승인 철회", "삭제됨"]);
+    expect(items.map((i) => i.textContent)).toEqual(["전체", "활성화", "비활성화", "폐기"]);
     // Each status reads with its icon, as in the list.
     expect(items[2]?.querySelector("svg")).toBeTruthy();
     fireEvent.click(items[2]!);
     expect(screen.queryByRole("menu")).toBeNull();
-    expect(filter.textContent).toBe("상태:승인 철회");
+    expect(filter.textContent).toBe("상태:비활성화");
     await waitFor(() =>
       expect(calls.some((u) => u.startsWith("/admin/api/users?") && u.includes("status=REVOKED"))).toBe(
         true
@@ -539,7 +539,7 @@ describe("User summary", () => {
     expect(within(lockedBanner).getByText("일시 잠금 1명")).toBeTruthy();
     // The list below is empty and filtered; the summary does not follow it.
     fireEvent.click(screen.getByRole("button", { name: /^상태:/ }));
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "승인 철회" }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "비활성화" }));
     await waitFor(() => expect(calls.some((u) => u.includes("status=REVOKED"))).toBe(true));
     expect(items()[0]).toBe("총 13명");
     expect(calls.filter((u) => u === "/admin/api/users/summary").length).toBeGreaterThan(1);

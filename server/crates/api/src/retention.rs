@@ -51,6 +51,8 @@ pub struct RetentionReport {
     pub deletion_requests_deleted: usize,
     /// Rejected or withdrawn account deletion requests (ADR-0027).
     pub user_deletion_requests_deleted: usize,
+    /// Rejected or withdrawn requests to activate an account again (ADR-0047).
+    pub reactivation_requests_deleted: usize,
     pub notifications_deleted: usize,
 }
 
@@ -60,12 +62,19 @@ pub fn spawn(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
         let mut timer = tokio::time::interval(RUN_INTERVAL);
         loop {
             timer.tick().await;
+            // Inactive accounts are a separate pass on the same schedule (ADR-0047).
+            match crate::lifecycle::run_once(&state).await {
+                Ok(0) => {}
+                Ok(count) => info!(count, "made unused accounts inactive"),
+                Err(err) => error!(code = %err.body.code, "inactivity pass failed; retrying later"),
+            }
             match run_once(&state).await {
                 Ok(report) if report != RetentionReport::default() => info!(
                     signups_deleted = report.signups_deleted,
                     skill_versions_deleted = report.skill_versions_deleted,
                     deletion_requests_deleted = report.deletion_requests_deleted,
                     user_deletion_requests_deleted = report.user_deletion_requests_deleted,
+                    reactivation_requests_deleted = report.reactivation_requests_deleted,
                     notifications_deleted = report.notifications_deleted,
                     "retention pass deleted expired records"
                 ),
@@ -158,21 +167,40 @@ pub async fn run_once(state: &AppState) -> Result<RetentionReport, ApiError> {
         delete_expired_skill_versions(state, now_unix, &skill_cutoff, skill_days).await?;
     report.deletion_requests_deleted =
         delete_expired_deletion_requests(state, now_unix, &skill_cutoff, skill_days).await?;
-    report.user_deletion_requests_deleted =
-        delete_expired_user_deletion_requests(state, now_unix, &cutoff, user_days).await?;
+    report.user_deletion_requests_deleted = delete_expired_user_requests(
+        state,
+        now_unix,
+        &cutoff,
+        user_days,
+        "user_deletion_requests",
+        "user_deletion_request",
+    )
+    .await?;
+    report.reactivation_requests_deleted = delete_expired_user_requests(
+        state,
+        now_unix,
+        &cutoff,
+        user_days,
+        "user_reactivation_requests",
+        "user_reactivation_request",
+    )
+    .await?;
     Ok(report)
 }
 
-/// Deletes rejected or withdrawn account deletion requests, whose rows are their history steps,
-/// each in its own transaction with its audit entry. The account itself stays.
-async fn delete_expired_user_deletion_requests(
+/// Deletes rejected or withdrawn requests of an account holder (deletion or reactivation), whose
+/// rows are their history steps, each in its own transaction with its audit entry. The account
+/// itself stays. `table` and `target` are fixed names, never input.
+async fn delete_expired_user_requests(
     state: &AppState,
     now_unix: i64,
     cutoff: &str,
     retention_days: u32,
+    table: &str,
+    target: &str,
 ) -> Result<usize, ApiError> {
     let candidates: Vec<(String,)> = sqlx::query_as(&format!(
-        "SELECT id FROM user_deletion_requests WHERE {EXPIRED_DELETION_REQUEST}"
+        "SELECT id FROM {table} WHERE {EXPIRED_DELETION_REQUEST}"
     ))
     .bind(cutoff)
     .fetch_all(&state.db)
@@ -187,7 +215,7 @@ async fn delete_expired_user_deletion_requests(
             .await
             .map_err(|_| ApiError::internal("begin user deletion request retention tx"))?;
         let still_expired = sqlx::query(&format!(
-            r#"UPDATE user_deletion_requests SET version = version
+            r#"UPDATE {table} SET version = version
                WHERE id = ?2 AND {EXPIRED_DELETION_REQUEST}"#
         ))
         .bind(cutoff)
@@ -199,12 +227,12 @@ async fn delete_expired_user_deletion_requests(
             continue;
         }
         let (user_id, status): (String, String) =
-            sqlx::query_as("SELECT user_id, status FROM user_deletion_requests WHERE id = ?")
+            sqlx::query_as(&format!("SELECT user_id, status FROM {table} WHERE id = ?"))
                 .bind(&request_id)
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(|_| ApiError::internal("read expired user deletion request"))?;
-        sqlx::query("DELETE FROM user_deletion_requests WHERE id = ?")
+        sqlx::query(&format!("DELETE FROM {table} WHERE id = ?"))
             .bind(&request_id)
             .execute(&mut *tx)
             .await
@@ -221,12 +249,12 @@ async fn delete_expired_user_deletion_requests(
             now_unix,
             None,
             "approval_history.auto_delete",
-            "user_deletion_request",
+            target,
             Some(&request_id),
             None,
             "SUCCESS",
             Some(&json!({
-                "scope": "user_deletion_request",
+                "scope": target,
                 "userId": user_id,
                 "status": status,
                 "retentionDays": retention_days,

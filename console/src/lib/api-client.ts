@@ -58,6 +58,12 @@ export type DelegateListResponse = components["schemas"]["DelegateListResponse"]
 export type DelegateCreateRequest = components["schemas"]["DelegateCreateRequest"];
 export type ApprovalSummaryResponse = components["schemas"]["ApprovalSummaryResponse"];
 export type ApiApprovalAction = components["schemas"]["ApiApprovalAction"];
+export type ApiRevokedReason = components["schemas"]["ApiRevokedReason"];
+export type ApiGroupStatus = components["schemas"]["ApiGroupStatus"];
+export type AdminReactivationRequestDto = components["schemas"]["AdminReactivationRequestDto"];
+export type AdminReactivationRequestListResponse =
+  components["schemas"]["AdminReactivationRequestListResponse"];
+export type InactivitySettingsDto = components["schemas"]["InactivitySettingsDto"];
 export type ApiApprovalTargetType = components["schemas"]["ApiApprovalTargetType"];
 export type ApprovalHistoryItemDto = components["schemas"]["ApprovalHistoryItemDto"];
 export type ApprovalHistoryListResponse = components["schemas"]["ApprovalHistoryListResponse"];
@@ -428,6 +434,96 @@ export class AdminApiClient {
     await this.request<void>("POST", `/admin/api/users/${encodeURIComponent(userId)}/reinstate`, {
       version,
     });
+  }
+
+  /**
+   * Asks for an account made inactive from disuse to be activated. It is sent without a session,
+   * with the login ID and password, like a sign-in (ADR-0047).
+   */
+  async requestReactivation(loginId: string, password: string, reason: string): Promise<void> {
+    await this.request<unknown>("POST", "/v1/synapse-lab/reactivation-requests", {
+      loginId,
+      password,
+      reason,
+    });
+  }
+
+  async listReactivationRequests(params: {
+    q?: string;
+    from?: string;
+    to?: string;
+    cursor?: string;
+  } = {}): Promise<AdminReactivationRequestListResponse> {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set("q", params.q);
+    if (params.from) qs.set("from", params.from);
+    if (params.to) qs.set("to", params.to);
+    if (params.cursor) qs.set("cursor", params.cursor);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return this.request<AdminReactivationRequestListResponse>(
+      "GET",
+      `/admin/api/users/reactivation-requests${suffix}`
+    );
+  }
+
+  async approveReactivation(requestId: string, version: number): Promise<void> {
+    await this.request<void>(
+      "POST",
+      `/admin/api/users/reactivation-requests/${encodeURIComponent(requestId)}/approve`,
+      { version }
+    );
+  }
+
+  async rejectReactivation(requestId: string, version: number, reason: string): Promise<void> {
+    await this.request<void>(
+      "POST",
+      `/admin/api/users/reactivation-requests/${encodeURIComponent(requestId)}/reject`,
+      { version, reason }
+    );
+  }
+
+  async getInactivitySettings(): Promise<InactivitySettingsDto> {
+    return this.request<InactivitySettingsDto>("GET", "/admin/api/settings/inactivity");
+  }
+
+  async updateInactivitySettings(
+    version: number,
+    days: number,
+    reason: string
+  ): Promise<InactivitySettingsDto> {
+    return this.request<InactivitySettingsDto>("PUT", "/admin/api/settings/inactivity", {
+      version,
+      days,
+      reason,
+    });
+  }
+
+  /** Makes a skill inactive or active again. */
+  async setSkillDisabled(
+    skillId: string,
+    disabled: boolean,
+    version: number,
+    reason: string
+  ): Promise<void> {
+    await this.request<void>(
+      "POST",
+      `/admin/api/skills/${encodeURIComponent(skillId)}/${disabled ? "disable" : "enable"}`,
+      { version, reason }
+    );
+  }
+
+  /** Makes a group inactive or active again. */
+  async setGroupDisabled(
+    groupId: string,
+    disabled: boolean,
+    version: number,
+    reason: string
+  ): Promise<GroupDetailResponse> {
+    return this.request<GroupDetailResponse>(
+      "POST",
+      `/admin/api/groups/${encodeURIComponent(groupId)}/${disabled ? "disable" : "enable"}`,
+      { version, reason }
+    );
   }
 
   async bulkApprove(req: BulkApproveRequest): Promise<BulkApproveResponse> {
@@ -836,12 +932,15 @@ export class AdminApiClient {
     q?: string;
     view?: "all" | "led" | "member";
     leader?: "all" | "assigned" | "unassigned";
+    /** Absent for every group but the removed ones. */
+    status?: "active" | "disabled" | "deleted";
     cursor?: string;
   } = {}): Promise<GroupListResponse> {
     const qs = new URLSearchParams();
     if (params.q) qs.set("q", params.q);
     if (params.view) qs.set("view", params.view);
     if (params.leader) qs.set("leader", params.leader);
+    if (params.status) qs.set("status", params.status);
     if (params.cursor) qs.set("cursor", params.cursor);
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return this.request<GroupListResponse>("GET", `/admin/api/groups${suffix}`);

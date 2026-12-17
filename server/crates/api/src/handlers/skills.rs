@@ -33,8 +33,9 @@ use crate::secret_scan::{load_rules, scan_archive, summarize, ScanFailure};
 use crate::skill_catalog::{empty_stats, load_stats, record_download_tx};
 use crate::skill_review::{
     deletion_pending, deletion_status_from_db, has_approved_version, has_pending_deletion_request,
-    has_pending_version, has_published_version, is_version_visible_to_user, record_review_tx,
-    review_pending, version_visible_sql, ReviewAction, ReviewEntry,
+    has_pending_version, has_published_version, holds_skill, is_skill_disabled,
+    is_version_visible_to_user, record_review_tx, review_pending, skill_disabled,
+    version_visible_sql, ReviewAction, ReviewEntry,
 };
 use crate::state::AppState;
 
@@ -238,7 +239,7 @@ pub async fn v1_skills_list(
            FROM skills s
            LEFT JOIN users u ON u.id = s.owner_id
            WHERE s.deleted_at IS NULL
-             AND s.status = 'ACTIVE'
+             AND (s.status = 'ACTIVE' OR ?2 IS NOT NULL)
              AND (?1 IS NULL OR LOWER(s.name) LIKE ?1)
              AND CASE
                    WHEN ?2 IS NULL THEN EXISTS (
@@ -516,6 +517,14 @@ pub async fn v1_skill_detail(
     };
 
     let can_manage = owner_id == auth.user_id;
+    // An inactive skill is shown only to those who already have it or published a version.
+    let disabled = is_skill_disabled(&state.db, &id).await?;
+    if disabled
+        && !holds_skill(&state.db, &id, &auth.user_id).await?
+        && !has_published_version(&state.db, &id, &auth.user_id).await?
+    {
+        return Err(ApiError::not_found());
+    }
     let vis_v = version_visible_sql("s", "v", "?2");
     let (has_visible_approved,): (bool,) = sqlx::query_as(&format!(
         r#"SELECT EXISTS(
@@ -624,6 +633,7 @@ pub async fn v1_skill_detail(
         allowed_groups,
         can_manage,
         created_at,
+        disabled,
         versions,
         deletion_request,
     }))
@@ -653,12 +663,13 @@ async fn validate_caller_target_groups_tx(
         ));
     }
     for gid in &ids {
-        let exists: Option<(i64,)> =
-            sqlx::query_as("SELECT 1 FROM groups WHERE id = ? AND deleted_at IS NULL")
-                .bind(gid)
-                .fetch_optional(&mut **tx)
-                .await
-                .map_err(|_| ApiError::internal("check target group exists"))?;
+        let exists: Option<(i64,)> = sqlx::query_as(
+            "SELECT 1 FROM groups WHERE id = ? AND deleted_at IS NULL AND disabled_at IS NULL",
+        )
+        .bind(gid)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(|_| ApiError::internal("check target group exists"))?;
         if exists.is_none() {
             return Err(ApiError::bad_request(
                 "invalid_group",
@@ -786,6 +797,9 @@ pub async fn v1_skill_upload_reserve(
                 "skill_name_mismatch",
                 "Bundle name must match the existing skill name",
             ));
+        }
+        if is_skill_disabled(&mut *tx, existing_skill_id).await? {
+            return Err(skill_disabled());
         }
         if has_pending_version(&mut *tx, existing_skill_id).await? {
             return Err(review_pending());
@@ -1500,6 +1514,9 @@ async fn commit_share_request(
                     "Only the skill owner can publish a new version",
                 ));
             }
+            if is_skill_disabled(&mut *tx, skill_id).await? {
+                return Err(skill_disabled());
+            }
             if has_pending_version(&mut *tx, skill_id).await? {
                 return Err(review_pending());
             }
@@ -1947,6 +1964,12 @@ pub async fn v1_skill_version_content(
         return Err(ApiError::not_found());
     }
     require_distributable(&status, published_by == auth.user_id)?;
+    if published_by != auth.user_id
+        && is_skill_disabled(&state.db, &skill_id).await?
+        && !holds_skill(&state.db, &skill_id, &auth.user_id).await?
+    {
+        return Err(skill_disabled());
+    }
 
     // Each permit holds one decrypted archive in memory, the same bound as upload validation.
     let _permit = state

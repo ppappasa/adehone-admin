@@ -184,9 +184,11 @@ Orca에서 차용한 핵심 디테일로, 모든 상태 텍스트와 테이블 �
 | 도메인 상태 | 아이콘 (`lucide-react`) | 색상 토큰 | 표시 문구 |
 |---|---|---|---|
 | 가입 승인 대기 (`PENDING`) | `Clock` | `--status-warn` | `승인 대기` |
-| 사용 승인 (`ACTIVE`) | `CheckCircle2` | `--status-ok` | `사용 승인` |
+| 활성화 (`ACTIVE`) | `CheckCircle2` | `--status-ok` | `활성화` |
 | 로그인 실패 일시 잠금 (`LOCKED`) | `Lock` | `--status-danger` | `일시 잠금` |
-| 승인 철회 (`REVOKED`) | `Ban` | `--status-danger` | `승인 철회` |
+| 비활성화 (`REVOKED`) | `Ban` | `--status-danger` | `비활성화` |
+| 폐기 (`DELETED`) | `Ban` | `--text-muted` | `폐기` |
+| 스킬·그룹 비활성화 (`DISABLED`) | `Ban` | `--status-warn` | `비활성화` 배지 |
 | 스킬 버전 차단 (`BLOCKED`) | `OctagonAlert` | `--status-danger` | `버전 차단` |
 | 스킬 공유 승인 대기 (`PENDING`) | `Clock` | `--status-warn` | `승인 대기` |
 | 스킬 공유 승인 (`ACTIVE`) | `CheckCircle2` | `--status-ok` | `승인` |
@@ -194,8 +196,9 @@ Orca에서 차용한 핵심 디테일로, 모든 상태 텍스트와 테이블 �
 | 스킬 공유 요청 취소 (`WITHDRAWN`) | `Undo2` | `--text-muted` | `요청 취소` |
 | 암호화 보관 스킬 | `Lock` | `--status-info` | 번들 이름 앞 인라인 |
 | 처리 이력: 가입 신청·재신청 / 게시 요청 | `Clock` | `--status-warn` | `가입 신청`, `재신청`, `게시 요청` |
-| 처리 이력: 승인 / 재승인 | `CheckCircle2` / `RotateCcw` | `--status-ok` | `승인`, `재승인` |
-| 처리 이력: 반려 / 철회 | `Ban` | `--status-danger` | `반려`, `철회` |
+| 처리 이력: 승인 / 활성화 | `CheckCircle2` / `RotateCcw` | `--status-ok` | `승인`, `활성화` |
+| 처리 이력: 반려 / 비활성화 | `Ban` | `--status-danger` | `반려`, `비활성화`, `자동 비활성화`, `활성화 요청 반려` |
+| 처리 이력: 활성화 요청 | `Clock` | `--status-warn` | `활성화 요청` |
 | 처리 이력: 삭제 / 게시자 삭제 | `Trash2` | `--text-muted` | `삭제`, `게시자 삭제` |
 | 처리 이력: 차단 / 차단 해제 | `OctagonAlert` / `RotateCcw` | `--status-danger` / `--status-ok` | `차단`, `차단 해제` |
 | 처리 이력: 요청 취소 | `Undo2` | `--text-muted` | `요청 취소` |

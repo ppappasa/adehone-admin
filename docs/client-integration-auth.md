@@ -73,7 +73,8 @@
 | `PENDING` | `403 account_pending` | 승인 대기 |
 | `ACTIVE` | `200` | 사용 가능 |
 | `REJECTED` | `403 account_rejected`, `details.reason` | 반려. 재신청 가능 |
-| `REVOKED` | `403 account_revoked` | 승인 철회. 관리자만 재승인 |
+| `REVOKED`(관리자) | `403 account_revoked` | 비활성화. 관리자만 활성화 |
+| `REVOKED`(장기 미접속) | `403 account_dormant`, `details.requestPending`·`rejectionReason` | 오래 사용하지 않아 비활성화. 본인이 활성화 요청(콘솔 로그인 화면) |
 | `DELETED` | `401 invalid_credentials` | 삭제. 같은 아이디로 다시 가입 불가 |
 
 비밀번호가 틀리거나 없는 아이디면 상태와 관계없이 `401 invalid_credentials`다. 승인 전에는 어떤 토큰도 발급하지 않는다.
@@ -176,7 +177,8 @@
 | 401 | `invalid_credentials` | | 아이디 또는 비밀번호 오류. 만료된 임시 비밀번호도 이 코드다 |
 | 403 | `account_pending` | | 승인 대기 안내 |
 | 403 | `account_rejected` | `reason` | 사유 표시, 재신청 제공 |
-| 403 | `account_revoked` | | 철회 안내 |
+| 403 | `account_revoked` | | 비활성화 안내 |
+| 403 | `account_dormant` | `requestPending`, `rejectionReason` | 오래 사용하지 않아 비활성화되었다고 알리고, 활성화를 요청할 서버 콘솔 로그인 화면(`/console/`)을 연다. 요청 폼은 서버 웹 화면에 있다([ADR-0047](adr/0047-active-inactive-discarded-states.md)) |
 | 403 | `password_change_required` | `changeToken` | 6.2로 이동 |
 | 429 | `too_many_attempts` | `retryAfterSeconds` | 남은 시간 안내 |
 
@@ -323,7 +325,8 @@
 | 가입 반려 | - | `account_rejected`(사유) |
 | 정보 변경 | 세션 유지 | 변경한 정보 |
 | 승인 철회 | `session/status`는 `account_revoked`, 다른 API와 갱신은 `session_revoked` | `account_revoked` |
-| 재승인 | 철회 전 토큰은 계속 `account_revoked`. **다시 로그인해야 한다** | `200` |
+| 재승인(활성화) | 철회 전 토큰은 계속 `account_revoked`. **다시 로그인해야 한다** | `200` |
+| 장기 미접속 비활성화 | `session/status`는 `account_revoked`, 다른 API와 갱신은 `session_revoked` | `account_dormant` |
 | 삭제, 계정 폐기 신청 승인 | `session_revoked` | `invalid_credentials`, 재가입 불가 |
 | 계정 폐기 신청 반려 | 세션 유지, 알림 `user.deletion_rejected`, 7.5의 조회에 `REJECTED`와 사유 | `200` |
 | 비밀번호 초기화 | `session_revoked` | 임시 비밀번호 → `password_change_required` |

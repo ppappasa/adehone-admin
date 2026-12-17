@@ -50,6 +50,7 @@ export interface GroupsPanelProps {
 
 type ViewFilter = "all" | "mine" | "leading" | "requests";
 type LeaderFilter = "" | "true" | "false";
+type StatusFilter = "" | "active" | "disabled" | "deleted";
 
 type GroupFormModal =
   | { kind: "create" }
@@ -58,7 +59,8 @@ type GroupFormModal =
 
 type ConfirmAction =
   | { kind: "delete"; group: GroupSummaryDto }
-  | { kind: "request-delete"; group: GroupSummaryDto };
+  | { kind: "request-delete"; group: GroupSummaryDto }
+  | { kind: "disable" | "enable"; group: GroupSummaryDto };
 
 const INPUT_CLASS =
   "mt-1.5 w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3 py-2 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none";
@@ -85,6 +87,7 @@ export function GroupsPanel({
 
   const [view, setView] = useState<ViewFilter>(isGroupAdmin ? "all" : "mine");
   const [leaderFilter, setLeaderFilter] = useState<LeaderFilter>("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("");
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
 
@@ -168,6 +171,7 @@ export function GroupsPanel({
             q: query || undefined,
             view: viewParam,
             leader: leaderParam,
+            status: statusFilter || undefined,
             cursor,
           });
         const res = await fetchPage(await pager.cursorUpTo(index, fetchPage));
@@ -182,7 +186,7 @@ export function GroupsPanel({
         }
       }
     },
-    [api, view, leaderFilter, query, lang, onError, pager.cursorUpTo, pager.loaded, g.loadFailed, g.requestsLoadFailed]
+    [api, view, leaderFilter, statusFilter, query, lang, onError, pager.cursorUpTo, pager.loaded, g.loadFailed, g.requestsLoadFailed]
   );
 
   useEffect(() => {
@@ -402,6 +406,17 @@ export function GroupsPanel({
         closeInspector();
         onChanged?.();
         await Promise.all([loadList(pager.page), loadSummary()]);
+      } else if (confirmAction.kind === "disable" || confirmAction.kind === "enable") {
+        const updated = await api.setGroupDisabled(
+          confirmAction.group.id,
+          confirmAction.kind === "disable",
+          confirmAction.group.version,
+          payload.reason
+        );
+        setConfirmAction(null);
+        setDetail(updated);
+        onChanged?.();
+        await Promise.all([loadList(pager.page), loadSummary()]);
       } else {
         await api.createGroupDeletionRequest(confirmAction.group.id, {
           reason: payload.reason,
@@ -420,9 +435,7 @@ export function GroupsPanel({
         onError(
           describeFailure(
             e,
-            confirmAction.kind === "delete"
-              ? g.deleteFailed(confirmAction.group.name)
-              : g.requestDeleteFailed(confirmAction.group.name),
+            confirmFailedTitle(confirmAction),
             lang
           )
         );
@@ -436,6 +449,49 @@ export function GroupsPanel({
       }
     } finally {
       setConfirmBusy(false);
+    }
+  }
+
+  function confirmFailedTitle(action: ConfirmAction): string {
+    switch (action.kind) {
+      case "delete":
+        return g.deleteFailed(action.group.name);
+      case "request-delete":
+        return g.requestDeleteFailed(action.group.name);
+      case "disable":
+        return g.disableFailed(action.group.name);
+      case "enable":
+        return g.enableFailed(action.group.name);
+    }
+  }
+
+  function confirmCopy(action: ConfirmAction) {
+    const name = action.group.name;
+    switch (action.kind) {
+      case "delete":
+        return {
+          title: g.deleteModalTitle,
+          description: g.deleteModalDesc(name),
+          confirmLabel: g.deleteModalConfirm,
+        };
+      case "request-delete":
+        return {
+          title: g.deleteRequestModalTitle,
+          description: g.deleteRequestModalDesc(name),
+          confirmLabel: g.deleteRequestModalConfirm,
+        };
+      case "disable":
+        return {
+          title: g.disableModalTitle,
+          description: g.disableModalDesc(name),
+          confirmLabel: g.disableModalConfirm,
+        };
+      case "enable":
+        return {
+          title: g.enableModalTitle,
+          description: g.enableModalDesc(name),
+          confirmLabel: g.enableModalConfirm,
+        };
     }
   }
 
@@ -459,11 +515,15 @@ export function GroupsPanel({
     }
   };
 
-  const canManageSelected = detail !== null && (isGroupAdmin || detail.group.isLeader);
+  // A removed group is a record only; an inactive one gives its leader no role (ADR-0047).
+  const removed = detail?.group.status === "DELETED";
+  const actsAsLeader =
+    detail !== null && detail.group.isLeader && detail.group.status === "ACTIVE";
+  const canManageSelected = detail !== null && !removed && (isGroupAdmin || actsAsLeader);
   const canOpenSkills =
-    Boolean(onOpenSkill) && detail !== null && (canManageSkills || detail.group.isLeader);
+    Boolean(onOpenSkill) && detail !== null && (canManageSkills || actsAsLeader);
   const canReadSelectedFlow =
-    detail !== null && ((canReadGroupFlow ?? isGroupAdmin) || detail.group.isLeader);
+    detail !== null && ((canReadGroupFlow ?? isGroupAdmin) || actsAsLeader);
 
   return (
     <section className="flex min-h-0 flex-1 flex-col">
@@ -494,6 +554,15 @@ export function GroupsPanel({
                 value: summary ? summary.inactive : "-",
                 tone: "muted",
               },
+              ...(isGroupAdmin
+                ? [
+                    {
+                      label: g.summaryDeleted,
+                      value: summary ? (summary.deleted ?? 0) : "-",
+                      tone: "muted" as const,
+                    },
+                  ]
+                : []),
             ]}
           />
 
@@ -528,6 +597,23 @@ export function GroupsPanel({
             setView(next);
           }}
         />
+        {view !== "requests" && isGroupAdmin && (
+          <FilterMenu<StatusFilter>
+            label={g.statusFilterLabel}
+            menuLabel={g.statusFilterAria}
+            value={statusFilter}
+            options={[
+              { value: "", label: g.statusAll },
+              { value: "active", label: g.statusActive },
+              { value: "disabled", label: g.statusDisabled },
+              { value: "deleted", label: g.statusDeleted },
+            ]}
+            onChange={(next) => {
+              closeInspector();
+              setStatusFilter(next);
+            }}
+          />
+        )}
         {view !== "requests" && isGroupAdmin && (
           <FilterMenu<LeaderFilter>
             label={g.leaderFilterLabel}
@@ -671,6 +757,12 @@ export function GroupsPanel({
                             <td className="px-4 py-2.5">
                               <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
                                 <span>{item.name}</span>
+                                {item.status === "DISABLED" && (
+                                  <span className={WARN_CHIP}>{g.statusDisabled}</span>
+                                )}
+                                {item.status === "DELETED" && (
+                                  <span className={MUTED_CHIP}>{g.statusDeleted}</span>
+                                )}
                                 {item.isLeader && (
                                   <span className={OUTLINE_CHIP}>{g.leaderBadge}</span>
                                 )}
@@ -735,6 +827,10 @@ export function GroupsPanel({
                       ) : (
                         <span className={WARN_CHIP}>{g.leaderUnassignedBadge}</span>
                       )}
+                      {detail.group.status === "DISABLED" && (
+                        <span className={WARN_CHIP}>{g.statusDisabled}</span>
+                      )}
+                      {removed && <span className={MUTED_CHIP}>{g.statusDeleted}</span>}
                       {detail.pendingDeletionRequest && (
                         <span className={DANGER_CHIP}>{g.deletionPendingBadge}</span>
                       )}
@@ -758,6 +854,22 @@ export function GroupsPanel({
                       >
                         {g.editGroup}
                       </button>
+                      {isGroupAdmin && (
+                        <button
+                          type="button"
+                          disabled={busyKey !== null}
+                          onClick={() => {
+                            setConfirmError(null);
+                            setConfirmAction({
+                              kind: detail.group.status === "DISABLED" ? "enable" : "disable",
+                              group: detail.group,
+                            });
+                          }}
+                          className="btn-outline flex-1 rounded-[var(--radius-md)] px-3 py-1.5 text-[12px] font-semibold disabled:opacity-40"
+                        >
+                          {detail.group.status === "DISABLED" ? g.enableGroup : g.disableGroup}
+                        </button>
+                      )}
                       {isGroupAdmin ? (
                         <button
                           type="button"
@@ -788,6 +900,14 @@ export function GroupsPanel({
                 }
               >
                 <div className="space-y-4">
+                  {detail.group.status !== "ACTIVE" && (
+                    <p
+                      role="note"
+                      className="rounded-[var(--radius-sm)] border border-[var(--status-warn)] bg-[var(--status-warn-soft)] px-3 py-2 text-[12px] text-[var(--text-primary)]"
+                    >
+                      {removed ? g.deletedNotice : g.disabledNotice}
+                    </p>
+                  )}
                   {/* Leader card */}
                   <section className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] p-3.5">
                     <div className="flex items-center justify-between gap-2">
@@ -1164,18 +1284,8 @@ export function GroupsPanel({
 
       {confirmAction && (
         <ActionConfirmModal
-          title={
-            confirmAction.kind === "delete" ? g.deleteModalTitle : g.deleteRequestModalTitle
-          }
-          description={
-            confirmAction.kind === "delete"
-              ? g.deleteModalDesc(confirmAction.group.name)
-              : g.deleteRequestModalDesc(confirmAction.group.name)
-          }
-          confirmLabel={
-            confirmAction.kind === "delete" ? g.deleteModalConfirm : g.deleteRequestModalConfirm
-          }
-          destructive
+          {...confirmCopy(confirmAction)}
+          destructive={confirmAction.kind !== "enable"}
           requireReason
           requireReauth={confirmAction.kind === "delete"}
           submitting={confirmBusy}

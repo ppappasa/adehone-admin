@@ -16,6 +16,9 @@ pub(crate) enum ReviewAction {
     Rejected,
     Blocked,
     Unblocked,
+    /// An administrator made the skill inactive, or active again (ADR-0047).
+    Disabled,
+    Enabled,
     /// Deleted by an administrator, including disposal with its owner's account.
     Deleted,
     /// Rejected by the server itself after the secret scan; it has no actor.
@@ -35,6 +38,8 @@ impl ReviewAction {
             Self::Rejected => "REJECTED",
             Self::Blocked => "BLOCKED",
             Self::Unblocked => "UNBLOCKED",
+            Self::Disabled => "DISABLED",
+            Self::Enabled => "ENABLED",
             Self::Deleted => "DELETED",
             Self::AutoRejected => "AUTO_REJECTED",
             Self::DeleteRequested => "DELETE_REQUESTED",
@@ -53,6 +58,45 @@ pub(crate) struct ReviewEntry<'a> {
     pub reason: Option<&'a str>,
     /// `None` for steps the system takes itself.
     pub actor_id: Option<&'a str>,
+}
+
+/// An inactive skill is not offered to anyone new (ADR-0047).
+pub(crate) fn skill_disabled() -> ApiError {
+    ApiError::conflict("skill_disabled", "This skill is inactive")
+}
+
+pub(crate) async fn is_skill_disabled<'e>(
+    db: impl SqliteExecutor<'e>,
+    skill_id: &str,
+) -> Result<bool, ApiError> {
+    let (disabled,): (bool,) = sqlx::query_as(
+        "SELECT EXISTS(SELECT 1 FROM skills WHERE id = ? AND status = 'DISABLED' AND deleted_at IS NULL)",
+    )
+    .bind(skill_id)
+    .fetch_one(db)
+    .await
+    .map_err(|_| ApiError::internal("check skill state"))?;
+    Ok(disabled)
+}
+
+/// Whether the caller already has something to do with a skill: they own it, or downloaded it
+/// before. They keep reaching it while it is inactive.
+pub(crate) async fn holds_skill<'e>(
+    db: impl SqliteExecutor<'e>,
+    skill_id: &str,
+    user_id: &str,
+) -> Result<bool, ApiError> {
+    let (holds,): (bool,) = sqlx::query_as(
+        r#"SELECT EXISTS(SELECT 1 FROM skills WHERE id = ?1 AND owner_id = ?2
+                         UNION ALL
+                         SELECT 1 FROM skill_downloads WHERE skill_id = ?1 AND user_id = ?2)"#,
+    )
+    .bind(skill_id)
+    .bind(user_id)
+    .fetch_one(db)
+    .await
+    .map_err(|_| ApiError::internal("check skill holder"))?;
+    Ok(holds)
 }
 
 /// Appends a history entry inside the transaction that changes the state it records.
@@ -128,6 +172,7 @@ pub(crate) fn version_visible_sql(s: &str, v: &str, user_param: &str) -> String 
                 FROM skill_group_scopes sgs
                 JOIN group_members gm ON gm.group_id = sgs.group_id AND gm.user_id = {user_param}
                 JOIN groups grp ON grp.id = sgs.group_id AND grp.deleted_at IS NULL
+                     AND grp.disabled_at IS NULL
                 WHERE sgs.skill_id = {s}.id
                   AND ({v}.target_scope = 'org'
                        OR EXISTS(

@@ -602,6 +602,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/api/groups/{id}/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["admin_group_disable"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/groups/{id}/enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["admin_group_enable"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/api/groups/{id}/leader": {
         parameters: {
             query?: never;
@@ -745,6 +777,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/api/settings/inactivity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How long an account may go unused before it becomes inactive (ADR-0047). */
+        get: operations["admin_inactivity_settings_get"];
+        /**
+         * Changes the period to 15, 30, 60 or 90 days, with a reason and a recent password
+         * @description re-authentication. It applies to existing accounts from the next check.
+         */
+        put: operations["admin_inactivity_settings_update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/api/skills": {
         parameters: {
             query?: never;
@@ -878,6 +931,38 @@ export interface paths {
          *     `skill.deletion_rejected` notification are written in one transaction.
          */
         post: operations["admin_skill_deletion_reject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/skills/{id}/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["admin_skill_disable"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/skills/{id}/enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["admin_skill_enable"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1142,6 +1227,57 @@ export interface paths {
          *     checked once, for the whole request; one's own account is refused per item.
          */
         post: operations["admin_user_deletions_bulk_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/users/reactivation-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Pending requests to activate an account, newest first. */
+        get: operations["admin_reactivation_requests_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/users/reactivation-requests/{request_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approves a request: the account is active again and its inactivity period starts over. */
+        post: operations["admin_reactivation_request_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/users/reactivation-requests/{request_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rejects a request with a reason, which the holder reads at the next sign-in. */
+        post: operations["admin_reactivation_request_reject"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1697,6 +1833,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/synapse-lab/reactivation-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Asks for an account the server made inactive to be activated again. Answers
+         * @description `401 invalid_credentials` like a sign-in, and counts wrong passwords toward the same lock.
+         */
+        post: operations["v1_reactivation_request_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/synapse-lab/session/status": {
         parameters: {
             query?: never;
@@ -2139,6 +2295,15 @@ export interface components {
             files: components["schemas"]["AdminSkillFileDto"][];
             name: string;
         };
+        /** @description Makes a skill or group inactive, or active again. */
+        AdminEntityStateRequest: {
+            reason: string;
+            /**
+             * Format: int64
+             * @description The skill's or group's `version`.
+             */
+            version: number;
+        };
         /** @description The idle timeout the signed-in account chooses for its own console sessions. */
         AdminIdleTimeoutUpdateRequest: {
             /**
@@ -2192,6 +2357,37 @@ export interface components {
              *     account holder never changed it. A password reset by an administrator does not count.
              */
             changedAt?: string | null;
+        };
+        AdminReactivationDecision: {
+            /** @description Required to reject, ignored to approve. */
+            reason?: string | null;
+            /**
+             * Format: int64
+             * @description The request's `version`.
+             */
+            version: number;
+        };
+        /** @description One pending request to activate an account. */
+        AdminReactivationRequestDto: {
+            department?: string | null;
+            id: string;
+            lastActiveAt?: string | null;
+            loginId: string;
+            name: string;
+            reason: string;
+            requestedAt: string;
+            userId: string;
+            /**
+             * Format: int64
+             * @description Optimistic lock to send back with the decision.
+             */
+            version: number;
+        };
+        AdminReactivationRequestListResponse: {
+            items: components["schemas"]["AdminReactivationRequestDto"][];
+            nextCursor?: string | null;
+            /** Format: int64 */
+            total: number;
         };
         AdminReauthRequest: {
             password: string;
@@ -2347,6 +2543,11 @@ export interface components {
              * @description Deleted skills that had an approved version (`managed=true&status=DELETED`).
              */
             deleted?: number;
+            /**
+             * Format: int64
+             * @description Of `total`, skills that are inactive.
+             */
+            disabled?: number;
             /**
              * Format: int64
              * @description Skills that are not deleted and have had an approved version (`ACTIVE` or `BLOCKED`).
@@ -2743,6 +2944,11 @@ export interface components {
             /** @description Active groups this user currently belongs to. */
             groups?: components["schemas"]["AdminAccountGroupDto"][];
             id: string;
+            /**
+             * @description What the inactivity period is counted from: the latest app or console sign-in, token
+             *     refresh, approval or activation.
+             */
+            lastActiveAt?: string | null;
             lastLoginAt?: string | null;
             lockedUntil?: string | null;
             loginId: string;
@@ -2752,6 +2958,7 @@ export interface components {
             phoneMasked?: string | null;
             purpose: string;
             requestedGroup?: components["schemas"]["GroupRefDto"] | null;
+            revokedReason?: components["schemas"]["ApiRevokedReason"] | null;
             roles: components["schemas"]["ApiAdminRole"][];
             /** @description `false` while skill access is switched off. */
             skillAccess: boolean;
@@ -2790,6 +2997,7 @@ export interface components {
              *     for a decision is a resubmission rather than a first signup.
              */
             resubmitted?: boolean;
+            revokedReason?: components["schemas"]["ApiRevokedReason"] | null;
             roles: components["schemas"]["ApiAdminRole"][];
             /** @description `false` while skill access is switched off. */
             skillAccess: boolean;
@@ -2814,6 +3022,7 @@ export interface components {
             deletionRequest?: components["schemas"]["AdminUserDeletionRequestDto"] | null;
             groupRequest?: components["schemas"]["GroupRequestDto"] | null;
             kind: components["schemas"]["ApiUserQueueEntryKind"];
+            reactivationRequest?: components["schemas"]["AdminReactivationRequestDto"] | null;
             /** @description The row's request time, which orders the queue. */
             requestedAt: string;
             user?: components["schemas"]["AdminUserListItemDto"] | null;
@@ -2882,7 +3091,7 @@ export interface components {
          *     item has no actor; the console shows `시스템`).
          * @enum {string}
          */
-        ApiApprovalAction: "REQUESTED" | "RESUBMITTED" | "CREATED" | "APPROVED" | "REJECTED" | "REVOKED" | "REINSTATED" | "DELETED" | "BLOCKED" | "UNBLOCKED" | "WITHDRAWN" | "OWNER_DELETED" | "AUTO_REJECTED" | "DELETE_REQUESTED" | "DELETE_REQUEST_REJECTED" | "DELETE_REQUEST_WITHDRAWN" | "SKILL_ACCESS_REVOKED" | "SKILL_ACCESS_GRANTED";
+        ApiApprovalAction: "REQUESTED" | "RESUBMITTED" | "CREATED" | "APPROVED" | "REJECTED" | "REVOKED" | "REINSTATED" | "DELETED" | "BLOCKED" | "UNBLOCKED" | "WITHDRAWN" | "OWNER_DELETED" | "AUTO_REJECTED" | "DELETE_REQUESTED" | "DELETE_REQUEST_REJECTED" | "DELETE_REQUEST_WITHDRAWN" | "SKILL_ACCESS_REVOKED" | "SKILL_ACCESS_GRANTED" | "AUTO_DEACTIVATED" | "REACTIVATION_REQUESTED" | "REACTIVATION_REJECTED" | "DISABLED" | "ENABLED";
         /** @enum {string} */
         ApiApprovalTargetType: "user" | "skill" | "group";
         /**
@@ -2900,6 +3109,11 @@ export interface components {
         /** @enum {string} */
         ApiGroupRequestStatus: "PENDING" | "APPROVED" | "REJECTED" | "WITHDRAWN";
         /**
+         * @description State of a group: in use, stopped, or removed (kept for the record).
+         * @enum {string}
+         */
+        ApiGroupStatus: "ACTIVE" | "DISABLED" | "DELETED";
+        /**
          * @description A detail an account or group change touched. Names only, never the values.
          * @enum {string}
          */
@@ -2909,6 +3123,11 @@ export interface components {
          * @enum {string}
          */
         ApiRejectSource: "ADMIN" | "SYSTEM";
+        /**
+         * @description Who made a `REVOKED` (inactive) account inactive.
+         * @enum {string}
+         */
+        ApiRevokedReason: "ADMIN" | "INACTIVITY";
         /**
          * @description What a match of the rule does at finalization (`docs/skill-registry-design.md` 5.13). The
          *     console shows the three as `차단`, `경고` and `해제`.
@@ -2944,9 +3163,9 @@ export interface components {
          */
         ApiSkillScope: "org" | "groups";
         /** @enum {string} */
-        ApiSkillState: "ACTIVE" | "DELETED" | "NOT_FOUND";
+        ApiSkillState: "ACTIVE" | "DELETED" | "DISABLED" | "NOT_FOUND";
         /** @enum {string} */
-        ApiSkillStatus: "ACTIVE" | "DELETED";
+        ApiSkillStatus: "ACTIVE" | "DISABLED" | "DELETED";
         /** @enum {string} */
         ApiSkillVersionGroupReviewStatus: "PENDING" | "APPROVED" | "REJECTED" | "WITHDRAWN";
         /** @enum {string} */
@@ -2962,7 +3181,7 @@ export interface components {
          * @description What a row of the merged account & group queue holds.
          * @enum {string}
          */
-        ApiUserQueueEntryKind: "SIGNUP" | "DELETION" | "GROUP_CREATE" | "GROUP_DELETE";
+        ApiUserQueueEntryKind: "SIGNUP" | "DELETION" | "GROUP_CREATE" | "GROUP_DELETE" | "REACTIVATION";
         /** @enum {string} */
         ApiUserStatus: "PENDING" | "ACTIVE" | "REJECTED" | "REVOKED" | "DELETED";
         ApprovalGroupTargetDto: {
@@ -3107,6 +3326,11 @@ export interface components {
              *     decide them (ADR-0027).
              */
             pendingUserDeletions?: number | null;
+            /**
+             * Format: int64
+             * @description Pending requests to activate an account, for those who may decide them.
+             */
+            pendingUserReactivations?: number | null;
             /** Format: int64 */
             pendingUsers?: number | null;
         };
@@ -3351,12 +3575,17 @@ export interface components {
             active: number;
             /**
              * Format: int64
+             * @description Removed groups, for those who see every group; 0 for everyone else.
+             */
+            deleted?: number;
+            /**
+             * Format: int64
              * @description Visible active groups with a pending deletion request.
              */
             deletionPending: number;
             /**
              * Format: int64
-             * @description Disabled groups visible to the caller (`0` until group deactivation is added).
+             * @description Disabled groups visible to the caller.
              */
             inactive: number;
             /**
@@ -3388,6 +3617,7 @@ export interface components {
             name: string;
             /** Format: int64 */
             skillCount: number;
+            status: components["schemas"]["ApiGroupStatus"];
             updatedAt: string;
             /** Format: int64 */
             version: number;
@@ -3401,6 +3631,23 @@ export interface components {
         HealthResponse: {
             status: string;
             version: string;
+        };
+        /** @description How long an account may go unused before it becomes inactive (ADR-0047). */
+        InactivitySettingsDto: {
+            /**
+             * Format: int32
+             * @description 15, 30, 60 or 90; 30 until changed.
+             */
+            days: number;
+            /** Format: int64 */
+            version: number;
+        };
+        InactivitySettingsUpdateRequest: {
+            /** Format: int32 */
+            days: number;
+            reason: string;
+            /** Format: int64 */
+            version: number;
         };
         LoginRequest: {
             loginId: string;
@@ -3447,6 +3694,16 @@ export interface components {
         PasswordChangeRequest: {
             currentPassword: string;
             newPassword: string;
+        };
+        ReactivationRequestAccepted: {
+            requestedAt: string;
+        };
+        /** @description Asks to activate an account the server made inactive. */
+        ReactivationRequestCreate: {
+            loginId: string;
+            password: string;
+            /** @description 1 to 500 characters. */
+            reason: string;
         };
         ReadyzResponse: {
             blobStore: string;
@@ -3760,6 +4017,8 @@ export interface components {
             contributionPolicy: components["schemas"]["ApiContributionPolicy"];
             createdAt: string;
             deletionRequest?: components["schemas"]["SkillDeletionRequestDto"] | null;
+            /** @description The skill is inactive. Only its owner, publishers and earlier downloaders still see it. */
+            disabled?: boolean;
             id: string;
             name: string;
             owner: components["schemas"]["SkillPersonDto"];
@@ -5356,6 +5615,8 @@ export interface operations {
                 leader?: string | null;
                 /** @description Matches group name or leader login ID/name */
                 q?: string | null;
+                /** @description `active`, `disabled`, `deleted` or `all`. Absent: every group that is not removed. Removed groups are listed only for those who see every group */
+                status?: string | null;
                 /** @description Pagination cursor */
                 cursor?: string | null;
             };
@@ -5955,6 +6216,132 @@ export interface operations {
                 };
             };
             /** @description Pending deletion request already exists (`group_request_exists`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_group_disable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Group ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminEntityStateRequest"];
+            };
+        };
+        responses: {
+            /** @description Group disabled */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupDetailResponse"];
+                };
+            };
+            /** @description Reason required */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin or UserAdmin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Group not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Version conflict or already disabled */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_group_enable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Group ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminEntityStateRequest"];
+            };
+        };
+        responses: {
+            /** @description Group enabled */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupDetailResponse"];
+                };
+            };
+            /** @description Reason required */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin or UserAdmin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Group not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Version conflict or not disabled */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6587,6 +6974,86 @@ export interface operations {
             };
         };
     };
+    admin_inactivity_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Inactivity period */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InactivitySettingsDto"];
+                };
+            };
+            /** @description Requires SystemAdmin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_inactivity_settings_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InactivitySettingsUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Period changed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InactivitySettingsDto"];
+                };
+            };
+            /** @description Not one of the periods, or no reason */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin and recent reauth */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Version conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     admin_skills_list: {
         parameters: {
             query?: {
@@ -7037,6 +7504,128 @@ export interface operations {
                 };
             };
             /** @description Version conflict, or the request is no longer pending (`deletion_request_closed`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_skill_disable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Skill package ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminEntityStateRequest"];
+            };
+        };
+        responses: {
+            /** @description Skill made inactive */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Reason required */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin or SkillAdmin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Skill not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Version conflict or already inactive */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_skill_enable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Skill package ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminEntityStateRequest"];
+            };
+        };
+        responses: {
+            /** @description Skill active again */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Reason required */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin or SkillAdmin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Skill not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Version conflict or not inactive */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -7979,6 +8568,166 @@ export interface operations {
             };
             /** @description Requires SystemAdmin (deputies are refused), CSRF failure, or recent re-authentication missing (`reauth_required`) */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_reactivation_requests_list: {
+        parameters: {
+            query?: {
+                /** @description Login ID or name contains this text */
+                q?: string | null;
+                /** @description Earliest request time, `YYYY-MM-DDTHH:MM:SSZ` */
+                from?: string | null;
+                /** @description Latest request time, `YYYY-MM-DDTHH:MM:SSZ` */
+                to?: string | null;
+                /** @description `nextCursor` of the previous page */
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pending requests */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminReactivationRequestListResponse"];
+                };
+            };
+            /** @description Invalid cursor or time */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin, UserAdmin, user deputy, or group leader */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_reactivation_request_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Request ID */
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminReactivationDecision"];
+            };
+        };
+        responses: {
+            /** @description Account activated */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not allowed to decide this account */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unknown request */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Already decided or changed meanwhile */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_reactivation_request_reject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Request ID */
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminReactivationDecision"];
+            };
+        };
+        responses: {
+            /** @description Request rejected */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Reason required */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not allowed to decide this account */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unknown request */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Already decided or changed meanwhile */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9429,6 +10178,66 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    v1_reactivation_request_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReactivationRequestCreate"];
+            };
+        };
+        responses: {
+            /** @description Request waiting for a decision */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReactivationRequestAccepted"];
+                };
+            };
+            /** @description Reason missing or too long (`validation_error`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The account is not inactive from disuse (`invalid_status_transition`), or a request is already waiting (`reactivation_request_pending`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Account temporarily locked */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

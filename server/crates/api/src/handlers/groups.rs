@@ -36,7 +36,7 @@ pub(crate) async fn load_user_groups<'e>(
         r#"SELECT g.id, g.name, (g.leader_id = ?1) AS is_leader
            FROM group_members gm
            JOIN groups g ON g.id = gm.group_id
-           WHERE gm.user_id = ?1 AND g.deleted_at IS NULL
+           WHERE gm.user_id = ?1 AND g.deleted_at IS NULL AND g.disabled_at IS NULL
            ORDER BY LOWER(g.name) ASC, g.id ASC"#,
     )
     .bind(user_id)
@@ -61,7 +61,7 @@ pub(crate) async fn load_leader_groups<'e>(
     let rows = sqlx::query_as::<_, (String, String)>(
         r#"SELECT id, name
            FROM groups
-           WHERE leader_id = ?1 AND deleted_at IS NULL
+           WHERE leader_id = ?1 AND deleted_at IS NULL AND disabled_at IS NULL
            ORDER BY LOWER(name) ASC, id ASC"#,
     )
     .bind(user_id)
@@ -83,7 +83,8 @@ pub(crate) async fn load_active_group_refs<'e>(
     db: impl SqliteExecutor<'e>,
 ) -> Result<Vec<GroupRefDto>, ApiError> {
     let rows = sqlx::query_as::<_, (String, String)>(
-        "SELECT id, name FROM groups WHERE deleted_at IS NULL ORDER BY LOWER(name) ASC, id ASC",
+        "SELECT id, name FROM groups WHERE deleted_at IS NULL AND disabled_at IS NULL \
+         ORDER BY LOWER(name) ASC, id ASC",
     )
     .fetch_all(db)
     .await
@@ -92,6 +93,21 @@ pub(crate) async fn load_active_group_refs<'e>(
         .into_iter()
         .map(|(id, name)| GroupRefDto { id, name })
         .collect())
+}
+
+/// A group that may be picked for something new: neither removed nor disabled.
+pub(crate) async fn load_selectable_group_ref<'e>(
+    db: impl SqliteExecutor<'e>,
+    group_id: &str,
+) -> Result<Option<GroupRefDto>, ApiError> {
+    let row = sqlx::query_as::<_, (String, String)>(
+        "SELECT id, name FROM groups WHERE id = ? AND deleted_at IS NULL AND disabled_at IS NULL",
+    )
+    .bind(group_id)
+    .fetch_optional(db)
+    .await
+    .map_err(|_| ApiError::internal("load selectable group ref"))?;
+    Ok(row.map(|(id, name)| GroupRefDto { id, name }))
 }
 
 /// Loads one active group reference by ID.
@@ -151,7 +167,8 @@ pub(crate) async fn load_version_group_reviews(
             Option<String>,
         ),
     >(
-        r#"SELECT r.group_id, g.name, g.leader_id, r.status, r.version,
+        r#"SELECT r.group_id, g.name,
+                  CASE WHEN g.disabled_at IS NULL THEN g.leader_id END, r.status, r.version,
                   CASE WHEN d.status = 'DELETED' THEN NULL ELSE d.login_id END,
                   r.decision_reason, r.decided_at
            FROM skill_version_group_reviews r
@@ -408,6 +425,8 @@ struct GroupRow {
     has_pending_deletion_request: bool,
     created_at: String,
     updated_at: String,
+    disabled_at: Option<String>,
+    deleted_at: Option<String>,
 }
 
 impl GroupRow {
@@ -418,7 +437,15 @@ impl GroupRow {
             (Some(id), Some(login_id), Some(name)) => Some(GroupPersonDto { id, login_id, name }),
             _ => None,
         };
+        let status = if self.deleted_at.is_some() {
+            ApiGroupStatus::Deleted
+        } else if self.disabled_at.is_some() {
+            ApiGroupStatus::Disabled
+        } else {
+            ApiGroupStatus::Active
+        };
         GroupSummaryDto {
+            status,
             id: self.id,
             name: self.name,
             description: self.description,
@@ -593,12 +620,13 @@ async fn load_group_detail(
                       SELECT 1 FROM group_requests gr
                       WHERE gr.group_id = g.id AND gr.kind = 'DELETE' AND gr.status = 'PENDING'
                   ) AS has_pending_deletion_request,
-                  g.created_at, g.updated_at
+                  g.created_at, g.updated_at, g.disabled_at, g.deleted_at
            FROM groups g
            LEFT JOIN users l ON l.id = g.leader_id
-           WHERE g.id = ? AND g.deleted_at IS NULL"#,
+           WHERE g.id = ? AND (g.deleted_at IS NULL OR ?)"#,
     )
     .bind(group_id)
+    .bind(can_view_all_groups(admin))
     .fetch_optional(db)
     .await
     .map_err(|_| ApiError::internal("load group detail"))?
@@ -796,6 +824,8 @@ pub struct GroupListQuery {
     /// `all` (default), `assigned`, or `unassigned`.
     pub leader: Option<String>,
     pub q: Option<String>,
+    /// `active`, `disabled`, `deleted` or `all`; groups that are not removed when absent.
+    pub status: Option<String>,
     pub cursor: Option<String>,
 }
 
@@ -813,7 +843,22 @@ pub async fn admin_groups_summary(
     State(state): State<Arc<AppState>>,
     admin: AdminAuth,
 ) -> Result<Json<GroupSummaryCountsResponse>, ApiError> {
-    let counts: (i64, i64, i64, i64) = if can_view_all_groups(&admin) {
+    let view_all = can_view_all_groups(&admin);
+    let (disabled, deleted): (i64, i64) = sqlx::query_as(
+        r#"SELECT COALESCE(SUM(g.deleted_at IS NULL AND g.disabled_at IS NOT NULL), 0),
+                  COALESCE(SUM(?1 AND g.deleted_at IS NOT NULL), 0)
+           FROM groups g
+           WHERE ?1 OR EXISTS(
+               SELECT 1 FROM group_members gm WHERE gm.group_id = g.id AND gm.user_id = ?2)"#,
+    )
+    .bind(view_all)
+    .bind(&admin.user_id)
+    .fetch_one(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("count inactive groups"))?;
+    // Members who see only their own groups do not see disabled ones (they have no effect).
+    let disabled = if view_all { disabled.max(0) as u64 } else { 0 };
+    let counts: (i64, i64, i64, i64) = if view_all {
         sqlx::query_as(
             r#"SELECT
                    COUNT(*) AS total,
@@ -840,7 +885,7 @@ pub async fn admin_groups_summary(
                        WHERE gr.group_id = g.id AND gr.kind = 'DELETE' AND gr.status = 'PENDING'
                    ) THEN 1 ELSE 0 END), 0) AS deletion_pending
                FROM groups g
-               WHERE g.deleted_at IS NULL
+               WHERE g.deleted_at IS NULL AND g.disabled_at IS NULL
                  AND EXISTS (
                      SELECT 1 FROM group_members gm
                      WHERE gm.group_id = g.id AND gm.user_id = ?1
@@ -855,8 +900,9 @@ pub async fn admin_groups_summary(
     let total = counts.0.max(0) as u64;
     Ok(Json(GroupSummaryCountsResponse {
         total,
-        active: total,
-        inactive: 0,
+        active: total.saturating_sub(disabled),
+        inactive: disabled,
+        deleted: deleted.max(0) as u64,
         leader_assigned: counts.1.max(0) as u64,
         leader_unassigned: counts.2.max(0) as u64,
         deletion_pending: counts.3.max(0) as u64,
@@ -872,6 +918,7 @@ pub async fn admin_groups_summary(
         ("view" = Option<String>, Query, description = "`all`, `led`, or `member`"),
         ("leader" = Option<String>, Query, description = "`all`, `assigned`, or `unassigned`"),
         ("q" = Option<String>, Query, description = "Matches group name or leader login ID/name"),
+        ("status" = Option<String>, Query, description = "`active`, `disabled`, `deleted` or `all`. Absent: every group that is not removed. Removed groups are listed only for those who see every group"),
         ("cursor" = Option<String>, Query, description = "Pagination cursor")
     ),
     responses(
@@ -931,7 +978,32 @@ pub async fn admin_groups_list(
         .map(|s| format!("%{}%", s.to_lowercase()));
     let (cursor_created_at, cursor_id) = decode_cursor(query.cursor.as_deref())?;
 
-    let where_clause = r#"g.deleted_at IS NULL
+    let status_filter = match query
+        .status
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        None => "present",
+        Some("all") => "all",
+        Some("active") => "active",
+        Some("disabled") => "disabled",
+        Some("deleted") => "deleted",
+        Some(_) => {
+            return Err(ApiError::bad_request(
+                "validation_error",
+                "status must be active, disabled, deleted, or all",
+            ))
+        }
+    };
+    let see_deleted = can_view_all_groups(&admin);
+
+    let where_clause = r#"(g.deleted_at IS NULL OR (?5 AND ?6 IN ('all', 'deleted')))
+        AND (?6 IN ('present', 'all')
+             OR (?6 = 'active' AND g.deleted_at IS NULL AND g.disabled_at IS NULL)
+             OR (?6 = 'disabled' AND g.deleted_at IS NULL AND g.disabled_at IS NOT NULL)
+             OR (?6 = 'deleted' AND g.deleted_at IS NOT NULL))
+        AND (?1 = 'all' OR g.disabled_at IS NULL)
         AND (?1 = 'all'
              OR (?1 = 'led' AND g.leader_id = ?2)
              OR (?1 = 'member' AND (g.leader_id = ?2
@@ -959,18 +1031,20 @@ pub async fn admin_groups_list(
                       SELECT 1 FROM group_requests gr
                       WHERE gr.group_id = g.id AND gr.kind = 'DELETE' AND gr.status = 'PENDING'
                   ) AS has_pending_deletion_request,
-                  g.created_at, g.updated_at
+                  g.created_at, g.updated_at, g.disabled_at, g.deleted_at
            FROM groups g
            LEFT JOIN users l ON l.id = g.leader_id
            WHERE {where_clause}
-             AND (?5 IS NULL OR g.created_at < ?5 OR (g.created_at = ?5 AND g.id < ?6))
+             AND (?7 IS NULL OR g.created_at < ?7 OR (g.created_at = ?7 AND g.id < ?8))
            ORDER BY g.created_at DESC, g.id DESC
-           LIMIT ?7"#
+           LIMIT ?9"#
     ))
     .bind(view)
     .bind(&admin.user_id)
     .bind(leader_filter)
     .bind(&q_like)
+    .bind(see_deleted)
+    .bind(status_filter)
     .bind(&cursor_created_at)
     .bind(&cursor_id)
     .bind(PAGE_SIZE as i64 + 1)
@@ -988,6 +1062,8 @@ pub async fn admin_groups_list(
     .bind(&admin.user_id)
     .bind(leader_filter)
     .bind(&q_like)
+    .bind(see_deleted)
+    .bind(status_filter)
     .fetch_one(&state.db)
     .await
     .map_err(|_| ApiError::internal("count groups"))?;
@@ -1358,20 +1434,22 @@ pub async fn admin_group_leader_update(
         .await
         .map_err(|_| ApiError::internal("begin group leader update tx"))?;
 
-    let current: Option<(Option<String>, i64)> =
-        sqlx::query_as("SELECT leader_id, version FROM groups WHERE id = ? AND deleted_at IS NULL")
-            .bind(&group_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(|_| ApiError::internal("lookup group leader"))?;
-    let Some((current_leader_id, current_version)) = current else {
+    let current: Option<(Option<String>, i64, bool)> = sqlx::query_as(
+        "SELECT leader_id, version, disabled_at IS NOT NULL FROM groups \
+         WHERE id = ? AND deleted_at IS NULL",
+    )
+    .bind(&group_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("lookup group leader"))?;
+    let Some((current_leader_id, current_version, disabled)) = current else {
         return Err(ApiError::not_found());
     };
 
     // Initial leader assignment is admin-only; subsequent transfer is allowed for admin or current leader.
     let allowed = match current_leader_id.as_deref() {
         None => admin.is_group_admin(),
-        Some(lid) => admin.is_group_admin() || lid == admin.user_id,
+        Some(lid) => admin.is_group_admin() || (!disabled && lid == admin.user_id),
     };
     if !allowed {
         return Err(ApiError::forbidden(
@@ -2474,4 +2552,132 @@ pub async fn admin_group_request_reject(
         .await?
         .ok_or_else(|| ApiError::internal("load rejected group request"))?;
     Ok(Json(dto))
+}
+
+/// Stops a group or lets it work again. A disabled group keeps its members and leader, but its
+/// skill deployment reaches nobody, its leader decides nothing for it, and it cannot be picked at
+/// signup or for a new deployment.
+async fn set_group_disabled(
+    state: &AppState,
+    admin: &AdminAuth,
+    group_id: &str,
+    req: AdminEntityStateRequest,
+    disable: bool,
+) -> Result<(), ApiError> {
+    if !admin.is_group_admin() {
+        return Err(ApiError::forbidden(
+            "forbidden",
+            "Only administrators may disable or enable a group",
+        ));
+    }
+    let reason = validate_mandatory_reason(Some(&req.reason))?;
+    let now_unix = state.clock.now_unix();
+    let now_iso = format_unix_utc(now_unix);
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("begin group state tx"))?;
+    // Writing first takes the write lock.
+    sqlx::query("UPDATE groups SET version = version WHERE id = ?")
+        .bind(group_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("lock group"))?;
+    let current: Option<(i64, bool)> = sqlx::query_as(
+        "SELECT version, disabled_at IS NOT NULL FROM groups WHERE id = ? AND deleted_at IS NULL",
+    )
+    .bind(group_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("read group state"))?;
+    let Some((version, disabled)) = current else {
+        return Err(ApiError::not_found());
+    };
+    if version != req.version {
+        return Err(DomainError::VersionConflict.into());
+    }
+    if disabled == disable {
+        return Err(ApiError::conflict(
+            "invalid_status_transition",
+            "The group is not in a state that allows this",
+        ));
+    }
+    sqlx::query(
+        "UPDATE groups SET disabled_at = ?, updated_at = ?, version = version + 1 WHERE id = ?",
+    )
+    .bind(disable.then_some(now_iso.as_str()))
+    .bind(&now_iso)
+    .bind(group_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("update group state"))?;
+    record_audit_tx(
+        &mut tx,
+        now_unix,
+        Some(&admin.user_id),
+        if disable {
+            "group.disable"
+        } else {
+            "group.enable"
+        },
+        "group",
+        Some(group_id),
+        None,
+        "SUCCESS",
+        Some(&json!({ "reason": reason })),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("commit group state"))?;
+    Ok(())
+}
+
+#[utoipa::path(
+    post,
+    path = "/admin/api/groups/{id}/disable",
+    tag = "admin-groups",
+    params(("id" = String, Path, description = "Group ID")),
+    request_body = AdminEntityStateRequest,
+    responses(
+        (status = 200, description = "Group disabled", body = GroupDetailResponse),
+        (status = 400, description = "Reason required", body = ErrorBody),
+        (status = 403, description = "Requires SystemAdmin or UserAdmin", body = ErrorBody),
+        (status = 404, description = "Group not found", body = ErrorBody),
+        (status = 409, description = "Version conflict or already disabled", body = ErrorBody)
+    )
+)]
+pub async fn admin_group_disable(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+    Path(group_id): Path<String>,
+    ApiJson(req): ApiJson<AdminEntityStateRequest>,
+) -> Result<Json<GroupDetailResponse>, ApiError> {
+    set_group_disabled(&state, &admin, &group_id, req, true).await?;
+    Ok(Json(load_group_detail(&state.db, &admin, &group_id).await?))
+}
+
+#[utoipa::path(
+    post,
+    path = "/admin/api/groups/{id}/enable",
+    tag = "admin-groups",
+    params(("id" = String, Path, description = "Group ID")),
+    request_body = AdminEntityStateRequest,
+    responses(
+        (status = 200, description = "Group enabled", body = GroupDetailResponse),
+        (status = 400, description = "Reason required", body = ErrorBody),
+        (status = 403, description = "Requires SystemAdmin or UserAdmin", body = ErrorBody),
+        (status = 404, description = "Group not found", body = ErrorBody),
+        (status = 409, description = "Version conflict or not disabled", body = ErrorBody)
+    )
+)]
+pub async fn admin_group_enable(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+    Path(group_id): Path<String>,
+    ApiJson(req): ApiJson<AdminEntityStateRequest>,
+) -> Result<Json<GroupDetailResponse>, ApiError> {
+    set_group_disabled(&state, &admin, &group_id, req, false).await?;
+    Ok(Json(load_group_detail(&state.db, &admin, &group_id).await?))
 }

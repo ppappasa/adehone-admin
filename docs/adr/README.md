@@ -48,4 +48,5 @@
 | [0044](0044-open-account-pages-and-recovery.md) | Open account pages live at four fixed paths, and recovery is by an administrator unless mail or SMS is set up | accepted | 2026-12-16 |
 | [0045](0045-group-management-and-scoped-approvals.md) | Group management, single group leader, and per-group independent skill approval | accepted | 2026-12-17 |
 | [0046](0046-product-rename-to-synapse-lab.md) | Rename the product to Synapse Lab and keep the old prefix only in stored-data labels | accepted | 2026-12-17 |
+| [0047](0047-active-inactive-discarded-states.md) | Show users, skills and groups as active, inactive or discarded, and deactivate unused accounts | accepted | 2026-12-17 |
 | [0048](0048-default-terms.md) | Ship default terms as version `2026-12-17-v1`, replacing only the untouched built-in terms | accepted | 2026-12-17 |
