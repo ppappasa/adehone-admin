@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-15
 **Status**: accepted. Builds on [ADR-0037](0037-neutral-light-theme-and-button-tiers.md).
-**Deciders**: adehone-admin project owner and design (issue #81)
+**Deciders**: Synapse Lab Console project owner and design (issue #81)
 
 ## Context
 

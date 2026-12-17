@@ -1,8 +1,8 @@
 use std::fs;
 use std::path::PathBuf;
 
-use adehone_api::openapi::render_openapi_json;
 use anyhow::{bail, Context};
+use synapse_lab_api::openapi::render_openapi_json;
 
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -14,7 +14,7 @@ fn main() -> anyhow::Result<()> {
                 .with_context(|| format!("failed to read committed OpenAPI file at {path}"))?;
             if committed != generated {
                 bail!(
-                    "OpenAPI contract drift detected in {path}. Run `cargo run -p adehone-api --bin export-openapi -- {path}` and review the diff."
+                    "OpenAPI contract drift detected in {path}. Run `cargo run -p synapse-lab-api --bin export-openapi -- {path}` and review the diff."
                 );
             }
             println!("OpenAPI contract OK: {path}");

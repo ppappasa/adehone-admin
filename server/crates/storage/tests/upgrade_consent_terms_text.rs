@@ -3,9 +3,9 @@
 
 use std::path::Path;
 
-use adehone_storage::init_sqlite_pool;
 use sqlx::migrate::Migrator;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+use synapse_lab_storage::init_sqlite_pool;
 use tempfile::TempDir;
 
 const BUILT_IN_TEXT: &str = "사내 개발 도구 사용 및 보안 정책 준수에 동의합니다.";

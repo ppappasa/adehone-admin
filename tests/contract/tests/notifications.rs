@@ -3,14 +3,14 @@
 //! Nothing creates notifications through the API yet (events arrive in later stages), so the tests
 //! write rows with the same `notify_tx` the events will use.
 
-use adehone_api::dto::{NotificationListResponse, NotificationRefDto, SessionStatusResponse};
-use adehone_api::error::ErrorBody;
-use adehone_api::handlers::notifications::notify_tx;
-use adehone_contract_tests::skill_fixtures::{setup_admin_and_users, ActiveUser};
-use adehone_contract_tests::TestServer;
-use adehone_domain::Clock;
 use http::StatusCode;
 use serde_json::{json, Value};
+use synapse_lab_api::dto::{NotificationListResponse, NotificationRefDto, SessionStatusResponse};
+use synapse_lab_api::error::ErrorBody;
+use synapse_lab_api::handlers::notifications::notify_tx;
+use synapse_lab_contract_tests::skill_fixtures::{setup_admin_and_users, ActiveUser};
+use synapse_lab_contract_tests::TestServer;
+use synapse_lab_domain::Clock;
 
 async fn notify(server: &TestServer, user: &ActiveUser, kind: &str, title: &str) -> String {
     server.clock.advance(1);
@@ -41,7 +41,7 @@ async fn list(server: &TestServer, user: &ActiveUser, query: &str) -> Notificati
     let resp = server
         .client()
         .with_bearer(user.session.access_token.clone())
-        .get(&format!("/v1/adehone/notifications{query}"))
+        .get(&format!("/v1/synapse-lab/notifications{query}"))
         .await;
     assert_eq!(resp.status, StatusCode::OK);
     resp.json()
@@ -51,7 +51,7 @@ async fn unread(server: &TestServer, user: &ActiveUser) -> u32 {
     let resp = server
         .client()
         .with_bearer(user.session.access_token.clone())
-        .post_json("/v1/adehone/session/status", &json!({}))
+        .post_json("/v1/synapse-lab/session/status", &json!({}))
         .await;
     assert_eq!(resp.status, StatusCode::OK);
     resp.json::<SessionStatusResponse>().unread_notifications
@@ -61,7 +61,7 @@ async fn mark_read(server: &TestServer, user: &ActiveUser, body: Value) -> Statu
     server
         .client()
         .with_bearer(user.session.access_token.clone())
-        .post_json("/v1/adehone/notifications/read", &body)
+        .post_json("/v1/synapse-lab/notifications/read", &body)
         .await
         .status
 }
@@ -113,7 +113,7 @@ async fn test_ntf_001_list_is_own_newest_first_and_paged() {
     let bad = server
         .client()
         .with_bearer(alice.session.access_token.clone())
-        .get("/v1/adehone/notifications?unread=maybe")
+        .get("/v1/synapse-lab/notifications?unread=maybe")
         .await;
     assert_eq!(bad.status, StatusCode::BAD_REQUEST);
     assert_eq!(bad.json::<ErrorBody>().code, "validation_error");
@@ -190,10 +190,10 @@ async fn test_ntf_003_status_count_and_access_independence() {
     let skills = server
         .client()
         .with_bearer(alice.session.access_token.clone())
-        .get("/v1/adehone/skills")
+        .get("/v1/synapse-lab/skills")
         .await;
     assert_eq!(skills.status, StatusCode::FORBIDDEN);
 
-    let anonymous = server.client().get("/v1/adehone/notifications").await;
+    let anonymous = server.client().get("/v1/synapse-lab/notifications").await;
     assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
 }

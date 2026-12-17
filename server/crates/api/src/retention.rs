@@ -8,9 +8,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use adehone_domain::format_unix_utc;
 use serde_json::json;
 use sqlx::{Sqlite, Transaction};
+use synapse_lab_domain::format_unix_utc;
 use tracing::{error, info, warn};
 
 use crate::auth_extractors::{load_settings, record_audit_tx};
@@ -480,7 +480,7 @@ pub(crate) async fn purge_skill_version_tx(
         "DELETE FROM skill_review_history WHERE version_id = ?",
         // The replayable finalize response repeats the version's manifest.
         r#"DELETE FROM idempotency_keys WHERE route IN (
-             SELECT 'POST /v1/adehone/skills/uploads/' || id || '/finalize'
+             SELECT 'POST /v1/synapse-lab/skills/uploads/' || id || '/finalize'
              FROM skill_uploads WHERE version_id = ?)"#,
         "DELETE FROM skill_uploads WHERE version_id = ? AND status = 'FINALIZED'",
         "DELETE FROM skill_versions WHERE id = ?",

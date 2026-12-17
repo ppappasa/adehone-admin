@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-11
 **Status**: accepted
-**Deciders**: adehone-admin project owner (issue #60)
+**Deciders**: Synapse Lab Console project owner (issue #60)
 
 ## Context
 
@@ -10,7 +10,7 @@ The user approval inbox only receives signups and resubmissions. An account hold
 
 ## Decision
 
-- An `ACTIVE` account holder asks with `POST /v1/adehone/me/deletion-request` and a mandatory reason, reads the latest request with `GET` and withdraws a pending one with `DELETE /v1/adehone/me/deletion-request/{id}`. An account has at most one pending request. The account stays fully usable while the request waits.
+- An `ACTIVE` account holder asks with `POST /v1/synapse-lab/me/deletion-request` and a mandatory reason, reads the latest request with `GET` and withdraws a pending one with `DELETE /v1/synapse-lab/me/deletion-request/{id}`. An account has at most one pending request. The account stays fully usable while the request waits.
 - The request appears in the user approval inbox under a new request kind filter (`가입 신청`, `재신청`, `폐기`). Only a `SystemAdmin` lists, counts (`pendingUserDeletions`) and decides it, because only a `SystemAdmin` deletes accounts. User administrators and deputy approvers ([ADR-0009](0009-deputy-approvers.md)) cannot. Nobody decides a request for their own account.
 - Approval needs a recent password re-authentication, and the administrator chooses there whether the owned skills and artifacts are transferred to an `ACTIVE` user or disposed of. It then deletes the account exactly as a direct deletion does. Rejection needs a reason, which the holder reads in the request and in a `user.deletion_rejected` notification.
 - A direct deletion closes a pending request as approved. The request, the deletion or rejection, the audit record (`user.delete_request`, `user.delete_withdraw`, `user.delete_approve`, `user.delete_reject`) and the notification are written in one transaction.

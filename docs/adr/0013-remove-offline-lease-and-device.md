@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-07
 **Status**: accepted
-**Deciders**: adehone-admin project owner (`docs/user-approval.md` §6, §7)
+**Deciders**: Synapse Lab Console project owner (`docs/user-approval.md` §6, §7)
 
 Supersedes the offline lease of [ADR-0003](0003-opaque-sessions-and-ed25519-lease.md) and all of [ADR-0012](0012-device-identity-without-public-key.md).
 

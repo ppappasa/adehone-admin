@@ -3,9 +3,9 @@
 
 use std::path::Path;
 
-use adehone_storage::init_sqlite_pool;
 use sqlx::migrate::Migrator;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+use synapse_lab_storage::init_sqlite_pool;
 use tempfile::TempDir;
 
 /// `(history_id, user_id, name, department, purpose, created_at)` of one submission.

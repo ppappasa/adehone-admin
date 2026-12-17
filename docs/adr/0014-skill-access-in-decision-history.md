@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-07
 **Status**: accepted
-**Deciders**: adehone-admin project owner (issue #14, `docs/user-approval.md` §9)
+**Deciders**: Synapse Lab Console project owner (issue #14, `docs/user-approval.md` §9)
 
 Extends [ADR-0011](0011-plaintext-delivery-and-skill-access-permission.md) (skill access permission) and [ADR-0008](0008-retention-and-decision-history-deletion.md) (decision history deletion).
 

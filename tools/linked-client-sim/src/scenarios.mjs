@@ -46,7 +46,7 @@ export function createContext({ admin, adminApi }) {
     expireAccessTokens(loginId) {
       admin.sqlite(`update app_sessions set expires_at='1' where revoked_at is null and user_id=(select id from users where login_id='${loginId}')`);
     },
-    refreshCalls: (afterId) => trace.count((e) => e.path === "/v1/adehone/auth/refresh", afterId),
+    refreshCalls: (afterId) => trace.count((e) => e.path === "/v1/synapse-lab/auth/refresh", afterId),
   };
   return ctx;
 }
@@ -82,7 +82,7 @@ export const scenarios = [
     async run(ctx) {
       const client = ctx.newClient();
       const values = await ctx.signupValues();
-      client.faults.rules.push({ kind: "drop", match: "/v1/adehone/signups", remaining: 1 });
+      client.faults.rules.push({ kind: "drop", match: "/v1/synapse-lab/signups", remaining: 1 });
       const first = await client.signup(values);
       ok(first.net, "응답 유실이 주입되지 않음");
       const second = await client.signup(values); // 같은 본문: 같은 Idempotency-Key
@@ -186,7 +186,7 @@ export const scenarios = [
       const oldRefresh = a.client.state.session.refreshToken;
       expect(await a.client.logout(), 204, null, "로그아웃");
       ok(a.client.state.phase === "loggedOut" && !a.client.state.session, "로그아웃 뒤 상태가 남음");
-      const stale = await ctx.newClient("probe").call("POST", "/v1/adehone/auth/refresh", { body: { refreshToken: oldRefresh } });
+      const stale = await ctx.newClient("probe").call("POST", "/v1/synapse-lab/auth/refresh", { body: { refreshToken: oldRefresh } });
       expect(stale, 401, "session_revoked", "로그아웃한 refresh 토큰");
       expect(await a.client.login(b.loginId, PASSWORD), 200, null, "다른 사용자 로그인");
       ok(a.client.state.loginId === b.loginId, "이전 사용자가 남음");
@@ -238,10 +238,10 @@ export const scenarios = [
       expect(await c.signup(v), 202, null, "정상 가입");
       expect(await c.signup({ ...v, name: "다른 이름" }), 409, "login_id_unavailable", "중복 아이디");
       // 읽을 수 없는 본문도 {code, message}로 답하고 보낸 값을 되풀이하지 않는다(ADR-0026).
-      const garbage = await c.call("POST", "/v1/adehone/signups", { raw: `{"phone":"01098765432"` });
+      const garbage = await c.call("POST", "/v1/synapse-lab/signups", { raw: `{"phone":"01098765432"` });
       expect(garbage, 400, "malformed_json", "깨진 JSON");
       ok(!JSON.stringify(garbage.json).includes("01098765432"), "깨진 JSON 오류에 보낸 값이 들어 있음");
-      const wrongType = await c.call("POST", "/v1/adehone/signups", { raw: "{}", headers: { "Content-Type": "text/plain" } });
+      const wrongType = await c.call("POST", "/v1/synapse-lab/signups", { raw: "{}", headers: { "Content-Type": "text/plain" } });
       expect(wrongType, 415, "unsupported_media_type", "Content-Type 오류");
       return "validation_error(field, 이메일·전화번호 포함), 이메일·전화번호 없이도 202·사용 목적 누락 422(ADR-0043), terms_version_mismatch, 409, 깨진 JSON 400 malformed_json, 415 unsupported_media_type";
     },
@@ -283,25 +283,25 @@ export const scenarios = [
     id: "S15", spec: "7.3", title: "스킬 사용 권한을 끄면 스킬 API만 막히고 로그아웃되지 않으며 켜면 곧바로 복구된다",
     async run(ctx) {
       const { client, loginId } = await ctx.provision();
-      expect(await client.authed("GET", "/v1/adehone/skills"), 200, null, "기본 상태의 스킬 목록");
+      expect(await client.authed("GET", "/v1/synapse-lab/skills"), 200, null, "기본 상태의 스킬 목록");
       ok((await client.me()).json.skillAccess === true, "/me의 skillAccess가 true가 아님");
 
       const bad = await ctx.adminApi.setSkillAccess(loginId, false);
       ok(bad.status === 400 && bad.json?.code === "validation_error", `사유 없이 끄기: 400 validation_error 기대, 실제 ${bad.status} ${bad.json?.code ?? ""}`);
       expect(await ctx.adminApi.setSkillAccess(loginId, false, "스킬 반출 의심"), 200, null, "끄기");
 
-      for (const [method, path] of [["GET", "/v1/adehone/skills"], ["GET", "/v1/adehone/skills/none"], ["POST", "/v1/adehone/skills/status"]]) {
+      for (const [method, path] of [["GET", "/v1/synapse-lab/skills"], ["GET", "/v1/synapse-lab/skills/none"], ["POST", "/v1/synapse-lab/skills/status"]]) {
         expect(await client.authed(method, path), 403, "skill_access_denied", `${method} ${path}`);
       }
       ok(client.state.phase === "active", "skill_access_denied로 로그아웃됨");
       const me = await client.me();
       expect(me, 200, null, "/me");
       ok(me.json.skillAccess === false, "/me가 skillAccess=false를 알리지 않음");
-      expect(await client.authed("GET", "/v1/adehone/artifacts"), 200, null, "아티팩트 목록");
+      expect(await client.authed("GET", "/v1/synapse-lab/artifacts"), 200, null, "아티팩트 목록");
       expect(await client.sessionStatus(), 200, null, "session/status");
 
       expect(await ctx.adminApi.setSkillAccess(loginId, true), 200, null, "켜기");
-      expect(await client.authed("GET", "/v1/adehone/skills"), 200, null, "켠 뒤의 스킬 목록");
+      expect(await client.authed("GET", "/v1/synapse-lab/skills"), 200, null, "켠 뒤의 스킬 목록");
       ok((await client.me()).json.skillAccess === true, "켠 뒤 /me의 skillAccess가 true가 아님");
       return "끄기 → 스킬 API 403 skill_access_denied, 세션·아티팩트 유지, /me로 확인 → 켜기 → 복구";
     },
@@ -330,7 +330,7 @@ export const scenarios = [
       expect(await ctx.adminApi.decideUserDeletion(second.json.request.id, "reject", "인수인계 뒤 다시 신청하세요"), 204, null, "반려");
       const rejected = (await client.deletionRequest()).json.request;
       ok(rejected?.status === "REJECTED" && rejected.decisionReason === "인수인계 뒤 다시 신청하세요", "반려 사유가 신청자에게 보이지 않음");
-      const notices = (await client.authed("GET", "/v1/adehone/notifications")).json?.items ?? [];
+      const notices = (await client.authed("GET", "/v1/synapse-lab/notifications")).json?.items ?? [];
       ok(notices.some((n) => n.kind === "user.deletion_rejected"), "반려 알림이 없음");
 
       const third = await client.requestDeletion("인수인계를 마쳤습니다");
@@ -405,10 +405,10 @@ export const scenarios = [
         const { client } = await ctx.provision({ label: `race-${round}` });
         const raw = ctx.newClient("race-raw");
         const token = client.state.session.refreshToken;
-        const many = await Promise.all(Array.from({ length: 6 }, () => raw.call("POST", "/v1/adehone/auth/refresh", { body: { refreshToken: token } })));
+        const many = await Promise.all(Array.from({ length: 6 }, () => raw.call("POST", "/v1/synapse-lab/auth/refresh", { body: { refreshToken: token } })));
         for (const m of many.filter((x) => x.status === 200)) {
           total += 1;
-          const me = await raw.call("GET", "/v1/adehone/me", { bearer: m.json.session.accessToken });
+          const me = await raw.call("GET", "/v1/synapse-lab/me", { bearer: m.json.session.accessToken });
           if (me.status !== 200) dead += 1;
         }
       }

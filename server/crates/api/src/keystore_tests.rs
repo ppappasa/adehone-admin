@@ -3,8 +3,8 @@
 use std::fs;
 use std::path::PathBuf;
 
-use adehone_storage::init_sqlite_pool;
 use sqlx::SqlitePool;
+use synapse_lab_storage::init_sqlite_pool;
 use tempfile::TempDir;
 
 use super::*;
@@ -200,4 +200,19 @@ async fn rejects_damaged_stored_material() {
             Some(KeyStoreError::CorruptKeyMaterial)
         ));
     }
+}
+
+/// TEST-CRYPTO-002: a rename must not reach labels that stored data is bound to (ADR-0046).
+#[test]
+fn stored_key_and_contact_labels_keep_their_bytes() {
+    assert_eq!(check_aad("k1"), b"adehone:v1:master-key-check:k1");
+    assert_eq!(login_hmac_aad("srv_1"), b"adehone:v1:login-hmac:srv_1");
+    assert_eq!(
+        crate::contact::user_aad("usr_1"),
+        b"adehone:v1:contact:user:usr_1"
+    );
+    assert_eq!(
+        crate::contact::application_aad("hst_1"),
+        b"adehone:v1:contact:signup-application:hst_1"
+    );
 }

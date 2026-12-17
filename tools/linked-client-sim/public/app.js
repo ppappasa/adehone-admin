@@ -370,7 +370,7 @@ $("#raw-form").addEventListener("submit", async (e) => {
   const payload = { method: f.get("method"), path: f.get("path"), auth: Boolean(f.get("auth")) };
   const bodyText = String(f.get("body") ?? "").trim();
   if (bodyText) { try { payload.body = JSON.parse(bodyText); } catch { payload.rawBody = bodyText; } } // 깨진 JSON도 그대로 보낼 수 있다
-  run(`${payload.method} ${payload.path.replace("/v1/adehone", "")}`, "raw", payload, e.submitter);
+  run(`${payload.method} ${payload.path.replace("/v1/synapse-lab", "")}`, "raw", payload, e.submitter);
 });
 
 // ---- 요청 로그 ---------------------------------------------------------------
@@ -398,7 +398,7 @@ function resetExchange() {
 
 function addTraceRow(entry) {
   const tr = document.createElement("tr");
-  tr.append(text("td", entry.id), text("td", new Date(entry.t).toLocaleTimeString("ko-KR", { hour12: false })), text("td", `${entry.who === "client" ? "" : entry.who + " "}${entry.method} ${entry.path.replace("/v1/adehone", "")}`), text("td", entry.status, statusClass(entry.status)), text("td", entry.code ?? ""), text("td", entry.ms));
+  tr.append(text("td", entry.id), text("td", new Date(entry.t).toLocaleTimeString("ko-KR", { hour12: false })), text("td", `${entry.who === "client" ? "" : entry.who + " "}${entry.method} ${entry.path.replace("/v1/synapse-lab", "")}`), text("td", entry.status, statusClass(entry.status)), text("td", entry.code ?? ""), text("td", entry.ms));
   tr.addEventListener("click", () => {
     for (const r of traceRows.values()) r.row.classList.remove("sel");
     tr.classList.add("sel"); selectedTrace = entry.id;

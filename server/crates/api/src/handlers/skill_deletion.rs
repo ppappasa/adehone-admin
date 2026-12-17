@@ -2,12 +2,12 @@
 
 use std::sync::Arc;
 
-use adehone_crypto::generate_prefixed_id;
-use adehone_domain::{format_unix_utc, validate_mandatory_reason};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
 use serde_json::json;
+use synapse_lab_crypto::generate_prefixed_id;
+use synapse_lab_domain::{format_unix_utc, validate_mandatory_reason};
 
 use crate::auth_extractors::{record_audit_tx, SkillAuth};
 use crate::dto::*;
@@ -46,8 +46,8 @@ pub(crate) fn closed_request() -> ApiError {
 /// (`skill.delete_request`) and the pending count are written in one transaction.
 #[utoipa::path(
     post,
-    path = "/v1/adehone/skills/{id}/deletion-requests",
-    tag = "adehone-sharing",
+    path = "/v1/synapse-lab/skills/{id}/deletion-requests",
+    tag = "synapse-lab-sharing",
     params(("id" = String, Path, description = "Skill package ID")),
     request_body = SkillDeletionRequestCreate,
     responses(
@@ -175,8 +175,8 @@ pub async fn v1_skill_deletion_request_create(
 /// in one transaction.
 #[utoipa::path(
     delete,
-    path = "/v1/adehone/skills/{id}/deletion-requests/{request_id}",
-    tag = "adehone-sharing",
+    path = "/v1/synapse-lab/skills/{id}/deletion-requests/{request_id}",
+    tag = "synapse-lab-sharing",
     params(
         ("id" = String, Path, description = "Skill package ID"),
         ("request_id" = String, Path, description = "Deletion request ID")

@@ -1455,7 +1455,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/adehone/artifacts": {
+    "/v1/synapse-lab/artifacts": {
         parameters: {
             query?: never;
             header?: never;
@@ -1473,7 +1473,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/adehone/artifacts/{id}": {
+    "/v1/synapse-lab/artifacts/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -1494,7 +1494,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/adehone/artifacts/{id}/content": {
+    "/v1/synapse-lab/artifacts/{id}/content": {
         parameters: {
             query?: never;
             header?: never;
@@ -1515,7 +1515,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/adehone/auth/login": {
+    "/v1/synapse-lab/auth/login": {
         parameters: {
             query?: never;
             header?: never;
@@ -1532,7 +1532,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/adehone/auth/logout": {
+    "/v1/synapse-lab/auth/logout": {
         parameters: {
             query?: never;
             header?: never;
@@ -1549,7 +1549,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/adehone/auth/password": {
+    "/v1/synapse-lab/auth/password": {
         parameters: {
             query?: never;
             header?: never;
@@ -1574,7 +1574,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/adehone/auth/refresh": {
+    "/v1/synapse-lab/auth/refresh": {
         parameters: {
             query?: never;
             header?: never;
@@ -1597,7 +1597,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/adehone/me": {
+    "/v1/synapse-lab/me": {
         parameters: {
             query?: never;
             header?: never;
@@ -1614,7 +1614,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/adehone/me/deletion-request": {
+    "/v1/synapse-lab/me/deletion-request": {
         parameters: {
             query?: never;
             header?: never;
@@ -1638,7 +1638,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/adehone/me/deletion-request/{request_id}": {
+    "/v1/synapse-lab/me/deletion-request/{request_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -1659,7 +1659,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/adehone/notifications": {
+    "/v1/synapse-lab/notifications": {
         parameters: {
             query?: never;
             header?: never;
@@ -1680,7 +1680,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/adehone/notifications/read": {
+    "/v1/synapse-lab/notifications/read": {
         parameters: {
             query?: never;
             header?: never;
@@ -1697,7 +1697,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/adehone/session/status": {
+    "/v1/synapse-lab/session/status": {
         parameters: {
             query?: never;
             header?: never;
@@ -1717,7 +1717,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/adehone/signup-settings": {
+    "/v1/synapse-lab/signup-settings": {
         parameters: {
             query?: never;
             header?: never;
@@ -1738,7 +1738,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/adehone/signups": {
+    "/v1/synapse-lab/signups": {
         parameters: {
             query?: never;
             header?: never;
@@ -1755,7 +1755,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/adehone/signups/resubmit": {
+    "/v1/synapse-lab/signups/resubmit": {
         parameters: {
             query?: never;
             header?: never;
@@ -1772,7 +1772,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/adehone/skills": {
+    "/v1/synapse-lab/skills": {
         parameters: {
             query?: never;
             header?: never;
@@ -1792,7 +1792,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/adehone/skills/status": {
+    "/v1/synapse-lab/skills/status": {
         parameters: {
             query?: never;
             header?: never;
@@ -1812,7 +1812,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/adehone/skills/uploads": {
+    "/v1/synapse-lab/skills/uploads": {
         parameters: {
             query?: never;
             header?: never;
@@ -1829,7 +1829,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/adehone/skills/uploads/{id}/content": {
+    "/v1/synapse-lab/skills/uploads/{id}/content": {
         parameters: {
             query?: never;
             header?: never;
@@ -1849,7 +1849,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/adehone/skills/uploads/{id}/finalize": {
+    "/v1/synapse-lab/skills/uploads/{id}/finalize": {
         parameters: {
             query?: never;
             header?: never;
@@ -1870,7 +1870,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/adehone/skills/{id}": {
+    "/v1/synapse-lab/skills/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -1887,7 +1887,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/adehone/skills/{id}/deletion-requests": {
+    "/v1/synapse-lab/skills/{id}/deletion-requests": {
         parameters: {
             query?: never;
             header?: never;
@@ -1911,7 +1911,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/adehone/skills/{id}/deletion-requests/{request_id}": {
+    "/v1/synapse-lab/skills/{id}/deletion-requests/{request_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -1932,7 +1932,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/adehone/skills/{id}/policy": {
+    "/v1/synapse-lab/skills/{id}/policy": {
         parameters: {
             query?: never;
             header?: never;
@@ -1953,7 +1953,7 @@ export interface paths {
         patch: operations["v1_skill_policy_update"];
         trace?: never;
     };
-    "/v1/adehone/skills/{id}/versions/{version_id}/content": {
+    "/v1/synapse-lab/skills/{id}/versions/{version_id}/content": {
         parameters: {
             query?: never;
             header?: never;
@@ -1973,7 +1973,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/adehone/skills/{id}/versions/{version_id}/files": {
+    "/v1/synapse-lab/skills/{id}/versions/{version_id}/files": {
         parameters: {
             query?: never;
             header?: never;
@@ -1994,7 +1994,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/adehone/skills/{id}/versions/{version_id}/files/content": {
+    "/v1/synapse-lab/skills/{id}/versions/{version_id}/files/content": {
         parameters: {
             query?: never;
             header?: never;
@@ -2014,7 +2014,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/adehone/skills/{id}/versions/{version_id}/withdraw": {
+    "/v1/synapse-lab/skills/{id}/versions/{version_id}/withdraw": {
         parameters: {
             query?: never;
             header?: never;
@@ -2042,7 +2042,7 @@ export interface components {
         };
         /**
          * @description The signed-in account's own details for its account page (issue #62). Email and phone are
-         *     shown in full to the account holder, without an audit entry, as `GET /v1/adehone/me` does
+         *     shown in full to the account holder, without an audit entry, as `GET /v1/synapse-lab/me` does
          *     (ADR-0026).
          */
         AdminAccountResponse: {
@@ -3216,7 +3216,7 @@ export interface components {
         DelegateListResponse: {
             items: components["schemas"]["DelegateDto"][];
         };
-        /** @description Unified error response payload shared across `/v1/adehone/*` and `/admin/api/*`. */
+        /** @description Unified error response payload shared across `/v1/synapse-lab/*` and `/admin/api/*`. */
         ErrorBody: {
             code: string;
             details?: unknown;

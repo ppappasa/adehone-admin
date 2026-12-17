@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-14
 **Status**: accepted
-**Deciders**: adehone-admin project owner (issue #65)
+**Deciders**: Synapse Lab Console project owner (issue #65)
 
 Replaces the single terms version and text held in the server settings (`docs/user-approval.md` §3.1, ADR-0015). Builds on the terms copy kept with each agreement (migration 0013, ADR-0016).
 
@@ -20,7 +20,7 @@ Two things need care. The version name is typed by an administrator, so it canno
 4. **Only unpublished terms can be edited** (name and text). Once published, a version never changes, so the text a user agreed to stays what they agreed to. To change published terms, add new terms. There is no copy function.
 5. **Deleting**: unpublished and retired versions can be deleted with a reason; the version in force cannot (`409 terms_published`). Agreements keep their own copy of the text (migration 0013), so deleting a version loses no agreement.
 6. `PATCH` and publish take the `revision` the console showed, and `DELETE` too. A mismatch is `409 terms_changed`, so an administrator never publishes or deletes text that another administrator changed after it was read.
-7. The linked-client contract does not change. `GET /v1/adehone/signup-settings` returns the name and text of the version in force, and signup and resubmission compare `termsVersion` with it (`400 terms_version_mismatch`). Users who already agreed are not asked again when new terms are published.
+7. The linked-client contract does not change. `GET /v1/synapse-lab/signup-settings` returns the name and text of the version in force, and signup and resubmission compare `termsVersion` with it (`400 terms_version_mismatch`). Users who already agreed are not asked again when new terms are published.
 8. `PUT /admin/api/settings` no longer carries `termsVersion` and `termsText`.
 9. Migration 0025 turns the terms of the saved settings (or the built-in defaults) into version `seq` 1, in force.
 10. API (system administrator only, CSRF, no re-authentication): `GET`/`POST /admin/api/terms`, `PATCH`/`DELETE /admin/api/terms/{id}`, `POST /admin/api/terms/{id}/publish`. Every change is audited in the same transaction (`terms.create`, `terms.update`, `terms.publish`, `terms.delete`) with names and a reason where there is one; the text is not written to the audit log.

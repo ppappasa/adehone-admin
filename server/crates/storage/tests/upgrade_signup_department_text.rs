@@ -2,9 +2,9 @@
 
 use std::path::Path;
 
-use adehone_storage::init_sqlite_pool;
 use sqlx::migrate::Migrator;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+use synapse_lab_storage::init_sqlite_pool;
 use tempfile::TempDir;
 
 /// TEST-MIG-005: users keep their department as text, rows that reference users survive the

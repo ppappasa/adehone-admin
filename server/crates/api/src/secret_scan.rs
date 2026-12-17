@@ -8,10 +8,10 @@
 
 use std::time::{Duration, Instant};
 
-use adehone_skill_package::tar_ustar::parse_gzip_ustar;
-use adehone_skill_package::{classify_bytes, FileClassification};
 use regex::{Regex, RegexBuilder};
 use sqlx::SqlitePool;
+use synapse_lab_skill_package::tar_ustar::parse_gzip_ustar;
+use synapse_lab_skill_package::{classify_bytes, FileClassification};
 
 use crate::dto::{
     ApiSecretScanAllowKind, ApiSecretScanMatchType, SecretScanAllowEntryDto,

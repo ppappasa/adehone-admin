@@ -2,9 +2,9 @@
 
 use std::path::Path;
 
-use adehone_storage::init_sqlite_pool;
 use sqlx::migrate::Migrator;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+use synapse_lab_storage::init_sqlite_pool;
 use tempfile::TempDir;
 
 /// TEST-MIG-013: the share link table and the replayable responses of link creation go; skills,
@@ -38,6 +38,7 @@ async fn test_mig_013_upgrade_removes_share_links_and_keeps_the_rest() {
         .run(&old)
         .await
         .unwrap();
+    // The routes are what a server of that time stored, under the product's old name (ADR-0046).
     for sql in [
         "INSERT INTO users (id, login_id, status, created_at) VALUES ('usr_1', 'a', 'ACTIVE', 't')",
         "INSERT INTO skills (id, owner_id, name, created_at) VALUES ('pkg_1', 'usr_1', 'n', 't')",

@@ -1,6 +1,6 @@
 # 그룹 구성 및 그룹 기반 결재·스킬 배포 설계
 
-- **대상 이슈**: [ppappasa/adehone-admin#96](https://github.com/ppappasa/adehone-admin/issues/96)
+- **대상 이슈**: [ppappasa/synapse-lab-console#96](https://github.com/ppappasa/synapse-lab-console/issues/96)
 - **관련 문서**: [architecture.md](architecture.md) (D20), [user-approval.md](user-approval.md), [content-sharing.md](content-sharing.md), [design-console.md](design-console.md), [ADR-0007](adr/0007-skill-share-approval-and-scope.md), [ADR-0009](adr/0009-deputy-approvers.md), [ADR-0044](adr/0044-open-account-pages-and-recovery.md)
 - **콘솔 디자인 시안**: **시안 A (표준 원장 + 인라인 인스펙터)** 확정
 
@@ -69,7 +69,7 @@
 1. **자기 계정 결재 금지 유지**: 그룹 리더도 본인의 계정 상태 변경이나 자기 계정에 대한 작업을 할 수 없다. (스킬 버전은 [ADR-0007](adr/0007-skill-share-approval-and-scope.md)에 따라 게시자 본인 승인 허용 정책 유지.)
 2. **권한 상승 방지 및 리더 계정 보호**:
    - 그룹 리더 지정은 대상 사용자가 `ACTIVE`여야 한다.
-   - **리더 계정의 `USER_ADMIN` 수정 차단**: 그룹 리더는 `USER_ADMIN`이 갖지 않는 **스킬 결재 권한**을 보유하므로, [delegation.rs](file:///Users/hoch/orca/workspaces/adehone-admin/feat-2/server/crates/api/src/delegation.rs)의 대리자 보호 원칙과 동일하게 `require_may_modify_tx`에서 그룹 리더를 겸하는 계정에 대한 `USER_ADMIN`의 비밀번호 초기화·정보변경·세션종료를 차단(`403 privilege_escalation_forbidden`)하고 `SYSTEM_ADMIN`만 수행 가능하게 한다.
+   - **리더 계정의 `USER_ADMIN` 수정 차단**: 그룹 리더는 `USER_ADMIN`이 갖지 않는 **스킬 결재 권한**을 보유하므로, [delegation.rs](../server/crates/api/src/delegation.rs)의 대리자 보호 원칙과 동일하게 `require_may_modify_tx`에서 그룹 리더를 겸하는 계정에 대한 `USER_ADMIN`의 비밀번호 초기화·정보변경·세션종료를 차단(`403 privilege_escalation_forbidden`)하고 `SYSTEM_ADMIN`만 수행 가능하게 한다.
    - **유일한 리더 보호**: `leader_id`로 1개 이상의 활성 그룹을 맡고 있는 계정은 후임 리더를 먼저 지정하거나 해당 그룹을 삭제하지 않으면 **승인 철회(`REVOKED`) 및 영구 삭제(`DELETED`)가 `409 group_leader_protected`로 차단**된다(계정 폐기 일괄 승인에서도 건별 `group_leader_protected`로 보호).
 3. **그룹 리더의 PII·이력 격리**:
    - 글로벌 역할·대리자 없이 그룹 리더 권한만 가진 계정은 `계정·그룹 결재`·`사용자 상세`·`연락처 열람`·`처리 이력`·`스킬 상세/평문 열람` 모두 **`leader_group_ids`에 속한 대상만으로 서버에서 엄격히 필터링**되며, 타 그룹 또는 미지정 대상 ID에 직접 접근 시 `403`을 반환한다.
@@ -180,7 +180,7 @@ CREATE TABLE IF NOT EXISTS skill_version_group_reviews (
 ## 4. 핵심 워크플로우 상세
 
 ### 4.1 회원가입 및 계정 결재 라우팅
-1. `/signup` 및 `/signup/resubmit` 페이지 로드 시 `GET /v1/adehone/signup-settings`가 `groups: [{ id, name }]` (삭제되지 않은 그룹, 이름순)를 반환한다.
+1. `/signup` 및 `/signup/resubmit` 페이지 로드 시 `GET /v1/synapse-lab/signup-settings`가 `groups: [{ id, name }]` (삭제되지 않은 그룹, 이름순)를 반환한다.
 2. 사용자가 `소속 희망 그룹` 드롭다운에서 **그룹 1개 또는 `미지정`** 을 선택하고 제출한다.
 3. 서버는 `groupId`가 주어지면 `deleted_at IS NULL`인 유효 그룹인지 확인(`400 invalid_group`)한 뒤 `users.requested_group_id`와 `signup_applications`에 저장한다.
 4. `계정·그룹 결재` 목록 조회(`GET /admin/api/approvals/user-queue`, `GET /admin/api/users?status=PENDING`):
@@ -207,7 +207,7 @@ CREATE TABLE IF NOT EXISTS skill_version_group_reviews (
     - 관리자가 직접 `DELETE /admin/api/groups/{id}`로 그룹을 삭제할 때는 대기 중이던 삭제 요청도 `APPROVED`로 닫는다.
 
 ### 4.3 스킬 등록 및 다중 그룹 독립 결재
-1. **업로드 예약 (`POST /v1/adehone/skills/uploads`)**:
+1. **업로드 예약 (`POST /v1/synapse-lab/skills/uploads`)**:
    - 새 스킬(`skillId` 없음) 등록 시 `targetScope: "org" | "groups"` (기본 `"org"`), `targetGroupIds?: string[]` 지정.
    - `targetScope == "groups"`이면 `targetGroupIds`는 비어 있지 않아야 하며, 모든 ID가 **호출자가 현재 속한(`group_members`) 활성 그룹**이어야 한다(`403 not_group_member` / `400 invalid_group`).
    - 기존 스킬(`skillId` 있음)의 새 버전 등록 시:
@@ -243,7 +243,7 @@ CREATE TABLE IF NOT EXISTS skill_version_group_reviews (
 4. **배포 후 범위 변경 (`PATCH /admin/api/skills/{id}/scope`)**:
    - 글로벌 관리자(`SYSTEM_ADMIN`, `SKILL_ADMIN`): `visibility`를 `'org'` ↔ `'groups'`로 전환하거나 `groupIds[]` 전체를 교체(새로 추가된 그룹에는 최신 `ACTIVE` 버전에 대한 승인 상태를 함께 부여).
    - 대상 그룹 리더: 본인이 리더인 `groupId`를 `skill_group_scopes`에서 제거(배포 중단)하거나, 본인이 리더인 그룹 중 해당 스킬이 이미 승인된 버전을 보유한 범위 내에서 재추가 가능(타 그룹 추가·`org` 전환은 `403`).
-5. **사용자 API(`/v1/adehone/skills*`) 버전별·그룹별 접근 통제**:
+5. **사용자 API(`/v1/synapse-lab/skills*`) 버전별·그룹별 접근 통제**:
    - `skills.visibility == 'groups'`일 때, **버전 단위 접근 규칙**을 적용해 그룹 B가 반려·보류한 신버전이 그룹 A의 승인 때문에 그룹 B에 노출되는 것을 차단한다:
      - 그룹 `G`의 구성원이 버전 `V`에 접근하려면 `G IN skill_group_scopes(S)` **AND** (`V.target_scope == 'org'` OR `(V, G) IN skill_version_group_reviews WHERE status = 'APPROVED'`)를 만족해야 한다(`BLOCKED` 버전은 해당 그룹에서 차단 안내용으로만 상태 노출, 다운로드는 `403 version_blocked`).
      - 따라서 `v1`은 A·B 승인, `v2`는 A만 승인(B 대기/반려)인 경우 A 사용자는 `v2`를, B 사용자는 `v1`만 조회·다운로드한다(`mine=true`는 본인 소유·게시 스킬 예외).
@@ -253,11 +253,11 @@ CREATE TABLE IF NOT EXISTS skill_version_group_reviews (
 
 ## 5. API 계약 요약 (OpenAPI `utoipa` 반영 대상)
 
-### 5.1 연계 클라이언트 API (`/v1/adehone/*`)
-- `GET /v1/adehone/signup-settings`: `groups: Vec<SignupGroupDto>` (`{ id, name }`) 필드 추가
-- `POST /v1/adehone/signups`, `POST /v1/adehone/signups/resubmit`: `group_id: Option<String>` 추가
-- `POST /v1/adehone/skills/uploads`: `target_scope: Option<ApiSkillScope>`, `target_group_ids: Option<Vec<String>>` 추가
-- `GET /v1/adehone/skills`, `GET /v1/adehone/skills/{id}`: `visibility`, `allowedGroups: Vec<SkillGroupDto>` 노출
+### 5.1 연계 클라이언트 API (`/v1/synapse-lab/*`)
+- `GET /v1/synapse-lab/signup-settings`: `groups: Vec<SignupGroupDto>` (`{ id, name }`) 필드 추가
+- `POST /v1/synapse-lab/signups`, `POST /v1/synapse-lab/signups/resubmit`: `group_id: Option<String>` 추가
+- `POST /v1/synapse-lab/skills/uploads`: `target_scope: Option<ApiSkillScope>`, `target_group_ids: Option<Vec<String>>` 추가
+- `GET /v1/synapse-lab/skills`, `GET /v1/synapse-lab/skills/{id}`: `visibility`, `allowedGroups: Vec<SkillGroupDto>` 노출
 
 ### 5.2 관리 콘솔 API (`/admin/api/*`)
 - **인증·계정**:
@@ -291,7 +291,7 @@ CREATE TABLE IF NOT EXISTS skill_version_group_reviews (
 
 [design-console.md](design-console.md)의 1안 규격(3단 레이아웃, CSS 토큰, `InspectorPane`, `ActionConfirmModal`, `UserSearchInput`, `FilterMenu`, `ToolbarSearch`, `Pager`)을 그대로 따른다.
 
-### 6.1 사이드바 변경 ([App.tsx](file:///Users/hoch/orca/workspaces/adehone-admin/feat-2/console/src/App.tsx))
+### 6.1 사이드바 변경 ([App.tsx](../console/src/App.tsx))
 - **`결재함` (`inbox`)** *(2메뉴 상한 원칙)*:
   - **`계정·그룹 결재`** *(기존 `사용자 결재` 확장)* — 대기 건수 배지 = `사용자 결재 + 계정 폐기 + 그룹 결재` (권한별 합산)
   - **`스킬 결재`** *(추후 아티팩트·룰·설계문서 추가 시 `배포 결재`로 확장)* — 대기 건수 배지 = 권한 범위 내 대기 스킬 + 스킬 폐기
@@ -346,7 +346,7 @@ CREATE TABLE IF NOT EXISTS skill_version_group_reviews (
 ## 7. 구현 단계 계획 (참고)
 
 1. **Step 1 — 문서 & DB 마이그레이션**: `0028_groups.sql` 및 업그레이드 테스트(`server/crates/storage/tests/`)
-2. **Step 2 — 도메인 & OpenAPI 계약**: `adehone-domain` 규칙, `dto.rs` `utoipa` 스키마 갱신, `contract/openapi.json` 재생성 및 `console/src/generated/api.ts` 생성
+2. **Step 2 — 도메인 & OpenAPI 계약**: `synapse-lab-domain` 규칙, `dto.rs` `utoipa` 스키마 갱신, `contract/openapi.json` 재생성 및 `console/src/generated/api.ts` 생성
 3. **Step 3 — 백엔드 API & 계약 테스트**: `groups`, `approvals`, `admin_skills`, `skills`, `user_auth`, `auth_extractors` 구현 및 `tests/contract/` 통합 테스트
 4. **Step 4 — 콘솔 & 가입 페이지 UI**: 시안 A 기반 `GroupsPanel`, `App.tsx` 사이드바·`계정 결재`, `SkillReviewPanel`, `SkillsPanel`, `SignupPage` 구현 및 Vitest/CSP 검증
 5. **Step 5 — 시뮬레이터·E2E·문서/테스트 레지스트리**: `TESTS.md` `TEST-GRP-*` 등록 및 `cargo test --workspace`, `e2e`, `linked-client-sim` 전체 검증

@@ -219,7 +219,7 @@ export const skillScenarios = [
       const { skillId, versionId } = await approved(ctx, owner, { name });
       ok((await user.skills.install(skillId, versionId)).ok, "설치 실패");
 
-      expect(await owner.client.authed("DELETE", `/v1/adehone/skills/${skillId}`), 405, null, "소유자 직접 삭제");
+      expect(await owner.client.authed("DELETE", `/v1/synapse-lab/skills/${skillId}`), 405, null, "소유자 직접 삭제");
       expect(await user.skills.requestDeletion(skillId, "남의 스킬"), 403, "not_skill_owner", "소유자가 아닌 폐기 요청");
       const asked = await owner.skills.requestDeletion(skillId, "더 이상 유지하지 않습니다");
       expect(asked, 201, null, "폐기 요청");

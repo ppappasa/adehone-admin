@@ -7,12 +7,12 @@
 ## 준비
 
 ```sh
-cargo build -p adehone-api --bin adehone-admin   # target/debug/adehone-admin
-# 콘솔(/console/)까지 보려면 먼저 콘솔을 빌드하고 ADEHONE_REQUIRE_CONSOLE=1 로 빌드한다
+cargo build -p synapse-lab-api --bin synapse-lab-console   # target/debug/synapse-lab-console
+# 콘솔(/console/)까지 보려면 먼저 콘솔을 빌드하고 SYNAPSE_LAB_REQUIRE_CONSOLE=1 로 빌드한다
 which sqlite3                                    # 토큰·잠금 만료를 흉내 내는 시나리오가 사용한다
 ```
 
-실행 파일 위치는 `ADEHONE_ADMIN_BIN` 또는 `--admin-bin`으로 바꾼다.
+실행 파일 위치는 `SYNAPSE_LAB_CONSOLE_BIN` 또는 `--admin-bin`으로 바꾼다.
 
 ## 사용
 
@@ -47,7 +47,7 @@ which sqlite3                                    # 토큰·잠금 만료를 흉�
 2. 시뮬레이터에서 가입하면 관리자 콘솔의 승인 대기에 나타난다. 콘솔에서 승인·반려·철회·비밀번호 초기화를 처리한다.
    - 가입 화면의 **비밀번호 규칙 검사**는 기본이 꺼져 있다. 서버는 비밀번호 규칙(길이 10~128자, 아이디 포함 금지 등)을 항상 검사하므로, 꺼 두면 시뮬레이터가 **규칙에 맞는 비밀번호를 자동으로 입력해 글자로 보여 준다**(`비밀번호 다시 만들기`로 바꿀 수 있다). 가입하면 로그인 탭에는 아이디만 채워지고 비밀번호는 비어 있다. 자동 입력한 값은 다음 가입 전까지 가입 화면에 남아 있으므로 보고 직접 입력한다. 브라우저에 저장된 비밀번호도 미리 채워지지 않는다.
    - 체크하면 직접 입력하며, 규칙에 어긋난 값은 서버의 `400 validation_error`로 거절되는 것을 볼 수 있다.
-   - 시뮬레이터의 가입 탭은 **API를 부르는 시험용**이다. 사람이 쓰는 가입 화면은 관리자 서버가 직접 준다. 같은 시험판에서 브라우저로 `http://127.0.0.1:18095/signup`(새 가입), `/signup/resubmit`(반려 후 다시 신청), `/recovery/password`·`/recovery/login-id`(관리자에게 요청하라는 안내만 있음)를 열 수 있고, 콘솔 로그인(`/console/`)에서 승인 대기·반려(사유와 다시 신청하기)·철회 안내와 하단 링크를 볼 수 있다. 시험판은 `ADEHONE_PUBLIC_URL`을 주지 않으므로 `signup-settings`의 `links`는 `null`이다([ADR-0042](../../docs/adr/0042-signup-page-and-link.md), [ADR-0044](../../docs/adr/0044-open-account-pages-and-recovery.md)).
+   - 시뮬레이터의 가입 탭은 **API를 부르는 시험용**이다. 사람이 쓰는 가입 화면은 관리자 서버가 직접 준다. 같은 시험판에서 브라우저로 `http://127.0.0.1:18095/signup`(새 가입), `/signup/resubmit`(반려 후 다시 신청), `/recovery/password`·`/recovery/login-id`(관리자에게 요청하라는 안내만 있음)를 열 수 있고, 콘솔 로그인(`/console/`)에서 승인 대기·반려(사유와 다시 신청하기)·철회 안내와 하단 링크를 볼 수 있다. 시험판은 `SYNAPSE_LAB_PUBLIC_URL`을 주지 않으므로 `signup-settings`의 `links`는 `null`이다([ADR-0042](../../docs/adr/0042-signup-page-and-link.md), [ADR-0044](../../docs/adr/0044-open-account-pages-and-recovery.md)).
 3. 시뮬레이터에서 로그인하고, **요청 로그**에서 행을 눌러 **보낸 요청**(요청줄, 헤더, 본문)과 **받은 응답**(상태, 헤더, 본문)을 나눠 본다. 헤더 이름과 JSON 키는 실제 HTTP 그대로(영문)이고, 비밀번호와 토큰은 가려서, 이메일과 전화번호는 일부만(`j***@corp.example.com`, `***-****-5678`) 보인다.
 4. **장애·시계** 탭으로 오프라인, 응답 유실, 503, PC 시계 이동을 주입한다.
 5. **원시 요청**으로 깨진 JSON 같은 입력을 직접 보낸다.

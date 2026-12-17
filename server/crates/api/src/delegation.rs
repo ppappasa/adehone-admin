@@ -2,9 +2,9 @@
 
 use std::collections::HashSet;
 
-use adehone_domain::{format_unix_utc, AdminRole, DelegateKind, DomainError};
 use serde_json::json;
 use sqlx::{Sqlite, SqliteExecutor, Transaction};
+use synapse_lab_domain::{format_unix_utc, AdminRole, DelegateKind, DomainError};
 
 use crate::auth_extractors::{record_audit_tx, AdminAuth};
 use crate::error::ApiError;

@@ -29,17 +29,17 @@ disable-model-invocation: true
 
 1. `node --version`이 22 이상이다.
 2. `which sqlite3`가 나온다(시나리오가 토큰·잠금 만료를 흉내 낼 때 쓴다).
-3. 관리자 서버 실행 파일이 있다: `ADEHONE_ADMIN_BIN` 환경 변수의 경로, 없으면 `target/debug/adehone-admin`.
+3. 관리자 서버 실행 파일이 있다: `SYNAPSE_LAB_CONSOLE_BIN` 환경 변수의 경로, 없으면 `target/debug/synapse-lab-console`.
 
 **실행 파일이 없으면 자동으로 빌드하지 말고 `AskUserQuestion`으로 먼저 묻는다.** 선택지는 다음과 같다.
 
-- **콘솔 포함 빌드(권장)**: `npm --prefix console run build` 다음에 `ADEHONE_REQUIRE_CONSOLE=1 cargo build -p adehone-api --bin adehone-admin`. 관리자 콘솔(`/console/`)에서 승인·반려를 할 수 있다. 처음에는 몇 분 걸릴 수 있다.
-- **콘솔 없이 빌드**: `cargo build -p adehone-api --bin adehone-admin`. 더 빠르지만 콘솔 화면이 없어 `up`으로 손으로 시험할 때 승인할 수 없다. `scenarios`는 관리자 API를 직접 쓰므로 영향이 없다.
+- **콘솔 포함 빌드(권장)**: `npm --prefix console run build` 다음에 `SYNAPSE_LAB_REQUIRE_CONSOLE=1 cargo build -p synapse-lab-api --bin synapse-lab-console`. 관리자 콘솔(`/console/`)에서 승인·반려를 할 수 있다. 처음에는 몇 분 걸릴 수 있다.
+- **콘솔 없이 빌드**: `cargo build -p synapse-lab-api --bin synapse-lab-console`. 더 빠르지만 콘솔 화면이 없어 `up`으로 손으로 시험할 때 승인할 수 없다. `scenarios`는 관리자 API를 직접 쓰므로 영향이 없다.
 - **빌드하지 않음**: 위 명령만 알려 주고 끝낸다.
 
 사용자가 고른 것만 실행한다. 빌드는 앞에서 기다리며 실행하고(시간 제한을 넉넉히 둔다), 실패하면 출력의 마지막 부분을 보여 주고 멈춘다.
 
-실행 파일은 있지만 서버 소스가 더 새로울 수 있다. `find server -newer target/debug/adehone-admin -type f ( -name '*.rs' -o -name '*.sql' )`에 파일이 나오면 "실행 파일이 서버 소스보다 오래되었다"고 알리고, 같은 방식으로 다시 빌드할지 묻는다. 오래된 실행 파일로 시험하면 결과가 코드와 어긋날 수 있다.
+실행 파일은 있지만 서버 소스가 더 새로울 수 있다. `find server -newer target/debug/synapse-lab-console -type f ( -name '*.rs' -o -name '*.sql' )`에 파일이 나오면 "실행 파일이 서버 소스보다 오래되었다"고 알리고, 같은 방식으로 다시 빌드할지 묻는다. 오래된 실행 파일로 시험하면 결과가 코드와 어긋날 수 있다.
 
 ## `up`
 
@@ -48,7 +48,7 @@ disable-model-invocation: true
 1. **이전 시험판 정리.** 두 포트에 떠 있는 것이 있으면 끈 다음 새로 띄운다. 묻지 않고 진행하되, 끈 것을 마지막에 알린다.
    1. `node tools/linked-client-sim/bin/sim.mjs status --sim-port <시뮬레이터 포트>`로 본다. "실행 중"이면 같은 포트로 `node tools/linked-client-sim/bin/sim.mjs stop --sim-port <시뮬레이터 포트>`를 실행한다. 시뮬레이터가 꺼지면 함께 띄운 관리자 서버도 꺼진다.
    2. 그래도(또는 "실행 기록이 없다"고 나와서) 포트가 쓰이고 있으면, 포트마다 `lsof -nP -t -iTCP:<포트> -sTCP:LISTEN`로 프로세스 번호를 찾고 `ps -o pid=,lstart=,command= -p <번호>`로 명령줄을 확인한다. 다른 작업 폴더에서 띄운 시험판도 여기에 해당한다.
-   3. 명령줄이 **시험판일 때만** 그 번호로 `kill <번호>`(SIGTERM)를 보낸다. 시험판은 `node …bin/sim.mjs up …`(시뮬레이터) 또는 `…/target/debug/adehone-admin`·`…/target/release/adehone-admin`(시험용 관리자 서버)이다. 시뮬레이터를 먼저 끄고, 관리자 서버 포트가 남아 있을 때만 관리자 서버를 끈다.
+   3. 명령줄이 **시험판일 때만** 그 번호로 `kill <번호>`(SIGTERM)를 보낸다. 시험판은 `node …bin/sim.mjs up …`(시뮬레이터) 또는 `…/target/debug/synapse-lab-console`·`…/target/release/synapse-lab-console`(시험용 관리자 서버)이다. 시뮬레이터를 먼저 끄고, 관리자 서버 포트가 남아 있을 때만 관리자 서버를 끈다.
    4. 그 밖의 프로세스(브라우저, 다른 개발 서버 등)는 끄지 않는다. 프로세스 번호와 명령줄을 알리고 멈춘다. 다른 포트(`--sim-port`, `--admin-port`)로 띄우거나 사용자가 직접 끄도록 안내한다.
    5. 끈 뒤 최대 10초 동안 1초 간격으로 `lsof`를 다시 실행해 두 포트가 비었는지 본다. 그때까지 비지 않으면 남은 프로세스를 알리고 멈춘다. `kill -9`는 쓰지 않는다.
 2. `node tools/linked-client-sim/bin/sim.mjs up`을 **백그라운드로** 실행한다. 사용자가 위의 "요청한 동작"에서 `up` 뒤에 옵션(예: `--keep`으로 이전 데이터 이어 쓰기, `--admin-port`, `--sim-port`)을 붙였으면 그대로 붙인다.

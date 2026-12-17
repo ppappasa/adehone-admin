@@ -2,14 +2,14 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 
-use adehone_skill_package::error::SkillPackageError;
-use adehone_skill_package::naming::{
-    cmp_utf16, validate_bundle_name, validate_id, validate_skill_file_path, validate_skill_name,
-};
-use adehone_skill_package::{verify_bundle, ExpectedReservation};
 use proptest::prelude::*;
 use rstest::rstest;
 use serde::Deserialize;
+use synapse_lab_skill_package::error::SkillPackageError;
+use synapse_lab_skill_package::naming::{
+    cmp_utf16, validate_bundle_name, validate_id, validate_skill_file_path, validate_skill_name,
+};
+use synapse_lab_skill_package::{verify_bundle, ExpectedReservation};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -144,8 +144,8 @@ fn verifies_reservation_match_and_rejects_mismatch() {
     let ok = verify_bundle(
         &bytes,
         Some(ExpectedReservation {
-            package_id: "pkg_01JADEHONE001",
-            version_id: "ver_01JADEHONE001",
+            package_id: "pkg_01JSYNLAB001",
+            version_id: "ver_01JSYNLAB001",
             bundle_name: "corp.dev-tools",
         }),
     );
@@ -155,7 +155,7 @@ fn verifies_reservation_match_and_rejects_mismatch() {
         &bytes,
         Some(ExpectedReservation {
             package_id: "pkg_DIFFERENT",
-            version_id: "ver_01JADEHONE001",
+            version_id: "ver_01JSYNLAB001",
             bundle_name: "corp.dev-tools",
         }),
     );

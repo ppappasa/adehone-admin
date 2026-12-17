@@ -1,15 +1,6 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use adehone_crypto::{
-    generate_opaque_token, generate_prefixed_id, generate_temporary_password, hash_password,
-    hash_token, hmac_login_id, verify_password,
-};
-use adehone_domain::{
-    check_admin_target_mutation, format_unix_utc, validate_department, validate_email,
-    validate_mandatory_reason, validate_name, validate_password, validate_phone,
-    validate_status_transition, AdminRole, DelegateKind, DomainError, UserStatus,
-};
 use axum::extract::{Path, Query, State};
 use axum::http::header::{HeaderValue, SET_COOKIE};
 use axum::http::StatusCode;
@@ -18,6 +9,15 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::json;
 use sqlx::{Sqlite, Transaction};
+use synapse_lab_crypto::{
+    generate_opaque_token, generate_prefixed_id, generate_temporary_password, hash_password,
+    hash_token, hmac_login_id, verify_password,
+};
+use synapse_lab_domain::{
+    check_admin_target_mutation, format_unix_utc, validate_department, validate_email,
+    validate_mandatory_reason, validate_name, validate_password, validate_phone,
+    validate_status_transition, AdminRole, DelegateKind, DomainError, UserStatus,
+};
 
 use crate::auth_extractors::{
     load_settings, record_audit_tx, AdminAuth, PassiveAdminAuth, ADMIN_COOKIE_NAME,

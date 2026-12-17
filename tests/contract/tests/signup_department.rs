@@ -1,10 +1,10 @@
 //! Signup settings and the free-text department (ADR-0015, `docs/client-integration-auth.md` §5).
 
-use adehone_api::dto::*;
-use adehone_api::error::ErrorBody;
-use adehone_contract_tests::{TestClient, TestServer};
 use http::StatusCode;
 use serde_json::{json, Value};
+use synapse_lab_api::dto::*;
+use synapse_lab_api::error::ErrorBody;
+use synapse_lab_contract_tests::{TestClient, TestServer};
 
 const PASSWORD: &str = "CorpRootKey!2026";
 const USER_PASSWORD: &str = "ApplicantStrongPass!99";
@@ -49,7 +49,7 @@ fn signup_body(login_id: &str, terms_version: &str, department: Value) -> Value 
 async fn terms_version(server: &TestServer) -> String {
     let settings: SignupSettingsResponse = server
         .client()
-        .get("/v1/adehone/signup-settings")
+        .get("/v1/synapse-lab/signup-settings")
         .await
         .json();
     settings.terms_version
@@ -75,7 +75,7 @@ async fn detail(admin: &TestClient, login_id: &str) -> AdminUserDetailResponse {
 async fn test_auth_010_signup_settings_carry_only_runtime_values() {
     let (server, admin) = installation().await;
 
-    let resp = server.client().get("/v1/adehone/signup-settings").await;
+    let resp = server.client().get("/v1/synapse-lab/signup-settings").await;
     assert_eq!(resp.status, StatusCode::OK);
     let raw: Value = resp.json();
     let mut keys: Vec<&str> = raw
@@ -109,7 +109,11 @@ async fn test_auth_010_signup_settings_carry_only_runtime_values() {
     assert_eq!(raw["termsText"], in_force.text.as_str());
 
     assert_eq!(
-        server.client().get("/v1/adehone/signup-form").await.status,
+        server
+            .client()
+            .get("/v1/synapse-lab/signup-form")
+            .await
+            .status,
         StatusCode::NOT_FOUND
     );
     assert_eq!(
@@ -129,7 +133,7 @@ async fn test_auth_032_links_are_the_public_origin_plus_the_page_paths() {
         .expect("a bare origin is accepted");
     let raw: Value = server
         .client()
-        .get("/v1/adehone/signup-settings")
+        .get("/v1/synapse-lab/signup-settings")
         .await
         .json();
     assert_eq!(
@@ -149,7 +153,7 @@ async fn test_auth_032_links_are_the_public_origin_plus_the_page_paths() {
     assert_eq!(paused.status, StatusCode::OK);
     let raw: Value = server
         .client()
-        .get("/v1/adehone/signup-settings")
+        .get("/v1/synapse-lab/signup-settings")
         .await
         .json();
     assert_eq!(raw["signupEnabled"], false);
@@ -171,7 +175,7 @@ async fn test_auth_032_links_are_the_public_origin_plus_the_page_paths() {
     }
     let raw: Value = second
         .client()
-        .get("/v1/adehone/signup-settings")
+        .get("/v1/synapse-lab/signup-settings")
         .await
         .json();
     assert!(raw["links"].is_null());
@@ -186,7 +190,7 @@ async fn test_auth_011_department_is_optional_free_text() {
     let terms = terms_version(&server).await;
     let signup = |body: Value| {
         let client = server.client();
-        async move { client.post_json("/v1/adehone/signups", &body).await }
+        async move { client.post_json("/v1/synapse-lab/signups", &body).await }
     };
 
     // Written text is trimmed and kept as written.
@@ -252,7 +256,7 @@ async fn test_auth_011_department_is_optional_free_text() {
         async move {
             client
                 .post_json(
-                    "/v1/adehone/signups/resubmit",
+                    "/v1/synapse-lab/signups/resubmit",
                     &json!({
                         "loginId": "dept.text",
                         "currentPassword": USER_PASSWORD,
@@ -311,7 +315,7 @@ async fn test_auth_013_user_detail_carries_latest_terms_agreement() {
     let resp = server
         .client()
         .post_json(
-            "/v1/adehone/signups",
+            "/v1/synapse-lab/signups",
             &signup_body("terms.user", &first_terms, Value::Null),
         )
         .await;
@@ -322,7 +326,7 @@ async fn test_auth_013_user_detail_carries_latest_terms_agreement() {
     assert!(!first_agreed_at.is_empty());
     let first_text = server
         .client()
-        .get("/v1/adehone/signup-settings")
+        .get("/v1/synapse-lab/signup-settings")
         .await
         .json::<SignupSettingsResponse>()
         .terms_text;
@@ -331,7 +335,7 @@ async fn test_auth_013_user_detail_carries_latest_terms_agreement() {
     let resp = server
         .client()
         .post_json(
-            "/v1/adehone/signups",
+            "/v1/synapse-lab/signups",
             &signup_body("terms.stays", &first_terms, Value::Null),
         )
         .await;
@@ -372,7 +376,7 @@ async fn test_auth_013_user_detail_carries_latest_terms_agreement() {
     let resp = server
         .client()
         .post_json(
-            "/v1/adehone/signups/resubmit",
+            "/v1/synapse-lab/signups/resubmit",
             &json!({
                 "loginId": "terms.user",
                 "currentPassword": USER_PASSWORD,

@@ -83,9 +83,9 @@ export async function startSimServer({ origin, port = 18090, statusIntervalSec, 
     refresh: async () => { const r = await client.refresh(); return r.res ?? { status: r.ok ? 200 : 0, code: r.outcome, json: null, text: r.outcome }; },
     logout: () => client.logout(),
     reset: async () => { client.reset(); return { status: 200, code: "reset", json: null, text: "클라이언트를 초기화했습니다" }; },
-    // 임의 요청: /v1/adehone/ 아래만 허용한다. auth=true면 현재 액세스 토큰을 붙인다(갱신 절차 없이 그대로 보냄).
+    // 임의 요청: /v1/synapse-lab/ 아래만 허용한다. auth=true면 현재 액세스 토큰을 붙인다(갱신 절차 없이 그대로 보냄).
     raw: (b) => {
-      if (typeof b.path !== "string" || !b.path.startsWith("/v1/adehone/")) throw new HttpError(400, "path는 /v1/adehone/ 로 시작해야 합니다");
+      if (typeof b.path !== "string" || !b.path.startsWith("/v1/synapse-lab/")) throw new HttpError(400, "path는 /v1/synapse-lab/ 로 시작해야 합니다");
       if (!["GET", "POST", "PUT", "DELETE"].includes(b.method)) throw new HttpError(400, "method가 올바르지 않습니다");
       const bearer = b.auth ? client.state.session?.accessToken : undefined;
       return client.call(b.method, b.path, { body: b.body, bearer, raw: b.rawBody });

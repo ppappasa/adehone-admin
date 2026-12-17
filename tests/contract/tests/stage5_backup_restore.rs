@@ -4,16 +4,16 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use adehone_api::backup::{create_backup, restore_backup, verify_backup};
-use adehone_api::dto::*;
-use adehone_contract_tests::skill_fixtures::{
+use http::StatusCode;
+use synapse_lab_api::backup::{create_backup, restore_backup, verify_backup};
+use synapse_lab_api::dto::*;
+use synapse_lab_contract_tests::skill_fixtures::{
     approve_version, build_valid_bundle_archive, collect_blob_files, setup_admin_and_users,
 };
-use adehone_contract_tests::TestServer;
-use adehone_domain::Clock;
-use adehone_skill_package::sha256_hex;
-use adehone_storage::LocalFsBlobStore;
-use http::StatusCode;
+use synapse_lab_contract_tests::TestServer;
+use synapse_lab_domain::Clock;
+use synapse_lab_skill_package::sha256_hex;
+use synapse_lab_storage::LocalFsBlobStore;
 use tempfile::TempDir;
 
 fn all_files(dir: &Path) -> Vec<PathBuf> {
@@ -31,7 +31,7 @@ async fn test_bak_001_backup_and_restore_rehearsal() {
 
     let res: SkillUploadReserveResponse = alice_client
         .post_json(
-            "/v1/adehone/skills/uploads",
+            "/v1/synapse-lab/skills/uploads",
             &SkillUploadReserveRequest {
                 skill_id: None,
                 name: "corp.rehearsal".into(),
@@ -48,13 +48,13 @@ async fn test_bak_001_backup_and_restore_rehearsal() {
     );
     alice_client
         .put_bytes(
-            &format!("/v1/adehone/skills/uploads/{}/content", res.upload_id),
+            &format!("/v1/synapse-lab/skills/uploads/{}/content", res.upload_id),
             archive.clone(),
         )
         .await;
     let finalized = alice_client
         .post_json(
-            &format!("/v1/adehone/skills/uploads/{}/finalize", res.upload_id),
+            &format!("/v1/synapse-lab/skills/uploads/{}/finalize", res.upload_id),
             &SkillUploadFinalizeRequest {
                 archive_sha256: sha256_hex(&archive),
                 compressed_bytes: archive.len() as u64,
@@ -163,7 +163,7 @@ async fn test_bak_001_backup_and_restore_rehearsal() {
 
     let alice_client = restored.client().with_bearer(&alice.session.access_token);
     let base = format!(
-        "/v1/adehone/skills/{}/versions/{}",
+        "/v1/synapse-lab/skills/{}/versions/{}",
         res.skill_id, res.version_id
     );
     // The restored server decrypts the restored ciphertext with the restored master key.
@@ -181,7 +181,7 @@ async fn test_bak_002_corrupt_backup_is_rejected() {
     let alice_client = server.client().with_bearer(&alice.session.access_token);
     let res: SkillUploadReserveResponse = alice_client
         .post_json(
-            "/v1/adehone/skills/uploads",
+            "/v1/synapse-lab/skills/uploads",
             &SkillUploadReserveRequest {
                 skill_id: None,
                 name: "corp.tamper".into(),
@@ -194,13 +194,13 @@ async fn test_bak_002_corrupt_backup_is_rejected() {
         build_valid_bundle_archive(&res.skill_id, &res.version_id, "corp.tamper", "echo x\n");
     alice_client
         .put_bytes(
-            &format!("/v1/adehone/skills/uploads/{}/content", res.upload_id),
+            &format!("/v1/synapse-lab/skills/uploads/{}/content", res.upload_id),
             archive.clone(),
         )
         .await;
     alice_client
         .post_json(
-            &format!("/v1/adehone/skills/uploads/{}/finalize", res.upload_id),
+            &format!("/v1/synapse-lab/skills/uploads/{}/finalize", res.upload_id),
             &SkillUploadFinalizeRequest {
                 archive_sha256: sha256_hex(&archive),
                 compressed_bytes: archive.len() as u64,
@@ -243,7 +243,7 @@ async fn test_bak_002_corrupt_backup_is_rejected() {
     assert!(verify_backup(&dir).is_err(), "a missing ciphertext file");
     fs::write(&blob, &original).unwrap();
 
-    let db_file = dir.join("adehone-admin.sqlite");
+    let db_file = dir.join("synapse-lab-console.sqlite");
     let mut db_bytes = fs::read(&db_file).unwrap();
     let last = db_bytes.len() - 1;
     db_bytes[last] ^= 0x01;

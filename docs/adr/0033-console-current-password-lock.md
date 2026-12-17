@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-15
 **Status**: accepted
-**Deciders**: adehone-admin project owner (issue #74)
+**Deciders**: Synapse Lab Console project owner (issue #74)
 
 Revisits the "to be revisited" note of [ADR-0024](0024-console-own-password-change.md) alternative 4 and amends its decision 5.
 

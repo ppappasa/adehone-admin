@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-15
 **Status**: accepted. Supplements [ADR-0008](0008-retention-and-decision-history-deletion.md) (one period becomes two) and [ADR-0019](0019-notification-inbox-with-polling.md) (the fixed notification periods become settings).
-**Deciders**: adehone-admin project owner and design (`docs/user-approval.md` §9, issue #71)
+**Deciders**: Synapse Lab Console project owner and design (`docs/user-approval.md` §9, issue #71)
 
 ## Context
 

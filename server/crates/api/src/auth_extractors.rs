@@ -1,8 +1,6 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use adehone_crypto::{generate_prefixed_id, hash_token};
-use adehone_domain::{format_unix_utc, AdminRole, DelegateKind};
 use axum::async_trait;
 use axum::extract::FromRequestParts;
 use axum::http::header::{AUTHORIZATION, COOKIE};
@@ -10,13 +8,15 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, Method};
 use serde_json::Value;
 use sqlx::{Sqlite, SqlitePool, Transaction};
+use synapse_lab_crypto::{generate_prefixed_id, hash_token};
+use synapse_lab_domain::{format_unix_utc, AdminRole, DelegateKind};
 
 use crate::delegation::active_delegations;
 use crate::dto::AdminSettingsDto;
 use crate::error::ApiError;
 use crate::state::AppState;
 
-pub const ADMIN_COOKIE_NAME: &str = "adehone_admin_session";
+pub const ADMIN_COOKIE_NAME: &str = "synapse_lab_console_session";
 pub const CSRF_HEADER_NAME: &str = "x-csrf-token";
 /// Idle timeouts an account may choose for its console sessions, in minutes
 /// (`users.console_idle_minutes`, default 30). There is no "no limit" choice (ADR-0023).
@@ -29,7 +29,7 @@ pub const DEFAULT_READ_NOTIFICATION_DAYS: u32 = 30;
 pub const DEFAULT_UNREAD_NOTIFICATION_DAYS: u32 = 90;
 pub const MAX_RETENTION_DAYS: u32 = 365;
 
-/// Authenticated desktop app context (`/v1/adehone/*`).
+/// Authenticated desktop app context (`/v1/synapse-lab/*`).
 /// Verified against DB on every request (`users.status == 'ACTIVE'`, non-revoked session).
 #[derive(Debug, Clone)]
 pub struct AppAuth {

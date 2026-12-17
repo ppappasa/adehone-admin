@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-15
 **Status**: accepted. Supersedes the orange key colour and the cool-slate light greys of [ADR-0001](0001-rust-backend-and-react-console.md) (dark theme unchanged).
-**Deciders**: adehone-admin project owner and design (issue #81)
+**Deciders**: Synapse Lab Console project owner and design (issue #81)
 
 ## Context
 

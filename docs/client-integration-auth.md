@@ -1,6 +1,6 @@
-# adehone 연계 버전 연동 규격: 가입과 로그인
+# Synapse Lab 연계 버전 연동 규격: 가입과 로그인
 
-**대상은 추후 개발할 adehone 서버 연계 버전(이하 "클라이언트")이다.** 현재의 로컬 버전은 로그인과 서버 연계가 없으며 이 문서와 무관하다.
+**대상은 추후 개발할 Synapse Lab 서버 연계 버전(이하 "클라이언트")이다.** 현재의 로컬 버전은 로그인과 서버 연계가 없으며 이 문서와 무관하다.
 
 - 필드와 형식의 기준: [`contract/openapi.json`](../contract/openapi.json)
 - 이 문서: 클라이언트가 지켜야 할 동작과, 계약에 드러나지 않는 서버 동작
@@ -27,7 +27,7 @@
 
 ## 2. 공통 규약
 
-- 경로 접두사는 `/v1/adehone`, 본문은 JSON(`Content-Type: application/json`)이다.
+- 경로 접두사는 `/v1/synapse-lab`, 본문은 JSON(`Content-Type: application/json`)이다.
 - 인증이 필요한 요청은 `Authorization: Bearer <accessToken>`을 쓴다. 쿠키는 쓰지 않는다.
 - 식별자와 토큰은 불투명 문자열이다. 형식을 해석하지 않는다.
 
@@ -80,7 +80,7 @@
 
 ## 5. 가입
 
-### 5.1 `GET /v1/adehone/signup-settings` (인증 없음)
+### 5.1 `GET /v1/synapse-lab/signup-settings` (인증 없음)
 
 가입 웹 폼의 입력 칸은 이 문서와 계약대로 서버의 웹 페이지가 그린다(클라이언트는 그리지 않는다, [ADR-0035](adr/0035-signup-on-a-server-web-form.md)). 서버는 관리자가 운영 중에 바꾸는 값만 내려 준다([ADR-0015](adr/0015-signup-department-free-text.md)).
 
@@ -97,13 +97,13 @@
 ```
 
 - `signupEnabled`가 `false`면 가입 폼을 열지 않고 접수 중지를 안내한다.
-- `links`는 서버의 열린 화면 주소다. `signup`은 새 가입, `resubmit`은 반려 뒤 다시 신청하는 화면이다. 클라이언트는 로그인 화면 아래에 `signup`을 "가입하기"로 보여 주고, 반려 안내(`account_rejected`)에는 `resubmit`을 "다시 신청하기"로 보여 준다. 값이 `null`(설치 때 `ADEHONE_PUBLIC_URL`을 정하지 않음)이면 링크를 보여 주지 않는다. `signupEnabled`가 `false`여도 `resubmit`은 쓸 수 있다.
+- `links`는 서버의 열린 화면 주소다. `signup`은 새 가입, `resubmit`은 반려 뒤 다시 신청하는 화면이다. 클라이언트는 로그인 화면 아래에 `signup`을 "가입하기"로 보여 주고, 반려 안내(`account_rejected`)에는 `resubmit`을 "다시 신청하기"로 보여 준다. 값이 `null`(설치 때 `SYNAPSE_LAB_PUBLIC_URL`을 정하지 않음)이면 링크를 보여 주지 않는다. `signupEnabled`가 `false`여도 `resubmit`은 쓸 수 있다.
 - 링크에는 주소와 경로만 있고 아이디·비밀번호·반려 사유·`returnTo`는 담지 않는다. 클라이언트는 **설정된 서버와 origin이 같은** 링크만 **시스템 브라우저**로 열고(내장 웹뷰로 열지 않는다), 다른 origin이면 열지 않는다. 비밀번호 찾기·아이디 찾기 링크는 그 화면이 생길 때 `links`에 추가된다([ADR-0044](adr/0044-open-account-pages-and-recovery.md)).
 - `termsText`를 보여 주고 동의를 받은 뒤, 표시한 `termsVersion`을 그대로 보낸다. 동의 여부 자체는 보내지 않는다. 두 값은 관리자가 배포한 약관의 이름과 본문이며, 관리자가 새 약관을 배포하면 바뀐다([ADR-0029](adr/0029-terms-versions.md)). 이미 동의한 사용자에게 다시 동의를 받는 절차는 없다.
 - 입력 칸: 아이디, 비밀번호, 비밀번호 확인, 이름, 부서(선택), 이메일(선택), 전화번호(선택), 사용 목적, 약관 동의. 필수 칸을 채우고 약관에 동의하기 전에는 신청 버튼이 꺼져 있다. 규칙은 5.2의 표를 따른다. **비밀번호 확인은 화면에서만 비교하고 보내지 않는다.**
 - 부서는 사용자가 직접 적는다. 서버는 부서 목록을 내려 주지 않으며, 사용자를 묶는 그룹은 관리자가 서버에서 정한다.
 
-### 5.2 `POST /v1/adehone/signups` (인증 없음)
+### 5.2 `POST /v1/synapse-lab/signups` (인증 없음)
 
 헤더 `Idempotency-Key`(선택, **사용 권장**): 제출 한 번에 UUID 하나를 만들고, 응답을 받지 못해 다시 보낼 때 같은 값을 쓴다. 같은 키와 같은 본문은 같은 `202`, 같은 키에 다른 본문은 `409 idempotency_conflict`다.
 
@@ -138,7 +138,7 @@
 | 409 | `idempotency_conflict` | 새 키로 새 제출 |
 | 429 | `too_many_attempts` | 대기 신청이 상한(기본 500)에 도달. `Retry-After`(300초) 뒤 다시 시도 |
 
-### 5.3 `POST /v1/adehone/signups/resubmit` (아이디·비밀번호로 본인 확인)
+### 5.3 `POST /v1/synapse-lab/signups/resubmit` (아이디·비밀번호로 본인 확인)
 
 반려된 신청만 다시 낼 수 있다. `Idempotency-Key`는 쓰지 않는다.
 
@@ -161,7 +161,7 @@
 
 ## 6. 로그인과 비밀번호
 
-### 6.1 `POST /v1/adehone/auth/login`
+### 6.1 `POST /v1/synapse-lab/auth/login`
 
 ```json
 { "loginId": "jane.doe", "password": "…" }
@@ -183,7 +183,7 @@
 - 연속 5회 실패하면 15분 잠긴다. 잠긴 동안에는 맞는 비밀번호도 `429`다. 잠금이 끝난 뒤에도 성공하기 전에는 **한 번만 더 틀리면 다시 잠긴다.** 자동 재시도를 하지 않는다.
 - 비밀번호는 요청에만 쓰고 저장하거나 기록하지 않는다.
 
-### 6.2 `POST /v1/adehone/auth/password`
+### 6.2 `POST /v1/synapse-lab/auth/password`
 
 두 경우에 쓴다. 요청과 성공 응답(6.1과 같은 형식)은 같다.
 
@@ -221,7 +221,7 @@
 | refresh 토큰 | 사용할 때마다 교체. 현재 만료 시각은 없다(10장 3번) |
 | 보관 | OS 보안 저장소. 쓸 수 없으면 메모리에만 둔다. 서버 origin에 묶는다 |
 
-### 7.2 `POST /v1/adehone/auth/refresh` (인증 헤더 없음)
+### 7.2 `POST /v1/synapse-lab/auth/refresh` (인증 헤더 없음)
 
 요청 `{"refreshToken":"…"}`, 응답 `{"session":{...}}`. 실패는 `401 session_revoked`.
 
@@ -234,7 +234,7 @@
 5. 갱신하면 이전 액세스 토큰은 즉시 무효가 된다.
 6. (권장) 만료 약 1분 전에 갱신한다.
 
-### 7.3 `POST /v1/adehone/session/status`
+### 7.3 `POST /v1/synapse-lab/session/status`
 
 요청 본문은 없다.
 
@@ -243,31 +243,31 @@
 ```
 
 - 시작할 때와 `nextCheckSeconds`(현재 60초)마다 호출한다. 철회·삭제된 계정은 오류로 알려 준다.
-- `unreadNotifications`는 읽지 않은 알림 수다. 배지에 쓰고, 늘었을 때와 알림 화면을 열 때만 `GET /v1/adehone/notifications`를 부른다. 알림 API는 스킬 사용 권한과 무관하다([skill-registry-design.md](skill-registry-design.md) 5.10, 7장).
-- 사용자 정보와 스킬 사용 권한은 응답에 없다. 필요하면 7.4의 `GET /me`를 쓴다. 관리자가 스킬 사용을 끄면 스킬 API(`/v1/adehone/skills*`)가 `403 skill_access_denied`이며, 로그아웃하지 않는다. 로그인, 갱신, 아티팩트, 알림은 영향이 없다. 이때 스킬 화면을 닫고 캐시한 스킬 내용을 지운다. 스킬 내려받기와 설치는 [skill-registry-design.md](skill-registry-design.md) 4.4, 10.5장을 본다.
+- `unreadNotifications`는 읽지 않은 알림 수다. 배지에 쓰고, 늘었을 때와 알림 화면을 열 때만 `GET /v1/synapse-lab/notifications`를 부른다. 알림 API는 스킬 사용 권한과 무관하다([skill-registry-design.md](skill-registry-design.md) 5.10, 7장).
+- 사용자 정보와 스킬 사용 권한은 응답에 없다. 필요하면 7.4의 `GET /me`를 쓴다. 관리자가 스킬 사용을 끄면 스킬 API(`/v1/synapse-lab/skills*`)가 `403 skill_access_denied`이며, 로그아웃하지 않는다. 로그인, 갱신, 아티팩트, 알림은 영향이 없다. 이때 스킬 화면을 닫고 캐시한 스킬 내용을 지운다. 스킬 내려받기와 설치는 [skill-registry-design.md](skill-registry-design.md) 4.4, 10.5장을 본다.
 - 철회된 계정은 `403 account_revoked`다(폐기 후 30일 동안). 이 사유를 알려 주는 경로는 로그인과 이 API다.
 
-### 7.4 `GET /v1/adehone/me`
+### 7.4 `GET /v1/synapse-lab/me`
 
 `{id, loginId, name, department?, email?, phone?, status, approvedAt?, skillAccess}`. `email`·`phone`은 이 항목을 받기 전에 가입한 계정에는 없다. 본인에게는 가리지 않은 값을 준다. 클라이언트는 화면에 보여 줄 때만 쓰고 로그·진단 정보에 남기지 않는다.
 
-본인이 이름·이메일·전화번호·부서를 바꾸는 `PATCH /v1/adehone/me`는 **만들지 않는다**. 클라이언트는 로그인과 링크만 두므로, 본인 정보 변경은 서버의 웹 페이지에서 하게 되며(사용자의 웹 로그인은 설계 전), 그때까지 앱 사용자는 관리자에게 요청한다([ADR-0035](adr/0035-signup-on-a-server-web-form.md), [ADR-0032](adr/0032-own-details-change-console-only.md)). 이름을 바꾸면 결재 이력 등에는 현재 이름이 보이고, 비밀번호를 바꾸면 모든 앱 세션이 끝나 다시 로그인한다(8장).
+본인이 이름·이메일·전화번호·부서를 바꾸는 `PATCH /v1/synapse-lab/me`는 **만들지 않는다**. 클라이언트는 로그인과 링크만 두므로, 본인 정보 변경은 서버의 웹 페이지에서 하게 되며(사용자의 웹 로그인은 설계 전), 그때까지 앱 사용자는 관리자에게 요청한다([ADR-0035](adr/0035-signup-on-a-server-web-form.md), [ADR-0032](adr/0032-own-details-change-console-only.md)). 이름을 바꾸면 결재 이력 등에는 현재 이름이 보이고, 비밀번호를 바꾸면 모든 앱 세션이 끝나 다시 로그인한다(8장).
 
-### 7.5 계정 폐기 신청 (`/v1/adehone/me/deletion-request`)
+### 7.5 계정 폐기 신청 (`/v1/synapse-lab/me/deletion-request`)
 
 사용자가 자기 계정의 삭제를 시스템 관리자에게 신청한다([user-approval.md](user-approval.md) 4장 "폐기 신청", [ADR-0027](adr/0027-user-account-deletion-request.md)). 모두 액세스 토큰 인증이다.
 
 | 요청 | 응답 |
 |---|---|
-| `GET /v1/adehone/me/deletion-request` | `200 {"request"?: {id, status, reason, decisionReason?, requestedAt, closedAt?}}`. 가장 최근 신청. 없으면 `request`가 없다 |
-| `POST /v1/adehone/me/deletion-request` `{"reason":"…"}` | `201 {"request": {…, "status":"PENDING"}}`. 사유는 앞뒤 공백 제외 1~500자(`400 validation_error`). 대기 중인 신청이 있으면 `409 deletion_request_pending` |
-| `DELETE /v1/adehone/me/deletion-request/{id}` | `204`. 이미 결정되었거나 취소했으면 `409 deletion_request_closed`, 남의 신청이나 없는 ID는 `404` |
+| `GET /v1/synapse-lab/me/deletion-request` | `200 {"request"?: {id, status, reason, decisionReason?, requestedAt, closedAt?}}`. 가장 최근 신청. 없으면 `request`가 없다 |
+| `POST /v1/synapse-lab/me/deletion-request` `{"reason":"…"}` | `201 {"request": {…, "status":"PENDING"}}`. 사유는 앞뒤 공백 제외 1~500자(`400 validation_error`). 대기 중인 신청이 있으면 `409 deletion_request_pending` |
+| `DELETE /v1/synapse-lab/me/deletion-request/{id}` | `204`. 이미 결정되었거나 취소했으면 `409 deletion_request_closed`, 남의 신청이나 없는 ID는 `404` |
 
 - 신청해도 계정은 승인 전까지 그대로 쓴다. 화면에는 대기 중임과 취소 버튼을 보여 준다.
 - 반려되면 `status`가 `REJECTED`, 사유가 `decisionReason`이고, 알림(`user.deletion_rejected`)으로도 온다. 다시 신청할 수 있다.
 - 승인되면 계정이 삭제되어 다음 요청이 `401 session_revoked`다(9.3의 "삭제"와 같다). 로컬의 토큰과 캐시를 지운다.
 
-### 7.6 `POST /v1/adehone/auth/logout`
+### 7.6 `POST /v1/synapse-lab/auth/logout`
 
 액세스 토큰 인증과 본문 `{"refreshToken":"…"}`이 필요하며 `204`다. 현재 세션 하나를 끝낸다.
 

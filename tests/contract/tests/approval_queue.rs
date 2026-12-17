@@ -12,14 +12,14 @@
 
 use std::collections::HashSet;
 
-use adehone_api::dto::*;
-use adehone_api::error::ErrorBody;
-use adehone_contract_tests::skill_fixtures::{
+use http::StatusCode;
+use synapse_lab_api::dto::*;
+use synapse_lab_api::error::ErrorBody;
+use synapse_lab_contract_tests::skill_fixtures::{
     approve_version, build_valid_bundle_archive, setup_admin_and_users, ActiveUser,
 };
-use adehone_contract_tests::{TestClient, TestResponse, TestServer};
-use adehone_skill_package::sha256_hex;
-use http::StatusCode;
+use synapse_lab_contract_tests::{TestClient, TestResponse, TestServer};
+use synapse_lab_skill_package::sha256_hex;
 
 const ADMIN_PASSWORD: &str = "CorpRootKey!2026";
 const SKILL_BULK: &str = "/admin/api/skills/deletion-requests/bulk-approve";
@@ -117,7 +117,7 @@ async fn publish(w: &World, client: &TestClient, name: &str) -> Published {
     let reservation: SkillUploadReserveResponse = expect(
         client
             .post_json(
-                "/v1/adehone/skills/uploads",
+                "/v1/synapse-lab/skills/uploads",
                 &SkillUploadReserveRequest {
                     name: name.into(),
                     ..Default::default()
@@ -133,7 +133,7 @@ async fn publish(w: &World, client: &TestClient, name: &str) -> Published {
         client
             .put_bytes(
                 &format!(
-                    "/v1/adehone/skills/uploads/{}/content",
+                    "/v1/synapse-lab/skills/uploads/{}/content",
                     reservation.upload_id
                 ),
                 archive.clone(),
@@ -145,7 +145,7 @@ async fn publish(w: &World, client: &TestClient, name: &str) -> Published {
         client
             .post_json(
                 &format!(
-                    "/v1/adehone/skills/uploads/{}/finalize",
+                    "/v1/synapse-lab/skills/uploads/{}/finalize",
                     reservation.upload_id
                 ),
                 &SkillUploadFinalizeRequest {
@@ -231,7 +231,10 @@ async fn test_que_001_skill_queue_merges_share_and_deletion_requests() {
     expect(
         w.alice
             .post_json(
-                &format!("/v1/adehone/skills/{}/deletion-requests", alpha.skill_id),
+                &format!(
+                    "/v1/synapse-lab/skills/{}/deletion-requests",
+                    alpha.skill_id
+                ),
                 &SkillDeletionRequestCreate {
                     reason: "No longer maintained".into(),
                 },
@@ -288,7 +291,7 @@ async fn test_que_002_user_queue_merges_signups_and_account_deletion_requests() 
     let form: SignupSettingsResponse = w
         .server
         .client()
-        .get("/v1/adehone/signup-settings")
+        .get("/v1/synapse-lab/signup-settings")
         .await
         .json();
     w.server.clock.advance(1);
@@ -296,7 +299,7 @@ async fn test_que_002_user_queue_merges_signups_and_account_deletion_requests() 
         w.server
             .client()
             .post_json(
-                "/v1/adehone/signups",
+                "/v1/synapse-lab/signups",
                 &SignupRequest {
                     login_id: "carol.new".into(),
                     password: "CarolStrongPass!99".into(),
@@ -316,7 +319,7 @@ async fn test_que_002_user_queue_merges_signups_and_account_deletion_requests() 
     expect(
         w.alice
             .post_json(
-                "/v1/adehone/me/deletion-request",
+                "/v1/synapse-lab/me/deletion-request",
                 &UserDeletionRequestCreate {
                     reason: "Leaving the project".into(),
                 },
@@ -461,7 +464,7 @@ async fn ask_skill_deletion(w: &World, client: &TestClient, skill_id: &str) {
     expect(
         client
             .post_json(
-                &format!("/v1/adehone/skills/{skill_id}/deletion-requests"),
+                &format!("/v1/synapse-lab/skills/{skill_id}/deletion-requests"),
                 &SkillDeletionRequestCreate {
                     reason: "No longer maintained".into(),
                 },
@@ -476,7 +479,7 @@ async fn ask_account_deletion(w: &World, client: &TestClient) {
     expect(
         client
             .post_json(
-                "/v1/adehone/me/deletion-request",
+                "/v1/synapse-lab/me/deletion-request",
                 &UserDeletionRequestCreate {
                     reason: "Leaving the project".into(),
                 },
@@ -607,7 +610,7 @@ async fn test_que_005_account_deletions_are_approved_in_bulk() {
         w.server
             .client()
             .post_json(
-                "/v1/adehone/auth/login",
+                "/v1/synapse-lab/auth/login",
                 &LoginRequest {
                     login_id: "sysadmin".into(),
                     password: ADMIN_PASSWORD.into(),

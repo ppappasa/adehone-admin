@@ -4,7 +4,7 @@
 
 ## 1. 한 줄 요약
 
-[이슈 #96](https://github.com/ppappasa/adehone-admin/issues/96)에 따라 **그룹 구성, 단일 그룹 리더 지정 및 리더의 가입·스킬 결재 권한, 일반 사용자·리더의 콘솔 로그인과 그룹 생성·삭제 요청, 스킬 다중 그룹 독립 결재·배포**를 서버와 관리 콘솔에 구현한다. (아직 구현 전 단계이며, 설계 협의가 완료된 상태다.)
+[이슈 #96](https://github.com/ppappasa/synapse-lab-console/issues/96)에 따라 **그룹 구성, 단일 그룹 리더 지정 및 리더의 가입·스킬 결재 권한, 일반 사용자·리더의 콘솔 로그인과 그룹 생성·삭제 요청, 스킬 다중 그룹 독립 결재·배포**를 서버와 관리 콘솔에 구현한다. (아직 구현 전 단계이며, 설계 협의가 완료된 상태다.)
 
 ## 2. 먼저 읽을 것 (순서대로)
 
@@ -50,7 +50,7 @@
 | 단계 | 작업 내용 | 주요 대상 파일 |
 |---|---|---|
 | **G1** | DB 마이그레이션 (`0028_groups.sql`) 및 업그레이드 테스트 작성 | `server/crates/storage/migrations/0028_groups.sql`, `server/crates/storage/tests/upgrade_groups.rs` |
-| **G2** | 도메인 규칙(`adehone-domain`), `utoipa` DTO 갱신, `contract/openapi.json` & `console/src/generated/api.ts` 재생성 | `server/crates/domain/src/lib.rs`, `server/crates/api/src/dto.rs`, `openapi.rs`, `contract/openapi.json` |
+| **G2** | 도메인 규칙(`synapse-lab-domain`), `utoipa` DTO 갱신, `contract/openapi.json` & `console/src/generated/api.ts` 재생성 | `server/crates/domain/src/lib.rs`, `server/crates/api/src/dto.rs`, `openapi.rs`, `contract/openapi.json` |
 | **G3** | 백엔드 구현: `AdminAuth` 확장(모든 `ACTIVE` 로그인 + `leader_group_ids`/`member_group_ids`), `groups` 핸들러, `approvals` 통합 큐·스코핑, `admin_skills`·`skills` 그룹별 결재/가시성/범위 변경, `user_auth` 가입 그룹 처리, `delegation` 리더 보호, 계약 테스트 | `server/crates/api/src/auth_extractors.rs`, `delegation.rs`, `handlers/{groups,admin,approvals,admin_skills,skills,user_auth,admin_user_deletions}.rs`, `tests/contract/tests/` |
 | **G4** | 콘솔 & 가입 페이지 UI: `GroupsPanel`(시안 A), `App.tsx` 사이드바(`계정·그룹 결재`, `그룹`, 리더용 `스킬`) 및 통합 결재함, `SkillReviewPanel`·`SkillsPanel` 그룹별 결재/범위 편집, `SignupPage` 그룹 선택, `lib/i18n.ts` 한/영 문구, Vitest + CSP 검사 | `console/src/{App.tsx,components/GroupsPanel.tsx,components/SkillReviewPanel.tsx,components/SkillsPanel.tsx,signup/SignupPage.tsx,lib/i18n.ts}`, `console/src/*.test.tsx` |
 | **G5** | 전체 검증, `TESTS.md` (`TEST-GRP-*`) 및 필요 시 `docs/adr/0045-*.md` 작성 | `TESTS.md`, `docs/adr/`, `tools/linked-client-sim/` |
@@ -62,7 +62,7 @@
 구현 시 아래 6가지 함정이 빠지지 않도록 주의한다([group-management-design.md](group-management-design.md) 2·3·4절 참조):
 
 1. **다중 그룹 부분 승인 후 버전 교착 방지**: `v1`이 어느 1개 그룹이라도 승인되어 `ACTIVE`가 되면 새 버전 `v2` 예약을 허용(`409 skill_review_pending` 미차단)하고, `v2` 확정 시 이전 버전의 `PENDING` 그룹 리뷰는 자동 `WITHDRAWN` 처리한다.
-2. **버전 × 그룹 단위 가시성 격리**: `skills.visibility = 'groups'`일 때 사용자 API(`/v1/adehone/skills*`)는 `ACTIVE` 버전이라도 호출자 소속 그룹에 대해 `skill_version_group_reviews.status = 'APPROVED'`인 버전만 반환·전달해야 한다(A 승인·B 반려 시 B 사용자에게 `v2` 노출 금지).
+2. **버전 × 그룹 단위 가시성 격리**: `skills.visibility = 'groups'`일 때 사용자 API(`/v1/synapse-lab/skills*`)는 `ACTIVE` 버전이라도 호출자 소속 그룹에 대해 `skill_version_group_reviews.status = 'APPROVED'`인 버전만 반환·전달해야 한다(A 승인·B 반려 시 B 사용자에게 `v2` 노출 금지).
 3. **그룹 리더용 `스킬` 화면 스코핑**: 배포된 스킬의 범위 변경을 위해 리더에게 `콘텐츠 통제 > 스킬` 메뉴를 열되, 리더 그룹이 포함된 스킬만 조회되고 본인 그룹의 포함/제외만 조작할 수 있어야 한다(차단·소유자 변경·삭제 `403`).
 4. **그룹 리더의 PII·이력 격리**: 글로벌 역할·대리자 없는 그룹 리더의 `계정·그룹 결재`, `GET /users/{id}`, `POST /users/{id}/contact`, `GET /approvals/history*`, `스킬 평문 열람`은 `leader_group_ids` 대상만으로 제한하고 타 그룹·미지정 대상 접근은 `403` 처리한다.
 5. **`open` 기여 정책([ADR-0017](adr/0017-contribution-policy-and-publisher-based-visibility.md)) 범위 고정**: 비소유자 기여자가 새 버전을 올릴 때는 기존 스킬의 배포 범위를 변경할 수 없다.
@@ -73,14 +73,14 @@
 | 목적 | 명령 |
 |---|---|
 | 서버 전체 테스트 | `cargo test --workspace` |
-| 계약 테스트 | `cargo test -p adehone-contract-tests` |
+| 계약 테스트 | `cargo test -p synapse-lab-contract-tests` |
 | 포맷·린트 | `cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings` |
-| OpenAPI 스펙 재생성 | `cargo run -p adehone-api --bin export-openapi -- contract/openapi.json` |
-| OpenAPI 스펙 검증 | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` |
+| OpenAPI 스펙 재생성 | `cargo run -p synapse-lab-api --bin export-openapi -- contract/openapi.json` |
+| OpenAPI 스펙 검증 | `cargo run -p synapse-lab-api --bin export-openapi -- --check contract/openapi.json` |
 | 콘솔 타입 재생성 | `npm --prefix console run generate:api-types` |
 | 콘솔 타입·단위 테스트 | `npm --prefix console run typecheck && npm --prefix console test` |
 | 콘솔 빌드·CSP 검사 | `npm --prefix console run build && npm --prefix console run check:csp` |
-| 내장 콘솔 포함 E2E | `npm --prefix console run build && ADEHONE_REQUIRE_CONSOLE=1 cargo test -p adehone-api --test e2e` |
+| 내장 콘솔 포함 E2E | `npm --prefix console run build && SYNAPSE_LAB_REQUIRE_CONSOLE=1 cargo test -p synapse-lab-api --test e2e` |
 
 ## 7. 현재 작업 상태 & 새 창 첫 메시지
 

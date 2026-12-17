@@ -1,4 +1,4 @@
-// 연계 클라이언트의 "adehone 스킬" 메뉴 동작(docs/skill-registry-design.md 4장, 10장)을 흉내 낸다.
+// 연계 클라이언트의 "Synapse Lab 스킬" 메뉴 동작(docs/skill-registry-design.md 4장, 10장)을 흉내 낸다.
 // 로그인한 LinkedClient 위에서 돌며, 갱신·401/403 절차는 LinkedClient가 처리한다.
 //  - 등록: 예약 → 발급받은 ID로 번들 생성 → 전송 → 확정. 예약과 확정은 Idempotency-Key를 쓴다(10.3).
 //  - 설치: 내려받은 평문을 해시와 매니페스트로 검증하고 설치 영수증을 메모리에만 둔다.
@@ -6,7 +6,7 @@
 import crypto from "node:crypto";
 import { buildBundle, readManifest, sha256Hex } from "./bundle.mjs";
 
-const SKILLS = "/v1/adehone/skills";
+const SKILLS = "/v1/synapse-lab/skills";
 
 /** 시험용 번들 한 개(스킬 하나, SKILL.md와 선택적 실행 스크립트). */
 export function skillBundle({ skillId, versionId, name, script = null, note = "" }) {
@@ -156,11 +156,11 @@ export class SkillClient {
   // ---- 알림(4.7) -------------------------------------------------------------
 
   notifications({ unread = false } = {}) {
-    return this.client.authed("GET", `/v1/adehone/notifications${unread ? "?unread=true" : ""}`);
+    return this.client.authed("GET", `/v1/synapse-lab/notifications${unread ? "?unread=true" : ""}`);
   }
 
   markRead(ids) {
-    return this.client.authed("POST", "/v1/adehone/notifications/read", ids === "all" ? { all: true } : { ids });
+    return this.client.authed("POST", "/v1/synapse-lab/notifications/read", ids === "all" ? { all: true } : { ids });
   }
 
   /** session/status의 배지 수(unreadNotifications). */

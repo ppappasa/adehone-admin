@@ -2,14 +2,6 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 
-use adehone_crypto::{
-    decrypt_content, encrypt_content, generate_content_key, generate_prefixed_id, skill_aad,
-    WrappedKey,
-};
-use adehone_domain::format_unix_utc;
-use adehone_skill_package::limits::MAX_COMPRESSED_BYTES;
-use adehone_skill_package::naming::validate_bundle_name;
-use adehone_skill_package::{sha256_hex, verify_bundle, ExpectedReservation};
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::header::{HeaderName, HeaderValue, CACHE_CONTROL, CONTENT_TYPE};
@@ -18,6 +10,14 @@ use axum::response::IntoResponse;
 use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use synapse_lab_crypto::{
+    decrypt_content, encrypt_content, generate_content_key, generate_prefixed_id, skill_aad,
+    WrappedKey,
+};
+use synapse_lab_domain::format_unix_utc;
+use synapse_lab_skill_package::limits::MAX_COMPRESSED_BYTES;
+use synapse_lab_skill_package::naming::validate_bundle_name;
+use synapse_lab_skill_package::{sha256_hex, verify_bundle, ExpectedReservation};
 
 use crate::auth_extractors::{record_audit_tx, SkillAuth};
 use crate::dto::*;
@@ -167,8 +167,8 @@ fn require_distributable(status: &str, is_publisher: bool) -> Result<(), ApiErro
 /// in any review state.
 #[utoipa::path(
     get,
-    path = "/v1/adehone/skills",
-    tag = "adehone-sharing",
+    path = "/v1/synapse-lab/skills",
+    tag = "synapse-lab-sharing",
     params(
         ("q" = Option<String>, Query, description = "Case-insensitive bundle name search"),
         ("mine" = Option<bool>, Query, description = "Only the caller's skills, including unapproved ones"),
@@ -469,8 +469,8 @@ async fn latest_request(
 /// Returns skill details and versions (with manifest).
 #[utoipa::path(
     get,
-    path = "/v1/adehone/skills/{id}",
-    tag = "adehone-sharing",
+    path = "/v1/synapse-lab/skills/{id}",
+    tag = "synapse-lab-sharing",
     params(("id" = String, Path, description = "Skill package ID")),
     responses(
         (status = 403, description = "Skill access is switched off (`skill_access_denied`)", body = ErrorBody),
@@ -685,8 +685,8 @@ async fn validate_caller_target_groups_tx(
 /// Reserves a server-issued `packageId` (`skillId`) and `versionId` for 30 minutes (`Idempotency-Key` supported).
 #[utoipa::path(
     post,
-    path = "/v1/adehone/skills/uploads",
-    tag = "adehone-sharing",
+    path = "/v1/synapse-lab/skills/uploads",
+    tag = "synapse-lab-sharing",
     request_body = SkillUploadReserveRequest,
     responses(
         (status = 201, description = "Upload reservation issued", body = SkillUploadReserveResponse),
@@ -704,7 +704,7 @@ pub async fn v1_skill_upload_reserve(
     headers: HeaderMap,
     ApiJson(req): ApiJson<SkillUploadReserveRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let route = "POST /v1/adehone/skills/uploads";
+    let route = "POST /v1/synapse-lab/skills/uploads";
     let idem_key = extract_idempotency_key(&headers);
     let req_hash = hash_json_payload(&req);
 
@@ -982,8 +982,8 @@ pub async fn v1_skill_upload_reserve(
 /// before storing only ciphertext as a temporary blob.
 #[utoipa::path(
     put,
-    path = "/v1/adehone/skills/uploads/{id}/content",
-    tag = "adehone-sharing",
+    path = "/v1/synapse-lab/skills/uploads/{id}/content",
+    tag = "synapse-lab-sharing",
     params(("id" = String, Path, description = "Upload reservation ID")),
     responses(
         (status = 403, description = "Skill access is switched off (`skill_access_denied`)", body = ErrorBody),
@@ -1093,8 +1093,8 @@ pub async fn v1_skill_upload_content(
 /// its history and audit log. Nobody receives the version until an administrator approves it.
 #[utoipa::path(
     post,
-    path = "/v1/adehone/skills/uploads/{id}/finalize",
-    tag = "adehone-sharing",
+    path = "/v1/synapse-lab/skills/uploads/{id}/finalize",
+    tag = "synapse-lab-sharing",
     params(("id" = String, Path, description = "Upload reservation ID")),
     request_body = SkillUploadFinalizeRequest,
     responses(
@@ -1112,7 +1112,7 @@ pub async fn v1_skill_upload_finalize(
     Path(upload_id): Path<String>,
     ApiJson(req): ApiJson<SkillUploadFinalizeRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let route = format!("POST /v1/adehone/skills/uploads/{upload_id}/finalize");
+    let route = format!("POST /v1/synapse-lab/skills/uploads/{upload_id}/finalize");
     let idem_key = extract_idempotency_key(&headers);
     let req_hash = hash_json_payload(&req);
 
@@ -1764,8 +1764,8 @@ async fn record_auto_rejection_tx(
 /// Cancels the caller's own pending share request.
 #[utoipa::path(
     post,
-    path = "/v1/adehone/skills/{id}/versions/{version_id}/withdraw",
-    tag = "adehone-sharing",
+    path = "/v1/synapse-lab/skills/{id}/versions/{version_id}/withdraw",
+    tag = "synapse-lab-sharing",
     params(
         ("id" = String, Path, description = "Skill package ID"),
         ("version_id" = String, Path, description = "Skill version ID")
@@ -1897,8 +1897,8 @@ pub async fn v1_skill_version_withdraw(
 /// in memory and records the download in `audit_logs` before any byte is returned (ADR-0011).
 #[utoipa::path(
     get,
-    path = "/v1/adehone/skills/{id}/versions/{version_id}/content",
-    tag = "adehone-sharing",
+    path = "/v1/synapse-lab/skills/{id}/versions/{version_id}/content",
+    tag = "synapse-lab-sharing",
     params(
         ("id" = String, Path, description = "Skill package ID"),
         ("version_id" = String, Path, description = "Skill version ID")

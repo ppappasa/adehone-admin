@@ -1,10 +1,10 @@
 //! Console idle timeout chosen by each account (issue #41, ADR-0023).
 
-use adehone_api::dto::*;
-use adehone_api::error::ErrorBody;
-use adehone_contract_tests::{TestClient, TestResponse, TestServer};
 use http::StatusCode;
 use serde_json::{json, Value};
+use synapse_lab_api::dto::*;
+use synapse_lab_api::error::ErrorBody;
+use synapse_lab_contract_tests::{TestClient, TestResponse, TestServer};
 
 const SESSION: &str = "/admin/api/auth/session";
 const EXTEND: &str = "/admin/api/auth/session/extend";

@@ -1,11 +1,11 @@
 ---
 name: ui-admin-custom
-description: Admin console UI engineering and design rules for adehone-admin (React 19, TypeScript, Vite, Tailwind CSS 4, Proposal 1 Anthropic governance ledger + Orca inline status icons, desktop-only responsive 3-pane shell, Korean IME handling, strict CSP, and cookie+CSRF API client). Use when creating, editing, or reviewing console screens, components, styles, forms, tables, or frontend tests.
+description: Admin console UI engineering and design rules for Synapse Lab Console (React 19, TypeScript, Vite, Tailwind CSS 4, Proposal 1 Anthropic governance ledger + Orca inline status icons, desktop-only responsive 3-pane shell, Korean IME handling, strict CSP, and cookie+CSRF API client). Use when creating, editing, or reviewing console screens, components, styles, forms, tables, or frontend tests.
 metadata:
-  origin: adehone-admin
+  origin: synapse-lab-console
 ---
 
-# adehone-admin Console UI Guidelines
+# Synapse Lab Console UI Guidelines
 
 The admin console (`/console`) is an embedded static React SPA served directly by the Rust binary (`docs/architecture.md` §4.3, §4.6). Its finalized visual direction is **Proposal 1 (`ui-design-anthropic` precision governance ledger + Orca inline status icons)** as specified in `docs/design-console.md`. All UI work must operate within internal desktop web administration and strict air-gapped / intranet CSP rules.
 

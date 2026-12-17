@@ -39,9 +39,9 @@ function page(
   return calls;
 }
 
-const GET_SETTINGS = "GET /v1/adehone/signup-settings";
-const POST_SIGNUP = "POST /v1/adehone/signups";
-const POST_RESUBMIT = "POST /v1/adehone/signups/resubmit";
+const GET_SETTINGS = "GET /v1/synapse-lab/signup-settings";
+const POST_SIGNUP = "POST /v1/synapse-lab/signups";
+const POST_RESUBMIT = "POST /v1/synapse-lab/signups/resubmit";
 
 function type(label: string | RegExp, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -109,7 +109,7 @@ describe("Signup web page (issue #78, ADR-0035)", () => {
     fireEvent.click(screen.getByLabelText("위 약관을 읽었으며 동의합니다."));
     fireEvent.click(screen.getByRole("button", { name: "가입 신청" }));
     expect(await screen.findByText("신청이 접수되었습니다")).toBeTruthy();
-    const post = calls.find((c) => c.url === "/v1/adehone/signups")!;
+    const post = calls.find((c) => c.url === "/v1/synapse-lab/signups")!;
     expect(JSON.parse(String(post.init.body))).toEqual({
       loginId: "jane.doe",
       password: "StrongPass!2026",
@@ -130,7 +130,7 @@ describe("Signup web page (issue #78, ADR-0035)", () => {
     fireEvent.click(screen.getByRole("button", { name: "가입 신청" }));
     expect(await screen.findByText("신청이 접수되었습니다")).toBeTruthy();
 
-    const post = calls.find((c) => c.url === "/v1/adehone/signups")!;
+    const post = calls.find((c) => c.url === "/v1/synapse-lab/signups")!;
     expect(post.init.credentials).toBe("omit");
     const headers = post.init.headers as Headers;
     expect(headers.get("Idempotency-Key")).toMatch(/^[0-9a-f-]{36}$/);
@@ -159,7 +159,7 @@ describe("Signup web page (issue #78, ADR-0035)", () => {
     fireEvent.click(screen.getByRole("button", { name: "가입 신청" }));
     expect(await screen.findByText("비밀번호가 서로 다릅니다.")).toBeTruthy();
     expect(screen.getByText("10~500자로 적어 주세요.", { selector: "p[role=alert]" })).toBeTruthy();
-    expect(calls.filter((c) => c.url === "/v1/adehone/signups")).toHaveLength(0);
+    expect(calls.filter((c) => c.url === "/v1/synapse-lab/signups")).toHaveLength(0);
   });
 
   it("says a required box is required when it is left empty, and clears that on typing", async () => {
@@ -272,7 +272,7 @@ describe("Signup web page (issue #78, ADR-0035)", () => {
     fireEvent.click(screen.getByRole("button", { name: "가입 신청" }));
     await waitFor(() => expect(attempt).toBe(3));
     const keys = calls
-      .filter((c) => c.url === "/v1/adehone/signups")
+      .filter((c) => c.url === "/v1/synapse-lab/signups")
       .map((c) => (c.init.headers as Headers).get("Idempotency-Key"));
     expect(keys[0]).toBe(keys[1]);
     expect(keys[2]).not.toBe(keys[1]);
@@ -304,7 +304,7 @@ describe("Signup web page (issue #78, ADR-0035)", () => {
     fireEvent.click(screen.getByLabelText("위 약관을 읽었으며 동의합니다."));
     fireEvent.click(screen.getByRole("button", { name: "다시 신청" }));
     expect(await screen.findByText("신청이 접수되었습니다")).toBeTruthy();
-    const post = calls.find((c) => c.url === "/v1/adehone/signups/resubmit")!;
+    const post = calls.find((c) => c.url === "/v1/synapse-lab/signups/resubmit")!;
     expect((post.init.headers as Headers).get("Idempotency-Key")).toBeNull();
     expect(JSON.parse(String(post.init.body))).toEqual({
       loginId: "jane.doe",
@@ -322,7 +322,7 @@ describe("Signup web page (issue #78, ADR-0035)", () => {
   it("opens the form its path names, with no toggle between them", async () => {
     page({ [GET_SETTINGS]: () => json(SETTINGS) }, "ko", "/signup/resubmit");
     await screen.findByTestId("terms-text");
-    expect(screen.getByText("adehone 다시 신청")).toBeTruthy();
+    expect(screen.getByText("Synapse Lab 다시 신청")).toBeTruthy();
     expect(screen.getByLabelText("현재 비밀번호")).toBeTruthy();
     expect(screen.queryByLabelText("비밀번호 확인")).toBeNull();
     expect(screen.queryByRole("button", { name: "새로 가입" })).toBeNull();
@@ -330,7 +330,7 @@ describe("Signup web page (issue #78, ADR-0035)", () => {
     cleanup();
     page({ [GET_SETTINGS]: () => json(SETTINGS) }, "ko", "/signup");
     await screen.findByTestId("terms-text");
-    expect(screen.getByText("adehone 가입 신청")).toBeTruthy();
+    expect(screen.getByText("Synapse Lab 가입 신청")).toBeTruthy();
     expect(screen.getByLabelText("비밀번호 확인")).toBeTruthy();
   });
 
@@ -405,7 +405,7 @@ describe("Signup web page (issue #78, ADR-0035)", () => {
     page({ [GET_SETTINGS]: () => json(SETTINGS) });
     await screen.findByTestId("terms-text");
     fireEvent.click(screen.getByRole("button", { name: "English" }));
-    expect(await screen.findByText("adehone signup")).toBeTruthy();
+    expect(await screen.findByText("Synapse Lab signup")).toBeTruthy();
     expect(window.localStorage.getItem("signup:language")).toBe("en");
     expect(screen.getByLabelText("ID")).toBeTruthy();
     const password = screen.getByLabelText("Password") as HTMLInputElement;
@@ -448,7 +448,7 @@ describe("Recovery pages (ADR-0044)", () => {
   it("point to an administrator, send nothing, and lead back to sign-in", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     render(<RecoveryPage kind="password" language="ko" />);
-    expect(screen.getByText("adehone 비밀번호 찾기")).toBeTruthy();
+    expect(screen.getByText("Synapse Lab 비밀번호 찾기")).toBeTruthy();
     expect(screen.getByText("지금은 관리자에게 요청해 주세요")).toBeTruthy();
     expect(screen.getByText(/임시 비밀번호를 따로 전달/)).toBeTruthy();
     expect(screen.queryByRole("textbox")).toBeNull();
@@ -456,7 +456,7 @@ describe("Recovery pages (ADR-0044)", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
     cleanup();
     render(<RecoveryPage kind="loginId" language="en" />);
-    expect(screen.getByText("adehone ID help")).toBeTruthy();
+    expect(screen.getByText("Synapse Lab ID help")).toBeTruthy();
     expect(screen.getByText(/name and department/)).toBeTruthy();
     fetchSpy.mockRestore();
   });
@@ -464,7 +464,7 @@ describe("Recovery pages (ADR-0044)", () => {
   it("offers English and remembers the choice like the signup page", () => {
     render(<RecoveryPage kind="loginId" language="ko" />);
     fireEvent.click(screen.getByRole("button", { name: "English" }));
-    expect(screen.getByText("adehone ID help")).toBeTruthy();
+    expect(screen.getByText("Synapse Lab ID help")).toBeTruthy();
     expect(window.localStorage.getItem("signup:language")).toBe("en");
   });
 });

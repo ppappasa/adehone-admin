@@ -2,10 +2,10 @@
 
 use std::path::Path;
 
-use adehone_storage::init_sqlite_pool;
 use sqlx::migrate::Migrator;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::SqlitePool;
+use synapse_lab_storage::init_sqlite_pool;
 use tempfile::TempDir;
 
 /// The schema as released before skill approval: migrations 0001 to 0004.

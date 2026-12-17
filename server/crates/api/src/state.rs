@@ -2,13 +2,13 @@ use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
-use adehone_crypto::{generate_prefixed_id, hash_password, MasterKeyRing};
-use adehone_domain::{
+use sqlx::SqlitePool;
+use synapse_lab_crypto::{generate_prefixed_id, hash_password, MasterKeyRing};
+use synapse_lab_domain::{
     format_unix_utc, normalize_and_validate_login_id, validate_department, validate_name,
     validate_password, Clock, SystemClock,
 };
-use adehone_storage::LocalFsBlobStore;
-use sqlx::SqlitePool;
+use synapse_lab_storage::LocalFsBlobStore;
 use tokio::sync::Semaphore;
 use zeroize::Zeroizing;
 
@@ -28,7 +28,7 @@ pub struct AppState {
     /// Time one bundle's secret scan may take, in milliseconds (`docs/skill-registry-design.md`
     /// 5.13). Tests lower it to provoke `503 secret_scan_timeout`.
     pub secret_scan_budget_ms: AtomicU64,
-    /// Origin users reach this server at (`ADEHONE_PUBLIC_URL`), set once at start. The server
+    /// Origin users reach this server at (`SYNAPSE_LAB_PUBLIC_URL`), set once at start. The server
     /// cannot learn it from a request behind a TLS proxy, so it stays empty until configured.
     public_origin: OnceLock<String>,
 }
@@ -77,7 +77,7 @@ impl AppState {
         })
     }
 
-    /// Sets the origin users reach this server at, from `ADEHONE_PUBLIC_URL`. Takes the value
+    /// Sets the origin users reach this server at, from `SYNAPSE_LAB_PUBLIC_URL`. Takes the value
     /// once; a later call is refused.
     pub fn set_public_url(&self, raw: &str) -> Result<(), PublicUrlError> {
         let origin = normalize_public_origin(raw)?;

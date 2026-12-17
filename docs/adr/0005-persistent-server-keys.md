@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-01
 **Status**: accepted. The lease signing key is gone ([ADR-0013](0013-remove-offline-lease-and-device.md)); the master key and the HMAC secret remain.
-**Deciders**: adehone-admin maintainer
+**Deciders**: Synapse Lab Console maintainer
 
 ## Context
 
@@ -10,7 +10,7 @@ The server generated its master key, lease signing key, and login-ID HMAC secret
 
 ## Decision
 
-The master key lives in an owner-only key file (`ADEHONE_MASTER_KEY_FILE`, keys indexed by `kid`). The lease signing key and HMAC secret are stored in the database, wrapped by the master key, and `serverId` is random per installation. Only `adehone-admin init` creates these values. The server refuses to start, and `/readyz` fails, when the key file does not match the check values recorded in `master_keys`.
+The master key lives in an owner-only key file (`SYNAPSE_LAB_MASTER_KEY_FILE`, keys indexed by `kid`). The lease signing key and HMAC secret are stored in the database, wrapped by the master key, and `serverId` is random per installation. Only `synapse-lab-console init` creates these values. The server refuses to start, and `/readyz` fails, when the key file does not match the check values recorded in `master_keys`.
 
 ## Alternatives Considered
 

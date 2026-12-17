@@ -6,13 +6,13 @@
 
 use std::sync::Arc;
 
-use adehone_crypto::generate_prefixed_id;
-use adehone_domain::format_unix_utc;
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::Json;
 use serde::Deserialize;
 use sqlx::{Sqlite, Transaction};
+use synapse_lab_crypto::generate_prefixed_id;
+use synapse_lab_domain::format_unix_utc;
 
 use crate::auth_extractors::AppAuth;
 use crate::dto::*;
@@ -35,8 +35,8 @@ pub struct NotificationsQuery {
 /// `403 skill_access_denied`.
 #[utoipa::path(
     get,
-    path = "/v1/adehone/notifications",
-    tag = "adehone-notifications",
+    path = "/v1/synapse-lab/notifications",
+    tag = "synapse-lab-notifications",
     params(
         ("unread" = Option<bool>, Query, description = "`true` returns only unread notifications"),
         ("cursor" = Option<String>, Query, description = "Opaque cursor from `nextCursor`")
@@ -120,8 +120,8 @@ pub async fn v1_notifications_list(
 /// Marks notifications read. Ids that do not exist or belong to someone else are ignored.
 #[utoipa::path(
     post,
-    path = "/v1/adehone/notifications/read",
-    tag = "adehone-notifications",
+    path = "/v1/synapse-lab/notifications/read",
+    tag = "synapse-lab-notifications",
     request_body = NotificationsReadRequest,
     responses(
         (status = 204, description = "Marked read"),

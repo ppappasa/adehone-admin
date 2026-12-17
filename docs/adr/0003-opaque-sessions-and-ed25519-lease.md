@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-01
 **Status**: accepted. The offline lease (Decision 2) is superseded by [ADR-0013](0013-remove-offline-lease-and-device.md). Sessions and the separate admin cookies remain in effect. The fixed 30-minute admin idle timeout in Decision 3 became each account's own setting (default 30 minutes) by [ADR-0023](0023-configurable-admin-idle-timeout.md).
-**Deciders**: adehone-admin design (`docs/user-approval.md` §4, §6, §7, §9, D7)
+**Deciders**: Synapse Lab Console design (`docs/user-approval.md` §4, §6, §7, §9, D7)
 
 ## Context
 
@@ -10,7 +10,7 @@ Only admin-approved (`ACTIVE`) users may use the linked edition and access share
 
 ## Decision
 
-1. **Desktop app sessions (`/v1/adehone/*`)**: Use opaque random access tokens (10-minute TTL) and rotating refresh tokens (60-second grace window for retry; post-grace reuse revokes the entire `family_id`). Store only token hashes in DB and check both session validity and `users.status == ACTIVE` on every API request. Retain revoked hashes for 30 days so `POST /v1/adehone/session/status` can report `403 account_revoked`.
+1. **Desktop app sessions (`/v1/synapse-lab/*`)**: Use opaque random access tokens (10-minute TTL) and rotating refresh tokens (60-second grace window for retry; post-grace reuse revokes the entire `family_id`). Store only token hashes in DB and check both session validity and `users.status == ACTIVE` on every API request. Retain revoked hashes for 30 days so `POST /v1/synapse-lab/session/status` can report `403 account_revoked`.
 2. **Offline lease**: Issue short-lived Ed25519-signed lease documents (default 24h, configurable 0–168h) verified offline by the client against pre-deployed public keys. Leases authorize local app/cached-key use only and are never accepted as server API auth.
 3. **Admin console sessions (`/admin/api/*`)**: Use completely separate cookie sessions (`HttpOnly`, `Secure`, `SameSite=Strict`, 30-minute idle timeout, `X-CSRF-Token`, and 5-minute password re-authentication for destructive actions). Reject app Bearer tokens on `/admin/api/*`.
 

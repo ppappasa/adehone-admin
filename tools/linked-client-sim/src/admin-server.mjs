@@ -11,11 +11,11 @@ export const TOOL_DIR = path.resolve(here, "..");
 export const REPO_DIR = path.resolve(TOOL_DIR, "..", "..");
 
 export function defaultBinary() {
-  return process.env.ADEHONE_ADMIN_BIN ?? path.join(REPO_DIR, "target", "debug", "adehone-admin");
+  return process.env.SYNAPSE_LAB_CONSOLE_BIN ?? path.join(REPO_DIR, "target", "debug", "synapse-lab-console");
 }
 
 async function reachable(origin) {
-  try { await fetch(`${origin}/v1/adehone/signup-settings`, { signal: AbortSignal.timeout(1000) }); return true; } catch { return false; }
+  try { await fetch(`${origin}/v1/synapse-lab/signup-settings`, { signal: AbortSignal.timeout(1000) }); return true; } catch { return false; }
 }
 
 /**
@@ -24,7 +24,7 @@ async function reachable(origin) {
  */
 export async function startTempAdmin({ bin = defaultBinary(), port = 18095, dir, fresh = true } = {}) {
   if (!fs.existsSync(bin)) {
-    throw new Error(`관리자 서버 실행 파일이 없습니다: ${bin}\n  cargo build -p adehone-api --bin adehone-admin  (또는 ADEHONE_ADMIN_BIN 지정)`);
+    throw new Error(`관리자 서버 실행 파일이 없습니다: ${bin}\n  cargo build -p synapse-lab-api --bin synapse-lab-console  (또는 SYNAPSE_LAB_CONSOLE_BIN 지정)`);
   }
   const origin = `http://127.0.0.1:${port}`;
   if (await reachable(origin)) throw new Error(`포트 ${port}를 이미 쓰는 서버가 있습니다. 다른 포트를 지정하세요(--admin-port).`);
@@ -34,10 +34,10 @@ export async function startTempAdmin({ bin = defaultBinary(), port = 18095, dir,
   const files = { db: path.join(dir, "admin.sqlite"), blobs: path.join(dir, "blobs"), key: path.join(dir, "master.key") };
   const env = {
     ...process.env,
-    ADEHONE_DATABASE_URL: `sqlite://${files.db}`,
-    ADEHONE_BLOB_DIR: files.blobs,
-    ADEHONE_MASTER_KEY_FILE: files.key,
-    ADEHONE_BIND: `127.0.0.1:${port}`,
+    SYNAPSE_LAB_DATABASE_URL: `sqlite://${files.db}`,
+    SYNAPSE_LAB_BLOB_DIR: files.blobs,
+    SYNAPSE_LAB_MASTER_KEY_FILE: files.key,
+    SYNAPSE_LAB_BIND: `127.0.0.1:${port}`,
   };
   const run = (args, input) => execFileSync(bin, args, { env, input, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
 

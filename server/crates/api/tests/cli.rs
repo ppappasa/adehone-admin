@@ -8,22 +8,22 @@ use tempfile::TempDir;
 
 /// Runs the binary and fails if it keeps running (that is, if it started serving).
 fn run(dir: &Path, args: &[&str]) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_adehone-admin"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_synapse-lab-console"))
         .args(args)
         .current_dir(dir)
-        .env("ADEHONE_DATABASE_URL", "sqlite://server.sqlite")
-        .env("ADEHONE_BLOB_DIR", "blobs")
-        .env("ADEHONE_MASTER_KEY_FILE", "master.key")
-        .env("ADEHONE_BIND", "127.0.0.1:0")
+        .env("SYNAPSE_LAB_DATABASE_URL", "sqlite://server.sqlite")
+        .env("SYNAPSE_LAB_BLOB_DIR", "blobs")
+        .env("SYNAPSE_LAB_MASTER_KEY_FILE", "master.key")
+        .env("SYNAPSE_LAB_BIND", "127.0.0.1:0")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("spawn adehone-admin");
+        .expect("spawn synapse-lab-console");
     let deadline = Instant::now() + Duration::from_secs(30);
     while child.try_wait().expect("poll child").is_none() {
         if Instant::now() > deadline {
             let _ = child.kill();
-            panic!("adehone-admin {args:?} did not exit");
+            panic!("synapse-lab-console {args:?} did not exit");
         }
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -40,7 +40,7 @@ fn test_key_003_serving_requires_initialized_keys() {
 
     let before_init = run(dir.path(), &[]);
     assert!(!before_init.status.success());
-    assert!(stderr(&before_init).contains("adehone-admin init"));
+    assert!(stderr(&before_init).contains("synapse-lab-console init"));
     assert!(!dir.path().join("master.key").exists());
 
     // A mistyped subcommand must not fall through to starting the server.

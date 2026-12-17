@@ -2,11 +2,11 @@
 
 **Date**: 2026-12-11
 **Status**: accepted (decision 1 and the empty-fields part of decision 4 amended by [ADR-0030](0030-account-page-avatar-activity.md))
-**Deciders**: adehone-admin project owner (issue #45)
+**Deciders**: Synapse Lab Console project owner (issue #45)
 
 ## Context
 
-Issue #45 asks for a password change menu in the console settings. Before it, a console account could change its password only through the app API (`POST /v1/adehone/auth/password`) or have another administrator reset it. The console has one password per account, shared with the app sign-in.
+Issue #45 asks for a password change menu in the console settings. Before it, a console account could change its password only through the app API (`POST /v1/synapse-lab/auth/password`) or have another administrator reset it. The console has one password per account, shared with the app sign-in.
 
 ADR-0010 says the console announces failures only and shows success by reloading what the server confirmed. A password has no visible value to reload. A first version showed the last change time as that value; the owner removed it from the screen on 2026-12-11 and asked to keep the records.
 

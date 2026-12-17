@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-16
 **Status**: accepted
-**Deciders**: adehone-admin project owner (issue #78)
+**Deciders**: Synapse Lab Console project owner (issue #78)
 
 Amends decision 1 of [ADR-0026](0026-signup-email-and-phone.md) (email and phone required). The purpose of use stays required (10 to 500 characters); the owner first made it optional too and took that back the same day. Everything else in ADR-0026 (sealed storage, masking, audited reveal, no echo in errors) stays.
 
@@ -12,7 +12,7 @@ While building the signup web page (ADR-0042) the owner asked for the email and 
 
 ## Decision
 
-1. `email` and `phone` may be left out of `POST /v1/adehone/signups` and `POST /v1/adehone/signups/resubmit`. Absent, `null`, an empty string and whitespace all mean none.
+1. `email` and `phone` may be left out of `POST /v1/synapse-lab/signups` and `POST /v1/synapse-lab/signups/resubmit`. Absent, `null`, an empty string and whitespace all mean none.
 2. A value that **is** given follows the old rules unchanged: `400 validation_error` with `details.field` `email` or `phone` when it is malformed (as in ADR-0026). The purpose is unchanged: required, 10 to 500 characters after trimming; missing is `422 invalid_body`, blank or short `400 validation_error` with `details.field` `purpose`.
 3. No email or phone is stored as none: the sealed contact holds only what was given (the structure already allowed either to be absent), and the console shows `-` and a reveal returns nothing for the missing one. No migration is needed.
 4. A resubmission replaces them with what it carries, so leaving them out clears them. Each submission keeps its own values (ADR-0016), so the earlier submission still shows what it held.

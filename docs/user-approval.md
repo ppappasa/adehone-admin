@@ -2,7 +2,7 @@
 
 전체 구조는 [architecture.md](architecture.md), 스킬·아티팩트 공유는 [content-sharing.md](content-sharing.md)를 본다. 연계 버전을 개발할 때의 가입·로그인 연동 규격(현재 서버 동작 기준)은 [client-integration-auth.md](client-integration-auth.md)를 본다.
 
-대상은 **추후 개발할 adehone 서버 연계 버전**(이하 "연계 버전")이다. 현재의 로컬 버전은 로그인과 서버 연계가 없으며 이 문서와 무관하다.
+대상은 **추후 개발할 Synapse Lab 서버 연계 버전**(이하 "연계 버전")이다. 현재의 로컬 버전은 로그인과 서버 연계가 없으며 이 문서와 무관하다.
 
 ## 1. 전제와 원칙
 
@@ -21,9 +21,9 @@
 ```
  사용자 PC                                     관리자 서버
 ┌────────────────────────────┐  HTTPS  ┌───────────────────────────────────────────┐
-│ adehone 연계 버전          │         │ 사용자 API  /v1/adehone/*                  │
+│ Synapse Lab 연계 버전          │         │ 사용자 API  /v1/synapse-lab/*                  │
 │ ┌────────────────────────┐ │         │   가입 · 로그인 · 사용 상태 확인           │
-│ │ 로그인 화면            │─┼────────▶│ 공유 API    /v1/adehone/*                  │
+│ │ 로그인 화면            │─┼────────▶│ 공유 API    /v1/synapse-lab/*                  │
 │ │  로그인 / 가입하기     │ │         │   모든 요청에서 사용자 상태 검사           │
 │ └───────────┬────────────┘ │         │ 관리 API    /admin/api/*                   │
 │ ┌───────────▼────────────┐ │         ├───────────────────────────────────────────┤
@@ -129,18 +129,18 @@
 
 | 메서드 · 경로 | 인증 | 요청 | 성공 |
 |---|---|---|---|
-| GET `/v1/adehone/signup-settings` | - | - | `{signupEnabled, termsVersion, termsText, links}` (`links`는 `{signup, resubmit}`, `ADEHONE_PUBLIC_URL`이 없으면 `null`. 가입 접수를 멈춰도 내려간다. [ADR-0044](adr/0044-open-account-pages-and-recovery.md)) |
-| POST `/v1/adehone/signups` | 멱등키 | `{loginId, password, name, department?, email, phone, purpose, termsVersion}` | 202 `{status:"PENDING"}` |
-| POST `/v1/adehone/signups/resubmit` | 아이디·비밀번호 | `{loginId, currentPassword, newPassword?, name, department?, email, phone, purpose, termsVersion}` (반려 상태만 가능) | 202 `{status:"PENDING"}` |
-| POST `/v1/adehone/auth/login` | - | `{loginId, password}` | 200 `{session}` |
-| POST `/v1/adehone/auth/password` | Bearer 또는 일회용 `changeToken` | `{currentPassword, newPassword}` | 200 `{session}`, 다른 세션 폐기 |
-| POST `/v1/adehone/session/status` | Bearer | - | 200 `{status:"ACTIVE", nextCheckSeconds}` |
-| GET `/v1/adehone/me` | Bearer | - | 내 정보, 승인 일시, `skillAccess` |
-| GET `/v1/adehone/me/deletion-request` | Bearer | - | 200 `{request?}`. 가장 최근 폐기 신청(`status`: `PENDING`·`REJECTED`·`WITHDRAWN`, 반려면 `decisionReason`), 없으면 `request` 생략 |
-| POST `/v1/adehone/me/deletion-request` | Bearer | `{reason}` | 201 `{request}`. 대기 중인 신청이 있으면 `409 deletion_request_pending` |
-| DELETE `/v1/adehone/me/deletion-request/{requestId}` | Bearer | - | 204. 대기 중이 아니면 `409 deletion_request_closed` |
-| POST `/v1/adehone/auth/refresh` | refresh 토큰 | `{refreshToken}` | 200 `{session}` |
-| POST `/v1/adehone/auth/logout` | Bearer | `{refreshToken}` | 204 |
+| GET `/v1/synapse-lab/signup-settings` | - | - | `{signupEnabled, termsVersion, termsText, links}` (`links`는 `{signup, resubmit}`, `SYNAPSE_LAB_PUBLIC_URL`이 없으면 `null`. 가입 접수를 멈춰도 내려간다. [ADR-0044](adr/0044-open-account-pages-and-recovery.md)) |
+| POST `/v1/synapse-lab/signups` | 멱등키 | `{loginId, password, name, department?, email, phone, purpose, termsVersion}` | 202 `{status:"PENDING"}` |
+| POST `/v1/synapse-lab/signups/resubmit` | 아이디·비밀번호 | `{loginId, currentPassword, newPassword?, name, department?, email, phone, purpose, termsVersion}` (반려 상태만 가능) | 202 `{status:"PENDING"}` |
+| POST `/v1/synapse-lab/auth/login` | - | `{loginId, password}` | 200 `{session}` |
+| POST `/v1/synapse-lab/auth/password` | Bearer 또는 일회용 `changeToken` | `{currentPassword, newPassword}` | 200 `{session}`, 다른 세션 폐기 |
+| POST `/v1/synapse-lab/session/status` | Bearer | - | 200 `{status:"ACTIVE", nextCheckSeconds}` |
+| GET `/v1/synapse-lab/me` | Bearer | - | 내 정보, 승인 일시, `skillAccess` |
+| GET `/v1/synapse-lab/me/deletion-request` | Bearer | - | 200 `{request?}`. 가장 최근 폐기 신청(`status`: `PENDING`·`REJECTED`·`WITHDRAWN`, 반려면 `decisionReason`), 없으면 `request` 생략 |
+| POST `/v1/synapse-lab/me/deletion-request` | Bearer | `{reason}` | 201 `{request}`. 대기 중인 신청이 있으면 `409 deletion_request_pending` |
+| DELETE `/v1/synapse-lab/me/deletion-request/{requestId}` | Bearer | - | 204. 대기 중이 아니면 `409 deletion_request_closed` |
+| POST `/v1/synapse-lab/auth/refresh` | refresh 토큰 | `{refreshToken}` | 200 `{session}` |
+| POST `/v1/synapse-lab/auth/logout` | Bearer | `{refreshToken}` | 204 |
 
 오류 본문은 [content-sharing.md](content-sharing.md)와 통일한 `{code, message, details?}`다.
 
@@ -536,7 +536,7 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | 토큰 탈취 | 액세스 10분, refresh 회전, 재사용 감지 시 해당 family 폐기. 저장은 해시만 |
 | 감사 로그의 비밀 노출 | 비밀번호·토큰·임시 비밀번호는 기록 금지. 이메일·전화번호도 값은 남기지 않고 변경·열람 사실만 남긴다 |
 | 연락처(이메일·전화번호) 유출 | 값마다 새 키로 AES-256-GCM 암호화해 저장하고 키는 마스터 키로 감싼다. 행 ID를 연관 데이터로 묶어 다른 행으로 옮기면 열리지 않는다. 콘솔 응답에는 가린 값만 담고, 전체 값은 열람 API로만 주며 열람마다 감사 로그를 남긴다([ADR-0026](adr/0026-signup-email-and-phone.md)) |
-| 응답의 캐시 저장 | 모든 `/admin/api/*`, `/v1/adehone/*` 응답에 `Cache-Control: no-store` |
+| 응답의 캐시 저장 | 모든 `/admin/api/*`, `/v1/synapse-lab/*` 응답에 `Cache-Control: no-store` |
 | 오류 응답의 입력값 노출 | 읽을 수 없는 본문도 `{code, message}`로 답하고 보낸 값을 되풀이하지 않는다 |
 | 서버 위장 | TLS 인증서 검증 |
 | 장기 보관 | 반려·미처리 신청과 반려·취소된 스킬 버전은 기본 90일 뒤 삭제(설정에서 끄거나 사용자·스킬별 기간 변경, 사용자 알림 기간도 따로 설정, 9장) |

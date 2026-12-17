@@ -7,7 +7,7 @@
 
 ## Context
 
-Previously, `adehone-admin` had no organizational grouping: every signup went to global administrators (`SYSTEM_ADMIN`/`USER_ADMIN`/user deputies), every approved skill was shared organization-wide (`org`), and `/console` rejected sign-in from non-admin active users. Organizations need team-level grouping with delegated team leadership for both member signups and skill deployment, while preserving strict privacy boundaries, optimistic locking, and a compact console sidebar as more content types (artifacts, rules, design docs) arrive later.
+Previously, `synapse-lab-console` had no organizational grouping: every signup went to global administrators (`SYSTEM_ADMIN`/`USER_ADMIN`/user deputies), every approved skill was shared organization-wide (`org`), and `/console` rejected sign-in from non-admin active users. Organizations need team-level grouping with delegated team leadership for both member signups and skill deployment, while preserving strict privacy boundaries, optimistic locking, and a compact console sidebar as more content types (artifacts, rules, design docs) arrive later.
 
 ## Decisions
 
@@ -23,7 +23,7 @@ Previously, `adehone-admin` had no organizational grouping: every signup went to
    - Direct group creation/deletion and initial leader assignment require `SYSTEM_ADMIN` or `USER_ADMIN`. Regular users submit `CREATE` requests (optionally requesting initial leadership); group leaders submit `DELETE` requests.
 
 3. **Signup Single-Group Selection & Scoped Leader Authority**:
-   - `/signup` and `/signup/resubmit` offer active groups (`id`, `name` only via `GET /v1/adehone/signup-settings`) with an explicit unassigned (`미지정`) option.
+   - `/signup` and `/signup/resubmit` offer active groups (`id`, `name` only via `GET /v1/synapse-lab/signup-settings`) with an explicit unassigned (`미지정`) option.
    - Signups targeting a led group are routed to that group's leader (as well as global admins and user deputies); approval auto-enrolls the user into the group. Unassigned or leaderless-group signups are decided by global admins/user deputies.
    - Group leaders may decide pending signups for their led groups, manage group membership/leadership, and review/scope skills for their led groups, but CANNOT revoke, reinstate, block skill access, reset passwords, terminate sessions, or delete `ACTIVE` users. Leaders cannot view PII or history of other groups.
 

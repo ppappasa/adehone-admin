@@ -4,16 +4,16 @@
 //! The "secrets" below are made up at run time from pieces, so no source file holds a string a
 //! scanner would flag, and none is a real credential.
 
-use adehone_api::dto::*;
-use adehone_contract_tests::skill_fixtures::{
+use http::StatusCode;
+use serde_json::Value;
+use synapse_lab_api::dto::*;
+use synapse_lab_contract_tests::skill_fixtures::{
     approve_version, build_valid_bundle_archive, collect_blob_files, setup_admin_and_users,
     ActiveUser,
 };
-use adehone_contract_tests::{TestClient, TestResponse, TestServer};
-use adehone_domain::Clock;
-use adehone_skill_package::sha256_hex;
-use http::StatusCode;
-use serde_json::Value;
+use synapse_lab_contract_tests::{TestClient, TestResponse, TestServer};
+use synapse_lab_domain::Clock;
+use synapse_lab_skill_package::sha256_hex;
 
 const DAY: i64 = 86_400;
 const SCRIPT_PATH: &str = "skills/corp-review/scripts/check.sh";
@@ -105,7 +105,7 @@ async fn reserve(
     expect(
         client
             .post_json(
-                "/v1/adehone/skills/uploads",
+                "/v1/synapse-lab/skills/uploads",
                 &SkillUploadReserveRequest {
                     skill_id: skill_id.map(str::to_owned),
                     name: name.into(),
@@ -134,7 +134,7 @@ async fn finalize(
         client
             .put_bytes(
                 &format!(
-                    "/v1/adehone/skills/uploads/{}/content",
+                    "/v1/synapse-lab/skills/uploads/{}/content",
                     reservation.upload_id
                 ),
                 archive.clone(),
@@ -145,7 +145,7 @@ async fn finalize(
     let resp = client
         .post_json(
             &format!(
-                "/v1/adehone/skills/uploads/{}/finalize",
+                "/v1/synapse-lab/skills/uploads/{}/finalize",
                 reservation.upload_id
             ),
             &SkillUploadFinalizeRequest {
@@ -304,7 +304,7 @@ async fn test_scn_002_records_without_content_or_value() {
 
     // Notification for the publisher: where, never what.
     let notices = expect(
-        w.alice.get("/v1/adehone/notifications").await,
+        w.alice.get("/v1/synapse-lab/notifications").await,
         StatusCode::OK,
     )
     .json::<NotificationListResponse>()
@@ -326,16 +326,16 @@ async fn test_scn_002_records_without_content_or_value() {
     assert!(!contains(&database, &secret));
     let mut responses = vec![
         w.alice
-            .get(&format!("/v1/adehone/skills/{}", r.skill_id))
+            .get(&format!("/v1/synapse-lab/skills/{}", r.skill_id))
             .await,
-        w.alice.get("/v1/adehone/notifications").await,
+        w.alice.get("/v1/synapse-lab/notifications").await,
         w.admin
             .get(&format!("/admin/api/skills/{}", r.skill_id))
             .await,
         w.admin.get("/admin/api/audit-logs").await,
         w.admin.get("/admin/api/approvals/history").await,
     ];
-    responses.push(w.alice.get("/v1/adehone/skills?mine=true").await);
+    responses.push(w.alice.get("/v1/synapse-lab/skills?mine=true").await);
     for resp in responses {
         let text = String::from_utf8_lossy(&resp.body).into_owned();
         assert!(
@@ -346,7 +346,7 @@ async fn test_scn_002_records_without_content_or_value() {
     // The publisher sees the findings in "my skill"; the content is gone for everyone.
     let detail: SkillDetailResponse = expect(
         w.alice
-            .get(&format!("/v1/adehone/skills/{}", r.skill_id))
+            .get(&format!("/v1/synapse-lab/skills/{}", r.skill_id))
             .await,
         StatusCode::OK,
     )
@@ -390,7 +390,7 @@ async fn test_scn_002_records_without_content_or_value() {
     // A backup skips the version that has no ciphertext and holds no value either.
     let dest = tempfile::tempdir().unwrap();
     let target = dest.path().join("backup");
-    adehone_api::backup::create_backup(
+    synapse_lab_api::backup::create_backup(
         &w.server.db,
         &w.server.blob_dir,
         &target,
@@ -398,7 +398,7 @@ async fn test_scn_002_records_without_content_or_value() {
     )
     .await
     .expect("a backup with a version that was rejected by the scan");
-    adehone_api::backup::verify_backup(&target).expect("the backup verifies");
+    synapse_lab_api::backup::verify_backup(&target).expect("the backup verifies");
     for file in collect_blob_files(&target) {
         let bytes = std::fs::read(&file).unwrap();
         assert!(
@@ -453,14 +453,14 @@ async fn test_scn_003_contribution_history_and_rule_table() {
     // The owner learns nothing and sees nothing; the contributor is told.
     let owner_detail: SkillDetailResponse = expect(
         w.alice
-            .get(&format!("/v1/adehone/skills/{}", a.skill_id))
+            .get(&format!("/v1/synapse-lab/skills/{}", a.skill_id))
             .await,
         StatusCode::OK,
     )
     .json();
     assert_eq!(owner_detail.versions.len(), 1);
     let owner_notices = expect(
-        w.alice.get("/v1/adehone/notifications").await,
+        w.alice.get("/v1/synapse-lab/notifications").await,
         StatusCode::OK,
     )
     .json::<NotificationListResponse>()
@@ -471,9 +471,12 @@ async fn test_scn_003_contribution_history_and_rule_table() {
         .all(|n| n.kind == "skill.version_approved"
             && n.reference.as_ref().and_then(|r| r.version_id.as_deref())
                 != Some(version.id.as_str())));
-    let bob_notices = expect(w.bob.get("/v1/adehone/notifications").await, StatusCode::OK)
-        .json::<NotificationListResponse>()
-        .items;
+    let bob_notices = expect(
+        w.bob.get("/v1/synapse-lab/notifications").await,
+        StatusCode::OK,
+    )
+    .json::<NotificationListResponse>()
+    .items;
     assert_eq!(bob_notices.len(), 1);
 
     // The console: source, findings, and a history entry from the system.
@@ -531,7 +534,7 @@ async fn test_scn_003_contribution_history_and_rule_table() {
         w.bob
             .post_json(
                 &format!(
-                    "/v1/adehone/skills/{}/versions/{}/withdraw",
+                    "/v1/synapse-lab/skills/{}/versions/{}/withdraw",
                     a.skill_id, passed.id
                 ),
                 &serde_json::json!({}),

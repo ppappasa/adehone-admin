@@ -1,4 +1,4 @@
-# 인수인계: 스킬 레지스트리(`adehone 스킬`) 서버·콘솔 개발
+# 인수인계: 스킬 레지스트리(`Synapse Lab 스킬`) 서버·콘솔 개발
 
 > 작성: 2026-12-09, `develop` `100bb87` 기준. 이 문서는 **다른 창(세션)에서 이 대화 없이 개발을 시작하기 위한 자료**다. 설계 문서가 기준이고 이 문서는 길잡이다. 둘이 다르면 설계 문서와 ADR이 맞다.
 > 4장의 빈틈은 2026-12-09에 정해졌고 설계 문서에 반영되었다(4장 참고).
@@ -7,7 +7,7 @@
 
 ## 1. 한 줄 요약
 
-adehone 클라이언트의 설정 메뉴 `adehone 스킬`(가제)에서 사용자가 스킬을 등록·검색·설치하고, 관리자가 승인한다. **이 저장소에서는 서버와 콘솔만 개발한다.** 클라이언트는 별도 저장소에서 나중에 개발하며, 설계 문서 10장이 그 기준이다.
+Synapse Lab 클라이언트의 설정 메뉴 `Synapse Lab 스킬`(가제)에서 사용자가 스킬을 등록·검색·설치하고, 관리자가 승인한다. **이 저장소에서는 서버와 콘솔만 개발한다.** 클라이언트는 별도 저장소에서 나중에 개발하며, 설계 문서 10장이 그 기준이다.
 
 ## 2. 먼저 읽을 것 (순서대로)
 
@@ -26,7 +26,7 @@ adehone 클라이언트의 설정 메뉴 `adehone 스킬`(가제)에서 사용�
 **S7에서 정한 것**(설계 5.13, 2026-12-10): 규칙 동작은 `차단`(`REJECT`)·`경고`(`WARN`, 승인 대기 + 게시자·승인자에게 경고)·`해제`(`OFF`). 사용자 정의 규칙은 입력 방식 `글자 그대로`(기본)·`정규식`, 대소문자 무시 기본, 동작 기본 `경고`. 예외(허용 목록)는 `값`·`경로`. 검사가 5초를 넘으면 확정 거부(`503 secret_scan_timeout`). 규칙은 내장 포함 100개. 감사에 `scan_rule.enable`은 두지 않는다. 화면은 `기본 규칙`·`사용자 규칙` 두 목록, 규칙마다 `차단│경고` + 켜기·끄기 토글, `? 필터 동작` 설명 카드, `예외 편집`, 추가·수정 창의 시험(규칙 줄에는 시험·복제 없음).
 
 **미정** — 사용자에게 묻고 정한다. 정하기 전에는 추측으로 구현하지 않는다.
-- **Q19 설치 링크:** adehone에서 고른 스킬을 설치할 때 관리자 서버가 설치 링크를 전달한다(방향 확정). 발급 주체, 수명, 감사, 승인 규칙은 미정. 사용자가 만들던 공유 링크(ADR-0022로 제거)와는 별개다.
+- **Q19 설치 링크:** Synapse Lab에서 고른 스킬을 설치할 때 관리자 서버가 설치 링크를 전달한다(방향 확정). 발급 주체, 수명, 감사, 승인 규칙은 미정. 사용자가 만들던 공유 링크(ADR-0022로 제거)와는 별개다.
 - **Q10 관리자 지시 전달(`admin.message`):** 받는 쪽(알림 `kind`, 목록, 읽음)은 S0에 있다. 콘솔 `알림 보내기` 화면의 대상(전체·선택), 읽음 확인 열람 범위, 감사 항목이 미정.
 - Q6 평문 설치 기본 위치, Q8 차단된 스킬의 수정 사본 처리 — 클라이언트 사항이며 서버 구현에는 영향이 거의 없다.
 
@@ -75,17 +75,17 @@ adehone 클라이언트의 설정 메뉴 `adehone 스킬`(가제)에서 사용�
 | 목적 | 명령 |
 |---|---|
 | 서버 전체 테스트 | `cargo test --workspace` |
-| 계약 테스트 | `cargo test -p adehone-contract-tests` |
+| 계약 테스트 | `cargo test -p synapse-lab-contract-tests` |
 | 포맷·린트 | `cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings` |
-| 계약 파일 다시 만들기 | `cargo run -p adehone-api --bin export-openapi -- contract/openapi.json` |
-| 계약 어긋남 검사 | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` |
+| 계약 파일 다시 만들기 | `cargo run -p synapse-lab-api --bin export-openapi -- contract/openapi.json` |
+| 계약 어긋남 검사 | `cargo run -p synapse-lab-api --bin export-openapi -- --check contract/openapi.json` |
 | 콘솔 타입 재생성 | `npm --prefix console run generate:api-types` |
 | 콘솔 검사·테스트 | `npm --prefix console run typecheck && npm --prefix console test` |
 | 콘솔 빌드·CSP 검사 | `npm --prefix console run build && npm --prefix console run check:csp` |
 | 시험판 실행(수동 확인) | `/test-board up`(`--keep`으로 데이터 유지), 끝나면 `/test-board stop` |
 | 시뮬레이터 시나리오 | `/test-board scenarios` |
 
-- 콘솔 변경을 시험판에서 보려면 **콘솔을 먼저 빌드한 뒤** `ADEHONE_REQUIRE_CONSOLE=1 cargo build -p adehone-api --bin adehone-admin`을 해야 실행 파일에 들어간다.
+- 콘솔 변경을 시험판에서 보려면 **콘솔을 먼저 빌드한 뒤** `SYNAPSE_LAB_REQUIRE_CONSOLE=1 cargo build -p synapse-lab-api --bin synapse-lab-console`을 해야 실행 파일에 들어간다.
 - `tsc -b`를 돌리면 `console/tsconfig.tsbuildinfo`가 생긴다. `.gitignore`에 없으니 **커밋하지 말고 지운다.**
 - 마이그레이션은 `server/crates/storage/migrations/`에 있고(현재 `0020`까지, 다음은 `0021`), 임베드되어 FK를 끈 채 실행된 뒤 `foreign_key_check`로 검증된다. SQLite의 `CHECK` 변경은 `0005`처럼 테이블을 다시 만든다. **마이그레이션마다 업그레이드 시험을 둔다**(`server/crates/storage/tests/upgrade_*.rs` 참고).
 

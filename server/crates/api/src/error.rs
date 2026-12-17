@@ -1,13 +1,13 @@
-use adehone_domain::DomainError;
 use axum::http::header::{HeaderName, HeaderValue};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use synapse_lab_domain::DomainError;
 use utoipa::ToSchema;
 
-/// Unified error response payload shared across `/v1/adehone/*` and `/admin/api/*`.
+/// Unified error response payload shared across `/v1/synapse-lab/*` and `/admin/api/*`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ErrorBody {

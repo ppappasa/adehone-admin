@@ -15,7 +15,7 @@ const HELP = `사용법: node bin/sim.mjs <명령> [옵션]
 옵션
   --admin-port <n>       시험용 관리자 서버 포트 (기본 up 18095, scenarios 18096)
   --sim-port <n>         시뮬레이터 화면 포트 (기본 18090). status·stop도 이 포트의 시험판을 본다
-  --admin-bin <경로>     adehone-admin 실행 파일 (기본 target/debug/adehone-admin 또는 ADEHONE_ADMIN_BIN)
+  --admin-bin <경로>     synapse-lab-console 실행 파일 (기본 target/debug/synapse-lab-console 또는 SYNAPSE_LAB_CONSOLE_BIN)
   --keep                 up: 이전 시험 데이터를 지우지 않고 이어서 쓴다
   --admin-origin <url>   sim: 연결할 관리자 서버 origin
   --status-interval <초> 주기 점검 간격을 바꾼다 (기본 서버의 nextCheckSeconds=60)

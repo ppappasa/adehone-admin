@@ -1,11 +1,11 @@
-use adehone_api::dto::*;
-use adehone_api::error::ErrorBody;
-use adehone_contract_tests::skill_fixtures::{
+use http::{Method, StatusCode};
+use synapse_lab_api::dto::*;
+use synapse_lab_api::error::ErrorBody;
+use synapse_lab_contract_tests::skill_fixtures::{
     approve_version, build_valid_bundle_archive, setup_admin_and_users,
 };
-use adehone_contract_tests::{TestClient, TestResponse, TestServer};
-use adehone_skill_package::sha256_hex;
-use http::{Method, StatusCode};
+use synapse_lab_contract_tests::{TestClient, TestResponse, TestServer};
+use synapse_lab_skill_package::sha256_hex;
 
 const ADMIN_PASSWORD: &str = "CorpRootKey!2026";
 const SCRIPT: &str = "#!/bin/sh\necho GOVERNED_SCRIPT_MARKER\n";
@@ -24,7 +24,7 @@ async fn publish(
 ) -> Published {
     let res: SkillUploadReserveResponse = client
         .post_json(
-            "/v1/adehone/skills/uploads",
+            "/v1/synapse-lab/skills/uploads",
             &SkillUploadReserveRequest {
                 skill_id: skill_id.map(str::to_owned),
                 name: name.into(),
@@ -47,14 +47,14 @@ async fn publish(
 async fn upload_and_finalize(client: &TestClient, upload_id: &str, archive: &[u8]) -> TestResponse {
     client
         .put_bytes(
-            &format!("/v1/adehone/skills/uploads/{upload_id}/content"),
+            &format!("/v1/synapse-lab/skills/uploads/{upload_id}/content"),
             archive.to_vec(),
         )
         .await
         .assert_status(StatusCode::NO_CONTENT);
     client
         .post_json(
-            &format!("/v1/adehone/skills/uploads/{upload_id}/finalize"),
+            &format!("/v1/synapse-lab/skills/uploads/{upload_id}/finalize"),
             &SkillUploadFinalizeRequest {
                 archive_sha256: sha256_hex(archive),
                 compressed_bytes: archive.len() as u64,
@@ -154,7 +154,7 @@ async fn test_skill_002_admin_version_block_is_enforced_on_app_api() {
         v1.skill_id, v2.version_id
     );
     let app_base = format!(
-        "/v1/adehone/skills/{}/versions/{}",
+        "/v1/synapse-lab/skills/{}/versions/{}",
         v1.skill_id, v2.version_id
     );
 
@@ -205,7 +205,7 @@ async fn test_skill_002_admin_version_block_is_enforced_on_app_api() {
         "version_blocked",
     );
     // The catalog falls back to the newest version that is still allowed.
-    let catalog: SkillListResponse = bob_client.get("/v1/adehone/skills").await.json();
+    let catalog: SkillListResponse = bob_client.get("/v1/synapse-lab/skills").await.json();
     assert_eq!(
         catalog.items[0].latest_version_id.as_deref(),
         Some(v1.version_id.as_str())
@@ -457,7 +457,7 @@ async fn test_skill_004_rbac_owner_and_delete_governance() {
         "version_conflict",
     );
     let as_bob: SkillDetailResponse = bob_client
-        .get(&format!("/v1/adehone/skills/{}", published.skill_id))
+        .get(&format!("/v1/synapse-lab/skills/{}", published.skill_id))
         .await
         .json();
     assert!(as_bob.can_manage);
@@ -465,7 +465,7 @@ async fn test_skill_004_rbac_owner_and_delete_governance() {
         alice_client
             .post_json(
                 &format!(
-                    "/v1/adehone/skills/{}/deletion-requests",
+                    "/v1/synapse-lab/skills/{}/deletion-requests",
                     published.skill_id
                 ),
                 &SkillDeletionRequestCreate {
@@ -513,7 +513,7 @@ async fn test_skill_004_rbac_owner_and_delete_governance() {
         let refreshed: RefreshResponse = server
             .client()
             .post_json(
-                "/v1/adehone/auth/refresh",
+                "/v1/synapse-lab/auth/refresh",
                 &RefreshRequest {
                     refresh_token: bob.session.refresh_token.clone(),
                 },
@@ -525,7 +525,7 @@ async fn test_skill_004_rbac_owner_and_delete_governance() {
     };
     let pending: SkillUploadReserveResponse = bob_client
         .post_json(
-            "/v1/adehone/skills/uploads",
+            "/v1/synapse-lab/skills/uploads",
             &SkillUploadReserveRequest {
                 skill_id: Some(published.skill_id.clone()),
                 name: "corp.owned".into(),
@@ -546,7 +546,7 @@ async fn test_skill_004_rbac_owner_and_delete_governance() {
         .await
         .assert_status(StatusCode::CONFLICT);
     bob_client
-        .get(&format!("/v1/adehone/skills/{}", published.skill_id))
+        .get(&format!("/v1/synapse-lab/skills/{}", published.skill_id))
         .await
         .assert_status(StatusCode::NOT_FOUND);
 

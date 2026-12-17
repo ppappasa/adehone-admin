@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-03
 **Status**: accepted. [ADR-0036](0036-separate-retention-periods.md) splits the single retention period into one for user approval and one for skill approval. [ADR-0021](0021-secret-scan-and-automatic-rejection.md) makes one exception: the ciphertext of an automatically rejected version is deleted at once, while its history keeps this retention. Deletion requests ([ADR-0018](0018-skill-deletion-by-request-and-approval.md)) follow these rules.
-**Deciders**: adehone-admin project owner and design (`docs/user-approval.md` §9)
+**Deciders**: Synapse Lab Console project owner and design (`docs/user-approval.md` §9)
 
 ## Context
 

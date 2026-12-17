@@ -8,9 +8,9 @@
 //! left alone. A refusal says how many wrong answers in a row there are (`details.failedAttempts`
 //! of `details.maxAttempts`), so the holder knows how many tries are left.
 
-use adehone_crypto::verify_password;
-use adehone_domain::format_unix_utc;
 use serde_json::json;
+use synapse_lab_crypto::verify_password;
+use synapse_lab_domain::format_unix_utc;
 
 use crate::auth_extractors::record_audit_tx;
 use crate::error::ApiError;

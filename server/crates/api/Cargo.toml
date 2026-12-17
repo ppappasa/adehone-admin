@@ -1,12 +1,12 @@
 [package]
-name = "adehone-api"
+name = "synapse-lab-api"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "adehone-admin"
+name = "synapse-lab-console"
 path = "src/main.rs"
 
 [[bin]]
@@ -14,10 +14,10 @@ name = "export-openapi"
 path = "src/bin/export_openapi.rs"
 
 [dependencies]
-adehone-crypto.workspace = true
-adehone-domain.workspace = true
-adehone-skill-package.workspace = true
-adehone-storage.workspace = true
+synapse-lab-crypto.workspace = true
+synapse-lab-domain.workspace = true
+synapse-lab-skill-package.workspace = true
+synapse-lab-storage.workspace = true
 anyhow.workspace = true
 axum.workspace = true
 base64.workspace = true

@@ -10,13 +10,13 @@
 |---|---|---|---|
 | Default server tests | `cargo test --workspace` | Before each commit / CI | None (in-memory/tempdir SQLite) |
 | Static & lint checks | `cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings` | Before each commit / CI | None |
-| Contract validation | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` | Contract changes / CI | None |
+| Contract validation | `cargo run -p synapse-lab-api --bin export-openapi -- --check contract/openapi.json` | Contract changes / CI | None |
 | Consumer contract tests (console) | `npm --prefix console run generate:api-types && npm --prefix console run typecheck && npm --prefix console test` | Console or contract changes / CI | None |
-| Provider contract tests | `cargo test -p adehone-contract-tests` | Server or contract changes / CI | None (local `127.0.0.1:0` server + SQLite tempdir) |
+| Provider contract tests | `cargo test -p synapse-lab-contract-tests` | Server or contract changes / CI | None (local `127.0.0.1:0` server + SQLite tempdir) |
 | Console production build & CSP check | `npm --prefix console run build && npm --prefix console run check:csp` | Critical path or pre-release | None |
-| Shipped-binary E2E | `ADEHONE_REQUIRE_CONSOLE=1 cargo test -p adehone-api --test e2e` (build the console first; without `ADEHONE_REQUIRE_CONSOLE` the console assertions are replaced by a 404 check) | Packaging or CLI changes / pre-release | Built `console/dist` |
+| Shipped-binary E2E | `SYNAPSE_LAB_REQUIRE_CONSOLE=1 cargo test -p synapse-lab-api --test e2e` (build the console first; without `SYNAPSE_LAB_REQUIRE_CONSOLE` the console assertions are replaced by a 404 check) | Packaging or CLI changes / pre-release | Built `console/dist` |
 | Package build | `packaging/build-package.sh` | Release | Node, Rust, network for `npm ci` |
-| Linked-client simulator (black-box over real HTTP) | `node tools/linked-client-sim/bin/sim.mjs scenarios && npm --prefix tools/linked-client-sim test` | Auth/session or skill API changes, before handing the contract to the client team | Node 22+, `sqlite3` CLI, built `target/debug/adehone-admin` |
+| Linked-client simulator (black-box over real HTTP) | `node tools/linked-client-sim/bin/sim.mjs scenarios && npm --prefix tools/linked-client-sim test` | Auth/session or skill API changes, before handing the contract to the client team | Node 22+, `sqlite3` CLI, built `target/debug/synapse-lab-console` |
 
 ## 2. Test Asset Map
 
@@ -30,7 +30,7 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Console account page: own details, avatar, own activity, lock after five wrong current passwords (`/admin/api/auth/account`, `/avatar`, `/activity`, `/password`, `/reauth`) | contract | rule protection, specialized protection | Provider contract tests | None | `tests/contract/tests/admin_account.rs` | required |
 | Console account page UI and avatar drawing | unit | rule protection, specialized protection | Consumer contract tests | None | `console/src/Account.test.tsx`, `console/src/ActivityGroups.test.tsx`, `console/src/RailFooter.test.tsx` | required |
 | Console light theme tone (neutral greys, ink-black key colour), shared button classes and pills (issue #81, ADR-0037, ADR-0038) | unit | rule protection | Consumer contract tests | None (reads `tokens.css` off disk) | `console/src/ButtonTone.test.tsx` | required |
-| Open-page links: `links` from `ADEHONE_PUBLIC_URL`, bare origins only (issue #78, ADR-0042, ADR-0044) | unit, integration, contract | rule protection, specialized protection | Provider contract tests, Default server tests | SQLite tempdir | `server/crates/api/src/state.rs`, `tests/contract/tests/signup_department.rs` | required |
+| Open-page links: `links` from `SYNAPSE_LAB_PUBLIC_URL`, bare origins only (issue #78, ADR-0042, ADR-0044) | unit, integration, contract | rule protection, specialized protection | Provider contract tests, Default server tests | SQLite tempdir | `server/crates/api/src/state.rs`, `tests/contract/tests/signup_department.rs` | required |
 | Console sign-in tells an unapproved account its state only after the password matched; the login screen's notices, resubmit link and account links; recovery guidance pages (ADR-0044) | integration, contract, unit, e2e | rule protection, specialized protection | Provider contract tests, Consumer contract tests, Default server tests | SQLite tempdir, jsdom, shipped binary | `tests/contract/tests/signup_contact.rs`, `console/src/App.test.tsx`, `console/src/Signup.test.tsx`, `server/crates/api/tests/e2e.rs` | required |
 | Signup web page at `/signup`: both forms, terms as plain text, field refusals in the page's words, idempotency key, language, embedding and headers (issue #78, ADR-0035, ADR-0042) | unit, e2e | rule protection, critical path, specialized protection | Consumer contract tests, Default server tests | jsdom, shipped binary | `console/src/Signup.test.tsx`, `server/crates/api/tests/e2e.rs` | required |
 | Stage 0: `storage` SQLite WAL & `LocalFsBlobStore` | integration | rule protection | Default server tests | SQLite + tempdir | `server/crates/storage/src/lib.rs` | required |
@@ -71,16 +71,16 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Stage 6: Console skill approval queue and skill history | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/SkillReview.test.tsx` | required |
 | Deputy approvers: appointment, permissions, expiry, account protection (ADR-0009) | integration, contract | rule protection, specialized protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/delegate_approval.rs` | required |
 | Deputy approvers: console settings and deputy menus | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/Deputy.test.tsx` | required |
-| Linked-client simulator: client rules of `docs/client-integration-auth.md` (refresh single-flight, 401/403 procedure) and the skill flows of `docs/skill-registry-design.md` §10, §12.3 against a temp server over HTTP | E2E, unit | critical path, regression protection, specialized protection | Linked-client simulator | Node 22+, `sqlite3`, built `adehone-admin` binary | `tools/linked-client-sim/src/scenarios.mjs`, `tools/linked-client-sim/src/skill-scenarios.mjs`, `tools/linked-client-sim/test/*.test.mjs` | required |
+| Linked-client simulator: client rules of `docs/client-integration-auth.md` (refresh single-flight, 401/403 procedure) and the skill flows of `docs/skill-registry-design.md` §10, §12.3 against a temp server over HTTP | E2E, unit | critical path, regression protection, specialized protection | Linked-client simulator | Node 22+, `sqlite3`, built `synapse-lab-console` binary | `tools/linked-client-sim/src/scenarios.mjs`, `tools/linked-client-sim/src/skill-scenarios.mjs`, `tools/linked-client-sim/test/*.test.mjs` | required |
 | Stage 5: `install.sh`, systemd unit, `Dockerfile` | smoke | critical path | none automated | Linux host with systemd; Docker | `TODO: clean-host rehearsal` | missing |
 
 ## 3. Cross-Boundary Contract Evidence
 
 | Interface or message boundary | Single contract source | Contract validation | Consumer evidence | Provider evidence | Integration evidence | Assessment |
 |---|---|---|---|---|---|---|
-| Linked-edition HTTP API (`/v1/adehone/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `tests/contract/` test client (`cargo test -p adehone-contract-tests`, exit 0, 2026-12-08) | `tests/contract/tests/stage1_user_approval.rs` + `stage2_skill_sharing.rs` + `stage3_skill_governance.rs` + `stage4_artifacts.rs` + `skill_access.rs` + `signup_department.rs` + `signup_contact.rs` + `contract_suite.rs` (exit 0) | Stage 1–4 full flows covered | in progress |
-| Admin console HTTP API (`/admin/api/*`) | `contract/openapi.json` | `cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `npm --prefix console run generate:api-types && typecheck && test` (exit 0, 118 passed, 2026-12-08) | `stage1_user_approval.rs` + `stage3_skill_governance.rs` + `skill_access.rs` + `stage6_approval_inbox.rs` + `stage6_retention.rs` + `stage6_skill_approval.rs` + `delegate_approval.rs` + `list_pagination.rs` (exit 0) | Stage 1, Stage 3 skill/link, Stage 6 summary/queue/decision/history, and deputy endpoints covered | covered |
-| Orca skill bundle v1 archive contract | `contract/fixtures/skill-package/expected.json` (`contract/generate-fixtures.mjs`) | `node contract/generate-fixtures.mjs` (exit 0, 13 fixtures) | Node.js fixture generator + Rust test client builder | `cargo test -p adehone-skill-package` (exit 0, 33 passed) | `stage2_skill_sharing.rs` live upload-finalize E2E (exit 0) | covered |
+| Linked-edition HTTP API (`/v1/synapse-lab/*`) | `contract/openapi.json` | `cargo run -p synapse-lab-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `tests/contract/` test client (`cargo test -p synapse-lab-contract-tests`, exit 0, 2026-12-08) | `tests/contract/tests/stage1_user_approval.rs` + `stage2_skill_sharing.rs` + `stage3_skill_governance.rs` + `stage4_artifacts.rs` + `skill_access.rs` + `signup_department.rs` + `signup_contact.rs` + `contract_suite.rs` (exit 0) | Stage 1–4 full flows covered | in progress |
+| Admin console HTTP API (`/admin/api/*`) | `contract/openapi.json` | `cargo run -p synapse-lab-api --bin export-openapi -- --check contract/openapi.json` (exit 0) | `npm --prefix console run generate:api-types && typecheck && test` (exit 0, 118 passed, 2026-12-08) | `stage1_user_approval.rs` + `stage3_skill_governance.rs` + `skill_access.rs` + `stage6_approval_inbox.rs` + `stage6_retention.rs` + `stage6_skill_approval.rs` + `delegate_approval.rs` + `list_pagination.rs` (exit 0) | Stage 1, Stage 3 skill/link, Stage 6 summary/queue/decision/history, and deputy endpoints covered | covered |
+| Orca skill bundle v1 archive contract | `contract/fixtures/skill-package/expected.json` (`contract/generate-fixtures.mjs`) | `node contract/generate-fixtures.mjs` (exit 0, 13 fixtures) | Node.js fixture generator + Rust test client builder | `cargo test -p synapse-lab-skill-package` (exit 0, 33 passed) | `stage2_skill_sharing.rs` live upload-finalize E2E (exit 0) | covered |
 
 ## 4. Required Test Points
 
@@ -98,7 +98,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Pure in-memory Rust verifier against committed reference fixtures; no disk extraction
 - Test file: `server/crates/skill-package/tests/verifier_tests.rs`
 - Test node: `verifies_all_orca_reference_fixtures`, `verifies_reservation_match_and_rejects_mismatch`, `utf16_ordering_matches_javascript`
-- Command: `cargo test -p adehone-skill-package`
+- Command: `cargo test -p synapse-lab-skill-package`
 - Evidence: Exit 0 — 33 passed, 0 failed (2026-12-01)
 
 ### TEST-PKG-002 — Archive Resource & Zip-Bomb Limits
@@ -124,8 +124,8 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Single contract source: `contract/openapi.json`
 - Observable expectation: Committed OpenAPI spec matches `utoipa` output with zero diff; console TS types compile cleanly; `/healthz`, `/readyz`, 404, and 501 responses serialize `{code, message}` with CSP & `nosniff` headers and no legacy `/v1/skill-packages/*` routes
 - Consumer command and evidence: `npm --prefix console run generate:api-types && npm --prefix console run typecheck && npm --prefix console test` — exit 0 (2 passed)
-- Provider command and evidence: `cargo test -p adehone-contract-tests && cargo run -p adehone-api --bin export-openapi -- --check contract/openapi.json` — exit 0 (3 passed)
-- Integration command and evidence: Live `127.0.0.1:0` HTTP server verified via `adehone-contract-tests` (`TestServer`/`TestClient`)
+- Provider command and evidence: `cargo test -p synapse-lab-contract-tests && cargo run -p synapse-lab-api --bin export-openapi -- --check contract/openapi.json` — exit 0 (3 passed)
+- Integration command and evidence: Live `127.0.0.1:0` HTTP server verified via `synapse-lab-contract-tests` (`TestServer`/`TestClient`)
 - Unverified boundaries: Future linked desktop edition client (not yet implemented)
 
 ### TEST-API-002 — API Responses Are Never Cached
@@ -140,7 +140,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real router over HTTP
 - Test file: `tests/contract/tests/api_hardening.rs`
 - Test node: `test_api_002_api_responses_are_never_cached`
-- Command: `cargo test -p adehone-contract-tests --test api_hardening`
+- Command: `cargo test -p synapse-lab-contract-tests --test api_hardening`
 - Evidence: Exit 0 — passed (2026-12-11)
 
 ### TEST-API-003 — Unreadable Bodies Get Unified Errors That Never Echo Input
@@ -155,7 +155,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real router over HTTP; every handler body uses the same `ApiJson` extractor
 - Test file: `tests/contract/tests/api_hardening.rs`
 - Test node: `test_api_003_body_errors_are_unified_and_never_echo_input`
-- Command: `cargo test -p adehone-contract-tests --test api_hardening`
+- Command: `cargo test -p synapse-lab-contract-tests --test api_hardening`
 - Evidence: Exit 0 — passed (2026-12-11)
 
 ### TEST-AUTH-001 — Unapproved Accounts Never Receive Tokens
@@ -170,7 +170,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real auth handler, Argon2id verifier, SQLite DB
 - Test file: `tests/contract/tests/stage1_user_approval.rs`
 - Test node: `test_auth_001_unapproved_accounts_never_receive_tokens`
-- Command: `cargo test -p adehone-contract-tests --test stage1_user_approval`
+- Command: `cargo test -p synapse-lab-contract-tests --test stage1_user_approval`
 - Evidence: Exit 0 — passed (2026-12-01)
 
 ### TEST-AUTH-002 — Immediate API Revocation & Token Family Protection
@@ -185,7 +185,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real auth/session/skill middleware and SQLite DB with `ManualClock`
 - Test file: `tests/contract/tests/stage1_user_approval.rs`
 - Test node: `test_auth_002_immediate_revocation_and_refresh_family_protection`
-- Command: `cargo test -p adehone-contract-tests --test stage1_user_approval`
+- Command: `cargo test -p synapse-lab-contract-tests --test stage1_user_approval`
 - Evidence: Exit 0 — passed (2026-12-01)
 
 ### TEST-AUTH-014 — Concurrent Refreshes Return Only Stored Tokens
@@ -200,7 +200,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real HTTP server, in-process, with concurrent requests on the shared SQLite pool. Before the fix, `200` responses carried different pairs, some never stored
 - Test file: `tests/contract/tests/auth_hardening.rs`
 - Test node: `test_auth_014_concurrent_refresh_returns_only_stored_tokens`
-- Command: `cargo test -p adehone-contract-tests --test auth_hardening`
+- Command: `cargo test -p synapse-lab-contract-tests --test auth_hardening`
 - Evidence: Exit 0 — passed; failed before the fix (2026-12-10)
 
 ### TEST-AUTH-015 — Password Change Counts Toward the Login Lock
@@ -215,7 +215,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real HTTP server, in-process, manual clock. Before the fix the count stayed at zero
 - Test file: `tests/contract/tests/auth_hardening.rs`
 - Test node: `test_auth_015_password_change_counts_toward_the_login_lock`
-- Command: `cargo test -p adehone-contract-tests --test auth_hardening`
+- Command: `cargo test -p synapse-lab-contract-tests --test auth_hardening`
 - Evidence: Exit 0 — passed; failed before the fix (2026-12-10)
 
 ### TEST-AUTH-003 — Profile Update Preserves Session and Skill Ownership
@@ -230,7 +230,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real admin user-update and skill ownership queries on SQLite
 - Test file: `tests/contract/tests/stage1_user_approval.rs`
 - Test node: `test_auth_003_and_004_profile_update_and_user_deletion`
-- Command: `cargo test -p adehone-contract-tests --test stage1_user_approval`
+- Command: `cargo test -p synapse-lab-contract-tests --test stage1_user_approval`
 - Evidence: Exit 0 — passed (2026-12-01)
 
 ### TEST-AUTH-004 — Deleted User Login ID Reservation & Asset Disposition
@@ -245,7 +245,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real deletion transaction and signup endpoint on SQLite
 - Test file: `tests/contract/tests/stage1_user_approval.rs`
 - Test node: `test_auth_003_and_004_profile_update_and_user_deletion`
-- Command: `cargo test -p adehone-contract-tests --test stage1_user_approval`
+- Command: `cargo test -p synapse-lab-contract-tests --test stage1_user_approval`
 - Evidence: Exit 0 — passed (2026-12-01)
 
 ### TEST-AUTH-005 — Optimistic Locking on Concurrent Admin Decisions
@@ -260,7 +260,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real concurrent HTTP requests (`tokio::join!`) against SQLite WAL
 - Test file: `tests/contract/tests/stage1_user_approval.rs`
 - Test node: `test_auth_005_006_007_concurrency_rbac_and_isolation`
-- Command: `cargo test -p adehone-contract-tests --test stage1_user_approval`
+- Command: `cargo test -p synapse-lab-contract-tests --test stage1_user_approval`
 - Evidence: Exit 0 — passed (2026-12-01). The loser sometimes got a server error instead of `409` (3 of 60 runs on `develop` at `f540035`) because the transition transaction read before writing; after taking the write lock first, 100 of 100 runs passed (2026-12-04)
 
 ### TEST-AUTH-006 — Self-Action, Privilege Escalation & Last SystemAdmin Guards
@@ -290,7 +290,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers with `ManualClock`; the test client sends the cookie regardless of its lifetime, so the browser's own expiry is pinned through the absence of `Max-Age`/`Expires`
 - Test file: `tests/contract/tests/stage1_user_approval.rs`
 - Test node: `test_auth_012_admin_cookie_outlives_thirty_minutes_of_use`
-- Command: `cargo test -p adehone-contract-tests --test stage1_user_approval`
+- Command: `cargo test -p synapse-lab-contract-tests --test stage1_user_approval`
 - Evidence: Exit 0 — passed (2026-12-08); fails on the code before the fix (cookie carried `Max-Age=1800`)
 
 ### TEST-AUTH-016 — Each Account Chooses Its Console Idle Timeout
@@ -305,7 +305,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers with `ManualClock`
 - Test file: `tests/contract/tests/admin_session_timeout.rs`
 - Test node: `test_auth_016_each_account_chooses_its_idle_timeout`
-- Command: `cargo test -p adehone-contract-tests --test admin_session_timeout`
+- Command: `cargo test -p synapse-lab-contract-tests --test admin_session_timeout`
 - Evidence: Exit 0 — passed (2026-12-10)
 
 ### TEST-AUTH-017 — Idle Timeout Changes Reach the Account's Own Sessions Only
@@ -320,7 +320,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers with `ManualClock`
 - Test file: `tests/contract/tests/admin_session_timeout.rs`
 - Test node: `test_auth_017_idle_timeout_change_reaches_own_sessions_only`
-- Command: `cargo test -p adehone-contract-tests --test admin_session_timeout`
+- Command: `cargo test -p synapse-lab-contract-tests --test admin_session_timeout`
 - Evidence: Exit 0 — passed (2026-12-10)
 
 ### TEST-AUTH-018 — Session Check Never Extends, Extension Does
@@ -335,7 +335,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers with `ManualClock`
 - Test file: `tests/contract/tests/admin_session_timeout.rs`
 - Test node: `test_auth_018_session_check_and_extension`
-- Command: `cargo test -p adehone-contract-tests --test admin_session_timeout`
+- Command: `cargo test -p synapse-lab-contract-tests --test admin_session_timeout`
 - Evidence: Exit 0 — passed (2026-12-10)
 
 ### TEST-AUTH-019 — Console Account Changes Its Own Password
@@ -350,7 +350,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers with `ManualClock`
 - Test file: `tests/contract/tests/admin_password_change.rs`
 - Test node: `test_auth_019_console_account_changes_its_own_password`
-- Command: `cargo test -p adehone-contract-tests --test admin_password_change`
+- Command: `cargo test -p synapse-lab-contract-tests --test admin_password_change`
 - Evidence: Exit 0 — passed (2026-12-11)
 
 ### TEST-AUTH-020 — Console Password Change Ends the Account's Other Sessions
@@ -365,7 +365,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers with `ManualClock`
 - Test file: `tests/contract/tests/admin_password_change.rs`
 - Test node: `test_auth_020_console_password_change_ends_the_accounts_other_sessions`
-- Command: `cargo test -p adehone-contract-tests --test admin_password_change`
+- Command: `cargo test -p synapse-lab-contract-tests --test admin_password_change`
 - Evidence: Exit 0 — passed (2026-12-11)
 
 ### TEST-AUTH-007 — App Token vs Admin Cookie/CSRF Isolation
@@ -380,7 +380,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real `axum` routers, cookie/CSRF extractors, and `ManualClock`
 - Test file: `tests/contract/tests/stage1_user_approval.rs`
 - Test node: `test_auth_005_006_007_concurrency_rbac_and_isolation`
-- Command: `cargo test -p adehone-contract-tests --test stage1_user_approval`
+- Command: `cargo test -p synapse-lab-contract-tests --test stage1_user_approval`
 - Evidence: Exit 0 — passed (2026-12-01)
 
 ### TEST-AUTH-008 — Forced Password Change & Temp Password Expiration
@@ -388,14 +388,14 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - State: covered
 - Purpose: rule protection
 - Source: `docs/user-approval.md` §6, §9
-- Representative input: 5 failed logins trigger lockout without breaking active session; admin resets user password; audit logs checked for secret absence; user logs in with expired temp password (>24h) vs valid temp password; uses `changeToken` on `/v1/adehone/me` vs `POST /v1/adehone/auth/password`
+- Representative input: 5 failed logins trigger lockout without breaking active session; admin resets user password; audit logs checked for secret absence; user logs in with expired temp password (>24h) vs valid temp password; uses `changeToken` on `/v1/synapse-lab/me` vs `POST /v1/synapse-lab/auth/password`
 - Observable expectation: Expired temp password fails (`401`); valid temp password returns `403 password_change_required` with `details.changeToken`; `changeToken` rejected on other routes and accepted once on `auth/password` returning `{session}`
 - Level: integration, contract
 - Execution group: Provider contract tests
 - Boundary: Real auth/password handlers with `ManualClock` on SQLite
 - Test file: `tests/contract/tests/stage1_user_approval.rs`
 - Test node: `test_auth_008_forced_password_change_temp_expiry_and_lockout`
-- Command: `cargo test -p adehone-contract-tests --test stage1_user_approval`
+- Command: `cargo test -p synapse-lab-contract-tests --test stage1_user_approval`
 - Evidence: Exit 0 — passed (2026-12-01)
 
 ### TEST-AUTH-009 — Login and Status Responses Are Minimal
@@ -410,7 +410,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real auth handlers on SQLite
 - Test file: `tests/contract/tests/login_response.rs`
 - Test node: `test_auth_009_login_and_status_responses_are_minimal`
-- Command: `cargo test -p adehone-contract-tests --test login_response`
+- Command: `cargo test -p synapse-lab-contract-tests --test login_response`
 - Evidence: Exit 0 — passed (2026-12-07)
 
 ### TEST-AUTH-010 — Signup Settings Carry Only Run-Time Values
@@ -418,14 +418,14 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - State: covered
 - Purpose: rule protection, regression protection
 - Source: `docs/adr/0015-signup-department-free-text.md`, `docs/client-integration-auth.md` §5.1
-- Representative input: `GET /v1/adehone/signup-settings` without authentication; the removed `GET /v1/adehone/signup-form` and `GET /admin/api/departments`
+- Representative input: `GET /v1/synapse-lab/signup-settings` without authentication; the removed `GET /v1/synapse-lab/signup-form` and `GET /admin/api/departments`
 - Observable expectation: The response holds exactly `signupEnabled`, `links` (`null` without a configured public address), `termsVersion` and `termsText`, matching the administrator settings; the removed routes answer `404`
 - Level: integration, contract
 - Execution group: Provider contract tests
 - Boundary: Real signup and settings handlers on SQLite
 - Test file: `tests/contract/tests/signup_department.rs`
 - Test node: `test_auth_010_signup_settings_carry_only_runtime_values`
-- Command: `cargo test -p adehone-contract-tests --test signup_department`
+- Command: `cargo test -p synapse-lab-contract-tests --test signup_department`
 - Evidence: Exit 0 — passed (2026-12-08)
 
 ### TEST-AUTH-011 — Department Is Optional Free Text
@@ -440,7 +440,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real signup, resubmit and admin user handlers on SQLite
 - Test file: `tests/contract/tests/signup_department.rs`
 - Test node: `test_auth_011_department_is_optional_free_text`
-- Command: `cargo test -p adehone-contract-tests --test signup_department`
+- Command: `cargo test -p synapse-lab-contract-tests --test signup_department`
 - Evidence: Exit 0 — passed (2026-12-08)
 
 ### TEST-AUTH-013 — User Detail Shows the Latest Terms Agreement and Its Text
@@ -455,7 +455,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real signup, resubmit, settings and admin user handlers on SQLite
 - Test file: `tests/contract/tests/signup_department.rs`
 - Test node: `test_auth_013_user_detail_carries_latest_terms_agreement`
-- Command: `cargo test -p adehone-contract-tests --test signup_department`
+- Command: `cargo test -p synapse-lab-contract-tests --test signup_department`
 - Evidence: Exit 0 — passed (2026-12-08)
 
 ### TEST-AUTH-024 — Account Page Shows the Account's Own Details in Full
@@ -470,7 +470,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers with `ManualClock` on SQLite
 - Test file: `tests/contract/tests/admin_account.rs`
 - Test node: `test_auth_024_account_page_shows_the_accounts_own_details`
-- Command: `cargo test -p adehone-contract-tests --test admin_account`
+- Command: `cargo test -p synapse-lab-contract-tests --test admin_account`
 - Evidence: Exit 0 — passed (2026-12-14)
 
 ### TEST-AUTH-025 — Account Picks an Avatar From the Fixed List
@@ -485,7 +485,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers with `ManualClock` on SQLite
 - Test file: `tests/contract/tests/admin_account.rs`
 - Test node: `test_auth_025_account_picks_an_avatar_from_the_fixed_list`
-- Command: `cargo test -p adehone-contract-tests --test admin_account`
+- Command: `cargo test -p synapse-lab-contract-tests --test admin_account`
 - Evidence: Exit 0 — passed (2026-12-16, issue #87: 24 IDs)
 
 ### TEST-AUTH-026 — Activity Lists Only the Account's Own Entries, Ten at a Time
@@ -500,7 +500,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers with `ManualClock` on SQLite
 - Test file: `tests/contract/tests/admin_account.rs`
 - Test node: `test_auth_026_activity_lists_only_the_accounts_own_entries_ten_at_a_time`
-- Command: `cargo test -p adehone-contract-tests --test admin_account`
+- Command: `cargo test -p synapse-lab-contract-tests --test admin_account`
 - Evidence: Exit 0 — passed (2026-12-14)
 
 ### TEST-AUTH-027 — Account Changes Its Own Name, Email, Phone and Department With the Current Password
@@ -515,7 +515,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers with `ManualClock` on SQLite
 - Test file: `tests/contract/tests/admin_account.rs`
 - Test node: `test_auth_027_account_changes_its_own_details_with_the_current_password`
-- Command: `cargo test -p adehone-contract-tests --test admin_account`
+- Command: `cargo test -p synapse-lab-contract-tests --test admin_account`
 - Evidence: Exit 0 — passed (2026-12-14)
 
 ### TEST-AUTH-028 — Activity Details Are an Allowlist of the Audit Metadata
@@ -530,7 +530,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers with `ManualClock` on SQLite
 - Test file: `tests/contract/tests/admin_account.rs`
 - Test node: `test_auth_028_activity_details_are_an_allowlist_of_the_audit_metadata`
-- Command: `cargo test -p adehone-contract-tests --test admin_account`
+- Command: `cargo test -p synapse-lab-contract-tests --test admin_account`
 - Evidence: Exit 0 — passed (2026-12-14)
 
 ### TEST-AUTH-029 — Five Wrong Current Passwords Lock the Console's Password Checks
@@ -545,7 +545,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers with `ManualClock` on SQLite
 - Test file: `tests/contract/tests/admin_account.rs`
 - Test node: `test_auth_029_five_wrong_current_passwords_lock_the_console_checks`
-- Command: `cargo test -p adehone-contract-tests --test admin_account`
+- Command: `cargo test -p synapse-lab-contract-tests --test admin_account`
 - Evidence: Exit 0 — passed (2026-12-15)
 
 ### TEST-AUTH-030 — A Console Password Change Makes the Linked Client Sign In Again
@@ -560,7 +560,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers with `ManualClock` on SQLite
 - Test file: `tests/contract/tests/admin_password_change.rs`
 - Test node: `test_auth_030_console_password_change_makes_the_app_sign_in_again`
-- Command: `cargo test -p adehone-contract-tests --test admin_password_change`
+- Command: `cargo test -p synapse-lab-contract-tests --test admin_password_change`
 - Evidence: Exit 0 — passed (2026-12-15)
 
 ### TEST-AUTH-031 — Profile Changes Show in the User's Flow by Field Name
@@ -575,7 +575,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers with `ManualClock` on SQLite
 - Test file: `tests/contract/tests/admin_account.rs`
 - Test node: `test_auth_031_profile_changes_show_in_the_users_flow_by_field_name`
-- Command: `cargo test -p adehone-contract-tests --test admin_account`
+- Command: `cargo test -p synapse-lab-contract-tests --test admin_account`
 - Evidence: Exit 0 — passed (2026-12-15)
 
 ### TEST-AUTH-032 — The Links Are the Public Origin Plus the Page Paths
@@ -590,7 +590,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real settings handler on SQLite; the origin check as a unit
 - Test file: `tests/contract/tests/signup_department.rs`, `server/crates/api/src/state.rs`
 - Test node: `test_auth_032_links_are_the_public_origin_plus_the_page_paths`, `accepts_a_bare_origin_and_drops_the_trailing_slash`, `refuses_anything_that_could_carry_more_than_an_origin`
-- Command: `cargo test -p adehone-contract-tests --test signup_department`, `cargo test -p adehone-api --lib public_origin`
+- Command: `cargo test -p synapse-lab-contract-tests --test signup_department`, `cargo test -p synapse-lab-api --lib public_origin`
 - Evidence: Exit 0 — passed (2026-12-16)
 
 ### TEST-AUTH-033 — Email and Phone Are Optional at Signup, the Purpose Is Not
@@ -605,7 +605,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real signup, resubmit, approval queue, admin user, decision history and reveal handlers on SQLite
 - Test file: `tests/contract/tests/signup_contact.rs`
 - Test node: `test_auth_033_email_and_phone_are_optional_and_the_purpose_is_not`
-- Command: `cargo test -p adehone-contract-tests --test signup_contact`
+- Command: `cargo test -p synapse-lab-contract-tests --test signup_contact`
 - Evidence: Exit 0 — passed (2026-12-16)
 
 ### TEST-AUTH-034 — Console Sign-In Tells an Unapproved Account Its State, After the Password
@@ -620,7 +620,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real console sign-in, user approval and revoke handlers on SQLite
 - Test file: `tests/contract/tests/signup_contact.rs`
 - Test node: `test_auth_034_console_sign_in_tells_an_unapproved_account_its_state`
-- Command: `cargo test -p adehone-contract-tests --test signup_contact`
+- Command: `cargo test -p synapse-lab-contract-tests --test signup_contact`
 - Evidence: Exit 0 — passed (2026-12-16)
 
 ### TEST-UI-045 — The Console Login Screen Tells an Unapproved Account Its State and Links to the Open Pages
@@ -635,7 +635,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Vitest jsdom with a fake `fetch`; the shipped binary over HTTP
 - Test file: `console/src/App.test.tsx`, `console/src/Signup.test.tsx`, `server/crates/api/tests/e2e.rs`
 - Test node: `says a pending account awaits approval, in words and not as an error`, `shows a rejection's reason as plain text and offers to send the request again`, `tells a revoked account so, and keeps a wrong password an error with no state in it`, `has links to forgot login ID, forgot password and sign up, in that order, under a rule below the sign-in button`, `offers Korean and English on the login screen, Korean by default, and remembers the choice`, `shows the login screen in the language already chosen`, `is off by default, sits under the password and keeps nothing until someone signs in`, `keeps the login ID, never the password, after a successful sign-in with the box ticked`, `fills the ID and ticks the box on the next visit, and forgets it when the box is cleared`, `keeps nothing when the box is not ticked, and nothing after a wrong password`, `is in the language of the screen`, `point to an administrator, send nothing, and lead back to sign-in`, `offers English and remembers the choice like the signup page`, `test_pkg_003_install_serve_backup_restore_with_the_shipped_binary`
-- Command: `npm --prefix console test`, `ADEHONE_REQUIRE_CONSOLE=1 cargo test -p adehone-api --test e2e`
+- Command: `npm --prefix console test`, `SYNAPSE_LAB_REQUIRE_CONSOLE=1 cargo test -p synapse-lab-api --test e2e`
 - Evidence: Exit 0 — 312 console tests passed, e2e passed (2026-12-16)
 
 ### TEST-UI-040 — Profile Changes Among a Flow's Steps
@@ -707,10 +707,10 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Observable expectation: Malformed ones answer `400 validation_error` with `details.field` `email` or `phone` and without the submitted value, and none of them stores an account; values are kept trimmed as written; the same email is accepted twice; the user detail carries only `emailMasked`/`phoneMasked` and the reveal returns the full values; the resubmission must carry both and replaces them; each submission copy in the decision history keeps what it carried (masked, revealed per copy); `/me` returns the latest values in full
 - Level: integration, contract
 - Execution group: Provider contract tests
-- Boundary: Real signup, resubmit, admin user, decision history, reveal and `/me` handlers on SQLite. The format and mask rules themselves are unit-tested in `adehone-domain` (`signup_email_rules`, `signup_phone_rules`, `contact_masks_keep_only_a_hint`)
+- Boundary: Real signup, resubmit, admin user, decision history, reveal and `/me` handlers on SQLite. The format and mask rules themselves are unit-tested in `synapse-lab-domain` (`signup_email_rules`, `signup_phone_rules`, `contact_masks_keep_only_a_hint`)
 - Test file: `tests/contract/tests/signup_contact.rs`, `server/crates/domain/src/lib.rs`
 - Test node: `test_auth_021_given_email_and_phone_are_checked_and_kept`; `tests::signup_email_rules`, `tests::signup_phone_rules`, `tests::contact_masks_keep_only_a_hint`
-- Command: `cargo test -p adehone-contract-tests --test signup_contact`; `cargo test -p adehone-domain --lib`
+- Command: `cargo test -p synapse-lab-contract-tests --test signup_contact`; `cargo test -p synapse-lab-domain --lib`
 - Evidence: Exit 0 — passed (2026-12-11)
 
 ### TEST-AUTH-022 — Administrators Edit Contact Details, Deletion Wipes Them
@@ -725,7 +725,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real admin user handlers over HTTP; the deleted row and copies are read from the database
 - Test file: `tests/contract/tests/signup_contact.rs`
 - Test node: `test_auth_022_admin_edits_contact_and_deletion_wipes_it`
-- Command: `cargo test -p adehone-contract-tests --test signup_contact`
+- Command: `cargo test -p synapse-lab-contract-tests --test signup_contact`
 - Evidence: Exit 0 — passed (2026-12-11)
 
 ### TEST-AUTH-023 — Contact Details Are Encrypted, Masked, and Revealed Only With an Audit Entry
@@ -740,7 +740,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP; stored values and audit rows read from SQLite. User-approval deputies are covered by `TEST-DEL-002`
 - Test file: `tests/contract/tests/signup_contact.rs`
 - Test node: `test_auth_023_contact_is_encrypted_masked_and_reveal_is_audited`
-- Command: `cargo test -p adehone-contract-tests --test signup_contact`
+- Command: `cargo test -p synapse-lab-contract-tests --test signup_contact`
 - Evidence: Exit 0 — passed (2026-12-11)
 
 ### TEST-CRYPTO-001 — Envelope Encryption, AAD Binding & Key Wrapping
@@ -755,7 +755,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real `server/crates/crypto` implementation
 - Test file: `server/crates/crypto/src/lib.rs`
 - Test node: `tests::envelope_encryption_aad_binding_and_key_wrapping`, `tests::argon2id_and_hmac_work`
-- Command: `cargo test -p adehone-crypto`
+- Command: `cargo test -p synapse-lab-crypto`
 - Evidence: Exit 0 — 3 passed, 0 failed (2026-12-01)
 
 ### TEST-SKILL-001 — Encrypted Skill Publish, No Plaintext on Disk & Idempotency
@@ -770,7 +770,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real upload/finalize handlers, `skill-package`, `crypto`, SQLite, and tempdir blob store
 - Test file: `tests/contract/tests/stage2_skill_sharing.rs`
 - Test node: `test_skill_001_encrypted_publish_no_plaintext_and_idempotency`
-- Command: `cargo test -p adehone-contract-tests --test stage2_skill_sharing`
+- Command: `cargo test -p synapse-lab-contract-tests --test stage2_skill_sharing`
 - Evidence: Exit 0 — passed (2026-12-01)
 
 ### TEST-SKILL-002 — Plaintext Delivery Gating & Version Blocking / Link Revocation
@@ -785,7 +785,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real skill/share handlers on SQLite + blob tempdir
 - Test file: `tests/contract/tests/stage2_skill_sharing.rs`, `tests/contract/tests/stage3_skill_governance.rs`
 - Test node: `test_skill_002_plaintext_delivery_revocation_and_blocking`, `test_skill_002_admin_version_block_is_enforced_on_app_api`
-- Command: `cargo test -p adehone-contract-tests`
+- Command: `cargo test -p synapse-lab-contract-tests`
 - Evidence: Exit 0 — passed (2026-12-01)
 - Unverified boundaries: Deletion of cached content on already-installed PCs is linked-edition behaviour; `session/status` carries no blocked-version list yet
 
@@ -801,7 +801,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real admin handlers, cookie/CSRF extractor, SQLite, and blob tempdir
 - Test file: `tests/contract/tests/stage3_skill_governance.rs`
 - Test node: `test_skill_003_audited_plaintext_inspection`
-- Command: `cargo test -p adehone-contract-tests --test stage3_skill_governance`
+- Command: `cargo test -p synapse-lab-contract-tests --test stage3_skill_governance`
 - Evidence: Exit 0 — passed (2026-12-01)
 
 ### TEST-SKILL-004 — Admin Skill Governance RBAC, Owner, Share Revocation & Deletion
@@ -816,7 +816,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real admin handlers, cookie/CSRF extractor, SQLite, and blob tempdir
 - Test file: `tests/contract/tests/stage3_skill_governance.rs`
 - Test node: `test_skill_004_rbac_owner_and_delete_governance`
-- Command: `cargo test -p adehone-contract-tests --test stage3_skill_governance`
+- Command: `cargo test -p synapse-lab-contract-tests --test stage3_skill_governance`
 - Evidence: Exit 0 — passed (2026-12-01)
 
 ### TEST-SKILL-005 — Skill Listing Pagination & Disposal Link Revocation
@@ -831,7 +831,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real admin handlers, cookie/CSRF extractor, SQLite, and blob tempdir
 - Test file: `tests/contract/tests/stage3_skill_governance.rs`
 - Test node: `test_skill_005_listing_pagination_and_user_disposal`
-- Command: `cargo test -p adehone-contract-tests --test stage3_skill_governance`
+- Command: `cargo test -p synapse-lab-contract-tests --test stage3_skill_governance`
 - Evidence: Exit 0 — passed (2026-12-01)
 
 ### TEST-UI-002 — Console Skill Governance Safety
@@ -861,7 +861,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real HTTP server restarted with only persisted files
 - Test file: `tests/contract/tests/key_persistence.rs`
 - Test node: `test_key_001_restart_preserves_encrypted_data_identity_and_reservations`
-- Command: `cargo test -p adehone-contract-tests --test key_persistence`
+- Command: `cargo test -p synapse-lab-contract-tests --test key_persistence`
 - Evidence: Exit 0 — passed (2026-12-01)
 
 ### TEST-KEY-002 — Key Creation Happens Once and Loading Fails Closed
@@ -888,10 +888,10 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Observable expectation: Refuses to serve with an actionable message and creates no key file; secrets are never printed
 - Level: E2E
 - Execution group: Default server tests
-- Boundary: Spawned `adehone-admin` process
+- Boundary: Spawned `synapse-lab-console` process
 - Test file: `server/crates/api/tests/cli.rs`
 - Test node: `test_key_003_serving_requires_initialized_keys`
-- Command: `cargo test -p adehone-api --test cli`
+- Command: `cargo test -p synapse-lab-api --test cli`
 - Evidence: Exit 0 — passed (2026-12-01)
 
 ### TEST-ART-001 — Artifact Revision Binding, Plaintext Delivery & Idempotency
@@ -906,7 +906,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real artifact handlers, `crypto`, SQLite, and blob tempdir
 - Test file: `tests/contract/tests/stage4_artifacts.rs`
 - Test node: `test_art_001_plaintext_delivery_revision_binding_and_idempotency`
-- Command: `cargo test -p adehone-contract-tests --test stage4_artifacts`
+- Command: `cargo test -p synapse-lab-contract-tests --test stage4_artifacts`
 - Evidence: Exit 0 — passed (2026-12-01)
 
 ### TEST-ART-002 — Artifact Authorization, Lifecycle & Input Limits
@@ -921,7 +921,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real artifact handlers, `crypto`, SQLite, and blob tempdir
 - Test file: `tests/contract/tests/stage4_artifacts.rs`
 - Test node: `test_art_002_authorization_lifecycle_and_input_limits`
-- Command: `cargo test -p adehone-contract-tests --test stage4_artifacts`
+- Command: `cargo test -p synapse-lab-contract-tests --test stage4_artifacts`
 - Evidence: Exit 0 — passed (2026-12-01)
 
 ### TEST-ART-003 — Artifact Listing Pagination
@@ -936,7 +936,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real artifact handlers, `crypto`, SQLite, and blob tempdir
 - Test file: `tests/contract/tests/stage4_artifacts.rs`
 - Test node: `test_art_003_listing_pagination`
-- Command: `cargo test -p adehone-contract-tests --test stage4_artifacts`
+- Command: `cargo test -p synapse-lab-contract-tests --test stage4_artifacts`
 - Evidence: Exit 0 — passed (2026-12-01)
 
 ### TEST-ART-004 — User Deletion Transfers or Disposes Artifacts
@@ -951,7 +951,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real artifact handlers, `crypto`, SQLite, and blob tempdir
 - Test file: `tests/contract/tests/stage4_artifacts.rs`
 - Test node: `test_art_004_user_deletion_transfers_or_disposes_artifacts`
-- Command: `cargo test -p adehone-contract-tests --test stage4_artifacts`
+- Command: `cargo test -p synapse-lab-contract-tests --test stage4_artifacts`
 - Evidence: Exit 0 — passed (2026-12-01)
 
 ### TEST-UI-001 — Console CSP Compliance & XSS Plaintext Rendering
@@ -978,11 +978,11 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Observable expectation: Console is served from the binary with `script-src 'self'` (no `unsafe-*`), `no-cache` on the shell and `immutable` on fingerprinted assets; missing files 404 and traversal yields only the app shell; backup holds no key file; restore without the key fails and creates nothing; a second restore refuses to overwrite; restored server signs the administrator in and reports the same lease public key
 - Level: E2E, smoke
 - Execution group: Shipped-binary E2E
-- Boundary: Spawned `adehone-admin` processes, raw HTTP over loopback
+- Boundary: Spawned `synapse-lab-console` processes, raw HTTP over loopback
 - Test file: `server/crates/api/tests/e2e.rs`
 - Test node: `test_pkg_003_install_serve_backup_restore_with_the_shipped_binary`
-- Command: `ADEHONE_REQUIRE_CONSOLE=1 cargo test -p adehone-api --test e2e`
-- Evidence: Exit 0 — 2 passed with `ADEHONE_REQUIRE_CONSOLE=1`, console embedded (2026-12-02)
+- Command: `SYNAPSE_LAB_REQUIRE_CONSOLE=1 cargo test -p synapse-lab-api --test e2e`
+- Evidence: Exit 0 — 2 passed with `SYNAPSE_LAB_REQUIRE_CONSOLE=1`, console embedded (2026-12-02)
 
 ### TEST-PKG-004 — Backup Refuses Uninitialized Data and Bad Invocations
 
@@ -993,11 +993,11 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Observable expectation: Non-zero exit; a failed backup leaves no half-written directory; extra arguments never fall through to starting the server
 - Level: E2E
 - Execution group: Shipped-binary E2E
-- Boundary: Spawned `adehone-admin` process
+- Boundary: Spawned `synapse-lab-console` process
 - Test file: `server/crates/api/tests/e2e.rs`
 - Test node: `test_pkg_004_backup_refuses_uninitialized_database_and_bad_targets`
-- Command: `cargo test -p adehone-api --test e2e`
-- Evidence: Exit 0 — 2 passed with `ADEHONE_REQUIRE_CONSOLE=1`, console embedded (2026-12-02)
+- Command: `cargo test -p synapse-lab-api --test e2e`
+- Evidence: Exit 0 — 2 passed with `SYNAPSE_LAB_REQUIRE_CONSOLE=1`, console embedded (2026-12-02)
 
 ### TEST-BAK-001 — Backup/Restore Rehearsal With the Master Key Kept Apart
 
@@ -1008,10 +1008,10 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Observable expectation: Backup lists only referenced ciphertext and contains neither the master key secret nor the plaintext archive; each failed restore leaves no database or blob and leaves existing files untouched; the restored server has the same `serverId`, is ready, signs the administrator in, accepts the existing session token, and the stored ciphertext decrypts the stored ciphertext to the original archive
 - Level: integration, contract
 - Execution group: Provider contract tests
-- Boundary: In-process server over SQLite and blob tempdirs; real `adehone-crypto` on the client side
+- Boundary: In-process server over SQLite and blob tempdirs; real `synapse-lab-crypto` on the client side
 - Test file: `tests/contract/tests/stage5_backup_restore.rs`
 - Test node: `test_bak_001_backup_and_restore_rehearsal`
-- Command: `cargo test -p adehone-contract-tests --test stage5_backup_restore`
+- Command: `cargo test -p synapse-lab-contract-tests --test stage5_backup_restore`
 - Evidence: Exit 0 — 2 passed (2026-12-02)
 
 ### TEST-BAK-002 — Damaged or Misplaced Backups Are Rejected
@@ -1026,7 +1026,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: In-process server over SQLite and blob tempdirs
 - Test file: `tests/contract/tests/stage5_backup_restore.rs`
 - Test node: `test_bak_002_corrupt_backup_is_rejected`
-- Command: `cargo test -p adehone-contract-tests --test stage5_backup_restore`
+- Command: `cargo test -p synapse-lab-contract-tests --test stage5_backup_restore`
 - Evidence: Exit 0 — 2 passed (2026-12-02)
 
 ### TEST-LIST-001 — Keyset Pagination Serves Every Row Exactly Once
@@ -1041,7 +1041,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP on SQLite tempdir
 - Test file: `tests/contract/tests/list_pagination.rs`
 - Test node: `test_list_001_admin_user_list_serves_every_row_once`, `test_list_001_audit_log_serves_every_row_once`, `test_list_001_app_skill_catalog_serves_every_row_once`
-- Command: `cargo test -p adehone-contract-tests --test list_pagination`
+- Command: `cargo test -p synapse-lab-contract-tests --test list_pagination`
 - Evidence: Before the fix all 3 failed with rows served twice and others never served; after it exit 0, 3 passed (2026-12-03)
 
 ### TEST-APR-001 — Pending Counts: Exact, Role-Limited, Not a Keep-Alive
@@ -1056,7 +1056,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers, cookie extractor, manual clock, SQLite tempdir
 - Test file: `tests/contract/tests/stage6_approval_inbox.rs`
 - Test node: `test_apr_001_pending_summary_counts_roles_and_idle_timeout`
-- Command: `cargo test -p adehone-contract-tests --test stage6_approval_inbox`
+- Command: `cargo test -p synapse-lab-contract-tests --test stage6_approval_inbox`
 - Evidence: Exit 0 — passed (2026-12-03)
 
 ### TEST-APR-002 — User Decision History List
@@ -1071,7 +1071,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP on SQLite tempdir
 - Test file: `tests/contract/tests/stage6_approval_inbox.rs`
 - Test node: `test_apr_002_decision_history_list_filters_pagination_and_roles`
-- Command: `cargo test -p adehone-contract-tests --test stage6_approval_inbox`
+- Command: `cargo test -p synapse-lab-contract-tests --test stage6_approval_inbox`
 - Evidence: Exit 0 — passed (2026-12-03)
 
 ### TEST-APR-003 — Target Timeline Carries Each Submission and Minimal Identity
@@ -1086,7 +1086,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP, exact serialized key set
 - Test file: `tests/contract/tests/stage6_approval_inbox.rs`
 - Test node: `test_apr_003_target_timeline_minimal_identity_and_deleted_accounts`
-- Command: `cargo test -p adehone-contract-tests --test stage6_approval_inbox`
+- Command: `cargo test -p synapse-lab-contract-tests --test stage6_approval_inbox`
 - Evidence: Exit 0 — passed (2026-12-08)
 
 ### TEST-UI-003 — Console Approval Inbox
@@ -1131,7 +1131,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers on SQLite tempdir
 - Test file: `tests/contract/tests/stage6_retention.rs`
 - Test node: `test_ret_001_retention_settings_defaults_upgrade_and_validation`
-- Command: `cargo test -p adehone-contract-tests --test stage6_retention`
+- Command: `cargo test -p synapse-lab-contract-tests --test stage6_retention`
 - Evidence: Exit 0 — passed (2026-12-15)
 
 ### TEST-RET-002 — Automatic Cleanup Removes Only Expired Unapproved Signups
@@ -1146,7 +1146,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Retention pass invoked directly with a manual clock
 - Test file: `tests/contract/tests/stage6_retention.rs`
 - Test node: `test_ret_002_automatic_cleanup_scope_age_and_audit`
-- Command: `cargo test -p adehone-contract-tests --test stage6_retention`
+- Command: `cargo test -p synapse-lab-contract-tests --test stage6_retention`
 - Evidence: Exit 0 — passed (2026-12-08)
 
 ### TEST-RET-003 — Manual History Deletion Guards and Atomicity
@@ -1161,7 +1161,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers, cookie/CSRF extractor, SQLite trigger
 - Test file: `tests/contract/tests/stage6_retention.rs`
 - Test node: `test_ret_003_manual_history_deletion_guards_and_effects`
-- Command: `cargo test -p adehone-contract-tests --test stage6_retention`
+- Command: `cargo test -p synapse-lab-contract-tests --test stage6_retention`
 - Evidence: Exit 0 — passed (2026-12-08)
 
 ### TEST-RET-004 — Shipped Binary Runs Cleanup at Start
@@ -1173,10 +1173,10 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Observable expectation: The expired account is gone shortly after start; the current one stays
 - Level: E2E
 - Execution group: Default server tests
-- Boundary: Spawned `adehone-admin` process on the real clock; the hourly repetition is not exercised
+- Boundary: Spawned `synapse-lab-console` process on the real clock; the hourly repetition is not exercised
 - Test file: `server/crates/api/tests/e2e.rs`
 - Test node: `test_ret_004_shipped_binary_cleans_up_expired_signups_at_start`
-- Command: `cargo test -p adehone-api --test e2e`
+- Command: `cargo test -p synapse-lab-api --test e2e`
 - Evidence: Exit 0 — passed (2026-12-03)
 
 ### TEST-UI-005 — Console Retention Settings and History Deletion
@@ -1221,7 +1221,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
 - Test file: `tests/contract/tests/stage6_skill_approval.rs`
 - Test node: `test_apr_004_unapproved_version_is_unreachable`
-- Command: `cargo test -p adehone-contract-tests --test stage6_skill_approval`
+- Command: `cargo test -p synapse-lab-contract-tests --test stage6_skill_approval`
 - Evidence: Exit 0 — passed (2026-12-03)
 
 ### TEST-APR-005 — Skill Decisions and Request Lifecycle
@@ -1236,7 +1236,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
 - Test file: `tests/contract/tests/stage6_skill_approval.rs`
 - Test node: `test_apr_005_decisions_and_request_lifecycle`
-- Command: `cargo test -p adehone-contract-tests --test stage6_skill_approval`
+- Command: `cargo test -p synapse-lab-contract-tests --test stage6_skill_approval`
 - Evidence: Exit 0 — passed (2026-12-03)
 
 ### TEST-APR-006 — Concurrent Decisions and Atomic Records
@@ -1251,7 +1251,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
 - Test file: `tests/contract/tests/stage6_skill_approval.rs`
 - Test node: `test_apr_006_concurrent_decisions_and_atomic_records`
-- Command: `cargo test -p adehone-contract-tests --test stage6_skill_approval`
+- Command: `cargo test -p synapse-lab-contract-tests --test stage6_skill_approval`
 - Evidence: Exit 0 — passed (2026-12-03)
 
 ### TEST-APR-007 — Skill Queue, Counts, History and Roles
@@ -1266,7 +1266,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
 - Test file: `tests/contract/tests/stage6_skill_approval.rs`
 - Test node: `test_apr_007_queue_counts_history_and_roles`
-- Command: `cargo test -p adehone-contract-tests --test stage6_skill_approval`
+- Command: `cargo test -p synapse-lab-contract-tests --test stage6_skill_approval`
 - Evidence: Exit 0 — passed (2026-12-03)
 
 ### TEST-APR-008 — Deleting or Transferring a Skill With a Pending Request
@@ -1281,7 +1281,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
 - Test file: `tests/contract/tests/stage6_skill_approval.rs`
 - Test node: `test_apr_008_deletion_and_transfer_of_pending_requests`
-- Command: `cargo test -p adehone-contract-tests --test stage6_skill_approval`
+- Command: `cargo test -p synapse-lab-contract-tests --test stage6_skill_approval`
 - Evidence: Exit 0 — passed (2026-12-03)
 
 ### TEST-APR-009 — Versions Without History Keep Working
@@ -1296,7 +1296,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
 - Test file: `tests/contract/tests/stage6_skill_approval.rs`
 - Test node: `test_apr_009_versions_without_history_keep_working`
-- Command: `cargo test -p adehone-contract-tests --test stage6_skill_approval`
+- Command: `cargo test -p synapse-lab-contract-tests --test stage6_skill_approval`
 - Evidence: Exit 0 — passed (2026-12-03)
 
 ### TEST-APR-010 — Bulk Approval of Skill Share Requests
@@ -1311,7 +1311,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
 - Test file: `tests/contract/tests/stage6_skill_approval.rs`
 - Test node: `test_apr_010_bulk_approval_outcomes_per_version`
-- Command: `cargo test -p adehone-contract-tests --test stage6_skill_approval`
+- Command: `cargo test -p synapse-lab-contract-tests --test stage6_skill_approval`
 - Evidence: Exit 0 — passed (2026-12-11)
 
 ### TEST-MIG-001 — Upgrade Keeps Existing Skills and Pinned Shares
@@ -1326,7 +1326,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real sqlx migrator on a SQLite file
 - Test file: `server/crates/storage/tests/upgrade_skill_approval.rs`
 - Test node: `test_mig_001_upgrade_keeps_existing_skills`
-- Command: `cargo test -p adehone-storage`
+- Command: `cargo test -p synapse-lab-storage`
 - Evidence: Exit 0 — passed (2026-12-03)
 
 ### TEST-RET-005 — Automatic Cleanup of Rejected and Withdrawn Skill Versions
@@ -1341,7 +1341,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
 - Test file: `tests/contract/tests/stage6_skill_approval.rs`
 - Test node: `test_ret_005_expired_skill_requests_are_deleted`
-- Command: `cargo test -p adehone-contract-tests --test stage6_skill_approval`
+- Command: `cargo test -p synapse-lab-contract-tests --test stage6_skill_approval`
 - Evidence: Exit 0 — passed (2026-12-03)
 
 ### TEST-RET-006 — Manual Skill History Deletion
@@ -1356,7 +1356,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
 - Test file: `tests/contract/tests/stage6_skill_approval.rs`
 - Test node: `test_ret_006_manual_skill_history_deletion`
-- Command: `cargo test -p adehone-contract-tests --test stage6_skill_approval`
+- Command: `cargo test -p synapse-lab-contract-tests --test stage6_skill_approval`
 - Evidence: Exit 0 — passed (2026-12-03)
 
 ### TEST-MIG-003 — Upgrade Keeps Sessions and Drops Devices
@@ -1371,7 +1371,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real migrations on a file SQLite database
 - Test file: `server/crates/storage/tests/upgrade_remove_device.rs`
 - Test node: `test_mig_003_upgrade_keeps_sessions_and_drops_devices`
-- Command: `cargo test -p adehone-storage --test upgrade_remove_device`
+- Command: `cargo test -p synapse-lab-storage --test upgrade_remove_device`
 - Evidence: Exit 0 — passed (2026-12-07)
 
 ### TEST-UI-006 — Console Skill Approval and Skill History
@@ -1401,7 +1401,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
 - Test file: `tests/contract/tests/delegate_approval.rs`
 - Test node: `test_del_001_appointment_guards_and_records`
-- Command: `cargo test -p adehone-contract-tests --test delegate_approval`
+- Command: `cargo test -p synapse-lab-contract-tests --test delegate_approval`
 - Evidence: Exit 0 — passed (2026-12-04)
 
 ### TEST-DEL-002 — Deputies Reach Only Their Operations
@@ -1416,7 +1416,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
 - Test file: `tests/contract/tests/delegate_approval.rs`
 - Test node: `test_del_002_deputies_reach_only_their_operations`
-- Command: `cargo test -p adehone-contract-tests --test delegate_approval`
+- Command: `cargo test -p synapse-lab-contract-tests --test delegate_approval`
 - Evidence: Exit 0 — passed (2026-12-11; skill deputies also reach `POST /admin/api/skills/bulk-approve`, ADR-0025; user deputies also reach the two contact reveal endpoints, ADR-0026; user deputies reach `GET /admin/api/approvals/user-queue` and skill deputies `GET /admin/api/approvals/skill-queue`, which leave deletion requests out for them, issue #61)
 
 ### TEST-DEL-003 — User Deputy Decides Pending Signups Only
@@ -1431,7 +1431,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
 - Test file: `tests/contract/tests/delegate_approval.rs`
 - Test node: `test_del_003_user_deputy_decides_pending_signups_only`
-- Command: `cargo test -p adehone-contract-tests --test delegate_approval`
+- Command: `cargo test -p synapse-lab-contract-tests --test delegate_approval`
 - Evidence: Exit 0 — passed (2026-12-04)
 
 ### TEST-DEL-004 — Skill Deputy Decides Pending Requests Only
@@ -1446,7 +1446,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
 - Test file: `tests/contract/tests/delegate_approval.rs`
 - Test node: `test_del_004_skill_deputy_decides_pending_requests_only`
-- Command: `cargo test -p adehone-contract-tests --test delegate_approval`
+- Command: `cargo test -p synapse-lab-contract-tests --test delegate_approval`
 - Evidence: Exit 0 — passed (2026-12-04)
 
 ### TEST-DEL-005 — Expiry and Release Apply at Once
@@ -1461,7 +1461,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
 - Test file: `tests/contract/tests/delegate_approval.rs`
 - Test node: `test_del_005_expiry_and_release_apply_at_once`
-- Command: `cargo test -p adehone-contract-tests --test delegate_approval`
+- Command: `cargo test -p synapse-lab-contract-tests --test delegate_approval`
 - Evidence: Exit 0 — passed (2026-12-04)
 
 ### TEST-DEL-006 — Deputy Accounts Are Protected and Released
@@ -1476,7 +1476,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
 - Test file: `tests/contract/tests/delegate_approval.rs`
 - Test node: `test_del_006_deputy_accounts_are_protected_and_released`
-- Command: `cargo test -p adehone-contract-tests --test delegate_approval`
+- Command: `cargo test -p synapse-lab-contract-tests --test delegate_approval`
 - Evidence: Exit 0 — passed (2026-12-04)
 
 ### TEST-UI-007 — Console Deputy Settings and Deputy Menus
@@ -1533,7 +1533,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Observable expectation: Unapproved users never hold a token; one signup per `Idempotency-Key`; exactly one refresh call under concurrent expiry; a lost refresh response is resent with the same token and the session survives; a revoked account locks the client through both the protected-API path and `session/status`
 - Level: E2E
 - Execution group: Linked-client simulator
-- Boundary: The shipped `adehone-admin` binary on a temp directory, driven over real HTTP by `LinkedClient`. The desktop entry-point restriction (§11 item 9) and TLS are not covered. Token and lockout expiry are simulated by editing the temp database. A mutation check (single-flight, retry and replay removed from the client) made S05 and S06 fail
+- Boundary: The shipped `synapse-lab-console` binary on a temp directory, driven over real HTTP by `LinkedClient`. The desktop entry-point restriction (§11 item 9) and TLS are not covered. Token and lockout expiry are simulated by editing the temp database. A mutation check (single-flight, retry and replay removed from the client) made S05 and S06 fail
 - Test file: `tools/linked-client-sim/src/scenarios.mjs`
 - Test node: `S01`–`S07`, `S10`–`S16`
 - Command: `node tools/linked-client-sim/bin/sim.mjs scenarios`
@@ -1608,7 +1608,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Observable expectation: Generation calls nothing that changes the server and returns the full preview (including file contents and the reject reason); sending creates exactly one item whose name, department, owner and script presence match the preview; user previews list the email (from the login ID) and a `010-` phone number that the server accepts; a contribution is queued as one with its publisher and base version, an auto-reject is `REJECTED` with its finding and absent from the queue, a deletion request is queued with its reason, an account deletion request is in the user deletion queue with its login ID and reason; each menu's description names the menus to fill first, and missing prerequisites are refused with the menu to use first; the fake secret matches a built-in rule; the bundle carries the reserved ids and name with entries in order; the dummy password meets the password rules
 - Level: E2E, unit
 - Execution group: Linked-client simulator
-- Boundary: The shipped `adehone-admin` binary on a temp directory over real HTTP (scenario `T01`), and `POST /sim/dummy-generate` and `/sim/dummy-send` on a spare-port `up` for every menu (the three skill-review menus rechecked 2026-12-10). The browser tab itself was not clicked
+- Boundary: The shipped `synapse-lab-console` binary on a temp directory over real HTTP (scenario `T01`), and `POST /sim/dummy-generate` and `/sim/dummy-send` on a spare-port `up` for every menu (the three skill-review menus rechecked 2026-12-10). The browser tab itself was not clicked
 - Test file: `tools/linked-client-sim/src/scenarios.mjs`, `tools/linked-client-sim/test/dummy.test.mjs`
 - Test node: `T01`; all in `dummy.test.mjs`
 - Command: `node tools/linked-client-sim/bin/sim.mjs scenarios --only T01`; `npm --prefix tools/linked-client-sim test`
@@ -1623,7 +1623,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Observable expectation: Unapproved versions stay hidden from everyone but the publisher; one version per `Idempotency-Key`; the client verifies the archive hash and the manifest ids before keeping a receipt; statistics count installers, not repeats or the owner; contributions are hidden from the owner until approved and then notify both; secrets are rejected by the system without the value in the response or the notice; the status check reports `updateAvailable`, `BLOCKED` and `DELETED`; deletion requests keep the skill usable but block new versions and notify the owner of each decision; the owner's direct delete is `405`; the 스킬 tab offers only skills the logged-in user owns and withdraws only a `PENDING` request; notifications, the badge and marking read work with skill access off
 - Level: E2E, unit
 - Execution group: Linked-client simulator
-- Boundary: The shipped `adehone-admin` binary on a temp directory, driven over real HTTP by `LinkedClient` and `SkillClient`; administrator steps through the admin API. Installs are verified in memory and never written to disk (install location is undecided, §14 Q6), so §12.2 items 3, 4 and 6 are covered only up to the receipt (unit test for refusing a bad hash or manifest). Atomicity on failure (§12.1 item 7) is left to the contract tests. Scenario R06 found the newest-version ordering bug fixed under `TEST-SKL-006`
+- Boundary: The shipped `synapse-lab-console` binary on a temp directory, driven over real HTTP by `LinkedClient` and `SkillClient`; administrator steps through the admin API. Installs are verified in memory and never written to disk (install location is undecided, §14 Q6), so §12.2 items 3, 4 and 6 are covered only up to the receipt (unit test for refusing a bad hash or manifest). Atomicity on failure (§12.1 item 7) is left to the contract tests. Scenario R06 found the newest-version ordering bug fixed under `TEST-SKL-006`
 - Test file: `tools/linked-client-sim/src/skill-scenarios.mjs`, `tools/linked-client-sim/test/skill-client.test.mjs`
 - Test node: `R01`–`R08`; all in `skill-client.test.mjs`
 - Command: `node tools/linked-client-sim/bin/sim.mjs scenarios --only R01,R02,R03,R04,R05,R06,R07,R08`; `npm --prefix tools/linked-client-sim test`
@@ -1641,7 +1641,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real app and admin handlers on SQLite and a blob tempdir. Disabling the check in `SkillAuth` makes this test fail
 - Test file: `tests/contract/tests/skill_access.rs`
 - Test node: `test_skill_006_permission_gates_every_skill_route_and_is_audited`
-- Command: `cargo test -p adehone-contract-tests --test skill_access`
+- Command: `cargo test -p synapse-lab-contract-tests --test skill_access`
 - Evidence: Exit 0 — passed (2026-12-07)
 
 ### TEST-SKILL-007 — Permission Guards, Persistence and Atomic Audit
@@ -1656,7 +1656,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real admin handlers, role rows inserted in SQLite, console sessions per user
 - Test file: `tests/contract/tests/skill_access.rs`, `tests/contract/tests/delegate_approval.rs` (deputies are refused on the new endpoint)
 - Test node: `test_skill_007_permission_guards_persistence_and_atomic_audit`, `test_del_002_deputies_reach_only_their_operations`
-- Command: `cargo test -p adehone-contract-tests --test skill_access --test delegate_approval`
+- Command: `cargo test -p synapse-lab-contract-tests --test skill_access --test delegate_approval`
 - Evidence: Exit 0 — passed (2026-12-07)
 
 ### TEST-SKILL-008 — Download Is Audited Before Plaintext Is Returned
@@ -1671,7 +1671,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real skill handler, SQLite trigger on `audit_logs`
 - Test file: `tests/contract/tests/skill_access.rs`
 - Test node: `test_skill_008_download_is_audited_before_plaintext_is_returned`
-- Command: `cargo test -p adehone-contract-tests --test skill_access`
+- Command: `cargo test -p synapse-lab-contract-tests --test skill_access`
 - Evidence: Exit 0 — passed (2026-12-07)
 
 ### TEST-MIG-002 — Upgrade Leaves Existing Users With Skill Access
@@ -1686,7 +1686,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real migrations on a file SQLite database
 - Test file: `server/crates/storage/tests/upgrade_skill_access.rs`
 - Test node: `test_mig_002_upgrade_leaves_existing_users_with_skill_access`
-- Command: `cargo test -p adehone-storage --test upgrade_skill_access`
+- Command: `cargo test -p synapse-lab-storage --test upgrade_skill_access`
 - Evidence: Exit 0 — passed (2026-12-07)
 
 ### TEST-SKILL-009 — Skill Access Switches Appear in Decision History
@@ -1701,7 +1701,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real admin and approval handlers, manual clock, SQLite trigger on `audit_logs`
 - Test file: `tests/contract/tests/skill_access.rs`
 - Test node: `test_skill_009_skill_access_switches_appear_in_decision_history`, `test_skill_007_permission_guards_persistence_and_atomic_audit`
-- Command: `cargo test -p adehone-contract-tests --test skill_access`
+- Command: `cargo test -p synapse-lab-contract-tests --test skill_access`
 - Evidence: Exit 0 — passed (2026-12-07)
 
 ### TEST-MIG-004 — Upgrade Recovers Skill Access History From the Audit Log
@@ -1716,7 +1716,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real migrations on a file SQLite database
 - Test file: `server/crates/storage/tests/upgrade_skill_access_history.rs`
 - Test node: `test_mig_004_upgrade_recovers_skill_access_history_from_audit_log`
-- Command: `cargo test -p adehone-storage --test upgrade_skill_access_history`
+- Command: `cargo test -p synapse-lab-storage --test upgrade_skill_access_history`
 - Evidence: Exit 0 — passed (2026-12-07)
 
 ### TEST-MIG-005 — Upgrade Keeps the Department Name as Text
@@ -1731,7 +1731,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real migrations on a file SQLite database, run on the migration connection with foreign keys off followed by `PRAGMA foreign_key_check`
 - Test file: `server/crates/storage/tests/upgrade_signup_department_text.rs`
 - Test node: `test_mig_005_upgrade_keeps_department_name_as_text`
-- Command: `cargo test -p adehone-storage --test upgrade_signup_department_text`
+- Command: `cargo test -p synapse-lab-storage --test upgrade_signup_department_text`
 - Evidence: Exit 0 — passed (2026-12-08)
 
 ### TEST-MIG-006 — Upgrade Keeps the Latest Signup Submission
@@ -1746,7 +1746,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real migrations on a file SQLite database
 - Test file: `server/crates/storage/tests/upgrade_signup_applications.rs`
 - Test node: `test_mig_006_upgrade_keeps_latest_signup_submission`
-- Command: `cargo test -p adehone-storage --test upgrade_signup_applications`
+- Command: `cargo test -p synapse-lab-storage --test upgrade_signup_applications`
 - Evidence: Exit 0 — passed (2026-12-08)
 
 ### TEST-MIG-007 — Upgrade Copies the Current Terms Text Into Agreements
@@ -1761,7 +1761,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real migrations on a file SQLite database
 - Test file: `server/crates/storage/tests/upgrade_consent_terms_text.rs`
 - Test node: `test_mig_007_upgrade_copies_current_terms_text`
-- Command: `cargo test -p adehone-storage --test upgrade_consent_terms_text`
+- Command: `cargo test -p synapse-lab-storage --test upgrade_consent_terms_text`
 - Evidence: Exit 0 — passed (2026-12-08)
 
 ### TEST-MIG-008 — Upgrade Adds an Empty Notification Inbox
@@ -1776,7 +1776,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real migrations on a file SQLite database
 - Test file: `server/crates/storage/tests/upgrade_notifications.rs`
 - Test node: `test_mig_008_upgrade_adds_empty_notification_inbox`
-- Command: `cargo test -p adehone-storage --test upgrade_notifications`
+- Command: `cargo test -p synapse-lab-storage --test upgrade_notifications`
 - Evidence: Exit 0 — passed (2026-12-09)
 
 ### TEST-NTF-001 — Notification List Is Own, Newest First and Paged
@@ -1791,7 +1791,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real HTTP server, in-process; rows written with `notify_tx`
 - Test file: `tests/contract/tests/notifications.rs`
 - Test node: `test_ntf_001_list_is_own_newest_first_and_paged`
-- Command: `cargo test -p adehone-contract-tests --test notifications`
+- Command: `cargo test -p synapse-lab-contract-tests --test notifications`
 - Evidence: Exit 0 — passed (2026-12-09)
 
 ### TEST-NTF-002 — Marking Read Is Scoped and Validated
@@ -1806,7 +1806,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real HTTP server, in-process
 - Test file: `tests/contract/tests/notifications.rs`
 - Test node: `test_ntf_002_mark_read_is_scoped_and_validated`
-- Command: `cargo test -p adehone-contract-tests --test notifications`
+- Command: `cargo test -p synapse-lab-contract-tests --test notifications`
 - Evidence: Exit 0 — passed (2026-12-09)
 
 ### TEST-NTF-003 — Status Count and Independence From Skill Access
@@ -1821,7 +1821,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real HTTP server, in-process
 - Test file: `tests/contract/tests/notifications.rs`
 - Test node: `test_ntf_003_status_count_and_access_independence`
-- Command: `cargo test -p adehone-contract-tests --test notifications`
+- Command: `cargo test -p synapse-lab-contract-tests --test notifications`
 - Evidence: Exit 0 — passed (2026-12-09)
 
 ### TEST-MIG-009 — Upgrade Numbers Approved Versions and Starts Statistics Empty
@@ -1836,7 +1836,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real migrations on a file SQLite database
 - Test file: `server/crates/storage/tests/upgrade_skill_catalog.rs`
 - Test node: `test_mig_009_upgrade_numbers_approved_versions_and_starts_statistics_empty`
-- Command: `cargo test -p adehone-storage --test upgrade_skill_catalog`
+- Command: `cargo test -p synapse-lab-storage --test upgrade_skill_catalog`
 - Evidence: Exit 0 — passed (2026-12-09)
 
 ### TEST-SKL-001 — Catalog and Detail Carry Owner, Policy, Numbers and Publisher
@@ -1851,7 +1851,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real HTTP server, in-process
 - Test file: `tests/contract/tests/skill_catalog.rs`
 - Test node: `test_skl_001_metadata_and_version_numbers`
-- Command: `cargo test -p adehone-contract-tests --test skill_catalog`
+- Command: `cargo test -p synapse-lab-contract-tests --test skill_catalog`
 - Evidence: Exit 0 — passed (2026-12-09)
 
 ### TEST-SKL-002 — Download Statistics and Rank
@@ -1866,7 +1866,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real HTTP server, in-process
 - Test file: `tests/contract/tests/skill_catalog.rs`
 - Test node: `test_skl_002_statistics_and_rank`
-- Command: `cargo test -p adehone-contract-tests --test skill_catalog`
+- Command: `cargo test -p synapse-lab-contract-tests --test skill_catalog`
 - Evidence: Exit 0 — passed (2026-12-09)
 
 ### TEST-SKL-003 — Sort Orders the Catalog and Cursors Stay With Their Sort
@@ -1881,7 +1881,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real HTTP server, in-process
 - Test file: `tests/contract/tests/skill_catalog.rs`
 - Test node: `test_skl_003_sort_and_cursor_binding`
-- Command: `cargo test -p adehone-contract-tests --test skill_catalog`
+- Command: `cargo test -p synapse-lab-contract-tests --test skill_catalog`
 - Evidence: Exit 0 — passed (2026-12-09)
 
 ### TEST-SKL-004 — File Listing and Reading Without Download
@@ -1896,7 +1896,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real HTTP server, in-process
 - Test file: `tests/contract/tests/skill_catalog.rs`
 - Test node: `test_skl_004_file_listing_and_reading`
-- Command: `cargo test -p adehone-contract-tests --test skill_catalog`
+- Command: `cargo test -p synapse-lab-contract-tests --test skill_catalog`
 - Evidence: Exit 0 — passed (2026-12-09)
 
 ### TEST-SKL-005 — Installed Skill Status Check
@@ -1911,7 +1911,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real HTTP server, in-process
 - Test file: `tests/contract/tests/skill_catalog.rs`
 - Test node: `test_skl_005_installed_status_check`
-- Command: `cargo test -p adehone-contract-tests --test skill_catalog`
+- Command: `cargo test -p synapse-lab-contract-tests --test skill_catalog`
 - Evidence: Exit 0 — passed (2026-12-09)
 
 ### TEST-SKL-006 — The Newest Approved Version Follows the Version Number
@@ -1926,7 +1926,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real HTTP server, in-process; the creation time is set in the database to force the tie. Without the fix the test fails on the catalog
 - Test file: `tests/contract/tests/skill_catalog.rs`
 - Test node: `test_skl_006_newest_version_follows_version_number`
-- Command: `cargo test -p adehone-contract-tests --test skill_catalog`
+- Command: `cargo test -p synapse-lab-contract-tests --test skill_catalog`
 - Evidence: Exit 0 — passed; fails without the fix (2026-12-10)
 
 ### TEST-SKL-007 — Share Links Are Removed
@@ -1941,7 +1941,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real HTTP server, in-process
 - Test file: `tests/contract/tests/skill_catalog.rs`
 - Test node: `test_skl_007_share_links_are_removed`
-- Command: `cargo test -p adehone-contract-tests --test skill_catalog`
+- Command: `cargo test -p synapse-lab-contract-tests --test skill_catalog`
 - Evidence: Exit 0 — passed (2026-12-10)
 
 ### TEST-MIG-010 — Upgrade Adds a Base Version Without a Foreign Key
@@ -1956,7 +1956,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real migrations on a file SQLite database
 - Test file: `server/crates/storage/tests/upgrade_skill_contribution.rs`
 - Test node: `test_mig_010_upgrade_adds_base_version_without_a_foreign_key`
-- Command: `cargo test -p adehone-storage --test upgrade_skill_contribution`
+- Command: `cargo test -p synapse-lab-storage --test upgrade_skill_contribution`
 - Evidence: Exit 0 — passed (2026-12-09)
 
 ### TEST-CTB-001 — Policy Is Owner Only and Audited
@@ -1971,7 +1971,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real HTTP server, in-process
 - Test file: `tests/contract/tests/skill_contribution.rs`
 - Test node: `test_ctb_001_policy_is_owner_only_and_audited`
-- Command: `cargo test -p adehone-contract-tests --test skill_contribution`
+- Command: `cargo test -p synapse-lab-contract-tests --test skill_contribution`
 - Evidence: Exit 0 — passed (2026-12-09)
 
 ### TEST-CTB-002 — Reserving Contributions Follows the Policy
@@ -1986,7 +1986,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real HTTP server, in-process
 - Test file: `tests/contract/tests/skill_contribution.rs`
 - Test node: `test_ctb_002_reserving_contributions`
-- Command: `cargo test -p adehone-contract-tests --test skill_contribution`
+- Command: `cargo test -p synapse-lab-contract-tests --test skill_contribution`
 - Evidence: Exit 0 — passed (2026-12-09)
 
 ### TEST-CTB-003 — Unapproved Contribution Belongs to Its Publisher
@@ -2001,7 +2001,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real HTTP server, in-process
 - Test file: `tests/contract/tests/skill_contribution.rs`
 - Test node: `test_ctb_003_publisher_based_visibility`
-- Command: `cargo test -p adehone-contract-tests --test skill_contribution`
+- Command: `cargo test -p synapse-lab-contract-tests --test skill_contribution`
 - Evidence: Exit 0 — passed (2026-12-09)
 
 ### TEST-CTB-004 — Approval Data and Owner Notice
@@ -2016,7 +2016,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real HTTP server, in-process
 - Test file: `tests/contract/tests/skill_contribution.rs`
 - Test node: `test_ctb_004_approval_data_and_owner_notice`
-- Command: `cargo test -p adehone-contract-tests --test skill_contribution`
+- Command: `cargo test -p synapse-lab-contract-tests --test skill_contribution`
 - Evidence: Exit 0 — passed (2026-12-09)
 
 ### TEST-UI-010 — Console Rail Width Is Adjustable Within Bounds
@@ -2106,7 +2106,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers on SQLite tempdir
 - Test file: `tests/contract/tests/list_pagination.rs`, `stage6_approval_inbox.rs`, `stage6_skill_approval.rs`, `stage3_skill_governance.rs`
 - Test node: `test_list_002_user_totals_and_summary`, `test_list_001_*`, `test_apr_002_*`, and the queue and skill list tests
-- Command: `cargo test -p adehone-contract-tests`
+- Command: `cargo test -p synapse-lab-contract-tests`
 - Evidence: Exit 0 — 113 passed across the server workspace (2026-12-08)
 
 ### TEST-UI-014 — Numbered Pages and the List Footer on Every List
@@ -2136,7 +2136,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers on SQLite tempdir with seeded rows
 - Test file: `tests/contract/tests/list_pagination.rs`, `tests/contract/tests/stage6_skill_approval.rs`
 - Test node: `test_list_003_user_and_audit_filters`, the skill queue pagination test
-- Command: `cargo test -p adehone-contract-tests`
+- Command: `cargo test -p synapse-lab-contract-tests`
 - Evidence: Exit 0 — 113 passed across the server workspace (2026-12-08)
 
 ### TEST-LIST-004 — The User and Skill Lists Hold Only What Has Been Approved at Least Once
@@ -2151,7 +2151,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers on SQLite tempdir; Vitest jsdom with a fake `fetch`
 - Test file: `tests/contract/tests/list_pagination.rs`, `tests/contract/tests/skill_catalog.rs`, `tests/contract/tests/stage3_skill_governance.rs`, `console/src/ApprovalInbox.test.tsx`, `console/src/SkillGovernance.test.tsx`
 - Test node: `test_list_002_user_totals_and_summary`, `test_skl_008_managed_skill_list_and_summary`, `test_skill_005_listing_pagination_and_user_disposal`, `uses the history filter button, sits before the search, and reloads on a choice`, `lists only skills that have had an approved version (ADR-0039)`
-- Command: `cargo test -p adehone-contract-tests`, `npm --prefix console test`
+- Command: `cargo test -p synapse-lab-contract-tests`, `npm --prefix console test`
 - Evidence: Exit 0 — 205 passed across the server workspace and 274 passed across the console suite; simulator acceptance scenarios 25 passed, 0 failed (2026-12-15)
 
 ### TEST-UI-015 — Every List Has the Same Toolbar
@@ -2256,7 +2256,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real migrations on a file SQLite database
 - Test file: `server/crates/storage/tests/upgrade_secret_scan.rs`
 - Test node: `test_mig_011_upgrade_keeps_history_and_seeds_built_in_rules`
-- Command: `cargo test -p adehone-storage --test upgrade_secret_scan`
+- Command: `cargo test -p synapse-lab-storage --test upgrade_secret_scan`
 - Evidence: Exit 0 — passed (2026-12-09)
 
 ### TEST-SCN-001 — Built-in Rules Reject and Look-alikes Pass
@@ -2271,7 +2271,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real HTTP server, in-process; the made-up secrets are built from pieces at run time
 - Test file: `tests/contract/tests/secret_scan.rs`
 - Test node: `test_scn_001_built_in_rules_reject_and_lookalikes_pass`
-- Command: `cargo test -p adehone-contract-tests --test secret_scan`
+- Command: `cargo test -p synapse-lab-contract-tests --test secret_scan`
 - Evidence: Exit 0 — passed (2026-12-09)
 
 ### TEST-SCN-002 — A Rejection Stores No Content and No Value
@@ -2286,7 +2286,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real HTTP server, in-process; the made-up secrets are built from pieces at run time
 - Test file: `tests/contract/tests/secret_scan.rs`
 - Test node: `test_scn_002_records_without_content_or_value`
-- Command: `cargo test -p adehone-contract-tests --test secret_scan`
+- Command: `cargo test -p synapse-lab-contract-tests --test secret_scan`
 - Evidence: Exit 0 — passed (2026-12-09)
 
 ### TEST-SCN-003 — Contribution Rejection and the Rule Table
@@ -2301,7 +2301,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real HTTP server, in-process; the made-up secrets are built from pieces at run time
 - Test file: `tests/contract/tests/secret_scan.rs`
 - Test node: `test_scn_003_contribution_history_and_rule_table`
-- Command: `cargo test -p adehone-contract-tests --test secret_scan`
+- Command: `cargo test -p synapse-lab-contract-tests --test secret_scan`
 - Evidence: Exit 0 — passed (2026-12-09)
 
 ### TEST-SCR-001 — Filter Rules Are Changed Only by the System Administrator, Audited and Bounded
@@ -2316,7 +2316,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real HTTP server, in-process, manual clock; the rule limit is reached by inserting rows directly
 - Test file: `tests/contract/tests/secret_scan_rules.rs`
 - Test node: `test_scr_001_rule_management_and_permissions`
-- Command: `cargo test -p adehone-contract-tests --test secret_scan_rules`
+- Command: `cargo test -p synapse-lab-contract-tests --test secret_scan_rules`
 - Evidence: Exit 0 — passed (2026-12-10)
 
 ### TEST-SCR-002 — Block, Warn, Off, Allow-lists and Literal Text at Finalization
@@ -2331,7 +2331,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real HTTP server, in-process; the made-up secrets are built from pieces at run time
 - Test file: `tests/contract/tests/secret_scan_rules.rs`
 - Test node: `test_scr_002_actions_allow_lists_and_warnings`
-- Command: `cargo test -p adehone-contract-tests --test secret_scan_rules`
+- Command: `cargo test -p synapse-lab-contract-tests --test secret_scan_rules`
 - Evidence: Exit 0 — passed (2026-12-10)
 
 ### TEST-SCR-003 — The Rule Test Keeps Nothing and the Scan Has a Time Budget
@@ -2346,7 +2346,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real HTTP server, in-process; the budget is lowered through the test server's state
 - Test file: `tests/contract/tests/secret_scan_rules.rs`, `server/crates/api/src/secret_scan.rs` (unit tests of literal text, refused patterns, path globs and UTF-16 positions)
 - Test node: `test_scr_003_rule_test_and_scan_time_budget`, `secret_scan::tests`
-- Command: `cargo test -p adehone-contract-tests --test secret_scan_rules && cargo test -p adehone-api --lib secret_scan`
+- Command: `cargo test -p synapse-lab-contract-tests --test secret_scan_rules && cargo test -p synapse-lab-api --lib secret_scan`
 - Evidence: Exit 0 — passed (2026-12-10)
 
 ### TEST-UI-021 — Console Shows Automatic Rejections and the System as Actor
@@ -2376,7 +2376,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real migrations on a file SQLite database
 - Test file: `server/crates/storage/tests/upgrade_skill_deletion_requests.rs`
 - Test node: `test_mig_012_upgrade_keeps_history_and_adds_deletion_requests`
-- Command: `cargo test -p adehone-storage --test upgrade_skill_deletion_requests`
+- Command: `cargo test -p synapse-lab-storage --test upgrade_skill_deletion_requests`
 - Evidence: Exit 0 — passed (2026-12-10)
 
 ### TEST-MIG-013 — Upgrade Removes Share Links and Keeps the Rest
@@ -2391,7 +2391,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real migrations on a file SQLite database
 - Test file: `server/crates/storage/tests/upgrade_remove_skill_shares.rs`
 - Test node: `test_mig_013_upgrade_removes_share_links_and_keeps_the_rest`
-- Command: `cargo test -p adehone-storage --test upgrade_remove_skill_shares`
+- Command: `cargo test -p synapse-lab-storage --test upgrade_remove_skill_shares`
 - Evidence: Exit 0 — passed (2026-12-10)
 
 ### TEST-MIG-014 — Upgrade Adds the Match Type and Keeps the Rules
@@ -2406,7 +2406,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real migrations on a file SQLite database
 - Test file: `server/crates/storage/tests/upgrade_secret_scan_rule_match_type.rs`
 - Test node: `test_mig_014_upgrade_adds_match_type_and_keeps_rules`
-- Command: `cargo test -p adehone-storage --test upgrade_secret_scan_rule_match_type`
+- Command: `cargo test -p synapse-lab-storage --test upgrade_secret_scan_rule_match_type`
 - Evidence: Exit 0 — passed (2026-12-10)
 
 ### TEST-MIG-015 — Upgrade Gives Every Account the Default Idle Timeout
@@ -2421,7 +2421,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real migrations on a file SQLite database
 - Test file: `server/crates/storage/tests/upgrade_console_idle_minutes.rs`
 - Test node: `test_mig_015_upgrade_gives_accounts_the_default_idle_timeout`
-- Command: `cargo test -p adehone-storage --test upgrade_console_idle_minutes`
+- Command: `cargo test -p synapse-lab-storage --test upgrade_console_idle_minutes`
 - Evidence: Exit 0 — passed (2026-12-10)
 ### TEST-MIG-016 — Upgrade Leaves Existing Accounts Without Contact Details
 
@@ -2435,7 +2435,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real migrations on a file SQLite database
 - Test file: `server/crates/storage/tests/upgrade_signup_contact.rs`
 - Test node: `test_mig_016_upgrade_leaves_existing_accounts_without_contact`
-- Command: `cargo test -p adehone-storage --test upgrade_signup_contact`
+- Command: `cargo test -p synapse-lab-storage --test upgrade_signup_contact`
 - Evidence: Exit 0 — passed (2026-12-11)
 
 ### TEST-DLR-001 — The Owner Requests and Withdraws a Deletion
@@ -2450,7 +2450,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
 - Test file: `tests/contract/tests/skill_deletion.rs`
 - Test node: `test_dlr_001_owner_requests_and_withdraws`
-- Command: `cargo test -p adehone-contract-tests --test skill_deletion`
+- Command: `cargo test -p synapse-lab-contract-tests --test skill_deletion`
 - Evidence: Exit 0 — passed (2026-12-10)
 
 ### TEST-DLR-002 — Approval Deletes the Skill and Tells the Owner
@@ -2465,7 +2465,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
 - Test file: `tests/contract/tests/skill_deletion.rs`
 - Test node: `test_dlr_002_approval_deletes_the_skill`
-- Command: `cargo test -p adehone-contract-tests --test skill_deletion`
+- Command: `cargo test -p synapse-lab-contract-tests --test skill_deletion`
 - Evidence: Exit 0 — passed (2026-12-10)
 
 ### TEST-DLR-003 — Rejection Keeps the Skill
@@ -2480,7 +2480,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
 - Test file: `tests/contract/tests/skill_deletion.rs`
 - Test node: `test_dlr_003_rejection_keeps_the_skill`
-- Command: `cargo test -p adehone-contract-tests --test skill_deletion`
+- Command: `cargo test -p synapse-lab-contract-tests --test skill_deletion`
 - Evidence: Exit 0 — passed (2026-12-10)
 
 ### TEST-DLR-004 — An Administrator May Approve Their Own Request
@@ -2495,7 +2495,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP, SQLite + blob tempdir
 - Test file: `tests/contract/tests/skill_deletion.rs`
 - Test node: `test_dlr_004_an_administrator_may_approve_their_own_request`
-- Command: `cargo test -p adehone-contract-tests --test skill_deletion`
+- Command: `cargo test -p synapse-lab-contract-tests --test skill_deletion`
 - Evidence: Exit 0 — passed (2026-12-10)
 
 ### TEST-NTF-004 — Version Decisions Notify the Publisher and the Owner
@@ -2510,7 +2510,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real HTTP server, in-process
 - Test file: `tests/contract/tests/skill_notifications.rs`
 - Test node: `test_ntf_004_version_decisions_notify_publisher_and_owner`
-- Command: `cargo test -p adehone-contract-tests --test skill_notifications`
+- Command: `cargo test -p synapse-lab-contract-tests --test skill_notifications`
 - Evidence: Exit 0 — passed (2026-12-10)
 
 ### TEST-NTF-005 — Owner Change, Direct Deletion and Account Cleanup Notify Owners
@@ -2525,7 +2525,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real HTTP server, in-process
 - Test file: `tests/contract/tests/skill_notifications.rs`
 - Test node: `test_ntf_005_owner_change_deletion_and_account_cleanup`
-- Command: `cargo test -p adehone-contract-tests --test skill_notifications`
+- Command: `cargo test -p synapse-lab-contract-tests --test skill_notifications`
 - Evidence: Exit 0 — passed (2026-12-10)
 
 ### TEST-NTF-006 — Notification Retention Runs on Its Own Periods
@@ -2540,7 +2540,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Retention pass on the real database, manual clock
 - Test file: `tests/contract/tests/skill_notifications.rs`
 - Test node: `test_ntf_006_notification_retention`
-- Command: `cargo test -p adehone-contract-tests --test skill_notifications`
+- Command: `cargo test -p synapse-lab-contract-tests --test skill_notifications`
 - Evidence: Exit 0 — passed (2026-12-15)
 
 ### TEST-RET-007 — Automatic Cleanup of Closed Deletion Requests
@@ -2555,7 +2555,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Retention pass on the real database, real HTTP server, manual clock
 - Test file: `tests/contract/tests/skill_notifications.rs`
 - Test node: `test_ret_007_closed_deletion_requests_are_deleted`
-- Command: `cargo test -p adehone-contract-tests --test skill_notifications`
+- Command: `cargo test -p synapse-lab-contract-tests --test skill_notifications`
 - Evidence: Exit 0 — passed (2026-12-10)
 
 ### TEST-RET-008 — Approval Records Follow Their Own Periods
@@ -2570,7 +2570,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Retention pass on the real database, real HTTP server, manual clock
 - Test file: `tests/contract/tests/stage6_retention.rs`, `tests/contract/tests/stage6_skill_approval.rs`
 - Test node: `test_ret_008_signups_follow_the_user_approval_period`, `test_ret_008_skill_records_follow_the_skill_approval_period`
-- Command: `cargo test -p adehone-contract-tests --test stage6_retention --test stage6_skill_approval`
+- Command: `cargo test -p synapse-lab-contract-tests --test stage6_retention --test stage6_skill_approval`
 - Evidence: Exit 0 — passed (2026-12-15)
 
 ### TEST-UI-022 — Console Lists and Decides Deletion Requests
@@ -2720,7 +2720,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Vitest jsdom; real handlers over HTTP for `actorName`
 - Test file: `console/src/components/DecisionTimeline.test.tsx`, `console/src/ApprovalInbox.test.tsx`, `tests/contract/tests/stage6_approval_inbox.rs`
 - Test node: `names who decided as name(loginId) without a label`; `shows the chosen decision and the submission it decided...`; `test_apr_002_decision_history_list_filters_pagination_and_roles`, `test_apr_003_target_timeline_minimal_identity_and_deleted_accounts`
-- Command: `npm --prefix console test`; `cargo test -p adehone-contract-tests --test stage6_approval_inbox`
+- Command: `npm --prefix console test`; `cargo test -p synapse-lab-contract-tests --test stage6_approval_inbox`
 - Evidence: Exit 0 — 168 passed across the console suite; contract tests passed (2026-12-11)
 
 ### TEST-UI-033 — Server Information Lives in the Settings, Not the Rail
@@ -2750,7 +2750,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
 - Test file: `tests/contract/tests/user_deletion.rs`
 - Test node: `test_udr_001_request_queue_and_count`
-- Command: `cargo test -p adehone-contract-tests --test user_deletion`
+- Command: `cargo test -p synapse-lab-contract-tests --test user_deletion`
 - Evidence: Exit 0 — 7 passed (2026-12-11)
 
 ### TEST-UDR-002 — The Holder Withdraws a Pending Request Once and May Ask Again
@@ -2765,7 +2765,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
 - Test file: `tests/contract/tests/user_deletion.rs`
 - Test node: `test_udr_002_withdraw`
-- Command: `cargo test -p adehone-contract-tests --test user_deletion`
+- Command: `cargo test -p synapse-lab-contract-tests --test user_deletion`
 - Evidence: Exit 0 — 7 passed (2026-12-11)
 
 ### TEST-UDR-003 — Rejection Needs a Reason, Keeps the Account and Tells the Holder
@@ -2780,7 +2780,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
 - Test file: `tests/contract/tests/user_deletion.rs`
 - Test node: `test_udr_003_reject`
-- Command: `cargo test -p adehone-contract-tests --test user_deletion`
+- Command: `cargo test -p synapse-lab-contract-tests --test user_deletion`
 - Evidence: Exit 0 — 7 passed (2026-12-11)
 
 ### TEST-UDR-004 — Approval Deletes the Account as a Direct Deletion Does
@@ -2795,7 +2795,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
 - Test file: `tests/contract/tests/user_deletion.rs`
 - Test node: `test_udr_004_approve_deletes_account`
-- Command: `cargo test -p adehone-contract-tests --test user_deletion`
+- Command: `cargo test -p synapse-lab-contract-tests --test user_deletion`
 - Evidence: Exit 0 — 7 passed (2026-12-11)
 
 ### TEST-UDR-005 — Nobody Decides Their Own Request, and Deputies Never Decide
@@ -2810,7 +2810,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
 - Test file: `tests/contract/tests/user_deletion.rs`
 - Test node: `test_udr_005_self_and_deputy_refused`
-- Command: `cargo test -p adehone-contract-tests --test user_deletion`
+- Command: `cargo test -p synapse-lab-contract-tests --test user_deletion`
 - Evidence: Exit 0 — 7 passed (2026-12-11)
 
 ### TEST-UDR-006 — Pending Requests Block History Deletion; Retention and Direct Deletion Close Them
@@ -2825,7 +2825,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
 - Test file: `tests/contract/tests/user_deletion.rs`
 - Test node: `test_udr_006_direct_delete_history_and_retention`
-- Command: `cargo test -p adehone-contract-tests --test user_deletion`
+- Command: `cargo test -p synapse-lab-contract-tests --test user_deletion`
 - Evidence: Exit 0 — 7 passed (2026-12-11)
 
 ### TEST-UDR-007 — The Signup Queue Tells First Signups From Resubmissions
@@ -2840,7 +2840,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
 - Test file: `tests/contract/tests/user_deletion.rs`
 - Test node: `test_udr_007_signup_kind_filter`
-- Command: `cargo test -p adehone-contract-tests --test user_deletion`
+- Command: `cargo test -p synapse-lab-contract-tests --test user_deletion`
 - Evidence: Exit 0 — 7 passed (2026-12-11)
 
 ### TEST-UI-034 — Console User Approval Shows Request Kinds and Decides Account Deletions
@@ -2870,7 +2870,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
 - Test file: `tests/contract/tests/approval_queue.rs`
 - Test node: `test_que_001_skill_queue_merges_share_and_deletion_requests`
-- Command: `cargo test -p adehone-contract-tests --test approval_queue`
+- Command: `cargo test -p synapse-lab-contract-tests --test approval_queue`
 - Evidence: Exit 0 — 3 passed; full workspace `cargo test --workspace --no-fail-fast` passed (2026-12-11)
 
 ### TEST-QUE-002 — The User Queue Merges Sign-ups and Account Deletion Requests
@@ -2885,7 +2885,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
 - Test file: `tests/contract/tests/approval_queue.rs`
 - Test node: `test_que_002_user_queue_merges_signups_and_account_deletion_requests`
-- Command: `cargo test -p adehone-contract-tests --test approval_queue`
+- Command: `cargo test -p synapse-lab-contract-tests --test approval_queue`
 - Evidence: Exit 0 — 3 passed (2026-12-11)
 
 ### TEST-QUE-003 — Paging a Merged Queue Serves Every Row Once, Newest First
@@ -2900,7 +2900,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP with rows inserted into SQLite; pure function for the unit cases
 - Test file: `tests/contract/tests/approval_queue.rs`, `server/crates/api/src/pagination.rs`
 - Test node: `test_que_003_merged_paging_serves_every_row_once`; `merge_tests::merges_newest_first_and_sums_totals`, `merge_tests::a_full_page_continues_after_its_last_row`
-- Command: `cargo test -p adehone-contract-tests --test approval_queue`; `cargo test -p adehone-api --lib merge_tests`
+- Command: `cargo test -p synapse-lab-contract-tests --test approval_queue`; `cargo test -p synapse-lab-api --lib merge_tests`
 - Evidence: Exit 0 — 3 contract and 2 unit tests passed (2026-12-11)
 
 ### TEST-UI-035 — The "All" View of Both Approval Screens Lists and Bulk-Approves Deletion Requests
@@ -2930,7 +2930,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock (moved past the 5-minute re-authentication window)
 - Test file: `tests/contract/tests/approval_queue.rs`
 - Test node: `test_que_004_skill_deletions_are_approved_in_bulk`
-- Command: `cargo test -p adehone-contract-tests --test approval_queue`
+- Command: `cargo test -p synapse-lab-contract-tests --test approval_queue`
 - Evidence: Exit 0 — 5 passed; full workspace 186 passed (2026-12-11)
 
 ### TEST-QUE-005 — Account Deletion Requests Are Approved in Bulk, Disposing of Owned Content
@@ -2945,7 +2945,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP, SQLite + blob tempdir, manual clock
 - Test file: `tests/contract/tests/approval_queue.rs`
 - Test node: `test_que_005_account_deletions_are_approved_in_bulk`
-- Command: `cargo test -p adehone-contract-tests --test approval_queue`
+- Command: `cargo test -p synapse-lab-contract-tests --test approval_queue`
 - Evidence: Exit 0 — 5 passed (2026-12-11)
 
 ### TEST-TERMS-001 — An Installation Starts With Its Terms in Force and the Settings Hold None
@@ -2960,7 +2960,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP on SQLite tempdir
 - Test file: `tests/contract/tests/terms_versions.rs`
 - Test node: `test_terms_001_installation_starts_with_terms_in_force`
-- Command: `cargo test -p adehone-contract-tests --test terms_versions`
+- Command: `cargo test -p synapse-lab-contract-tests --test terms_versions`
 - Evidence: Exit 0 — 7 passed; full workspace passed (2026-12-14)
 
 ### TEST-TERMS-002 — Publication Order Follows Publishing, Status Moves One Way
@@ -2975,7 +2975,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP on SQLite tempdir
 - Test file: `tests/contract/tests/terms_versions.rs`
 - Test node: `test_terms_002_publication_order_and_one_way_status`
-- Command: `cargo test -p adehone-contract-tests --test terms_versions`
+- Command: `cargo test -p synapse-lab-contract-tests --test terms_versions`
 - Evidence: Exit 0 — 7 passed; full workspace passed (2026-12-14)
 
 ### TEST-TERMS-003 — Unpublished Terms Are Edited and Validated; Concurrent Changes Are Refused
@@ -2990,7 +2990,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP on SQLite tempdir
 - Test file: `tests/contract/tests/terms_versions.rs`
 - Test node: `test_terms_003_edit_validation_and_concurrent_changes`
-- Command: `cargo test -p adehone-contract-tests --test terms_versions`
+- Command: `cargo test -p synapse-lab-contract-tests --test terms_versions`
 - Evidence: Exit 0 — 7 passed; full workspace passed (2026-12-14)
 
 ### TEST-TERMS-004 — The Terms in Force Cannot Be Deleted; Agreements Keep Their Text; Numbers Are Not Given Twice
@@ -3005,7 +3005,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP on SQLite tempdir
 - Test file: `tests/contract/tests/terms_versions.rs`
 - Test node: `test_terms_004_deletion_rules_and_stable_numbers`
-- Command: `cargo test -p adehone-contract-tests --test terms_versions`
+- Command: `cargo test -p synapse-lab-contract-tests --test terms_versions`
 - Evidence: Exit 0 — 7 passed; full workspace passed (2026-12-14)
 
 ### TEST-TERMS-005 — Signups Follow the Terms in Force
@@ -3020,7 +3020,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP on SQLite tempdir
 - Test file: `tests/contract/tests/terms_versions.rs`
 - Test node: `test_terms_005_signup_follows_the_terms_in_force`
-- Command: `cargo test -p adehone-contract-tests --test terms_versions`
+- Command: `cargo test -p synapse-lab-contract-tests --test terms_versions`
 - Evidence: Exit 0 — 7 passed; full workspace passed (2026-12-14)
 
 ### TEST-TERMS-006 — Only the System Administrator Manages Terms; Every Change Is Audited Atomically
@@ -3035,7 +3035,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP on SQLite tempdir
 - Test file: `tests/contract/tests/terms_versions.rs`
 - Test node: `test_terms_006_permissions_and_atomic_audit`
-- Command: `cargo test -p adehone-contract-tests --test terms_versions`
+- Command: `cargo test -p synapse-lab-contract-tests --test terms_versions`
 - Evidence: Exit 0 — 7 passed; full workspace passed (2026-12-14)
 
 ### TEST-TERMS-007 — A Failed Publish Leaves the Terms in Force
@@ -3050,7 +3050,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real handlers over HTTP on SQLite tempdir
 - Test file: `tests/contract/tests/terms_versions.rs`
 - Test node: `test_terms_007_failed_publish_leaves_the_terms_in_force`
-- Command: `cargo test -p adehone-contract-tests --test terms_versions`
+- Command: `cargo test -p synapse-lab-contract-tests --test terms_versions`
 - Evidence: Exit 0 — 7 passed; full workspace passed (2026-12-14)
 
 ### TEST-MIG-017 — Upgrade Turns the Settings Terms Into Version 1
@@ -3065,7 +3065,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real migrations on a file SQLite database
 - Test file: `server/crates/storage/tests/upgrade_terms_versions.rs`
 - Test node: `test_mig_017_upgrade_turns_the_settings_terms_into_version_one`
-- Command: `cargo test -p adehone-storage --test upgrade_terms_versions`
+- Command: `cargo test -p synapse-lab-storage --test upgrade_terms_versions`
 - Evidence: Exit 0 — passed (2026-12-14)
 
 ### TEST-UI-036 — Console Terms Management
@@ -3140,7 +3140,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Vitest jsdom with a fake `fetch`; the shipped binary over HTTP
 - Test file: `console/src/Signup.test.tsx`, `server/crates/api/tests/e2e.rs`, `console/scripts/check-csp.mjs`
 - Test node: `shows the terms as plain text and keeps the button off until they are agreed to`, `switches the button on only when every required box and the terms are done`, `marks email and phone optional, sends only what is written, and keeps the purpose required`, `says a required box is required when it is left empty, and clears that on typing`, `sends the signup with the shown terms version and an Idempotency-Key, no cookie, no confirm field`, `catches mistakes before sending: mismatched passwords and a short purpose`, `checks values the way the server does`, `shows a server refusal under its field in words of its own, never the server's text`, `asks for another login ID when it is taken`, `reloads the terms and asks again when they changed, and keeps what was typed`, `reuses the key when the same body is sent again after a network failure, and not after an edit`, `tells a closed installation so and offers no form`, `resubmits with the login ID and current password, an optional new password and no confirm`, `opens the form its path names, with no toggle between them`, `moves between the forms by a link, keeps the login ID, and drops every typed password`, `follows the browser's back button between the forms`, `offers resubmission under a login ID the server says is unavailable`, `keeps resubmission open when new signups are paused`, `offers English, remembers the choice, and can show or hide a password`, `keeps both language buttons one fixed width, so choosing one does not resize the control`, `says so, and can try again, when the settings cannot be loaded`, `test_pkg_003_install_serve_backup_restore_with_the_shipped_binary`
-- Command: `npm --prefix console test`, `npm --prefix console run build && npm --prefix console run check:csp`, `ADEHONE_REQUIRE_CONSOLE=1 cargo test -p adehone-api --test e2e`
+- Command: `npm --prefix console test`, `npm --prefix console run build && npm --prefix console run check:csp`, `SYNAPSE_LAB_REQUIRE_CONSOLE=1 cargo test -p synapse-lab-api --test e2e`
 - Evidence: Exit 0 — 307 console tests passed, CSP check OK, e2e passed (2026-12-16)
 
 ### TEST-MIG-018 — Upgrade Migration Adds Group Tables and Preserves Existing Data
@@ -3152,10 +3152,10 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Observable expectation: All new group tables/columns and indexes exist, pre-existing users/skills keep `visibility = 'org'` and `requested_group_id = NULL`, duplicate active names fail while soft-deleted names can be reused
 - Level: integration
 - Execution group: Default server tests
-- Boundary: Real SQLite schema migration harness (`adehone-storage`)
+- Boundary: Real SQLite schema migration harness (`synapse-lab-storage`)
 - Test file: `server/crates/storage/tests/upgrade_groups.rs`
 - Test node: `test_mig_018_upgrade_adds_group_tables_and_preserves_existing_rows`
-- Command: `cargo test -p adehone-storage --test upgrade_groups`
+- Command: `cargo test -p synapse-lab-storage --test upgrade_groups`
 - Evidence: Exit 0 — passed (2026-12-17)
 
 ### TEST-GRP-001 through TEST-GRP-005 — Group Lifecycle, Scoped Leader Approvals, and Per-Group Skill Deployment
@@ -3167,7 +3167,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
   - `TEST-GRP-001`: Admin group CRUD with nullable initial leader, regular-user `CREATE` request & leader `DELETE` request approval/rejection, open console login for plain users, `409 leader_cannot_be_removed` and `409 group_leader_protected`, `USER_ADMIN` privilege escalation guard on leader accounts (`403 privilege_escalation_forbidden`).
   - `TEST-GRP-002`: Unauthenticated `signup-settings` group list (`id`/`name` only), signup & resubmit with group selection, leader approval + auto-enrollment, leader blocked from revoking/resetting/deleting `ACTIVE` users and from reading other groups' PII/history, unassigned/leaderless signups handled by global admins.
   - `TEST-GRP-003`: Multi-group skill upload (`TeamA`, `TeamB`), independent approval by Leader A (immediate deploy to A while B pending/rejected), version × group visibility isolation (`v2` approved for A only never leaks to B), partial-approval `v2` auto-withdrawing stale `v1` pending review, `bulk-approve` preserving `groupId` scope, non-owner `open` contributor scope lock.
-  - `TEST-GRP-004`: Group deletion moves pending signups to unassigned and halts sole-group skill deployment without widening to `org`; `POST /v1/adehone/skills/status` reports removed/unscoped skills as unavailable.
+  - `TEST-GRP-004`: Group deletion moves pending signups to unassigned and halts sole-group skill deployment without widening to `org`; `POST /v1/synapse-lab/skills/status` reports removed/unscoped skills as unavailable.
   - `TEST-GRP-005`: Leader-scoped `GET /admin/api/skills` and `PATCH /admin/api/skills/{id}/scope` (own-group exclude/re-include only; block/owner/delete/other-group rejected with `403`).
 - Observable expectation: Every permission boundary, optimistic lock, audit record, and isolation rule holds over real HTTP + SQLite
 - Level: contract, integration
@@ -3175,7 +3175,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Boundary: Real HTTP server, in-process SQLite WAL, `ManualClock`
 - Test file: `tests/contract/tests/groups.rs`
 - Test node: `test_grp_001_group_lifecycle_requests_and_leader_protection`, `test_grp_002_signup_group_routing_and_leader_scope_boundaries`, `test_grp_003_multi_group_independent_skill_approval_and_isolation`, `test_grp_004_group_deletion_and_membership_removal_safety`, `test_grp_005_leader_skill_scope_management_and_restrictions`
-- Command: `cargo test -p adehone-contract-tests --test groups`
+- Command: `cargo test -p synapse-lab-contract-tests --test groups`
 - Evidence: Exit 0 — 5 passed (2026-12-17)
 
 ### TEST-UI-045 — Groups Panel, Unified Account & Group Approvals, Scoped Skill Review/Scope UI, and Signup Group Dropdown
@@ -3193,6 +3193,21 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `npm --prefix console test && npm --prefix console run build && npm --prefix console run check:csp`
 - Evidence: Exit 0 — 318 console tests passed, CSP check OK (2026-12-17)
 
+### TEST-CRYPTO-002 — Stored-Data Labels Survive the Product Rename
+
+- State: covered
+- Purpose: regression protection, specialized protection
+- Source: `docs/adr/0046-product-rename-to-synapse-lab.md` (issue #100)
+- Representative input: Build the associated data for skill, artifact, master key check, login ID HMAC, account contact and signup contact
+- Observable expectation: Each label is byte-for-byte what data already written is bound to (`adehone:v1:...`)
+- Level: unit
+- Execution group: Default server tests
+- Boundary: Real label functions
+- Test file: `server/crates/crypto/src/lib.rs`, `server/crates/api/src/keystore_tests.rs`
+- Test node: `tests::stored_content_labels_keep_their_bytes`, `stored_key_and_contact_labels_keep_their_bytes`
+- Command: `cargo test -p synapse-lab-crypto && cargo test -p synapse-lab-api --lib`
+- Evidence: Exit 0 — 219 workspace tests passed, 0 failed (2026-12-17)
+
 ## 5. Manual Verification Exits
 
 Use only when automation is genuinely unavailable.
@@ -3200,7 +3215,7 @@ Use only when automation is genuinely unavailable.
 | Source | Why automation is unavailable | Manual steps | Passing evidence | Owner |
 |---|---|---|---|---|
 | `docs/architecture.md` §9 Stage 0 (agent session-scoped skill loading) | Requires validating real third-party agent CLIs (Claude, Codex, Gemini) against session-scoped skill directories on developer PCs | Test each target agent with a temporary session-only skill directory and verify cleanup on exit/crash | TODO: recorded validation note before Stage 2 | Linked-edition / architecture owner |
-| `docs/user-approval.md` §12 #3, #4, #10, #11 | Server-linked desktop edition does not exist yet in this repo | Execute integrated acceptance tests once linked edition implements `/v1/adehone/*` gate & decryption | TODO: linked-edition Stage 5 integration report | Linked-edition owner |
+| `docs/user-approval.md` §12 #3, #4, #10, #11 | Server-linked desktop edition does not exist yet in this repo | Execute integrated acceptance tests once linked edition implements `/v1/synapse-lab/*` gate & decryption | TODO: linked-edition Stage 5 integration report | Linked-edition owner |
 | `docs/architecture.md` §9 Stage 5 (clean-host install and restore) | The automated rehearsals (`TEST-BAK-001`, `TEST-PKG-003`) run the binary, not `install.sh`, systemd hardening, nginx, or the container image | On a clean Linux host: `./install.sh`, create admin, start, `backup`; on a second clean host `./install.sh --no-init`, bring back the key, `restore`, start, sign in, open a skill; build and run the `Dockerfile` image the same way | TODO: Stage 5 rehearsal log | Server owner |
 
 ## 6. Current Gaps and Actions
@@ -3211,7 +3226,7 @@ Use only when automation is genuinely unavailable.
 | P1 | Master key rotation | The key file format holds several `kid`s, but no command re-wraps stored keys or registers a new active key | Add a rotation command before first key change | missing |
 | P2 | Deleted skill ciphertext | Skill deletion (owner, admin, user disposal) marks rows deleted but keeps ciphertext until the background cleanup in `docs/architecture.md` §5 exists | Implement the cleanup job, or remove blobs on skill deletion as artifacts do | missing |
 | P2 | Admin console artifact management | `docs/architecture.md` §8 defers artifact list/delete/retention screens to a later release | Plan with the console roadmap | missing |
-| P1 | `packaging/install.sh`, `adehone-admin.service`, `packaging/Dockerfile` | Written and syntax-checked only; never executed (no Linux/systemd or Docker on the development machine) | Run the clean-host rehearsal in §5 and record the log | missing |
+| P1 | `packaging/install.sh`, `synapse-lab-console.service`, `packaging/Dockerfile` | Written and syntax-checked only; never executed (no Linux/systemd or Docker on the development machine) | Run the clean-host rehearsal in §5 and record the log | missing |
 | P2 | `TEST-UI-001` | Server-side embedding, CSP header and cache headers are tested; only the sign-in, user approval and decision history screens have been loaded in headless Chrome against a debug build (2026-12-03, no console errors), not the packaged binary or the other screens | Open `/console/` from the packaged binary in a browser and confirm no CSP violations in the console log | in progress |
 | P2 | Client IP behind the proxy | `X-Forwarded-For` is not read, so audit logs have no client IP; the packaged nginx example sets the header already | Implement trusted-proxy handling from `docs/architecture.md` §5 | missing |
 | P2 | Per-user download view | Downloads are audited (`skill.download`, `artifact.download`) but the console shows no per-user summary, so spotting a user to block means reading the audit log | Add a per-user download count and recent list to the user detail | missing |

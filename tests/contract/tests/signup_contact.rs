@@ -1,11 +1,11 @@
 //! Email and phone number at signup: rules, encryption at rest, masked display and audited reveal
 //! (issue #42, ADR-0026, `docs/client-integration-auth.md` §5).
 
-use adehone_api::dto::*;
-use adehone_api::error::ErrorBody;
-use adehone_contract_tests::{TestClient, TestResponse, TestServer};
 use http::StatusCode;
 use serde_json::{json, Value};
+use synapse_lab_api::dto::*;
+use synapse_lab_api::error::ErrorBody;
+use synapse_lab_contract_tests::{TestClient, TestResponse, TestServer};
 
 const PASSWORD: &str = "CorpRootKey!2026";
 const USER_PASSWORD: &str = "ApplicantStrongPass!99";
@@ -43,7 +43,7 @@ async fn installation() -> (TestServer, TestClient) {
 async fn terms_version(server: &TestServer) -> String {
     let settings: SignupSettingsResponse = server
         .client()
-        .get("/v1/adehone/signup-settings")
+        .get("/v1/synapse-lab/signup-settings")
         .await
         .json();
     settings.terms_version
@@ -65,7 +65,7 @@ async fn signup(server: &TestServer, login_id: &str) {
     let terms = terms_version(server).await;
     let resp = server
         .client()
-        .post_json("/v1/adehone/signups", &signup_body(login_id, &terms))
+        .post_json("/v1/synapse-lab/signups", &signup_body(login_id, &terms))
         .await;
     assert_eq!(resp.status, StatusCode::ACCEPTED);
 }
@@ -173,7 +173,7 @@ async fn test_auth_021_given_email_and_phone_are_checked_and_kept() {
     let terms = terms_version(&server).await;
     let post = |body: Value| {
         let client = server.client();
-        async move { client.post_json("/v1/adehone/signups", &body).await }
+        async move { client.post_json("/v1/synapse-lab/signups", &body).await }
     };
 
     for (field, bad) in [
@@ -229,7 +229,7 @@ async fn test_auth_021_given_email_and_phone_are_checked_and_kept() {
             });
             body.as_object_mut().unwrap().retain(|_, v| !v.is_null());
             client
-                .post_json("/v1/adehone/signups/resubmit", &body)
+                .post_json("/v1/synapse-lab/signups/resubmit", &body)
                 .await
         }
     };
@@ -279,7 +279,7 @@ async fn test_auth_021_given_email_and_phone_are_checked_and_kept() {
     let login: AuthLoginResponse = server
         .client()
         .post_json(
-            "/v1/adehone/auth/login",
+            "/v1/synapse-lab/auth/login",
             &LoginRequest {
                 login_id: "contact.user".into(),
                 password: USER_PASSWORD.into(),
@@ -290,7 +290,7 @@ async fn test_auth_021_given_email_and_phone_are_checked_and_kept() {
     let me: UserMeResponse = server
         .client()
         .with_bearer(login.session.access_token)
-        .get("/v1/adehone/me")
+        .get("/v1/synapse-lab/me")
         .await
         .json();
     assert_eq!(me.email.as_deref(), Some("jane@corp.com"));
@@ -308,7 +308,7 @@ async fn test_auth_033_email_and_phone_are_optional_and_the_purpose_is_not() {
     let terms = terms_version(&server).await;
     let post = |body: Value| {
         let client = server.client();
-        async move { client.post_json("/v1/adehone/signups", &body).await }
+        async move { client.post_json("/v1/synapse-lab/signups", &body).await }
     };
     let bare = |login_id: &str| {
         json!({
@@ -388,7 +388,7 @@ async fn test_auth_033_email_and_phone_are_optional_and_the_purpose_is_not() {
     let resp = server
         .client()
         .post_json(
-            "/v1/adehone/signups/resubmit",
+            "/v1/synapse-lab/signups/resubmit",
             &json!({
                 "loginId": "optional.full",
                 "currentPassword": USER_PASSWORD,
@@ -708,7 +708,7 @@ async fn test_auth_034_console_sign_in_tells_an_unapproved_account_its_state() {
                 .await
         }
     };
-    let code_of = |resp: &adehone_contract_tests::TestResponse| -> Value { resp.json() };
+    let code_of = |resp: &synapse_lab_contract_tests::TestResponse| -> Value { resp.json() };
 
     // Pending: told so with the right password, and nothing with a wrong one or an unknown ID.
     signup(&server, "pending.user").await;

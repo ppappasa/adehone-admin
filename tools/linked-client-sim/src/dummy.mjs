@@ -161,7 +161,7 @@ export class DummySeeder {
       case "contribution": {
         if (draft.policy !== "open") {
           const ownerToken = await this.#login(draft.skillOwner);
-          await this.#expect(this.#app("PATCH", `/v1/adehone/skills/${draft.skillId}/policy`, { token: ownerToken, body: { contributionPolicy: "open" } }), 200, "기여 허용");
+          await this.#expect(this.#app("PATCH", `/v1/synapse-lab/skills/${draft.skillId}/policy`, { token: ownerToken, body: { contributionPolicy: "open" } }), 200, "기여 허용");
         }
         const version = await this.#upload(draft, false, { skillId: draft.skillId, baseVersionId: draft.baseVersionId });
         return { menu, label, skillId: draft.skillId, versionId: version.id, skillName: draft.bundleName, summary: `${draft.bundleName}에 ${draft.owner}의 기여 버전(기준 v${draft.baseVersionNumber ?? "?"}), 승인 대기` };
@@ -174,12 +174,12 @@ export class DummySeeder {
       }
       case "deletion-request": {
         const token = await this.#login(draft.owner);
-        const r = await this.#expect(this.#app("POST", `/v1/adehone/skills/${draft.skillId}/deletion-requests`, { token, body: { reason: draft.reason } }), 201, "폐기 요청");
+        const r = await this.#expect(this.#app("POST", `/v1/synapse-lab/skills/${draft.skillId}/deletion-requests`, { token, body: { reason: draft.reason } }), 201, "폐기 요청");
         return { menu, label, requestId: r.json.request.id, skillId: draft.skillId, skillName: draft.skillName, summary: `${draft.skillName} (소유자 ${draft.owner}), 폐기 요청 "${draft.reason}"` };
       }
       case "user-deletion": {
         const token = await this.#login(draft.loginId);
-        const r = await this.#expect(this.#app("POST", "/v1/adehone/me/deletion-request", { token, body: { reason: draft.reason } }), 201, "계정 폐기 신청");
+        const r = await this.#expect(this.#app("POST", "/v1/synapse-lab/me/deletion-request", { token, body: { reason: draft.reason } }), 201, "계정 폐기 신청");
         return { menu, label, requestId: r.json.request.id, loginId: draft.loginId, summary: `${draft.name}(${draft.loginId}), 계정 폐기 신청 "${draft.reason}"` };
       }
       default: throw new Error(`알 수 없는 메뉴: ${menu}`);
@@ -224,25 +224,25 @@ export class DummySeeder {
   }
 
   async #signup(draft) {
-    const settings = await this.#app("GET", "/v1/adehone/signup-settings");
+    const settings = await this.#app("GET", "/v1/synapse-lab/signup-settings");
     if (!settings.json?.signupEnabled) throw new Error("가입 접수가 중지되어 있어 가입 신청을 넣을 수 없습니다");
     const body = {
       loginId: draft.loginId, password: DUMMY_PASSWORD, name: draft.name, purpose: draft.purpose,
       email: draft.email, phone: draft.phone,
       termsVersion: settings.json.termsVersion, ...(draft.department ? { department: draft.department } : {}),
     };
-    await this.#expect(this.#app("POST", "/v1/adehone/signups", { body }), 202, "가입 신청");
+    await this.#expect(this.#app("POST", "/v1/synapse-lab/signups", { body }), 202, "가입 신청");
   }
 
   async #login(loginId) {
-    const r = await this.#expect(this.#app("POST", "/v1/adehone/auth/login", { body: { loginId, password: DUMMY_PASSWORD } }), 200, `${loginId} 로그인`);
+    const r = await this.#expect(this.#app("POST", "/v1/synapse-lab/auth/login", { body: { loginId, password: DUMMY_PASSWORD } }), 200, `${loginId} 로그인`);
     return r.json.session.accessToken;
   }
 
   /** 예약·전송·확정. 기존 스킬의 새 버전이면 target에 skillId(와 baseVersionId)를 준다. 확정 응답(SkillVersionDto)을 돌려준다. */
   async #upload(draft, approve, target = {}) {
     const token = await this.#login(draft.owner);
-    const reserved = await this.#expect(this.#app("POST", "/v1/adehone/skills/uploads", { token, body: { name: draft.bundleName, ...target } }), 201, "업로드 예약");
+    const reserved = await this.#expect(this.#app("POST", "/v1/synapse-lab/skills/uploads", { token, body: { name: draft.bundleName, ...target } }), 201, "업로드 예약");
     const { uploadId, skillId, versionId } = reserved.json;
     const files = [{ path: "SKILL.md", data: draft.skillMd }];
     if (draft.script) files.push({ path: "scripts/run.sh", data: draft.script, executable: true });
@@ -250,8 +250,8 @@ export class DummySeeder {
       skillId, versionId, bundleName: draft.bundleName, description: draft.description,
       skills: [{ id: `sk_${draft.skillName.replace(/-/g, "_")}`, name: draft.skillName, description: draft.description, files }],
     });
-    await this.#expect(this.#app("PUT", `/v1/adehone/skills/uploads/${uploadId}/content`, { token, raw: archive }), 204, "번들 업로드");
-    const finalized = await this.#expect(this.#app("POST", `/v1/adehone/skills/uploads/${uploadId}/finalize`, {
+    await this.#expect(this.#app("PUT", `/v1/synapse-lab/skills/uploads/${uploadId}/content`, { token, raw: archive }), 204, "번들 업로드");
+    const finalized = await this.#expect(this.#app("POST", `/v1/synapse-lab/skills/uploads/${uploadId}/finalize`, {
       token, body: { archiveSha256: sha256Hex(archive), compressedBytes: archive.length, ...(draft.releaseNotes ? { releaseNotes: draft.releaseNotes } : {}) },
     }), 200, "업로드 완료");
     if (approve) {

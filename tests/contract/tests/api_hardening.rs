@@ -1,10 +1,10 @@
 //! Response hardening that keeps personal data out of caches and error text (ADR-0026).
 
-use adehone_api::dto::*;
-use adehone_api::error::ErrorBody;
-use adehone_contract_tests::{TestResponse, TestServer};
 use http::{Method, StatusCode};
 use serde_json::json;
+use synapse_lab_api::dto::*;
+use synapse_lab_api::error::ErrorBody;
+use synapse_lab_contract_tests::{TestResponse, TestServer};
 
 const PASSWORD: &str = "CorpRootKey!2026";
 
@@ -14,7 +14,7 @@ fn cache_control(resp: &TestResponse) -> Option<&str> {
         .and_then(|v| v.to_str().ok())
 }
 
-/// TEST-API-002: every `/admin/api/*` and `/v1/adehone/*` response, errors included, carries
+/// TEST-API-002: every `/admin/api/*` and `/v1/synapse-lab/*` response, errors included, carries
 /// `Cache-Control: no-store`; console assets keep their own caching.
 #[tokio::test]
 async fn test_api_002_api_responses_are_never_cached() {
@@ -55,14 +55,14 @@ async fn test_api_002_api_responses_are_never_cached() {
         ("user list", admin.get("/admin/api/users").await),
         (
             "signup settings",
-            client.get("/v1/adehone/signup-settings").await,
+            client.get("/v1/synapse-lab/signup-settings").await,
         ),
-        ("unauthenticated me", client.get("/v1/adehone/me").await),
+        ("unauthenticated me", client.get("/v1/synapse-lab/me").await),
         (
             "failed app login",
             client
                 .post_json(
-                    "/v1/adehone/auth/login",
+                    "/v1/synapse-lab/auth/login",
                     &LoginRequest {
                         login_id: "nobody".into(),
                         password: "wrong-password-1".into(),
@@ -132,7 +132,7 @@ async fn test_api_003_body_errors_are_unified_and_never_echo_input() {
         let resp = client
             .request_with_headers(
                 Method::POST,
-                "/v1/adehone/signups",
+                "/v1/synapse-lab/signups",
                 body.as_deref(),
                 headers,
             )

@@ -47,3 +47,4 @@
 | [0043](0043-signup-email-phone-purpose-optional.md) | Make the signup email and phone number optional | accepted | 2026-12-16 |
 | [0044](0044-open-account-pages-and-recovery.md) | Open account pages live at four fixed paths, and recovery is by an administrator unless mail or SMS is set up | accepted | 2026-12-16 |
 | [0045](0045-group-management-and-scoped-approvals.md) | Group management, single group leader, and per-group independent skill approval | accepted | 2026-12-17 |
+| [0046](0046-product-rename-to-synapse-lab.md) | Rename the product to Synapse Lab and keep the old prefix only in stored-data labels | accepted | 2026-12-17 |

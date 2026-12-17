@@ -1,11 +1,11 @@
 //! Fixes for the two server defects the linked-client simulator pinned as K1 and K2
 //! (`docs/client-integration-auth.md` §10 items 1 and 2).
 
-use adehone_api::dto::*;
-use adehone_api::error::ErrorBody;
-use adehone_contract_tests::skill_fixtures::{setup_admin_and_users, ActiveUser};
-use adehone_contract_tests::{TestClient, TestResponse, TestServer};
 use http::StatusCode;
+use synapse_lab_api::dto::*;
+use synapse_lab_api::error::ErrorBody;
+use synapse_lab_contract_tests::skill_fixtures::{setup_admin_and_users, ActiveUser};
+use synapse_lab_contract_tests::{TestClient, TestResponse, TestServer};
 use tokio::task::JoinSet;
 
 const ALICE_PASSWORD: &str = "AliceSkillPass!26";
@@ -21,7 +21,7 @@ async fn login(server: &TestServer, login_id: &str, password: &str) -> TestRespo
     server
         .client()
         .post_json(
-            "/v1/adehone/auth/login",
+            "/v1/synapse-lab/auth/login",
             &LoginRequest {
                 login_id: login_id.into(),
                 password: password.into(),
@@ -33,7 +33,7 @@ async fn login(server: &TestServer, login_id: &str, password: &str) -> TestRespo
 async fn change(client: &TestClient, current: &str, new: &str) -> TestResponse {
     client
         .post_json(
-            "/v1/adehone/auth/password",
+            "/v1/synapse-lab/auth/password",
             &PasswordChangeRequest {
                 current_password: current.into(),
                 new_password: new.into(),
@@ -69,7 +69,7 @@ async fn test_auth_014_concurrent_refresh_returns_only_stored_tokens() {
             set.spawn(async move {
                 client
                     .post_json(
-                        "/v1/adehone/auth/refresh",
+                        "/v1/synapse-lab/auth/refresh",
                         &RefreshRequest {
                             refresh_token: token,
                         },
@@ -95,7 +95,7 @@ async fn test_auth_014_concurrent_refresh_returns_only_stored_tokens() {
         let me = server
             .client()
             .with_bearer(pairs[0].access_token.clone())
-            .get("/v1/adehone/me")
+            .get("/v1/synapse-lab/me")
             .await;
         assert_eq!(me.status, StatusCode::OK, "the returned access token works");
         answered += pairs.len();
@@ -107,7 +107,7 @@ async fn test_auth_014_concurrent_refresh_returns_only_stored_tokens() {
     let next = server
         .client()
         .post_json(
-            "/v1/adehone/auth/refresh",
+            "/v1/synapse-lab/auth/refresh",
             &RefreshRequest { refresh_token },
         )
         .await;
@@ -151,7 +151,7 @@ async fn test_auth_015_password_change_counts_toward_the_login_lock() {
     assert_eq!(login_locked.status, StatusCode::TOO_MANY_REQUESTS);
     // The lock stops password guessing, not the session.
     assert_eq!(
-        alice_client.get("/v1/adehone/me").await.status,
+        alice_client.get("/v1/synapse-lab/me").await.status,
         StatusCode::OK
     );
 
@@ -211,7 +211,7 @@ async fn test_auth_015_password_change_counts_toward_the_login_lock() {
         let s = server.client();
         set.spawn(async move {
             s.post_json(
-                "/v1/adehone/auth/login",
+                "/v1/synapse-lab/auth/login",
                 &LoginRequest {
                     login_id: "bob.dev".into(),
                     password: WRONG.into(),

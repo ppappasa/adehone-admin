@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-08
 **Status**: accepted
-**Deciders**: adehone-admin project owner
+**Deciders**: Synapse Lab Console project owner
 
 Changes the decision history rules of `docs/user-approval.md` §9 and the restriction in [ADR-0009](0009-deputy-approvers.md) that a deputy cannot read a request that is no longer pending.
 

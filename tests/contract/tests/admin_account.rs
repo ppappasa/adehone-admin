@@ -2,11 +2,11 @@
 
 use std::collections::HashSet;
 
-use adehone_api::dto::*;
-use adehone_api::error::ErrorBody;
-use adehone_contract_tests::{TestClient, TestResponse, TestServer};
 use http::StatusCode;
 use serde_json::{json, Value};
+use synapse_lab_api::dto::*;
+use synapse_lab_api::error::ErrorBody;
+use synapse_lab_contract_tests::{TestClient, TestResponse, TestServer};
 
 const ACCOUNT_PATH: &str = "/admin/api/auth/account";
 const AVATAR_PATH: &str = "/admin/api/auth/avatar";
@@ -614,7 +614,7 @@ async fn put_audit(server: &TestServer, n: u32, action: &str, metadata: Option<V
          SELECT ?, ?, id, ?, 'user', NULL, NULL, 'SUCCESS', ? FROM users WHERE login_id = 'sysadmin'",
     )
     .bind(format!("aud_detail_{n:02}"))
-    .bind(adehone_domain::format_unix_utc(1_800_000_000 + i64::from(n)))
+    .bind(synapse_lab_domain::format_unix_utc(1_800_000_000 + i64::from(n)))
     .bind(action)
     .bind(metadata.map(|m| m.to_string()))
     .execute(&server.db)
@@ -710,7 +710,7 @@ async fn test_auth_028_activity_details_are_an_allowlist_of_the_audit_metadata()
         "INSERT INTO audit_logs (id, created_at, actor_id, action, target_type, result, metadata_json) \
          SELECT 'aud_detail_08', ?, id, 'user.revoke', 'user', 'SUCCESS', 'not json {' FROM users WHERE login_id = 'sysadmin'",
     )
-    .bind(adehone_domain::format_unix_utc(1_800_000_008))
+    .bind(synapse_lab_domain::format_unix_utc(1_800_000_008))
     .execute(&server.db)
     .await
     .unwrap();

@@ -339,16 +339,16 @@ describe("Console security and Stage 1 UX invariants", () => {
       const shell = container.querySelector(".console-shell") as HTMLElement;
       const width = () => shell.style.getPropertyValue("--active-rail-width");
       const handle = screen.getByRole("separator", { name: "사이드바 너비 조절" });
-      expect(width()).toBe("220px");
+      expect(width()).toBe("240px");
       expect(handle.getAttribute("aria-valuemin")).toBe("200");
       expect(handle.getAttribute("aria-valuemax")).toBe("360");
 
       fireEvent.keyDown(handle, { key: "ArrowRight" });
-      expect(width()).toBe("236px");
-      expect(window.localStorage.getItem("console:rail-width")).toBe("236");
+      expect(width()).toBe("256px");
+      expect(window.localStorage.getItem("console:rail-width")).toBe("256");
 
       // Dragging past either bound stops at it.
-      fireEvent.pointerDown(handle, { button: 0, clientX: 236, pointerId: 1 });
+      fireEvent.pointerDown(handle, { button: 0, clientX: 256, pointerId: 1 });
       fireEvent.pointerMove(handle, { clientX: 900, pointerId: 1 });
       expect(width()).toBe("320px");
       expect(shell.className).toContain("console-shell-resizing");
@@ -360,7 +360,7 @@ describe("Console security and Stage 1 UX invariants", () => {
       expect(window.localStorage.getItem("console:rail-width")).toBe("200");
 
       fireEvent.doubleClick(handle);
-      expect(width()).toBe("220px");
+      expect(width()).toBe("240px");
       expect(window.localStorage.getItem("console:rail-width")).toBeNull();
 
       // A wide window can fold the rail.

@@ -1,4 +1,4 @@
-# TLS termination for adehone-admin with a certificate from the company CA.
+# TLS termination for Synapse Lab Console with a certificate from the company CA.
 # The server speaks plain HTTP on loopback only; clients and administrators use HTTPS.
 
 server {

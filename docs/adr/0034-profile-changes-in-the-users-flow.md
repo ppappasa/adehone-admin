@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-15
 **Status**: accepted
-**Deciders**: adehone-admin project owner (issue #74)
+**Deciders**: Synapse Lab Console project owner (issue #74)
 
 Follows [ADR-0030](0030-account-page-avatar-activity.md) decision 2 and [ADR-0032](0032-own-details-change-console-only.md).
 

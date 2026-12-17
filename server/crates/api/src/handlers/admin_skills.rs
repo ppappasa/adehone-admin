@@ -5,13 +5,6 @@
 
 use std::sync::Arc;
 
-use adehone_crypto::{decrypt_content, skill_aad, WrappedKey};
-use adehone_domain::{
-    format_unix_utc, validate_mandatory_reason, AdminRole, DelegateKind, UserStatus,
-};
-use adehone_skill_package::limits::SKILLS_PREFIX;
-use adehone_skill_package::tar_ustar::parse_gzip_ustar;
-use adehone_skill_package::{classify_bytes, sha256_hex, BundleManifest, FileClassification};
 use axum::extract::{Path, Query, State};
 use axum::http::header::CACHE_CONTROL;
 use axum::http::StatusCode;
@@ -20,6 +13,13 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::json;
 use sqlx::{Sqlite, Transaction};
+use synapse_lab_crypto::{decrypt_content, skill_aad, WrappedKey};
+use synapse_lab_domain::{
+    format_unix_utc, validate_mandatory_reason, AdminRole, DelegateKind, UserStatus,
+};
+use synapse_lab_skill_package::limits::SKILLS_PREFIX;
+use synapse_lab_skill_package::tar_ustar::parse_gzip_ustar;
+use synapse_lab_skill_package::{classify_bytes, sha256_hex, BundleManifest, FileClassification};
 
 use crate::auth_extractors::{record_audit_tx, AdminAuth};
 use crate::dto::*;

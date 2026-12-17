@@ -12,113 +12,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "adehone-api"
-version = "0.1.0"
-dependencies = [
- "adehone-crypto",
- "adehone-domain",
- "adehone-skill-package",
- "adehone-storage",
- "anyhow",
- "axum",
- "base64",
- "hex",
- "http",
- "regex",
- "serde",
- "serde_json",
- "sha2",
- "sqlx",
- "tempfile",
- "thiserror 1.0.69",
- "tokio",
- "tower",
- "tower-http",
- "tracing",
- "tracing-subscriber",
- "utoipa",
- "zeroize",
-]
-
-[[package]]
-name = "adehone-contract-tests"
-version = "0.1.0"
-dependencies = [
- "adehone-api",
- "adehone-crypto",
- "adehone-domain",
- "adehone-skill-package",
- "adehone-storage",
- "axum",
- "base64",
- "flate2",
- "http",
- "http-body-util",
- "hyper-util",
- "serde",
- "serde_json",
- "sqlx",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "adehone-crypto"
-version = "0.1.0"
-dependencies = [
- "aes-gcm",
- "argon2",
- "base64",
- "hex",
- "hmac",
- "rand",
- "serde",
- "serde_json",
- "sha2",
- "thiserror 1.0.69",
- "zeroize",
-]
-
-[[package]]
-name = "adehone-domain"
-version = "0.1.0"
-dependencies = [
- "adehone-crypto",
- "adehone-skill-package",
- "adehone-storage",
- "serde",
- "thiserror 1.0.69",
-]
-
-[[package]]
-name = "adehone-skill-package"
-version = "0.1.0"
-dependencies = [
- "flate2",
- "hex",
- "proptest",
- "rstest",
- "serde",
- "serde_json",
- "sha2",
- "thiserror 1.0.69",
- "unicode-normalization",
- "zeroize",
-]
-
-[[package]]
-name = "adehone-storage"
-version = "0.1.0"
-dependencies = [
- "hex",
- "sha2",
- "sqlx",
- "tempfile",
- "thiserror 1.0.69",
- "tokio",
-]
-
-[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2054,6 +1947,113 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "synapse-lab-api"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "base64",
+ "hex",
+ "http",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sqlx",
+ "synapse-lab-crypto",
+ "synapse-lab-domain",
+ "synapse-lab-skill-package",
+ "synapse-lab-storage",
+ "tempfile",
+ "thiserror 1.0.69",
+ "tokio",
+ "tower",
+ "tower-http",
+ "tracing",
+ "tracing-subscriber",
+ "utoipa",
+ "zeroize",
+]
+
+[[package]]
+name = "synapse-lab-contract-tests"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64",
+ "flate2",
+ "http",
+ "http-body-util",
+ "hyper-util",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "synapse-lab-api",
+ "synapse-lab-crypto",
+ "synapse-lab-domain",
+ "synapse-lab-skill-package",
+ "synapse-lab-storage",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "synapse-lab-crypto"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "argon2",
+ "base64",
+ "hex",
+ "hmac",
+ "rand",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 1.0.69",
+ "zeroize",
+]
+
+[[package]]
+name = "synapse-lab-domain"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "synapse-lab-crypto",
+ "synapse-lab-skill-package",
+ "synapse-lab-storage",
+ "thiserror 1.0.69",
+]
+
+[[package]]
+name = "synapse-lab-skill-package"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "hex",
+ "proptest",
+ "rstest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 1.0.69",
+ "unicode-normalization",
+ "zeroize",
+]
+
+[[package]]
+name = "synapse-lab-storage"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "sha2",
+ "sqlx",
+ "tempfile",
+ "thiserror 1.0.69",
+ "tokio",
 ]
 
 [[package]]

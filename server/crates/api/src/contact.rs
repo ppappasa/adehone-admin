@@ -5,11 +5,11 @@
 //! value copied to another row does not open. Plaintext lives only in memory, in zeroizing
 //! buffers, while a response is built.
 
-use adehone_crypto::{decrypt_content, encrypt_content, generate_content_key, WrappedKey};
-use adehone_domain::{mask_email, mask_phone};
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
+use synapse_lab_crypto::{decrypt_content, encrypt_content, generate_content_key, WrappedKey};
+use synapse_lab_domain::{mask_email, mask_phone};
 use zeroize::Zeroizing;
 
 use crate::error::ApiError;

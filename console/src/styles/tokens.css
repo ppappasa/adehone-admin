@@ -119,7 +119,7 @@
   --radius-lg: 0.75rem;
 
   /* Desktop-only responsive 3-pane dimensions (>= 1440px default) */
-  --rail-width: 232px;
+  --rail-width: 240px;
   --rail-collapsed-width: 62px;
   /* The console rail folded to a strip: the open button and its margins (issue #63). */
   --rail-strip-width: 40px;
@@ -407,7 +407,6 @@
 /* Desktop breakpoint tuning (horizontal 3-pane preserved; never collapses to mobile stack) */
 @media (max-width: 1439px) {
   :root {
-    --rail-width: 220px;
     --inspector-width: 310px;
   }
 }

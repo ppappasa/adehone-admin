@@ -1,12 +1,12 @@
-use adehone_api::dto::*;
-use adehone_api::error::ErrorBody;
-use adehone_contract_tests::skill_fixtures::{
-    approve_version, build_valid_bundle_archive, setup_admin_and_users,
-};
-use adehone_contract_tests::{TestClient, TestServer};
-use adehone_skill_package::sha256_hex;
 use http::StatusCode;
 use serde_json::json;
+use synapse_lab_api::dto::*;
+use synapse_lab_api::error::ErrorBody;
+use synapse_lab_contract_tests::skill_fixtures::{
+    approve_version, build_valid_bundle_archive, setup_admin_and_users,
+};
+use synapse_lab_contract_tests::{TestClient, TestServer};
+use synapse_lab_skill_package::sha256_hex;
 
 async fn admin_login(server: &TestServer) -> TestClient {
     let resp = server
@@ -37,7 +37,7 @@ async fn test_key_001_restart_preserves_encrypted_data_identity_and_reservations
 
     let res: SkillUploadReserveResponse = alice_client
         .post_json(
-            "/v1/adehone/skills/uploads",
+            "/v1/synapse-lab/skills/uploads",
             &SkillUploadReserveRequest {
                 skill_id: None,
                 name: "corp.durable".into(),
@@ -50,13 +50,13 @@ async fn test_key_001_restart_preserves_encrypted_data_identity_and_reservations
         build_valid_bundle_archive(&res.skill_id, &res.version_id, "corp.durable", "echo ok\n");
     alice_client
         .put_bytes(
-            &format!("/v1/adehone/skills/uploads/{}/content", res.upload_id),
+            &format!("/v1/synapse-lab/skills/uploads/{}/content", res.upload_id),
             archive.clone(),
         )
         .await;
     let finalized = alice_client
         .post_json(
-            &format!("/v1/adehone/skills/uploads/{}/finalize", res.upload_id),
+            &format!("/v1/synapse-lab/skills/uploads/{}/finalize", res.upload_id),
             &SkillUploadFinalizeRequest {
                 archive_sha256: sha256_hex(&archive),
                 compressed_bytes: archive.len() as u64,
@@ -97,7 +97,7 @@ async fn test_key_001_restart_preserves_encrypted_data_identity_and_reservations
     // After the restart the server decrypts the ciphertext written before it and delivers it.
     let alice_client = server.client().with_bearer(&alice.session.access_token);
     let base = format!(
-        "/v1/adehone/skills/{}/versions/{}",
+        "/v1/synapse-lab/skills/{}/versions/{}",
         res.skill_id, res.version_id
     );
     let delivered = alice_client.get(&format!("{base}/content")).await;
@@ -114,7 +114,7 @@ async fn test_key_001_restart_preserves_encrypted_data_identity_and_reservations
     assert_eq!(view.status, StatusCode::OK);
 
     let status = alice_client
-        .post_json("/v1/adehone/session/status", &json!({}))
+        .post_json("/v1/synapse-lab/session/status", &json!({}))
         .await;
     assert_eq!(status.status, StatusCode::OK);
     let status: SessionStatusResponse = status.json();
@@ -122,13 +122,13 @@ async fn test_key_001_restart_preserves_encrypted_data_identity_and_reservations
 
     let form: SignupSettingsResponse = server
         .client()
-        .get("/v1/adehone/signup-settings")
+        .get("/v1/synapse-lab/signup-settings")
         .await
         .json();
     let reuse = server
         .client()
         .post_json(
-            "/v1/adehone/signups",
+            "/v1/synapse-lab/signups",
             &SignupRequest {
                 login_id: "bob.dev".into(),
                 password: "AnotherStrongPass!26".into(),

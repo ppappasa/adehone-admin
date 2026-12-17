@@ -2,21 +2,24 @@ use std::io::Read;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
-use adehone_api::{backup, bootstrap_system_admin, build_router, keystore, retention, AppState};
-use adehone_domain::{Clock, SystemClock};
-use adehone_storage::{init_sqlite_pool, LocalFsBlobStore};
 use anyhow::{bail, Context};
 use sqlx::SqlitePool;
+use synapse_lab_api::{
+    backup, bootstrap_system_admin, build_router, keystore, retention, AppState,
+};
+use synapse_lab_domain::{Clock, SystemClock};
+use synapse_lab_storage::{init_sqlite_pool, LocalFsBlobStore};
 use tokio::net::TcpListener;
 use tracing::info;
 use tracing_subscriber::EnvFilter;
 
-const MASTER_KEY_FILE_ENV: &str = "ADEHONE_MASTER_KEY_FILE";
-const PUBLIC_URL_ENV: &str = "ADEHONE_PUBLIC_URL";
-const USAGE: &str = "Usage: adehone-admin [init | bootstrap-admin <loginId> <name> <password|-> [department] | backup <dir> | verify-backup <dir> | restore <dir> | version]\n  A password of `-` is read from standard input.";
+const MASTER_KEY_FILE_ENV: &str = "SYNAPSE_LAB_MASTER_KEY_FILE";
+const PUBLIC_URL_ENV: &str = "SYNAPSE_LAB_PUBLIC_URL";
+const USAGE: &str = "Usage: synapse-lab-console [init | bootstrap-admin <loginId> <name> <password|-> [department] | backup <dir> | verify-backup <dir> | restore <dir> | version]\n  A password of `-` is read from standard input.";
 
 fn database_url() -> String {
-    std::env::var("ADEHONE_DATABASE_URL").unwrap_or_else(|_| "sqlite://adehone-admin.sqlite".into())
+    std::env::var("SYNAPSE_LAB_DATABASE_URL")
+        .unwrap_or_else(|_| "sqlite://synapse-lab-console.sqlite".into())
 }
 
 async fn open_database() -> anyhow::Result<SqlitePool> {
@@ -26,7 +29,7 @@ async fn open_database() -> anyhow::Result<SqlitePool> {
 }
 
 fn blob_dir() -> PathBuf {
-    std::env::var_os("ADEHONE_BLOB_DIR")
+    std::env::var_os("SYNAPSE_LAB_BLOB_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| "./data/blobs".into())
 }
@@ -54,7 +57,7 @@ async fn main() -> anyhow::Result<()> {
         None => serve().await,
         Some("init") if args.len() == 1 => init().await,
         Some("version") if args.len() == 1 => {
-            println!("adehone-admin {}", adehone_api::SERVER_VERSION);
+            println!("synapse-lab-console {}", synapse_lab_api::SERVER_VERSION);
             Ok(())
         }
         Some("backup") if args.len() == 2 => backup_to(Path::new(&args[1])).await,
@@ -153,10 +156,10 @@ async fn init() -> anyhow::Result<()> {
 }
 
 async fn serve() -> anyhow::Result<()> {
-    let bind_addr: SocketAddr = std::env::var("ADEHONE_BIND")
+    let bind_addr: SocketAddr = std::env::var("SYNAPSE_LAB_BIND")
         .unwrap_or_else(|_| "127.0.0.1:8080".into())
         .parse()
-        .context("invalid ADEHONE_BIND socket address")?;
+        .context("invalid SYNAPSE_LAB_BIND socket address")?;
     let key_file = master_key_file()?;
 
     let db = open_database().await?;
@@ -179,14 +182,14 @@ async fn serve() -> anyhow::Result<()> {
     let app = build_router(state.clone());
 
     let listener = TcpListener::bind(bind_addr).await?;
-    info!(%bind_addr, "adehone-admin listening");
+    info!(%bind_addr, "synapse-lab-console listening");
     // Started only once the server is certain to run, so a failed start deletes nothing.
     let cleanup = retention::spawn(state);
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await?;
     cleanup.abort();
-    info!("adehone-admin stopped");
+    info!("synapse-lab-console stopped");
     Ok(())
 }
 

@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-07
 **Status**: superseded by [ADR-0013](0013-remove-offline-lease-and-device.md)
-**Deciders**: adehone-admin project owner and design (`docs/user-approval.md` §6)
+**Deciders**: Synapse Lab Console project owner and design (`docs/user-approval.md` §6)
 
 Completes the follow-up left by [ADR-0011](0011-plaintext-delivery-and-skill-access-permission.md).
 

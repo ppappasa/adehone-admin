@@ -1,11 +1,11 @@
 //! Stage 6 approval inbox, user side: pending counts and the decision history
 //! (`docs/user-approval.md` §9).
 
-use adehone_api::dto::*;
-use adehone_api::error::ErrorBody;
-use adehone_contract_tests::{TestClient, TestResponse, TestServer};
 use http::StatusCode;
 use serde_json::{json, Value};
+use synapse_lab_api::dto::*;
+use synapse_lab_api::error::ErrorBody;
+use synapse_lab_contract_tests::{TestClient, TestResponse, TestServer};
 
 const PASSWORD: &str = "CorpRootKey!2026";
 const USER_PASSWORD: &str = "ApplicantStrongPass!99";
@@ -56,12 +56,15 @@ fn signup_body(form: &SignupSettingsResponse, login_id: &str, name: &str) -> Sig
 async fn signup(server: &TestServer, login_id: &str, name: &str) {
     let form: SignupSettingsResponse = server
         .client()
-        .get("/v1/adehone/signup-settings")
+        .get("/v1/synapse-lab/signup-settings")
         .await
         .json();
     let resp = server
         .client()
-        .post_json("/v1/adehone/signups", &signup_body(&form, login_id, name))
+        .post_json(
+            "/v1/synapse-lab/signups",
+            &signup_body(&form, login_id, name),
+        )
         .await;
     assert_eq!(resp.status, StatusCode::ACCEPTED);
 }
@@ -78,7 +81,7 @@ async fn resubmit_with_purpose(
 ) {
     let form: SignupSettingsResponse = server
         .client()
-        .get("/v1/adehone/signup-settings")
+        .get("/v1/synapse-lab/signup-settings")
         .await
         .json();
     let mut body = signup_body(&form, login_id, name);
@@ -88,7 +91,7 @@ async fn resubmit_with_purpose(
     let resp = server
         .client()
         .post_json(
-            "/v1/adehone/signups/resubmit",
+            "/v1/synapse-lab/signups/resubmit",
             &json!({
                 "loginId": login_id,
                 "currentPassword": USER_PASSWORD,

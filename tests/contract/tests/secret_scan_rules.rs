@@ -4,14 +4,14 @@
 //! The "secrets" below are made up at run time from pieces, so no source file holds a string a
 //! scanner would flag, and none is a real credential.
 
-use adehone_api::dto::*;
-use adehone_contract_tests::skill_fixtures::{
-    approve_version, build_valid_bundle_archive, setup_admin_and_users, ActiveUser,
-};
-use adehone_contract_tests::{TestClient, TestResponse, TestServer};
-use adehone_skill_package::sha256_hex;
 use http::StatusCode;
 use serde_json::{json, Value};
+use synapse_lab_api::dto::*;
+use synapse_lab_contract_tests::skill_fixtures::{
+    approve_version, build_valid_bundle_archive, setup_admin_and_users, ActiveUser,
+};
+use synapse_lab_contract_tests::{TestClient, TestResponse, TestServer};
+use synapse_lab_skill_package::sha256_hex;
 
 const RULES: &str = "/admin/api/secret-scan/rules";
 const TEST: &str = "/admin/api/secret-scan/test";
@@ -197,7 +197,7 @@ struct Upload {
 impl Upload {
     fn path(&self) -> String {
         format!(
-            "/v1/adehone/skills/uploads/{}/finalize",
+            "/v1/synapse-lab/skills/uploads/{}/finalize",
             self.reservation.upload_id
         )
     }
@@ -209,7 +209,7 @@ async fn upload(w: &World, name: &str, script: &str) -> Upload {
     let reservation: SkillUploadReserveResponse = expect(
         w.alice
             .post_json(
-                "/v1/adehone/skills/uploads",
+                "/v1/synapse-lab/skills/uploads",
                 &SkillUploadReserveRequest {
                     name: name.into(),
                     ..Default::default()
@@ -225,7 +225,7 @@ async fn upload(w: &World, name: &str, script: &str) -> Upload {
         w.alice
             .put_bytes(
                 &format!(
-                    "/v1/adehone/skills/uploads/{}/content",
+                    "/v1/synapse-lab/skills/uploads/{}/content",
                     reservation.upload_id
                 ),
                 archive.clone(),
@@ -473,7 +473,7 @@ async fn test_scr_002_actions_allow_lists_and_warnings() {
     );
     let detail: SkillDetailResponse = expect(
         w.alice
-            .get(&format!("/v1/adehone/skills/{}", version.skill_id))
+            .get(&format!("/v1/synapse-lab/skills/{}", version.skill_id))
             .await,
         StatusCode::OK,
     )
@@ -505,7 +505,7 @@ async fn test_scr_002_actions_allow_lists_and_warnings() {
     approve_version(&w.admin, &version.skill_id, &version.id).await;
     let detail: SkillDetailResponse = w
         .alice
-        .get(&format!("/v1/adehone/skills/{}", version.skill_id))
+        .get(&format!("/v1/synapse-lab/skills/{}", version.skill_id))
         .await
         .json();
     assert!(detail.versions[0].scan_warnings.is_none());
