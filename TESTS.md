@@ -2049,7 +2049,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `npm --prefix console test`
 - Evidence: Exit 0 — 114 passed across the console suite (2026-12-08)
 
-### TEST-UI-006 — Console Skill Access Switch
+### TEST-UI-047 — Console Skill Access Switch
 
 - State: covered
 - Purpose: rule protection, specialized protection
@@ -3178,7 +3178,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `cargo test -p synapse-lab-contract-tests --test groups`
 - Evidence: Exit 0 — 5 passed (2026-12-17)
 
-### TEST-UI-045 — Groups Panel, Unified Account & Group Approvals, Scoped Skill Review/Scope UI, and Signup Group Dropdown
+### TEST-UI-048 — Groups Panel, Unified Account & Group Approvals, Scoped Skill Review/Scope UI, and Signup Group Dropdown
 
 - State: covered
 - Purpose: rule protection, critical path
