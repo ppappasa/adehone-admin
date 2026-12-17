@@ -599,12 +599,14 @@ describe("Skill decision history", () => {
       "전체",
       "승인",
       "반려",
-      "철회",
-      "재승인",
+      "비활성화",
+      "활성화",
       "삭제",
       "폐기 신청 반려",
       "스킬 사용 차단",
       "스킬 사용 허용",
+      "자동 비활성화",
+      "활성화 요청 반려",
     ]);
     // A block filter cannot survive switching to users.
     await waitFor(() => {

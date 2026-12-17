@@ -221,7 +221,7 @@ describe("Deputy appointment settings", () => {
     fireEvent.click(appoint);
     confirmWithPassword("지정 확정");
     expect(
-      await screen.findByText("사용 승인 상태인 사용자의 아이디만 대리자로 지정할 수 있습니다.")
+      await screen.findByText("활성화 상태인 사용자의 아이디만 대리자로 지정할 수 있습니다.")
     ).toBeTruthy();
     expect(screen.getByRole("dialog")).toBeTruthy();
     expect(writes()[0]?.body).toEqual({ kind: "user", loginId: "carol.park" });

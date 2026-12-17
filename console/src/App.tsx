@@ -21,6 +21,7 @@ import {
   ApiClientError,
   type AdminMeResponse,
   type AdminPasswordResetResponse,
+  type AdminReactivationRequestDto,
   type AdminUserDeletionRequestDto,
   type AdminUserDetailResponse,
   type AdminUserListItemDto,
@@ -54,6 +55,7 @@ import { DANGER_CHIP, OK_CHIP, OUTLINE_CHIP, WARN_CHIP } from "./components/chip
 import { LANGUAGE_OPTIONS, LanguageSwitch } from "./components/LanguageSwitch";
 import { readRememberedLoginId, writeRememberedLoginId } from "./lib/remembered-login";
 import {
+  DormantNoticeCard,
   LoginLinks,
   LoginNoticeCard,
   loginNoticeOf,
@@ -81,6 +83,8 @@ import { ResizeHandle } from "./components/ResizeHandle";
 import { useResizableWidth } from "./components/useResizableWidth";
 import { useRailFold } from "./components/useRailFold";
 import { PolicySettings } from "./components/PolicySettings";
+import { InactivitySettings } from "./components/InactivitySettings";
+import { ReactivationDetail } from "./components/ReactivationDetail";
 import { SessionSettings } from "./components/SessionSettings";
 import { AccountSettings } from "./components/AccountSettings";
 import { Avatar } from "./components/Avatar";
@@ -129,12 +133,20 @@ const HISTORY_ROLES: ApiAdminRole[] = ["SYSTEM_ADMIN", "USER_ADMIN", "SKILL_ADMI
 const SUMMARY_POLL_MS = 60_000;
 
 /** The account & group approval queue's request kinds; `""` lists every permitted kind together. */
-type PendingKind = "" | "signup" | "resubmit" | "deletion" | "group_create" | "group_delete";
+type PendingKind =
+  | ""
+  | "signup"
+  | "resubmit"
+  | "reactivation"
+  | "deletion"
+  | "group_create"
+  | "group_delete";
 
 /** The pill of each request kind. */
 const PENDING_KIND_CHIP: Record<Exclude<PendingKind, "">, string> = {
   signup: OK_CHIP,
   resubmit: WARN_CHIP,
+  reactivation: WARN_CHIP,
   deletion: DANGER_CHIP,
   group_create: OK_CHIP,
   group_delete: DANGER_CHIP,
@@ -147,7 +159,8 @@ const PENDING_KIND_CHIP: Record<Exclude<PendingKind, "">, string> = {
 type PendingRow =
   | { kind: "signup"; key: string; user: AdminUserListItemDto }
   | { kind: "deletion"; key: string; request: AdminUserDeletionRequestDto }
-  | { kind: "group"; key: string; request: GroupRequestDto };
+  | { kind: "group"; key: string; request: GroupRequestDto }
+  | { kind: "reactivation"; key: string; request: AdminReactivationRequestDto };
 
 // Menu visibility only (docs/group-management-design.md §2, §6); the server enforces every permission.
 const NAV_ITEMS = [
@@ -233,6 +246,8 @@ function Console({
       ? t.pending.kindSignup
       : kind === "resubmit"
         ? t.pending.kindResubmit
+        : kind === "reactivation"
+        ? t.pending.kindReactivation
         : kind === "deletion"
           ? t.pending.kindDeletion
           : kind === "group_create"
@@ -277,6 +292,11 @@ function Console({
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loginNotice, setLoginNotice] = useState<LoginNotice | null>(null);
   const [loggingIn, setLoggingIn] = useState(false);
+  // The credentials a dormant notice was given for, kept only while the notice is on screen so
+  // that the activation request can prove whose account it is.
+  const dormantCredentials = useRef<{ loginId: string; password: string } | null>(null);
+  const [requestingActivation, setRequestingActivation] = useState(false);
+  const [activationError, setActivationError] = useState<string | null>(null);
 
   const [selectedTab, setTab] = useState<NavTab>("pending");
   // The settings replace the rail's menu; the way back returns to the screen they were opened from.
@@ -312,6 +332,9 @@ function Console({
   const [pendingUserDeletionCount, setPendingUserDeletionCount] = useState<number | null>(null);
   // Group creation/deletion requests; counted for SYSTEM_ADMIN and USER_ADMIN.
   const [pendingGroupCount, setPendingGroupCount] = useState<number | null>(null);
+  const [pendingReactivationCount, setPendingReactivationCount] = useState<number | null>(null);
+  const [selectedReactivation, setSelectedReactivation] =
+    useState<AdminReactivationRequestDto | null>(null);
   const [pendingKind, setPendingKind] = useState<PendingKind>("");
   // The skill or group to show when another screen links to its list.
   const [linkedSkillId, setLinkedSkillId] = useState<string | undefined>(undefined);
@@ -363,7 +386,9 @@ function Console({
     "account",
     "display",
     "session",
-    ...(isSystemAdmin ? (["policy", "terms", "retention", "delegates"] as const) : []),
+    ...(isSystemAdmin
+      ? (["policy", "inactivity", "terms", "retention", "delegates"] as const)
+      : []),
     ...(isSystemAdmin || admin?.roles.includes("SKILL_ADMIN") ? (["filterRules"] as const) : []),
     ...(isSystemAdmin || admin?.roles.includes("AUDITOR") ? (["server"] as const) : []),
   ];
@@ -482,6 +507,7 @@ function Console({
       setDeletionsEnabled(false);
       setPendingUserDeletionCount(null);
       setPendingGroupCount(null);
+      setPendingReactivationCount(null);
       return;
     }
     try {
@@ -497,6 +523,7 @@ function Console({
         setDeletionsEnabled(res.pendingSkillDeletions != null);
         setPendingUserDeletionCount(res.pendingUserDeletions ?? null);
         setPendingGroupCount(res.pendingGroupRequests ?? null);
+        setPendingReactivationCount(res.pendingUserReactivations ?? null);
         // An appointment can lapse or be added while the console is open; the counts show it.
         if (
           isDeputy &&
@@ -573,9 +600,26 @@ function Console({
               entry.groupRequest
             )
               return [{ kind: "group", key: entry.groupRequest.id, request: entry.groupRequest }];
+            if (entry.kind === "REACTIVATION" && entry.reactivationRequest)
+              return [
+                {
+                  kind: "reactivation",
+                  key: entry.reactivationRequest.id,
+                  request: entry.reactivationRequest,
+                },
+              ];
             return [];
           });
           return { ...res, items: rows };
+        }
+        if (pendingKind === "reactivation") {
+          const res = await api.listReactivationRequests({ ...bounds, cursor });
+          return {
+            ...res,
+            items: res.items.map(
+              (request): PendingRow => ({ kind: "reactivation", key: request.id, request })
+            ),
+          };
         }
         if (pendingKind === "group_create" || pendingKind === "group_delete") {
           const res = await api.listGroupRequests({
@@ -624,15 +668,26 @@ function Console({
           ? prev
           : null
       );
+      setSelectedReactivation((prev) =>
+        prev && res.items.some((row) => row.kind === "reactivation" && row.key === prev.id)
+          ? prev
+          : null
+      );
     },
     [api, refreshSummary, pendingFilters, pendingKind, pendingPager.cursorUpTo, pendingPager.loaded]
   );
 
   // The rail count is polled; when it moves while the queue is open, the list follows it.
   const pendingQueueCount =
-    pendingCount === null && pendingUserDeletionCount === null && pendingGroupCount === null
+    pendingCount === null &&
+    pendingUserDeletionCount === null &&
+    pendingGroupCount === null &&
+    pendingReactivationCount === null
       ? null
-      : (pendingCount ?? 0) + (pendingUserDeletionCount ?? 0) + (pendingGroupCount ?? 0);
+      : (pendingCount ?? 0) +
+        (pendingUserDeletionCount ?? 0) +
+        (pendingGroupCount ?? 0) +
+        (pendingReactivationCount ?? 0);
   const lastPendingCount = useRef<number | null>(null);
   useEffect(() => {
     const previous = lastPendingCount.current;
@@ -717,6 +772,7 @@ function Console({
     setSelectedPendingDetail(null);
     setSelectedPendingDeletion(null);
     setSelectedPendingGroupRequest(null);
+    setSelectedReactivation(null);
     await refreshCurrentPage();
   }
 
@@ -753,6 +809,8 @@ function Console({
     setLoggingIn(true);
     setLoginError(null);
     setLoginNotice(null);
+    setActivationError(null);
+    dormantCredentials.current = null;
     try {
       const me = await api.login(loginId.trim(), loginPassword);
       writeRememberedLoginId(rememberId ? loginId.trim() : null);
@@ -764,6 +822,9 @@ function Console({
       if (notice) {
         // The password matched, so the ID is a real one and may be kept as well.
         writeRememberedLoginId(rememberId ? loginId.trim() : null);
+        if (notice.kind === "dormant") {
+          dormantCredentials.current = { loginId: loginId.trim(), password: loginPassword };
+        }
         setLoginPassword("");
         setLoginNotice(notice);
       } else {
@@ -771,6 +832,27 @@ function Console({
       }
     } finally {
       setLoggingIn(false);
+    }
+  }
+
+  async function handleActivationRequest(reason: string) {
+    const credentials = dormantCredentials.current;
+    if (!credentials || requestingActivation) return;
+    setRequestingActivation(true);
+    setActivationError(null);
+    try {
+      await api.requestReactivation(credentials.loginId, credentials.password, reason);
+      dormantCredentials.current = null;
+      setLoginNotice({ kind: "dormant", requestPending: true, rejectionReason: "" });
+    } catch (e) {
+      if (e instanceof ApiClientError && e.body.code === "reactivation_request_pending") {
+        dormantCredentials.current = null;
+        setLoginNotice({ kind: "dormant", requestPending: true, rejectionReason: "" });
+      } else {
+        setActivationError(errorMessage(e, t.login.notice.dormantFailed, language));
+      }
+    } finally {
+      setRequestingActivation(false);
     }
   }
 
@@ -1110,7 +1192,17 @@ function Console({
                 {t.login.rememberId}
               </label>
 
-              {loginNotice && <LoginNoticeCard notice={loginNotice} t={t.login} />}
+              {loginNotice?.kind === "dormant" ? (
+                <DormantNoticeCard
+                  notice={loginNotice}
+                  t={t.login}
+                  submitting={requestingActivation}
+                  error={activationError}
+                  onRequest={(reason) => void handleActivationRequest(reason)}
+                />
+              ) : (
+                loginNotice && <LoginNoticeCard notice={loginNotice} t={t.login} />
+              )}
               {loginError && (
                 <p
                   role="alert"
@@ -1283,7 +1375,8 @@ function Console({
                       id === "pending"
                         ? (pendingCount ?? 0) +
                           (pendingUserDeletionCount ?? 0) +
-                          (pendingGroupCount ?? 0)
+                          (pendingGroupCount ?? 0) +
+                          (pendingReactivationCount ?? 0)
                         : id === "reviews"
                           ? (pendingSkillCount ?? 0)
                           : 0;
@@ -1455,6 +1548,7 @@ function Console({
                       "",
                       "signup",
                       "resubmit",
+                      "reactivation",
                       ...(pendingUserDeletionCount != null ? (["deletion"] as const) : []),
                       ...(canManageUsers ? (["group_create", "group_delete"] as const) : []),
                     ] as const
@@ -1472,6 +1566,7 @@ function Console({
                     setSelectedPendingDetail(null);
                     setSelectedPendingDeletion(null);
                     setSelectedPendingGroupRequest(null);
+                    setSelectedReactivation(null);
                     setPendingKind(value);
                   }}
                 />
@@ -1517,12 +1612,14 @@ function Console({
                 open={
                   selectedPendingDetail !== null ||
                   selectedPendingDeletion !== null ||
-                  selectedPendingGroupRequest !== null
+                  selectedPendingGroupRequest !== null ||
+                  selectedReactivation !== null
                 }
                 onClose={() => {
                   setSelectedPendingDetail(null);
                   setSelectedPendingDeletion(null);
                   setSelectedPendingGroupRequest(null);
+                  setSelectedReactivation(null);
                 }}
                 closeLabel={t.common.closeDetail}
                 storageKey="console:inspector-width"
@@ -1568,6 +1665,7 @@ function Console({
                                   setSelectedPendingDetail(null);
                                   setSelectedPendingDeletion(null);
                                   setSelectedPendingGroupRequest(gr);
+                                  setSelectedReactivation(null);
                                 };
                                 return (
                                   <tr
@@ -1603,12 +1701,54 @@ function Console({
                                   </tr>
                                 );
                               }
+                              if (row.kind === "reactivation") {
+                                const r = row.request;
+                                const open = selectedReactivation?.id === r.id;
+                                const choose = () => {
+                                  setSelectedPendingDetail(null);
+                                  setSelectedPendingDeletion(null);
+                                  setSelectedPendingGroupRequest(null);
+                                  setSelectedReactivation(r);
+                                };
+                                return (
+                                  <tr
+                                    key={`reactivation:${r.id}`}
+                                    onClick={choose}
+                                    aria-selected={open}
+                                    className={`h-[44px] cursor-pointer border-b border-[var(--border-soft)] ${
+                                      open ? "ledger-row-selected" : "hover:bg-[var(--surface-hover)]"
+                                    }`}
+                                  >
+                                    <td className="ledger-keep px-4 py-2.5 text-[var(--text-muted)]">
+                                      -
+                                    </td>
+                                    <td className="ledger-keep whitespace-nowrap px-4 py-2.5">
+                                      <span className={WARN_CHIP}>{pendingKindLabel("reactivation")}</span>
+                                    </td>
+                                    <td className="px-4 py-2.5">
+                                      <span className="font-medium text-[var(--text-primary)]">
+                                        {r.name || "-"}
+                                      </span>{" "}
+                                      <span className="font-mono text-[12px] text-[var(--text-muted)]">
+                                        (<span>{r.loginId}</span>)
+                                      </span>
+                                    </td>
+                                    <td className="px-4 py-2.5 text-[var(--text-secondary)]">
+                                      {r.department ?? "-"}
+                                    </td>
+                                    <td className="tabular-nums whitespace-nowrap px-4 py-2.5 text-[12px] text-[var(--text-muted)]">
+                                      <Timestamp value={r.requestedAt} />
+                                    </td>
+                                  </tr>
+                                );
+                              }
                               if (row.kind === "deletion") {
                                 const r = row.request;
                                 const open = selectedPendingDeletion?.id === r.id;
                                 const choose = () => {
                                   setSelectedPendingDetail(null);
                                   setSelectedPendingGroupRequest(null);
+                                  setSelectedReactivation(null);
                                   setSelectedPendingDeletion(r);
                                 };
                                 return (
@@ -1664,6 +1804,7 @@ function Console({
                                   onClick={() => {
                                     setSelectedPendingDeletion(null);
                                     setSelectedPendingGroupRequest(null);
+                                    setSelectedReactivation(null);
                                     setSelectedPendingResubmitted(Boolean(u.resubmitted));
                                     openUserDetail(u.id, t.common.detailLoadFailed(u.loginId), setSelectedPendingDetail);
                                   }}
@@ -1727,7 +1868,19 @@ function Console({
                   </div>
                 }
                 right={
-                  selectedPendingGroupRequest ? (
+                  selectedReactivation ? (
+                    <ReactivationDetail
+                      key={selectedReactivation.id}
+                      api={api}
+                      lang={language}
+                      item={selectedReactivation}
+                      onClosed={async () => {
+                        setSelectedReactivation(null);
+                        await loadPending(false, pendingPager.page);
+                      }}
+                      onError={setFailure}
+                    />
+                  ) : selectedPendingGroupRequest ? (
                     <GroupRequestDetail
                       key={selectedPendingGroupRequest.id}
                       api={api}
@@ -1735,6 +1888,7 @@ function Console({
                       item={selectedPendingGroupRequest}
                       onClosed={async () => {
                         setSelectedPendingGroupRequest(null);
+                        setSelectedReactivation(null);
                         await loadPending(false, pendingPager.page);
                       }}
                       onError={setFailure}
@@ -2262,6 +2416,26 @@ function Console({
                               </dd>
                             </>
                           )}
+                          {selectedUser.status === "REVOKED" && selectedUser.revokedReason && (
+                            <>
+                              <dt className="text-[var(--text-muted)]">
+                                {t.users.revokedReasonLabel}
+                              </dt>
+                              <dd data-testid="user-revoked-reason" className="text-[var(--text-primary)]">
+                                {selectedUser.revokedReason === "INACTIVITY"
+                                  ? t.users.revokedReasonInactivity
+                                  : t.users.revokedReasonAdmin}
+                              </dd>
+                            </>
+                          )}
+                          {selectedUser.lastActiveAt && (
+                            <>
+                              <dt className="text-[var(--text-muted)]">{t.users.lastActiveLabel}</dt>
+                              <dd className="tabular-nums text-[var(--text-primary)]">
+                                <Timestamp value={selectedUser.lastActiveAt} />
+                              </dd>
+                            </>
+                          )}
                           <dt className="text-[var(--text-muted)]">{t.users.sessionsLabel}</dt>
                           <dd className="tabular-nums text-[var(--text-primary)]">
                             {countLabel(selectedUser.activeSessions.length, "건", "active", language)}
@@ -2473,6 +2647,10 @@ function Console({
                         />
                       </div>
                     </div>
+                  )}
+
+                  {activeSettings === "inactivity" && (
+                    <InactivitySettings api={api} lang={language} onError={setFailure} />
                   )}
 
                   {activeSettings === "session" && (

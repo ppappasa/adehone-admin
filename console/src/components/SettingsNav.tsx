@@ -9,6 +9,7 @@ import {
   Timer,
   UserCog,
   UserRound,
+  UserX,
   type LucideIcon,
 } from "lucide-react";
 import { getMessages, type ConsoleLanguage } from "../lib/i18n";
@@ -22,7 +23,8 @@ export type SettingsSection =
   | "retention"
   | "delegates"
   | "filterRules"
-  | "server";
+  | "server"
+  | "inactivity";
 
 export const SETTINGS_SECTION_ICONS: Record<SettingsSection, LucideIcon> = {
   account: UserRound,
@@ -34,6 +36,7 @@ export const SETTINGS_SECTION_ICONS: Record<SettingsSection, LucideIcon> = {
   delegates: UserCog,
   filterRules: ShieldCheck,
   server: Server,
+  inactivity: UserX,
 };
 
 export interface SettingsNavProps {

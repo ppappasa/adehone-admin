@@ -23,6 +23,7 @@ use crate::handlers::admin::{list_users_page, UserFilter};
 use crate::handlers::admin_skill_deletions::{decides_skill_deletions, pending_skill_deletions};
 use crate::handlers::admin_user_deletions::{decides_user_deletions, pending_user_deletions};
 use crate::handlers::groups::pending_group_requests_page;
+use crate::handlers::reactivation::pending_reactivations_page;
 use crate::pagination::{
     decode_cursor, encode_cursor, merge_pages, parse_choice, parse_timestamp, Keyed, KeyedPage,
     QueueSearch, PAGE_SIZE,
@@ -108,6 +109,7 @@ const USER_HISTORY_SOURCE: &str = r#"
            h.actor_id, h.created_at,
            CASE
              WHEN h.to_status = 'REJECTED' THEN 'REJECTED'
+             WHEN h.to_status = 'REVOKED' AND h.actor_id IS NULL THEN 'AUTO_DEACTIVATED'
              WHEN h.to_status = 'REVOKED' THEN 'REVOKED'
              WHEN h.to_status = 'DELETED' THEN 'DELETED'
              WHEN h.to_status = 'ACTIVE' AND h.from_status = 'REVOKED' THEN 'REINSTATED'
@@ -177,6 +179,37 @@ const USER_HISTORY_SOURCE: &str = r#"
     LEFT JOIN users a
       ON a.id = CASE WHEN r.status = 'REJECTED' THEN r.decided_by ELSE r.user_id END
     WHERE r.status IN ('REJECTED', 'WITHDRAWN')
+    UNION ALL
+    SELECT r.id, 'user' AS target_type, r.user_id AS target_id, NULL AS version_id, r.reason,
+           r.user_id AS actor_id, r.created_at, 'REACTIVATION_REQUESTED' AS action,
+           (u.status = 'DELETED') AS target_deleted,
+           CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.login_id END AS target_login_id,
+           CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.name END AS target_name,
+           NULL AS publisher_login_id,
+           NULL AS group_id,
+           NULL AS group_name,
+           CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.login_id END AS actor_login_id,
+           CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.name END AS actor_name,
+           3 AS src, r.rowid AS seq
+    FROM user_reactivation_requests r
+    JOIN users u ON u.id = r.user_id
+    UNION ALL
+    SELECT r.id || ':closed', 'user' AS target_type, r.user_id AS target_id, NULL AS version_id,
+           r.decision_reason AS reason, r.decided_by AS actor_id, r.closed_at AS created_at,
+           'REACTIVATION_REJECTED' AS action,
+           (u.status = 'DELETED') AS target_deleted,
+           CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.login_id END AS target_login_id,
+           CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.name END AS target_name,
+           NULL AS publisher_login_id,
+           NULL AS group_id,
+           NULL AS group_name,
+           CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.login_id END AS actor_login_id,
+           CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.name END AS actor_name,
+           3 AS src, r.rowid AS seq
+    FROM user_reactivation_requests r
+    JOIN users u ON u.id = r.user_id
+    LEFT JOIN users a ON a.id = r.decided_by
+    WHERE r.status = 'REJECTED'
 "#;
 
 /// The publisher of a version is whoever asked for it to be shared; steps on the whole skill are
@@ -333,6 +366,11 @@ fn parse_action(raw: &str) -> Option<ApiApprovalAction> {
         "AUTO_REJECTED" => ApiApprovalAction::AutoRejected,
         "SKILL_ACCESS_REVOKED" => ApiApprovalAction::SkillAccessRevoked,
         "SKILL_ACCESS_GRANTED" => ApiApprovalAction::SkillAccessGranted,
+        "AUTO_DEACTIVATED" => ApiApprovalAction::AutoDeactivated,
+        "REACTIVATION_REQUESTED" => ApiApprovalAction::ReactivationRequested,
+        "REACTIVATION_REJECTED" => ApiApprovalAction::ReactivationRejected,
+        "DISABLED" => ApiApprovalAction::Disabled,
+        "ENABLED" => ApiApprovalAction::Enabled,
         _ => return None,
     })
 }
@@ -440,7 +478,7 @@ pub async fn admin_approvals_summary(
                    WHERE r.status = 'PENDING'
                      AND v.status IN ('PENDING', 'ACTIVE')
                      AND s.deleted_at IS NULL AND g.deleted_at IS NULL
-                     AND (g.leader_id IS NULL
+                     AND (g.leader_id IS NULL OR g.disabled_at IS NOT NULL
                           OR (?1 IS NOT NULL AND r.group_id IN (SELECT value FROM json_each(?1))))"#,
             )
             .bind(&leader_ids_json)
@@ -479,6 +517,11 @@ pub async fn admin_approvals_summary(
         .await
         .map_err(|_| ApiError::internal("count pending skill deletions"))?;
         summary.pending_skill_deletions = Some(pending.max(0) as u64);
+    }
+    if admin.can_decide_users() {
+        let search = QueueSearch::parse(None, None, None, None)?;
+        let page = pending_reactivations_page(&state, &admin, &search).await?;
+        summary.pending_user_reactivations = Some(page.total);
     }
     // Only a system administrator deletes accounts, so only they see these (ADR-0027).
     if admin.has_any_role(&[AdminRole::SystemAdmin]) {
@@ -641,7 +684,7 @@ pub struct QueueQuery {
 }
 
 impl QueueQuery {
-    fn search(&self) -> Result<QueueSearch<'_>, ApiError> {
+    pub(crate) fn search(&self) -> Result<QueueSearch<'_>, ApiError> {
         QueueSearch::parse(
             self.q.as_deref(),
             self.from.as_deref(),
@@ -759,6 +802,7 @@ pub async fn admin_approvals_user_queue(
         user: Some(user),
         deletion_request: None,
         group_request: None,
+        reactivation_request: None,
     })];
     if decides_user_deletions(&admin) {
         let deletions = pending_user_deletions(&state, &search).await?;
@@ -768,6 +812,18 @@ pub async fn admin_approvals_user_queue(
             user: None,
             deletion_request: Some(item),
             group_request: None,
+            reactivation_request: None,
+        }));
+    }
+    if admin.can_decide_users() {
+        let reactivations = pending_reactivations_page(&state, &admin, &search).await?;
+        pages.push(map_page(reactivations, |item| AdminUserQueueEntryDto {
+            kind: ApiUserQueueEntryKind::Reactivation,
+            requested_at: item.requested_at.clone(),
+            user: None,
+            deletion_request: None,
+            group_request: None,
+            reactivation_request: Some(item),
         }));
     }
     if admin.is_group_admin() {
@@ -781,6 +837,7 @@ pub async fn admin_approvals_user_queue(
             user: None,
             deletion_request: None,
             group_request: Some(item),
+            reactivation_request: None,
         }));
     }
     let (items, next_cursor, total) = merge_pages(pages);
@@ -926,7 +983,7 @@ pub(crate) async fn pending_skill_versions(
     let group_scope_clause = if admin.manages(DelegateKind::Skill) {
         "1 = 1"
     } else if admin.delegations.contains(&DelegateKind::Skill) {
-        "(g.leader_id IS NULL OR (?5 IS NOT NULL AND r.group_id IN (SELECT value FROM json_each(?5))))"
+        "(g.leader_id IS NULL OR g.disabled_at IS NOT NULL OR (?5 IS NOT NULL AND r.group_id IN (SELECT value FROM json_each(?5))))"
     } else {
         "(?5 IS NOT NULL AND r.group_id IN (SELECT value FROM json_each(?5)))"
     };
@@ -1083,7 +1140,8 @@ pub async fn admin_approvals_history(
                 | ApiApprovalAction::Withdrawn
                 | ApiApprovalAction::OwnerDeleted
                 | ApiApprovalAction::DeleteRequested
-                | ApiApprovalAction::DeleteRequestWithdrawn,
+                | ApiApprovalAction::DeleteRequestWithdrawn
+                | ApiApprovalAction::ReactivationRequested,
             )
             | None => return Err(invalid("action must name an administrator decision")),
             Some(_) => {}
@@ -1131,7 +1189,8 @@ pub async fn admin_approvals_history(
     let sql = format!(
         r#"SELECT * FROM ({source}) AS d
            WHERE d.action NOT IN ('REQUESTED', 'RESUBMITTED', 'WITHDRAWN', 'OWNER_DELETED',
-                                'DELETE_REQUESTED', 'DELETE_REQUEST_WITHDRAWN')
+                                'DELETE_REQUESTED', 'DELETE_REQUEST_WITHDRAWN',
+                                'REACTIVATION_REQUESTED')
              AND {leader_scope_filter}
              AND (?1 IS NULL OR d.action = ?1)
              AND (?2 IS NULL OR LOWER(COALESCE(d.target_login_id, '')) LIKE ?2
@@ -1160,7 +1219,8 @@ pub async fn admin_approvals_history(
     let count_sql = format!(
         r#"SELECT COUNT(*) FROM ({source}) AS d
            WHERE d.action NOT IN ('REQUESTED', 'RESUBMITTED', 'WITHDRAWN', 'OWNER_DELETED',
-                                'DELETE_REQUESTED', 'DELETE_REQUEST_WITHDRAWN')
+                                'DELETE_REQUESTED', 'DELETE_REQUEST_WITHDRAWN',
+                                'REACTIVATION_REQUESTED')
              AND {leader_scope_filter}
              AND (?1 IS NULL OR d.action = ?1)
              AND (?2 IS NULL OR LOWER(COALESCE(d.target_login_id, '')) LIKE ?2
@@ -1597,8 +1657,9 @@ async fn skill_history_detail(
     state: &AppState,
     target_id: String,
 ) -> Result<ApprovalHistoryDetailResponse, ApiError> {
-    let target = sqlx::query_as::<_, (String, i64, bool, String, String, Option<String>)>(
-        r#"SELECT s.name, s.version, s.deleted_at IS NOT NULL, u.login_id, u.status, u.department
+    let target = sqlx::query_as::<_, (String, i64, bool, String, String, Option<String>, bool)>(
+        r#"SELECT s.name, s.version, s.deleted_at IS NOT NULL, u.login_id, u.status, u.department,
+                      s.status = 'DISABLED'
                FROM skills s
                JOIN users u ON u.id = s.owner_id
                WHERE s.id = ?"#,
@@ -1607,7 +1668,8 @@ async fn skill_history_detail(
     .fetch_optional(&state.db)
     .await
     .map_err(|_| ApiError::internal("load skill history target"))?;
-    let Some((name, version, deleted, owner_login_id, owner_status, department)) = target else {
+    let Some((name, version, deleted, owner_login_id, owner_status, department, disabled)) = target
+    else {
         return Err(ApiError::not_found());
     };
     let owner_deleted = owner_status == "DELETED";
@@ -1639,6 +1701,8 @@ async fn skill_history_detail(
         skill: Some(ApprovalSkillTargetDto {
             status: if deleted {
                 ApiSkillStatus::Deleted
+            } else if disabled {
+                ApiSkillStatus::Disabled
             } else {
                 ApiSkillStatus::Active
             },
@@ -1783,7 +1847,7 @@ async fn load_group_direct_lifecycle(
            FROM audit_logs l
            LEFT JOIN users a ON a.id = l.actor_id
            WHERE l.target_type = 'group' AND l.target_id = ?
-             AND l.action IN ('group.create', 'group.delete')
+             AND l.action IN ('group.create', 'group.delete', 'group.disable', 'group.enable')
              AND l.result = 'SUCCESS'
            ORDER BY l.created_at ASC, l.rowid ASC"#,
     )
@@ -1796,6 +1860,8 @@ async fn load_group_direct_lifecycle(
     for (id, action, actor_id, metadata_json, actor_login_id, actor_name, created_at) in rows {
         let parsed_action = match action.as_str() {
             "group.create" => ApiApprovalAction::Created,
+            "group.disable" => ApiApprovalAction::Disabled,
+            "group.enable" => ApiApprovalAction::Enabled,
             "group.delete" if !has_deleted_entry => ApiApprovalAction::Deleted,
             _ => continue,
         };
@@ -2002,7 +2068,14 @@ async fn delete_user_history_tx(
     .fetch_one(&mut **tx)
     .await
     .map_err(|_| ApiError::internal("check pending user deletion request"))?;
-    if status == "PENDING" || pending_deletion {
+    let (pending_reactivation,): (bool,) = sqlx::query_as(
+        "SELECT EXISTS(SELECT 1 FROM user_reactivation_requests WHERE user_id = ? AND status = 'PENDING')",
+    )
+    .bind(target_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|_| ApiError::internal("check pending reactivation request"))?;
+    if status == "PENDING" || pending_deletion || pending_reactivation {
         return Err(pending_review_exists());
     }
     if version != expected_version {
@@ -2013,7 +2086,9 @@ async fn delete_user_history_tx(
         r#"SELECT (SELECT COUNT(*) FROM user_status_history WHERE user_id = ?1)
                 + (SELECT COUNT(*) FROM user_skill_access_history WHERE user_id = ?1)
                 + (SELECT COUNT(*) + COALESCE(SUM(status IN ('REJECTED', 'WITHDRAWN')), 0)
-                   FROM user_deletion_requests WHERE user_id = ?1)"#,
+                   FROM user_deletion_requests WHERE user_id = ?1)
+                + (SELECT COUNT(*) + COALESCE(SUM(status = 'REJECTED'), 0)
+                   FROM user_reactivation_requests WHERE user_id = ?1)"#,
     )
     .bind(target_id)
     .fetch_one(&mut **tx)
@@ -2033,6 +2108,7 @@ async fn delete_user_history_tx(
             "DELETE FROM user_status_history WHERE user_id = ?",
             "DELETE FROM user_skill_access_history WHERE user_id = ?",
             "DELETE FROM user_deletion_requests WHERE user_id = ?",
+            "DELETE FROM user_reactivation_requests WHERE user_id = ?",
         ] {
             sqlx::query(sql)
                 .bind(target_id)

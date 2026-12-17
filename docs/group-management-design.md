@@ -175,6 +175,14 @@ CREATE TABLE IF NOT EXISTS skill_version_group_reviews (
    - `groups.leader_id`가 `U`로 설정되면 같은 트랜잭션에서 `INSERT OR IGNORE INTO group_members (group_id, user_id, ...)`로 `U`를 구성원에 자동 추가한다.
    - `user_id == group.leader_id`인 구성원은 `DELETE /admin/api/groups/{id}/members/{userId}`로 제거할 수 없으며(`409 leader_cannot_be_removed`), 먼저 다른 구성원(또는 `ACTIVE` 사용자)으로 리더를 교체해야 한다.
 
+### 3.4 상태 (활성화·비활성화·폐기)
+
+[ADR-0047](adr/0047-active-inactive-discarded-states.md). 마이그레이션 `0029`가 `groups.disabled_at`을 더한다.
+
+- **비활성화**: `SYSTEM_ADMIN`/`USER_ADMIN`이 사유와 함께 끄고 켠다(`POST /admin/api/groups/{id}/disable`·`/enable`, 감사 `group.disable`·`group.enable`). 구성원과 리더 지정은 유지하되 효력이 없다. 그룹 배포 스킬은 이 그룹을 통해 보이지 않고, 리더는 리더 권한이 없으며(대기 중인 결재는 리더 미지정처럼 관리자가 처리), 가입 화면에서 고를 수 없다.
+- **폐기**: 기존의 그룹 삭제다(`groups.deleted_at`). 목록에서 상태 `폐기`로 고르면 전체 조회 권한자가 기록을 읽을 수 있다.
+- `GET /admin/api/groups?status=active|disabled|deleted|all`(생략하면 폐기 제외).
+
 ---
 
 ## 4. 핵심 워크플로우 상세

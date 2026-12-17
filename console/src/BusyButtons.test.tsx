@@ -35,7 +35,7 @@ const person = (id: string, loginId: string, status: "ACTIVE" | "REVOKED") => ({
 });
 
 const USERS = [person("usr_a", "alice.kim", "REVOKED"), person("usr_b", "bob.lee", "ACTIVE")];
-const ONE_CLICK = ["재승인", "비밀번호 초기화", "세션 강제 종료", "잠금 해제"];
+const ONE_CLICK = ["활성화", "비밀번호 초기화", "세션 강제 종료", "잠금 해제"];
 
 function open() {
   let release: (r: Response) => void = () => {};
@@ -82,8 +82,8 @@ describe("One-click actions on a user", () => {
     const { writes, choose, answer } = open();
     await choose("alice.kim");
 
-    fireEvent.click(button("재승인"));
-    fireEvent.click(button("재승인"));
+    fireEvent.click(button("활성화"));
+    fireEvent.click(button("활성화"));
     expect(ONE_CLICK.map((label) => button(label).disabled)).toEqual([true, true, true, true]);
     expect(ONE_CLICK.map((label) => button(label).getAttribute("aria-busy"))).toEqual([
       "true",
@@ -91,12 +91,12 @@ describe("One-click actions on a user", () => {
       null,
       null,
     ]);
-    expect(button("재승인").textContent).toBe("재승인, 처리 중...");
+    expect(button("활성화").textContent).toBe("활성화, 처리 중...");
     expect(screen.getAllByTestId("busy-circle")).toHaveLength(1);
     expect(writes).toEqual(["POST /admin/api/users/usr_a/reinstate"]);
 
     answer(new Response(null, { status: 200 }));
-    await waitFor(() => expect(button("재승인").disabled).toBe(false));
+    await waitFor(() => expect(button("활성화").disabled).toBe(false));
     expect(screen.queryByTestId("busy-circle")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
   });

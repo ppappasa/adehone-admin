@@ -1757,6 +1757,16 @@
             }
           },
           {
+            "name": "status",
+            "in": "query",
+            "description": "`active`, `disabled`, `deleted` or `all`. Absent: every group that is not removed. Removed groups are listed only for those who see every group",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "description": "Pagination cursor",
@@ -2521,6 +2531,168 @@
           },
           "409": {
             "description": "Pending deletion request already exists (`group_request_exists`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/groups/{id}/disable": {
+      "post": {
+        "tags": [
+          "admin-groups"
+        ],
+        "operationId": "admin_group_disable",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Group ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminEntityStateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Group disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupDetailResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Reason required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin or UserAdmin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict or already disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/groups/{id}/enable": {
+      "post": {
+        "tags": [
+          "admin-groups"
+        ],
+        "operationId": "admin_group_enable",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Group ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminEntityStateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Group enabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupDetailResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Reason required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin or UserAdmin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Group not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict or not disabled",
             "content": {
               "application/json": {
                 "schema": {
@@ -3305,6 +3477,97 @@
         }
       }
     },
+    "/admin/api/settings/inactivity": {
+      "get": {
+        "tags": [
+          "admin-system"
+        ],
+        "summary": "How long an account may go unused before it becomes inactive (ADR-0047).",
+        "operationId": "admin_inactivity_settings_get",
+        "responses": {
+          "200": {
+            "description": "Inactivity period",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InactivitySettingsDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "admin-system"
+        ],
+        "summary": "Changes the period to 15, 30, 60 or 90 days, with a reason and a recent password",
+        "description": "re-authentication. It applies to existing accounts from the next check.",
+        "operationId": "admin_inactivity_settings_update",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InactivitySettingsUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Period changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InactivitySettingsDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not one of the periods, or no reason",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin and recent reauth",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/api/skills": {
       "get": {
         "tags": [
@@ -3887,6 +4150,154 @@
           },
           "409": {
             "description": "Version conflict, or the request is no longer pending (`deletion_request_closed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/skills/{id}/disable": {
+      "post": {
+        "tags": [
+          "admin-skills"
+        ],
+        "operationId": "admin_skill_disable",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Skill package ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminEntityStateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Skill made inactive"
+          },
+          "400": {
+            "description": "Reason required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin or SkillAdmin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Skill not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict or already inactive",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/skills/{id}/enable": {
+      "post": {
+        "tags": [
+          "admin-skills"
+        ],
+        "operationId": "admin_skill_enable",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Skill package ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminEntityStateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Skill active again"
+          },
+          "400": {
+            "description": "Reason required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin or SkillAdmin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Skill not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict or not inactive",
             "content": {
               "application/json": {
                 "schema": {
@@ -5163,6 +5574,229 @@
           },
           "403": {
             "description": "Requires SystemAdmin (deputies are refused), CSRF failure, or recent re-authentication missing (`reauth_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/users/reactivation-requests": {
+      "get": {
+        "tags": [
+          "admin-users"
+        ],
+        "summary": "Pending requests to activate an account, newest first.",
+        "operationId": "admin_reactivation_requests_list",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Login ID or name contains this text",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Earliest request time, `YYYY-MM-DDTHH:MM:SSZ`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Latest request time, `YYYY-MM-DDTHH:MM:SSZ`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`nextCursor` of the previous page",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Pending requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminReactivationRequestListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid cursor or time",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin, UserAdmin, user deputy, or group leader",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/users/reactivation-requests/{request_id}/approve": {
+      "post": {
+        "tags": [
+          "admin-users"
+        ],
+        "summary": "Approves a request: the account is active again and its inactivity period starts over.",
+        "operationId": "admin_reactivation_request_approve",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "description": "Request ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminReactivationDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Account activated"
+          },
+          "403": {
+            "description": "Not allowed to decide this account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already decided or changed meanwhile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/users/reactivation-requests/{request_id}/reject": {
+      "post": {
+        "tags": [
+          "admin-users"
+        ],
+        "summary": "Rejects a request with a reason, which the holder reads at the next sign-in.",
+        "operationId": "admin_reactivation_request_reject",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "description": "Request ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminReactivationDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Request rejected"
+          },
+          "400": {
+            "description": "Reason required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed to decide this account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already decided or changed meanwhile",
             "content": {
               "application/json": {
                 "schema": {
@@ -6986,6 +7620,78 @@
         }
       }
     },
+    "/v1/synapse-lab/reactivation-requests": {
+      "post": {
+        "tags": [
+          "synapse-lab-auth"
+        ],
+        "summary": "Asks for an account the server made inactive to be activated again. Answers",
+        "description": "`401 invalid_credentials` like a sign-in, and counts wrong passwords toward the same lock.",
+        "operationId": "v1_reactivation_request_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReactivationRequestCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Request waiting for a decision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReactivationRequestAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Reason missing or too long (`validation_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The account is not inactive from disuse (`invalid_status_transition`), or a request is already waiting (`reactivation_request_pending`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Account temporarily locked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/synapse-lab/session/status": {
       "post": {
         "tags": [
@@ -8461,6 +9167,24 @@
           }
         }
       },
+      "AdminEntityStateRequest": {
+        "type": "object",
+        "description": "Makes a skill or group inactive, or active again.",
+        "required": [
+          "version",
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The skill's or group's `version`."
+          }
+        }
+      },
       "AdminIdleTimeoutUpdateRequest": {
         "type": "object",
         "description": "The idle timeout the signed-in account chooses for its own console sessions.",
@@ -8586,6 +9310,94 @@
             "type": "string",
             "description": "`YYYY-MM-DDTHH:MM:SSZ` of the latest change through the console or the app; `null` if the\naccount holder never changed it. A password reset by an administrator does not count.",
             "nullable": true
+          }
+        }
+      },
+      "AdminReactivationDecision": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Required to reject, ignored to approve.",
+            "nullable": true
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The request's `version`."
+          }
+        }
+      },
+      "AdminReactivationRequestDto": {
+        "type": "object",
+        "description": "One pending request to activate an account.",
+        "required": [
+          "id",
+          "userId",
+          "version",
+          "loginId",
+          "name",
+          "reason",
+          "requestedAt"
+        ],
+        "properties": {
+          "department": {
+            "type": "string",
+            "nullable": true
+          },
+          "id": {
+            "type": "string"
+          },
+          "lastActiveAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "loginId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requestedAt": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Optimistic lock to send back with the decision."
+          }
+        }
+      },
+      "AdminReactivationRequestListResponse": {
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminReactivationRequestDto"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           }
         }
       },
@@ -8913,6 +9725,12 @@
             "type": "integer",
             "format": "int64",
             "description": "Deleted skills that had an approved version (`managed=true&status=DELETED`).",
+            "minimum": 0
+          },
+          "disabled": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of `total`, skills that are inactive.",
             "minimum": 0
           },
           "total": {
@@ -10044,6 +10862,11 @@
           "id": {
             "type": "string"
           },
+          "lastActiveAt": {
+            "type": "string",
+            "description": "What the inactivity period is counted from: the latest app or console sign-in, token\nrefresh, approval or activation.",
+            "nullable": true
+          },
           "lastLoginAt": {
             "type": "string",
             "nullable": true
@@ -10073,6 +10896,14 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/GroupRefDto"
+              }
+            ],
+            "nullable": true
+          },
+          "revokedReason": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ApiRevokedReason"
               }
             ],
             "nullable": true
@@ -10176,6 +11007,14 @@
             "type": "boolean",
             "description": "The account was resubmitted after a rejection. On a `PENDING` row the request waiting\nfor a decision is a resubmission rather than a first signup."
           },
+          "revokedReason": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ApiRevokedReason"
+              }
+            ],
+            "nullable": true
+          },
           "roles": {
             "type": "array",
             "items": {
@@ -10246,6 +11085,14 @@
           },
           "kind": {
             "$ref": "#/components/schemas/ApiUserQueueEntryKind"
+          },
+          "reactivationRequest": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminReactivationRequestDto"
+              }
+            ],
+            "nullable": true
           },
           "requestedAt": {
             "type": "string",
@@ -10389,7 +11236,12 @@
           "DELETE_REQUEST_REJECTED",
           "DELETE_REQUEST_WITHDRAWN",
           "SKILL_ACCESS_REVOKED",
-          "SKILL_ACCESS_GRANTED"
+          "SKILL_ACCESS_GRANTED",
+          "AUTO_DEACTIVATED",
+          "REACTIVATION_REQUESTED",
+          "REACTIVATION_REJECTED",
+          "DISABLED",
+          "ENABLED"
         ]
       },
       "ApiApprovalTargetType": {
@@ -10434,6 +11286,15 @@
           "WITHDRAWN"
         ]
       },
+      "ApiGroupStatus": {
+        "type": "string",
+        "description": "State of a group: in use, stopped, or removed (kept for the record).",
+        "enum": [
+          "ACTIVE",
+          "DISABLED",
+          "DELETED"
+        ]
+      },
       "ApiProfileField": {
         "type": "string",
         "description": "A detail an account or group change touched. Names only, never the values.",
@@ -10453,6 +11314,14 @@
         "enum": [
           "ADMIN",
           "SYSTEM"
+        ]
+      },
+      "ApiRevokedReason": {
+        "type": "string",
+        "description": "Who made a `REVOKED` (inactive) account inactive.",
+        "enum": [
+          "ADMIN",
+          "INACTIVITY"
         ]
       },
       "ApiSecretScanAction": {
@@ -10516,6 +11385,7 @@
         "enum": [
           "ACTIVE",
           "DELETED",
+          "DISABLED",
           "NOT_FOUND"
         ]
       },
@@ -10523,6 +11393,7 @@
         "type": "string",
         "enum": [
           "ACTIVE",
+          "DISABLED",
           "DELETED"
         ]
       },
@@ -10569,7 +11440,8 @@
           "SIGNUP",
           "DELETION",
           "GROUP_CREATE",
-          "GROUP_DELETE"
+          "GROUP_DELETE",
+          "REACTIVATION"
         ]
       },
       "ApiUserStatus": {
@@ -10947,6 +11819,13 @@
             "type": "integer",
             "format": "int64",
             "description": "Pending account deletion requests. Present for system administrators only, who alone\ndecide them (ADR-0027).",
+            "nullable": true,
+            "minimum": 0
+          },
+          "pendingUserReactivations": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Pending requests to activate an account, for those who may decide them.",
             "nullable": true,
             "minimum": 0
           },
@@ -11808,6 +12687,12 @@
             "description": "Enabled groups visible to the caller (currently equals `total`).",
             "minimum": 0
           },
+          "deleted": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Removed groups, for those who see every group; 0 for everyone else.",
+            "minimum": 0
+          },
           "deletionPending": {
             "type": "integer",
             "format": "int64",
@@ -11817,7 +12702,7 @@
           "inactive": {
             "type": "integer",
             "format": "int64",
-            "description": "Disabled groups visible to the caller (`0` until group deactivation is added).",
+            "description": "Disabled groups visible to the caller.",
             "minimum": 0
           },
           "leaderAssigned": {
@@ -11848,6 +12733,7 @@
           "memberCount",
           "skillCount",
           "version",
+          "status",
           "isMember",
           "isLeader",
           "hasPendingDeletionRequest",
@@ -11895,6 +12781,9 @@
             "format": "int64",
             "minimum": 0
           },
+          "status": {
+            "$ref": "#/components/schemas/ApiGroupStatus"
+          },
           "updatedAt": {
             "type": "string"
           },
@@ -11936,6 +12825,48 @@
           },
           "version": {
             "type": "string"
+          }
+        }
+      },
+      "InactivitySettingsDto": {
+        "type": "object",
+        "description": "How long an account may go unused before it becomes inactive (ADR-0047).",
+        "required": [
+          "version",
+          "days"
+        ],
+        "properties": {
+          "days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "15, 30, 60 or 90; 30 until changed.",
+            "minimum": 0
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "InactivitySettingsUpdateRequest": {
+        "type": "object",
+        "required": [
+          "version",
+          "days",
+          "reason"
+        ],
+        "properties": {
+          "days": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "reason": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -12073,6 +13004,38 @@
           },
           "newPassword": {
             "type": "string"
+          }
+        }
+      },
+      "ReactivationRequestAccepted": {
+        "type": "object",
+        "required": [
+          "requestedAt"
+        ],
+        "properties": {
+          "requestedAt": {
+            "type": "string"
+          }
+        }
+      },
+      "ReactivationRequestCreate": {
+        "type": "object",
+        "description": "Asks to activate an account the server made inactive.",
+        "required": [
+          "loginId",
+          "password",
+          "reason"
+        ],
+        "properties": {
+          "loginId": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "description": "1 to 500 characters."
           }
         }
       },
@@ -12877,6 +13840,10 @@
               }
             ],
             "nullable": true
+          },
+          "disabled": {
+            "type": "boolean",
+            "description": "The skill is inactive. Only its owner, publishers and earlier downloaders still see it."
           },
           "id": {
             "type": "string"

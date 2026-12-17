@@ -390,7 +390,7 @@ async fn admitted(client: &TestClient, history_target: &str) -> BTreeSet<String>
         "autoDeleteEnabled": true, "userApprovalRetentionDays": 90,
         "skillApprovalRetentionDays": 90, "readNotificationRetentionDays": 30,
         "unreadNotificationRetentionDays": 90, "active": true, "scope": "org", "allowed": false,
-        "pattern": "probe", "sample": "probe",
+        "pattern": "probe", "sample": "probe", "days": 30,
     })
     .to_string();
     let terms_body =
@@ -444,9 +444,12 @@ fn set(operations: &[&str]) -> BTreeSet<String> {
     operations.iter().map(|s| (*s).to_owned()).collect()
 }
 
-/// A user-approval deputy also reveals contact details, audited, of what it may read (ADR-0026),
+/// A user-approval deputy also decides requests to activate an account (ADR-0047), reveals contact details, audited, of what it may read (ADR-0026),
 /// plus the normal-user group routes available to every active console account (#96).
-const USER_DEPUTY: [&str; 15] = [
+const USER_DEPUTY: [&str; 18] = [
+    "GET /admin/api/users/reactivation-requests",
+    "POST /admin/api/users/reactivation-requests/{request_id}/approve",
+    "POST /admin/api/users/reactivation-requests/{request_id}/reject",
     "GET /admin/api/approvals/summary",
     "GET /admin/api/approvals/user-queue",
     "GET /admin/api/users/{id}",

@@ -89,6 +89,14 @@
                                  └─ 발견 ─▶ REJECTED (시스템 자동 반려, 승인 대기열에 오르지 않음. 5.12)
 ```
 
+**스킬 상태** ([ADR-0047](adr/0047-active-inactive-discarded-states.md))
+
+| 저장 값 | 콘솔 표시 | 뜻 |
+|---|---|---|
+| `ACTIVE` | 활성화 | 승인된 버전을 설치할 수 있다 |
+| `DISABLED` | 비활성화 | 시스템·스킬 관리자가 사유와 함께 끄고 켠다(`POST /admin/api/skills/{id}/disable`·`/enable`). 카탈로그에서 감추고 새 설치·새 버전·승인을 막는다(`409 skill_disabled`). 소유자와 이미 내려받은 사용자는 계속 내려받아 쓴다. 처리 이력 `DISABLED`·`ENABLED`, 감사 `skill.disable`·`skill.enable`, 소유자 알림 |
+| `DELETED` | 폐기 | 폐기 요청 승인 또는 관리자의 직접 폐기. 되돌릴 수 없다 |
+
 **폐기 요청 상태** (신규)
 
 ```
@@ -374,7 +382,7 @@ session/status (약 60초마다) 응답의 unreadNotifications ≥ 1 ─▶ 배�
 
 | 필드 | 값 |
 |---|---|
-| `skillState` | `ACTIVE` · `DELETED` · `NOT_FOUND`(없거나 승인된 적이 없어 알 수 없음) |
+| `skillState` | `ACTIVE` · `DISABLED`(비활성화. 설치본은 그대로 쓴다) · `DELETED` · `NOT_FOUND`(없거나 승인된 적이 없어 알 수 없음) |
 | `versionStatus` | `ACTIVE` · `BLOCKED` · `NOT_FOUND` |
 | `updateAvailable` | 더 새로운 `ACTIVE` 버전이 있으면 `true` |
 
@@ -410,6 +418,7 @@ session/status (약 60초마다) 응답의 unreadNotifications ≥ 1 ─▶ 배�
 | 409 `skill_name_taken` · `skill_review_pending` | 기존 |
 | 409 `skill_deletion_pending` | 폐기 요청이 대기 중인 스킬에 새 버전을 예약 |
 | 409 `deletion_request_pending` | 이미 대기 중인 폐기 요청이 있음 |
+| 409 `skill_disabled` | 비활성화된 스킬에 새 버전을 예약·확정하거나 버전을 승인 |
 | 409 `deletion_request_closed` | 이미 승인·반려·취소된 폐기 요청을 다시 처리함 |
 | 413 | 파일이 4 MiB 초과(파일 열람) |
 | 415 `binary_file` | 바이너리 파일 열람 |
@@ -704,6 +713,7 @@ session/status (약 60초마다) 응답의 unreadNotifications ≥ 1 ─▶ 배�
 
 - 스킬 메뉴를 열 때, 로그인 직후, 약 10분마다 `POST /skills/status`를 보낸다. 항목은 설치 영수증이며 200건씩 나눈다.
 - `versionStatus=BLOCKED` 또는 `skillState=DELETED`: 설치본을 에이전트가 읽는 위치에서 **제거**하고 사용자에게 이유를 알린다. 사용자가 수정한 사본(영수증의 파일 해시와 다름)은 삭제하지 않고 **사용 중지**한 뒤 확인을 받는다[제안, 14장 Q8].
+- `skillState=DISABLED`: 설치본은 **그대로 둔다**. "비활성화"를 표시하고 새 버전을 권하지 않는다.
 - `updateAvailable=true`: "새 버전"을 표시한다. 자동 설치는 하지 않는다.
 - 오프라인이면 조회를 건너뛰고, 연결되면 곧바로 한다. 서버는 오프라인 사용 기간을 제한하지 않는다.
 

@@ -3208,6 +3208,141 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `cargo test -p synapse-lab-crypto && cargo test -p synapse-lab-api --lib`
 - Evidence: Exit 0 — 219 workspace tests passed, 0 failed (2026-12-17)
 
+### TEST-LIFE-001 — An Unused Account Is Deactivated and Activated Again on Request
+
+- State: covered
+- Purpose: rule protection, regression protection
+- Source: [ADR-0047](docs/adr/0047-active-inactive-discarded-states.md) decisions 3, 6, 7, 8 (issue #88)
+- Representative input: 31 days without use, then sign-ins with a wrong and a right password, a request, a duplicate and an approval
+- Observable expectation: Status `REVOKED`/`INACTIVITY`; a wrong password stays `401`; `403 account_dormant` with `requestPending`; duplicate `409`; approval activates and restarts the period; history and audit steps written
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP on SQLite tempdir, manual clock
+- Test file: `tests/contract/tests/status_lifecycle.rs`
+- Test node: `test_life_001_unused_account_is_deactivated_and_reactivated_on_request`
+- Command: `cargo test -p synapse-lab-contract-tests --test status_lifecycle`
+- Evidence: Exit 0 — 7 passed (2026-12-17)
+
+### TEST-LIFE-002 — Rejection Reason and Administrator Deactivation
+
+- State: covered
+- Purpose: rule protection, regression protection
+- Source: [ADR-0047](docs/adr/0047-active-inactive-discarded-states.md) decisions 8, 9 (issue #88)
+- Representative input: A rejection without and with a reason; an administrator revocation followed by a request
+- Observable expectation: Reason required and shown in `details.rejectionReason`; an administrator-deactivated account gets `account_revoked` and its request `409`
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP on SQLite tempdir, manual clock
+- Test file: `tests/contract/tests/status_lifecycle.rs`
+- Test node: `test_life_002_rejection_and_administrator_deactivation`
+- Command: `cargo test -p synapse-lab-contract-tests --test status_lifecycle`
+- Evidence: Exit 0 — 7 passed (2026-12-17)
+
+### TEST-LIFE-003 — Use and Exemptions Keep Accounts Active
+
+- State: covered
+- Purpose: safety, regression protection
+- Source: [ADR-0047](docs/adr/0047-active-inactive-discarded-states.md) decisions 3, 5 (issue #88)
+- Representative input: Token refresh on day 20, checks on day 40 and day 440 with a group leader and the only system administrator
+- Observable expectation: The refreshed account stays active on day 40; the leader and the last system administrator are never deactivated
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP on SQLite tempdir, manual clock
+- Test file: `tests/contract/tests/status_lifecycle.rs`
+- Test node: `test_life_003_use_and_exemptions_keep_accounts_active`
+- Command: `cargo test -p synapse-lab-contract-tests --test status_lifecycle`
+- Evidence: Exit 0 — 7 passed (2026-12-17)
+
+### TEST-LIFE-004 — A Group Leader Decides Only Their Members' Activation Requests
+
+- State: covered
+- Purpose: safety
+- Source: [ADR-0047](docs/adr/0047-active-inactive-discarded-states.md) decisions 8 (issue #88)
+- Representative input: A leader lists and approves before and after the applicant leaves the group
+- Observable expectation: Outside the group the request is not listed and deciding it is `404`
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP on SQLite tempdir, manual clock
+- Test file: `tests/contract/tests/status_lifecycle.rs`
+- Test node: `test_life_004_group_leader_scope`
+- Command: `cargo test -p synapse-lab-contract-tests --test status_lifecycle`
+- Evidence: Exit 0 — 7 passed (2026-12-17)
+
+### TEST-LIFE-005 — The Inactivity Period Is Changed With Reason and Reauth
+
+- State: covered
+- Purpose: rule protection, regression protection
+- Source: [ADR-0047](docs/adr/0047-active-inactive-discarded-states.md) decisions 4 (issue #88)
+- Representative input: Updates without reauth, with 45 days, without a reason, with an old version, then 15 days
+- Observable expectation: `403`, `400`, `400`, `409`; 15 days applies to an existing account on day 16
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP on SQLite tempdir, manual clock
+- Test file: `tests/contract/tests/status_lifecycle.rs`
+- Test node: `test_life_005_inactivity_settings`
+- Command: `cargo test -p synapse-lab-contract-tests --test status_lifecycle`
+- Evidence: Exit 0 — 7 passed (2026-12-17)
+
+### TEST-LIFE-006 — An Inactive Skill Blocks New Installs Only
+
+- State: covered
+- Purpose: rule protection, regression protection
+- Source: [ADR-0047](docs/adr/0047-active-inactive-discarded-states.md) decisions 10 (issue #88)
+- Representative input: Disable, list, detail, download as owner and as a new user, status query, enable
+- Observable expectation: Hidden and not downloadable by a new user, downloadable by the holder, `skillState: DISABLED`, restored by enable
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP on SQLite tempdir, manual clock
+- Test file: `tests/contract/tests/status_lifecycle.rs`
+- Test node: `test_life_006_inactive_skill_blocks_new_installs_only`
+- Command: `cargo test -p synapse-lab-contract-tests --test status_lifecycle`
+- Evidence: Exit 0 — 7 passed (2026-12-17)
+
+### TEST-LIFE-007 — An Inactive Group Has No Effect and Keeps Its Members
+
+- State: covered
+- Purpose: rule protection, regression protection
+- Source: [ADR-0047](docs/adr/0047-active-inactive-discarded-states.md) decisions 11 (issue #88)
+- Representative input: Disable a group with a leader and a member, then enable it
+- Observable expectation: Not offered at signup, leader role gone, member count kept, role restored
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Real handlers over HTTP on SQLite tempdir, manual clock
+- Test file: `tests/contract/tests/status_lifecycle.rs`
+- Test node: `test_life_007_inactive_group`
+- Command: `cargo test -p synapse-lab-contract-tests --test status_lifecycle`
+- Evidence: Exit 0 — 7 passed (2026-12-17)
+
+### TEST-MIG-019 — Upgrade Adds the Lifecycle States and Keeps Skill History
+
+- State: covered
+- Purpose: regression protection
+- Source: `server/crates/storage/migrations/0029_status_lifecycle.sql`, [ADR-0047](docs/adr/0047-active-inactive-discarded-states.md)
+- Representative input: A database at migration 0028 with active, inactive and pending accounts, a group and a skill history step
+- Observable expectation: Inactive accounts become `ADMIN`, only active accounts get `last_active_at`, history rows survive the table rebuild and `DISABLED`/`ENABLED` are accepted
+- Level: integration
+- Execution group: Default server tests
+- Boundary: Real migrations on a file SQLite database
+- Test file: `server/crates/storage/tests/upgrade_status_lifecycle.rs`
+- Test node: `test_mig_019_upgrade_adds_lifecycle_states_and_preserves_history`
+- Command: `cargo test -p synapse-lab-storage --test upgrade_status_lifecycle`
+- Evidence: Exit 0 — passed (2026-12-17)
+
+### TEST-UI-046 — Console Shows the Three States, Activation Requests and the Inactivity Setting
+
+- State: covered
+- Purpose: rule protection, regression protection
+- Source: [ADR-0047](docs/adr/0047-active-inactive-discarded-states.md), [design-console.md](docs/design-console.md)
+- Representative input: A dormant sign-in, a queue row approved and rejected, a period change, a group deactivation
+- Observable expectation: The request form sends login ID, password and reason; decisions send the read version and a rejection a reason; the period is sent only after reason and password; the group shows as inactive
+- Level: component
+- Execution group: Console tests
+- Boundary: React components against a fake fetch
+- Test file: `console/src/StatusLifecycle.test.tsx`
+- Test node: `Sign-in of an account made inactive from disuse; Activation requests in the approval screen; Inactivity setting; Deactivating a group`
+- Command: `cd console && npx vitest run src/StatusLifecycle.test.tsx`
+- Evidence: Exit 0 — 6 passed (2026-12-17)
+
 ## 5. Manual Verification Exits
 
 Use only when automation is genuinely unavailable.

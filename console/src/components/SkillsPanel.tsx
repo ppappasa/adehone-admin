@@ -49,7 +49,8 @@ export interface SkillsPanelProps {
 type SkillAction =
   | { kind: "block" | "unblock"; skill: AdminSkillSummaryDto; target: AdminSkillVersionDto }
   | { kind: "owner"; skill: AdminSkillSummaryDto; ownerLoginId: string }
-  | { kind: "delete"; skill: AdminSkillSummaryDto };
+  | { kind: "delete"; skill: AdminSkillSummaryDto }
+  | { kind: "disable" | "enable"; skill: AdminSkillSummaryDto };
 
 const OUTLINE_BUTTON =
   "btn-outline rounded-[var(--radius-sm)] px-2.5 py-1 text-[12px] font-medium disabled:opacity-40";
@@ -87,6 +88,18 @@ function modalCopy(action: SkillAction, t: ConsoleMessages) {
         description: t.skills.modalDeleteDesc(name),
         confirmLabel: t.skills.modalDeleteConfirm,
       };
+    case "disable":
+      return {
+        title: t.skills.modalDisableTitle,
+        description: t.skills.modalDisableDesc(name),
+        confirmLabel: t.skills.modalDisableConfirm,
+      };
+    case "enable":
+      return {
+        title: t.skills.modalEnableTitle,
+        description: t.skills.modalEnableDesc(name),
+        confirmLabel: t.skills.modalEnableConfirm,
+      };
   }
 }
 
@@ -101,6 +114,10 @@ function failedTitle(action: SkillAction, t: ConsoleMessages): string {
       return t.skills.ownerFailed(name);
     case "delete":
       return t.skills.deleteFailed(name);
+    case "disable":
+      return t.skills.disableFailed(name);
+    case "enable":
+      return t.skills.enableFailed(name);
   }
 }
 
@@ -316,6 +333,16 @@ export function SkillsPanel({
         setDetail(await api.changeSkillOwner(id, current.skill.version, current.ownerLoginId));
         setOwnerInput("");
         return;
+      case "disable":
+      case "enable":
+        await api.setSkillDisabled(
+          id,
+          current.kind === "disable",
+          current.skill.version,
+          reason
+        );
+        await loadDetail(id);
+        return;
       case "delete":
         await api.reauth(reauthPassword);
         await api.deleteSkill(id, current.skill.version, reason);
@@ -348,9 +375,11 @@ export function SkillsPanel({
     }
   }
 
-  const live = detail?.skill.status === "ACTIVE";
+  // A skill that was not removed; an inactive one can still be managed, but takes no approvals.
+  const live = detail !== null && detail.skill.status !== "DELETED";
+  const disabled = detail?.skill.status === "DISABLED";
   const totalSkillCount = counts ? counts.total + (counts.deleted ?? 0) : undefined;
-  const inactiveSkillCount = counts ? Math.max(0, counts.total - counts.approved) : undefined;
+  const activeSkillCount = counts ? Math.max(0, counts.total - (counts.disabled ?? 0)) : undefined;
 
   return (
     <section className="flex min-h-0 flex-1 flex-col">
@@ -373,12 +402,12 @@ export function SkillsPanel({
               },
               {
                 label: t.skills.summaryActive,
-                value: counts ? counts.approved : "-",
+                value: activeSkillCount !== undefined ? activeSkillCount : "-",
                 tone: "ok",
               },
               {
                 label: t.skills.summaryInactive,
-                value: inactiveSkillCount !== undefined ? inactiveSkillCount : "-",
+                value: counts ? (counts.disabled ?? 0) : "-",
                 tone: "muted",
               },
               {
@@ -407,6 +436,7 @@ export function SkillsPanel({
           value={filters.status}
           options={[
             { value: "ACTIVE", label: t.skills.filterActive },
+            { value: "DISABLED", label: t.skills.filterDisabled },
             { value: "DELETED", label: t.skills.filterDeleted },
             { value: "", label: t.skills.filterAll },
           ]}
@@ -483,6 +513,9 @@ export function SkillsPanel({
                             </button>
                             {s.status === "DELETED" && (
                               <span className={MUTED_CHIP}>{t.skills.deletedBadge}</span>
+                            )}
+                            {s.status === "DISABLED" && (
+                              <span className={WARN_CHIP}>{t.skills.disabledBadge}</span>
                             )}
                             {s.status === "ACTIVE" && s.approvedVersionCount === 0 && (
                               <span className={MUTED_CHIP}>{t.skills.unapprovedChip}</span>
@@ -582,6 +615,16 @@ export function SkillsPanel({
                       className={OUTLINE_BUTTON}
                     >
                       {t.skills.changeOwner}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        choose({ kind: disabled ? "enable" : "disable", skill: detail.skill })
+                      }
+                      className={disabled ? OUTLINE_BUTTON : DANGER_BUTTON}
+                    >
+                      {disabled ? t.skills.enableSkill : t.skills.disableSkill}
                     </button>
                     <button
                       type="button"
@@ -765,6 +808,15 @@ export function SkillsPanel({
                     </p>
                   )}
 
+                  {disabled && (
+                    <p
+                      role="note"
+                      className="mt-3 rounded-[var(--radius-sm)] border border-[var(--status-warn)] bg-[var(--status-warn-soft)] px-2.5 py-2 text-[12px] text-[var(--text-primary)]"
+                    >
+                      {t.skills.disabledNotice}
+                    </p>
+                  )}
+
                   {!live && (
                     <p className="mt-3 text-[12px] text-[var(--text-muted)]">
                       {t.skills.deletedSkillNotice(formatDateTime(detail.skill.deletedAt, ""))}
@@ -943,7 +995,9 @@ export function SkillsPanel({
       {action && (
         <ActionConfirmModal
           {...modalCopy(action, t)}
-          destructive={action.kind !== "unblock" && action.kind !== "owner"}
+          destructive={
+            action.kind !== "unblock" && action.kind !== "owner" && action.kind !== "enable"
+          }
           requireReason={action.kind !== "unblock" && action.kind !== "owner"}
           requireReauth={action.kind === "delete"}
           submitting={busy}

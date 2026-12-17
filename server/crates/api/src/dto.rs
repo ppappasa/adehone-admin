@@ -388,6 +388,8 @@ pub enum ApiSkillState {
     Active,
     /// Removed by an administrator (deleted or withdrawn after approval).
     Deleted,
+    /// Inactive: not offered for new installation. An installed copy stays in use.
+    Disabled,
     /// Unknown, or never approved, so it cannot be told apart from a missing one.
     NotFound,
 }
@@ -584,6 +586,9 @@ pub struct SkillDetailResponse {
     pub allowed_groups: Vec<GroupRefDto>,
     pub can_manage: bool,
     pub created_at: String,
+    /// The skill is inactive. Only its owner, publishers and earlier downloaders still see it.
+    #[serde(default)]
+    pub disabled: bool,
     pub versions: Vec<SkillVersionDto>,
     /// Owner only: the most recent deletion request, whatever its state. Absent when there is
     /// none, and for everyone else.
@@ -955,6 +960,122 @@ pub struct AdminPasswordStatusResponse {
     pub changed_at: Option<String>,
 }
 
+/// Who made a `REVOKED` (inactive) account inactive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ApiRevokedReason {
+    Admin,
+    /// The server, after the inactivity period. The holder may ask to be activated again.
+    Inactivity,
+}
+
+impl ApiRevokedReason {
+    pub fn from_db_str(raw: Option<&str>) -> Option<Self> {
+        match raw? {
+            "ADMIN" => Some(Self::Admin),
+            "INACTIVITY" => Some(Self::Inactivity),
+            _ => None,
+        }
+    }
+}
+
+/// Asks to activate an account the server made inactive.
+#[derive(Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ReactivationRequestCreate {
+    pub login_id: String,
+    pub password: String,
+    /// 1 to 500 characters.
+    pub reason: String,
+}
+
+impl std::fmt::Debug for ReactivationRequestCreate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ReactivationRequestCreate")
+            .field("login_id", &self.login_id)
+            .field("password", &"[redacted]")
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ReactivationRequestAccepted {
+    pub requested_at: String,
+}
+
+/// One pending request to activate an account.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminReactivationRequestDto {
+    pub id: String,
+    pub user_id: String,
+    /// Optimistic lock to send back with the decision.
+    pub version: i64,
+    pub login_id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub department: Option<String>,
+    pub reason: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_active_at: Option<String>,
+    pub requested_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminReactivationRequestListResponse {
+    pub items: Vec<AdminReactivationRequestDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+    pub total: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminReactivationDecision {
+    /// The request's `version`.
+    pub version: i64,
+    /// Required to reject, ignored to approve.
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// How long an account may go unused before it becomes inactive (ADR-0047).
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct InactivitySettingsDto {
+    pub version: i64,
+    /// 15, 30, 60 or 90; 30 until changed.
+    pub days: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct InactivitySettingsUpdateRequest {
+    pub version: i64,
+    pub days: u32,
+    pub reason: String,
+}
+
+/// Makes a skill or group inactive, or active again.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminEntityStateRequest {
+    /// The skill's or group's `version`.
+    pub version: i64,
+    pub reason: String,
+}
+
+/// State of a group: in use, stopped, or removed (kept for the record).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ApiGroupStatus {
+    Active,
+    Disabled,
+    Deleted,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminUserListItemDto {
@@ -964,6 +1085,9 @@ pub struct AdminUserListItemDto {
     #[serde(default)]
     pub department: Option<String>,
     pub status: ApiUserStatus,
+    /// Why a `REVOKED` account is inactive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revoked_reason: Option<ApiRevokedReason>,
     pub version: i64,
     pub locked: bool,
     /// `false` while skill access is switched off.
@@ -1049,6 +1173,13 @@ pub struct AdminUserDetailResponse {
     pub phone_masked: Option<String>,
     pub purpose: String,
     pub status: ApiUserStatus,
+    /// Why a `REVOKED` account is inactive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revoked_reason: Option<ApiRevokedReason>,
+    /// What the inactivity period is counted from: the latest app or console sign-in, token
+    /// refresh, approval or activation.
+    #[serde(default)]
+    pub last_active_at: Option<String>,
     pub version: i64,
     pub must_change_password: bool,
     pub failed_count: i64,
@@ -1547,6 +1678,8 @@ pub struct AdminSystemStatusResponse {
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ApiSkillStatus {
     Active,
+    /// Not offered for new installation; those who already installed it keep it.
+    Disabled,
     Deleted,
 }
 
@@ -1718,6 +1851,9 @@ pub struct AdminSkillCountsResponse {
     /// Deleted skills that had an approved version (`managed=true&status=DELETED`).
     #[serde(default)]
     pub deleted: u64,
+    /// Of `total`, skills that are inactive.
+    #[serde(default)]
+    pub disabled: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -2174,6 +2310,8 @@ pub enum ApiUserQueueEntryKind {
     GroupCreate,
     /// A group deletion request; `groupRequest` is set.
     GroupDelete,
+    /// A request to activate an account again; `reactivationRequest` is set.
+    Reactivation,
 }
 
 /// One row of the merged account & group queue: a pending sign-up, account deletion request, or
@@ -2190,6 +2328,8 @@ pub struct AdminUserQueueEntryDto {
     pub deletion_request: Option<AdminUserDeletionRequestDto>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub group_request: Option<GroupRequestDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reactivation_request: Option<AdminReactivationRequestDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -2297,6 +2437,9 @@ pub struct ApprovalSummaryResponse {
     /// Pending group creation/deletion requests. Present for `SYSTEM_ADMIN` and `USER_ADMIN`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pending_group_requests: Option<u64>,
+    /// Pending requests to activate an account, for those who may decide them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_user_reactivations: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -2342,6 +2485,16 @@ pub enum ApiApprovalAction {
     SkillAccessRevoked,
     /// A user's skill access was switched back on.
     SkillAccessGranted,
+    /// The server made an account inactive after a period without use (ADR-0047).
+    AutoDeactivated,
+    /// The holder of an inactive account asked to be activated. Timeline only.
+    ReactivationRequested,
+    /// The request to activate was rejected; an approval is `REINSTATED`.
+    ReactivationRejected,
+    /// A skill or group was made inactive.
+    Disabled,
+    /// A skill or group was made active again.
+    Enabled,
 }
 
 /// One administrator decision. Identity fields of a deleted account are omitted.
@@ -2610,6 +2763,7 @@ pub struct GroupSummaryDto {
     pub member_count: u64,
     pub skill_count: u64,
     pub version: i64,
+    pub status: ApiGroupStatus,
     pub is_member: bool,
     pub is_leader: bool,
     pub has_pending_deletion_request: bool,
@@ -2624,8 +2778,11 @@ pub struct GroupSummaryCountsResponse {
     pub total: u64,
     /// Enabled groups visible to the caller (currently equals `total`).
     pub active: u64,
-    /// Disabled groups visible to the caller (`0` until group deactivation is added).
+    /// Disabled groups visible to the caller.
     pub inactive: u64,
+    /// Removed groups, for those who see every group; 0 for everyone else.
+    #[serde(default)]
+    pub deleted: u64,
     /// Visible active groups that currently have a leader assigned.
     pub leader_assigned: u64,
     /// Visible active groups without a leader assigned.

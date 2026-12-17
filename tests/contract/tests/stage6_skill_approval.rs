@@ -10,6 +10,7 @@ use synapse_lab_contract_tests::skill_fixtures::{
     approve_version, build_valid_bundle_archive, collect_blob_files, setup_admin_and_users,
 };
 use synapse_lab_contract_tests::{TestClient, TestResponse, TestServer};
+use synapse_lab_domain::Clock;
 use synapse_lab_skill_package::sha256_hex;
 
 const ADMIN_PASSWORD: &str = "CorpRootKey!2026";
@@ -227,6 +228,13 @@ async fn console_login(server: &TestServer, login_id: &str, password: &str) -> T
 }
 
 async fn app_login(server: &TestServer, login_id: &str, password: &str) -> TestClient {
+    // These accounts stay in use across the clock jumps; only records age here (ADR-0047).
+    sqlx::query("UPDATE users SET last_active_at = ? WHERE login_id = ?")
+        .bind(synapse_lab_domain::format_unix_utc(server.clock.now_unix()))
+        .bind(login_id)
+        .execute(&server.db)
+        .await
+        .unwrap();
     let auth: AuthLoginResponse = expect(
         server
             .client()

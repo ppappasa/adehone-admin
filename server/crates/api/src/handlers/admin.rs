@@ -32,6 +32,10 @@ use crate::handlers::groups::{
     ensure_not_active_group_leader_tx, load_group_ref, load_leader_groups, load_user_groups,
 };
 use crate::handlers::notifications::{notify_tx, skill_ref};
+use crate::lifecycle::{
+    deactivate_if_stale, dormant_error, load_inactivity_policy, revoked_for_inactivity,
+    touch_activity_tx, InactivityPolicy, INACTIVITY_DAY_PRESETS, INACTIVITY_POLICY_KEY,
+};
 use crate::pagination::{
     decode_cursor, encode_cursor, merge_pages, parse_choice, parse_timestamp, Keyed, KeyedPage,
     QueueSearch, PAGE_SIZE,
@@ -67,7 +71,7 @@ fn delegation_list(delegations: &HashSet<DelegateKind>) -> Vec<ApiApprovalTarget
         .collect()
 }
 
-async fn load_user_roles_tx(
+pub(crate) async fn load_user_roles_tx(
     tx: &mut Transaction<'_, Sqlite>,
     user_id: &str,
 ) -> Result<HashSet<AdminRole>, ApiError> {
@@ -82,7 +86,7 @@ async fn load_user_roles_tx(
         .collect())
 }
 
-async fn count_other_active_system_admins_tx(
+pub(crate) async fn count_other_active_system_admins_tx(
     tx: &mut Transaction<'_, Sqlite>,
     exclude_user_id: &str,
 ) -> Result<usize, ApiError> {
@@ -164,6 +168,10 @@ pub async fn admin_auth_login(
         ));
     }
 
+    if status_str == "ACTIVE" && deactivate_if_stale(&state, &user_id).await? {
+        return Err(dormant_error(&state, &user_id).await);
+    }
+
     // Everyone signs in here, whatever their menus (ADR-0044). Like the linked client's sign-in,
     // the state of an account that is not approved is told only after the password matched.
     match status_str.as_str() {
@@ -180,6 +188,9 @@ pub async fn admin_auth_login(
                 "Your signup application was rejected",
             )
             .with_details(json!({ "reason": rejection_reason.unwrap_or_default() })));
+        }
+        "REVOKED" if revoked_for_inactivity(&state.db, &user_id).await? => {
+            return Err(dormant_error(&state, &user_id).await);
         }
         "REVOKED" => {
             return Err(ApiError::forbidden(
@@ -234,6 +245,8 @@ pub async fn admin_auth_login(
     .execute(&mut *tx)
     .await
     .map_err(|_| ApiError::internal("insert admin session"))?;
+
+    touch_activity_tx(&mut tx, &user_id, now_unix).await?;
 
     record_audit_tx(
         &mut tx,
@@ -1255,10 +1268,12 @@ pub(crate) async fn list_users_page(
             Option<String>,
             bool,
             Option<String>,
+            Option<String>,
         ),
     >(&format!(
         r#"SELECT id, login_id, name, department, status, version, locked_until, last_login_at, created_at,
-                  skill_access_revoked_at, {RESUBMITTED} AS resubmitted, requested_group_id
+                  skill_access_revoked_at, {RESUBMITTED} AS resubmitted, requested_group_id,
+                  revoked_reason
            FROM users
            WHERE {filters}
              AND (?8 IS NULL OR created_at < ?8 OR (created_at = ?8 AND id < ?9))
@@ -1304,6 +1319,7 @@ pub(crate) async fn list_users_page(
         skill_access_revoked_at,
         resubmitted,
         requested_group_id,
+        revoked_reason,
     ) in rows
     {
         let role_rows =
@@ -1339,6 +1355,7 @@ pub(crate) async fn list_users_page(
                 status: UserStatus::from_db_str(&status_str)
                     .unwrap_or(UserStatus::Deleted)
                     .into(),
+                revoked_reason: ApiRevokedReason::from_db_str(revoked_reason.as_deref()),
                 version,
                 locked,
                 skill_access: skill_access_revoked_at.is_none(),
@@ -1652,6 +1669,12 @@ async fn load_user_detail(
         None => None,
     };
     let groups = load_user_groups(&state.db, user_id).await?;
+    let (revoked_reason, last_active_at): (Option<String>, Option<String>) =
+        sqlx::query_as("SELECT revoked_reason, last_active_at FROM users WHERE id = ?")
+            .bind(user_id)
+            .fetch_one(&state.db)
+            .await
+            .map_err(|_| ApiError::internal("detail activity"))?;
 
     // A resubmission records a new agreement; the latest one is the one in force. Both can fall
     // in the same second, so insertion order breaks the tie.
@@ -1682,6 +1705,8 @@ async fn load_user_detail(
         status: UserStatus::from_db_str(&status_str)
             .unwrap_or(UserStatus::Deleted)
             .into(),
+        revoked_reason: ApiRevokedReason::from_db_str(revoked_reason.as_deref()),
+        last_active_at,
         version,
         must_change_password: must_change_pw != 0,
         failed_count,
@@ -1930,6 +1955,7 @@ async fn transition_user_status(
                approved_by = COALESCE(?, approved_by),
                approved_at = COALESCE(?, approved_at),
                rejection_reason = ?,
+               revoked_reason = ?,
                version = version + 1
            WHERE id = ? AND version = ?"#,
     )
@@ -1937,6 +1963,7 @@ async fn transition_user_status(
     .bind(approved_by)
     .bind(approved_at)
     .bind(rejection_reason)
+    .bind((target_status == UserStatus::Revoked).then_some("ADMIN"))
     .bind(user_id)
     .bind(version)
     .execute(&mut *tx)
@@ -1973,6 +2000,24 @@ async fn transition_user_status(
         }
     }
 
+    if target_status == UserStatus::Active {
+        // The inactivity period starts over, and a waiting request for this is fulfilled.
+        touch_activity_tx(&mut tx, user_id, now_unix).await?;
+        sqlx::query(
+            r#"UPDATE user_reactivation_requests
+               SET status = 'APPROVED', decided_by = ?, decided_at = ?, closed_at = ?,
+                   version = version + 1
+               WHERE user_id = ? AND status = 'PENDING'"#,
+        )
+        .bind(&admin.user_id)
+        .bind(&now_iso)
+        .bind(&now_iso)
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("close reactivation request"))?;
+    }
+
     if target_status == UserStatus::Revoked {
         let now_str = now_unix.to_string();
         sqlx::query(
@@ -1993,7 +2038,7 @@ async fn transition_user_status(
         release_all_tx(
             &mut tx,
             now_unix,
-            &admin.user_id,
+            Some(&admin.user_id),
             user_id,
             "account_revoked",
         )
@@ -2482,6 +2527,8 @@ pub(crate) async fn delete_user_tx(
                purpose = NULL,
                requested_group_id = NULL,
                rejection_reason = NULL,
+               revoked_reason = NULL,
+               last_active_at = NULL,
                status = 'DELETED',
                must_change_password = 0,
                temp_password_expires_at = NULL,
@@ -2515,7 +2562,14 @@ pub(crate) async fn delete_user_tx(
         .execute(&mut **tx)
         .await
         .map_err(|_| ApiError::internal("delete group_members"))?;
-    release_all_tx(tx, now_unix, &admin.user_id, &user_id, "account_deleted").await?;
+    release_all_tx(
+        tx,
+        now_unix,
+        Some(&admin.user_id),
+        &user_id,
+        "account_deleted",
+    )
+    .await?;
 
     sqlx::query("DELETE FROM admin_sessions WHERE user_id = ?")
         .bind(&user_id)
@@ -2546,6 +2600,17 @@ pub(crate) async fn delete_user_tx(
     .execute(&mut **tx)
     .await
     .map_err(|_| ApiError::internal("insert delete history"))?;
+
+    sqlx::query(
+        r#"UPDATE user_reactivation_requests
+           SET status = 'WITHDRAWN', closed_at = ?, version = version + 1
+           WHERE user_id = ? AND status = 'PENDING'"#,
+    )
+    .bind(&now_iso)
+    .bind(&user_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|_| ApiError::internal("close reactivation request on delete"))?;
 
     // A deletion fulfils whatever deletion request the account holder had waiting (ADR-0027).
     sqlx::query(
@@ -3246,6 +3311,115 @@ pub async fn admin_settings_update(
         .await
         .map_err(|_| ApiError::internal("commit settings"))?;
     Ok(Json(dto))
+}
+
+/// How long an account may go unused before it becomes inactive (ADR-0047).
+#[utoipa::path(
+    get,
+    path = "/admin/api/settings/inactivity",
+    tag = "admin-system",
+    responses(
+        (status = 200, description = "Inactivity period", body = InactivitySettingsDto),
+        (status = 403, description = "Requires SystemAdmin", body = ErrorBody)
+    )
+)]
+pub async fn admin_inactivity_settings_get(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+) -> Result<Json<InactivitySettingsDto>, ApiError> {
+    admin.require_role(&[AdminRole::SystemAdmin])?;
+    let policy = load_inactivity_policy(&state.db).await?;
+    Ok(Json(InactivitySettingsDto {
+        version: policy.version,
+        days: policy.days,
+    }))
+}
+
+/// Changes the period to 15, 30, 60 or 90 days, with a reason and a recent password
+/// re-authentication. It applies to existing accounts from the next check.
+#[utoipa::path(
+    put,
+    path = "/admin/api/settings/inactivity",
+    tag = "admin-system",
+    request_body = InactivitySettingsUpdateRequest,
+    responses(
+        (status = 200, description = "Period changed", body = InactivitySettingsDto),
+        (status = 400, description = "Not one of the periods, or no reason", body = ErrorBody),
+        (status = 403, description = "Requires SystemAdmin and recent reauth", body = ErrorBody),
+        (status = 409, description = "Version conflict", body = ErrorBody)
+    )
+)]
+pub async fn admin_inactivity_settings_update(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+    ApiJson(req): ApiJson<InactivitySettingsUpdateRequest>,
+) -> Result<Json<InactivitySettingsDto>, ApiError> {
+    admin.require_role(&[AdminRole::SystemAdmin])?;
+    let now_unix = state.clock.now_unix();
+    admin.require_recent_reauth(now_unix)?;
+    let reason = validate_mandatory_reason(Some(&req.reason))?;
+    if !INACTIVITY_DAY_PRESETS.contains(&req.days) {
+        return Err(ApiError::bad_request(
+            "validation_error",
+            "days must be 15, 30, 60 or 90",
+        ));
+    }
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("begin inactivity settings tx"))?;
+    // Writing first takes the write lock, so the version checked is the one replaced.
+    sqlx::query("UPDATE policies SET version = version WHERE key = ?")
+        .bind(INACTIVITY_POLICY_KEY)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("lock inactivity settings"))?;
+    let current = load_inactivity_policy(&mut *tx).await?;
+    if current.version != req.version {
+        return Err(ApiError::conflict(
+            "version_conflict",
+            "Settings were modified concurrently",
+        ));
+    }
+    let next = current.version + 1;
+    let value = serde_json::to_string(&InactivityPolicy {
+        days: req.days,
+        version: next,
+    })
+    .map_err(|_| ApiError::internal("encode inactivity settings"))?;
+    sqlx::query(
+        r#"INSERT INTO policies (key, value_json, version, updated_at) VALUES (?, ?, ?, ?)
+           ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json,
+                                          version = excluded.version,
+                                          updated_at = excluded.updated_at"#,
+    )
+    .bind(INACTIVITY_POLICY_KEY)
+    .bind(&value)
+    .bind(next)
+    .bind(format_unix_utc(now_unix))
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("save inactivity settings"))?;
+    record_audit_tx(
+        &mut tx,
+        now_unix,
+        Some(&admin.user_id),
+        "settings.inactivity_update",
+        "policy",
+        Some(INACTIVITY_POLICY_KEY),
+        None,
+        "SUCCESS",
+        Some(&json!({ "days": req.days, "previousDays": current.days, "reason": reason })),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("commit inactivity settings"))?;
+    Ok(Json(InactivitySettingsDto {
+        version: next,
+        days: req.days,
+    }))
 }
 
 #[derive(Debug, Deserialize)]
