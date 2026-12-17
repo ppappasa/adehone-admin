@@ -7,14 +7,14 @@ import {
   type TermsVersionDto,
 } from "../lib/api-client";
 import { describeFailure, errorMessage, type Failure } from "../lib/admin-errors";
-import { formatDateTime } from "../lib/datetime";
+import { formatDateTime, localToday } from "../lib/datetime";
 import { getMessages, type ConsoleLanguage } from "../lib/i18n";
 import {
   isValidTermsText,
   isValidTermsVersion,
   MAX_TERMS_TEXT_CHARS,
   MAX_TERMS_VERSION_CHARS,
-  nextVersionName,
+  suggestedVersionName,
 } from "../lib/terms";
 import { ActionConfirmModal } from "./ActionConfirmModal";
 import { ActorName } from "./ActorName";
@@ -47,7 +47,7 @@ type Pending =
   | { type: "publish"; terms: TermsVersionDto }
   | { type: "delete"; terms: TermsVersionDto };
 
-/** The most recently written terms, which the name suggestion follows. */
+/** The most recently written terms, named under the version field for reference. */
 function latestWritten(items: TermsVersionDto[]): TermsVersionDto | null {
   let latest: TermsVersionDto | null = null;
   for (const item of items) {
@@ -88,9 +88,9 @@ export function TermsSettings({ api, lang = "ko", onError }: TermsSettingsProps)
   }
 
   function openAdd() {
-    const latest = items ? latestWritten(items) : null;
+    const names = (items ?? []).map((i) => i.version);
     setModalError(null);
-    setDraft({ version: latest ? nextVersionName(latest.version) : "", text: "" });
+    setDraft({ version: suggestedVersionName(names, localToday()), text: "" });
   }
 
   function openEdit(terms: TermsVersionDto) {

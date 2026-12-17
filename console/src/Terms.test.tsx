@@ -7,7 +7,8 @@ import {
   type ApiAdminRole,
   type TermsVersionDto,
 } from "./lib/api-client";
-import { isValidTermsText, isValidTermsVersion, nextVersionName } from "./lib/terms";
+import { localToday } from "./lib/datetime";
+import { isValidTermsText, isValidTermsVersion, suggestedVersionName } from "./lib/terms";
 import { json } from "./testing/json";
 import { withSession } from "./testing/session";
 
@@ -333,10 +334,11 @@ describe("Console terms management", () => {
     await openTerms(["SYSTEM_ADMIN"], api);
     fireEvent.click(screen.getByRole("button", { name: "약관 추가" }));
     const dialog = screen.getByRole("dialog");
-    // The name follows the most recently written terms, 2027-02-v5.
+    // The name is dated today; the latest terms are still named for reference.
+    const suggested = `${localToday()}-v1`;
     expect(within(dialog).getByText("가장 최근에 작성한 약관 2027-02-v5")).toBeTruthy();
     const version = within(dialog).getByLabelText("버전") as HTMLInputElement;
-    expect(version.value).toBe("2027-02-v6");
+    expect(version.value).toBe(suggested);
     const save = within(dialog).getByRole("button", { name: "저장" }) as HTMLButtonElement;
     const saveAndPublish = within(dialog).getByRole("button", {
       name: "저장 후 배포",
@@ -353,16 +355,16 @@ describe("Console terms management", () => {
     expect(api.writes()[0]).toMatchObject({
       method: "POST",
       url: "/admin/api/terms",
-      body: { version: "2027-02-v6", text: "새 약관 본문" },
+      body: { version: suggested, text: "새 약관 본문" },
     });
     // Still open while the server has not answered.
     expect(screen.getByRole("dialog")).toBeTruthy();
-    expect(screen.queryByText("2027-02-v6")).toBeNull();
+    expect(screen.queryByText(suggested)).toBeNull();
 
     await act(async () =>
       answer(
         json(
-          terms({ id: "new1", version: "2027-02-v6", text: "새 약관 본문", createdAt: "2026-12-15T00:00:01Z" }),
+          terms({ id: "new1", version: suggested, text: "새 약관 본문", createdAt: "2026-12-15T00:00:01Z" }),
           201
         )
       )
@@ -469,12 +471,14 @@ describe("Console terms management", () => {
 });
 
 describe("Terms helpers", () => {
-  it("suggests the next name by raising the last number", () => {
-    expect(nextVersionName("2027-02-v4")).toBe("2027-02-v5");
-    expect(nextVersionName("2026-12-v9")).toBe("2026-12-v10");
-    expect(nextVersionName("v009")).toBe("v010");
-    expect(nextVersionName("terms")).toBe("");
-    expect(nextVersionName("a".repeat(39) + "9")).toBe("");
+  it("suggests a name dated today, numbered within the day", () => {
+    const today = "2026-12-17";
+    expect(suggestedVersionName([], today)).toBe("2026-12-17-v1");
+    expect(suggestedVersionName(["2026-12-v1", "2026-12-16-v4", "terms"], today)).toBe(
+      "2026-12-17-v1"
+    );
+    expect(suggestedVersionName(["2026-12-17-v1", "2026-12-17-V9"], today)).toBe("2026-12-17-v10");
+    expect(suggestedVersionName(["2026-12-17-v2-draft"], today)).toBe("2026-12-17-v1");
   });
 
   it("checks names and texts as the server does", () => {

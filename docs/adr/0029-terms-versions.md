@@ -4,7 +4,7 @@
 **Status**: accepted
 **Deciders**: Synapse Lab Console project owner (issue #65)
 
-Replaces the single terms version and text held in the server settings (`docs/user-approval.md` §3.1, ADR-0015). Builds on the terms copy kept with each agreement (migration 0013, ADR-0016).
+The built-in terms of decision 9 are replaced by the default terms of [ADR-0048](0048-default-terms.md). Replaces the single terms version and text held in the server settings (`docs/user-approval.md` §3.1, ADR-0015). Builds on the terms copy kept with each agreement (migration 0013, ADR-0016).
 
 ## Context
 

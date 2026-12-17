@@ -2952,7 +2952,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 
 - State: covered
 - Purpose: rule protection, regression protection
-- Source: [ADR-0029](docs/adr/0029-terms-versions.md) decision 9, `docs/user-approval.md` §6, §9
+- Source: [ADR-0029](docs/adr/0029-terms-versions.md) decision 9, [ADR-0048](docs/adr/0048-default-terms.md), `docs/user-approval.md` §6, §9
 - Representative input: Fresh install; signup settings; server settings
 - Observable expectation: One terms version, `seq` 1, in force; `signup-settings` carries its name and text; `GET /admin/api/settings` has no `terms*` key
 - Level: integration, contract
@@ -3059,7 +3059,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: regression protection
 - Source: `server/crates/storage/migrations/0025_terms_versions.sql`, [ADR-0029](docs/adr/0029-terms-versions.md) decision 9
 - Representative input: A database at migration 0024 with and without saved server settings
-- Observable expectation: The saved terms name and text, or the built-in terms, become the only row: `seq` 1, `revision` 1, in force, published at the settings' last change
+- Observable expectation: The saved terms name and text, become the only row: `seq` 1, `revision` 1, in force, published at the settings' last change; without saved settings the only row is the default terms that replace the built-in ones (TEST-MIG-020)
 - Level: integration
 - Execution group: Default server tests
 - Boundary: Real migrations on a file SQLite database
@@ -3074,7 +3074,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Purpose: rule protection, specialized protection
 - Source: [ADR-0029](docs/adr/0029-terms-versions.md), `docs/design-console.md` "약관 관리"
 - Representative input: Settings of a system administrator and of the other roles; rows of every status; add, edit, save-and-publish and delete; a taken name; a refused publish
-- Observable expectation: The menu entry is the system administrator's only; sections are in force, unpublished (no numbers) and publish history (`배포 이력`, numbers descending, no side note) and rows carry no status label; each row has the version, its number badge and the author on the first line and the written and in-force times on the second, with no badge on unpublished terms, and the author reads `name(loginId)` or `서버` for terms the server made; the chevron sits at the right end after the delete icon and the whole header is one hover and click area (the delete icon only deletes), the row tints on hover only and an open row marks its chevron with the active colour, and unpublished terms carry no note beside their edit and publish buttons; rows open to plain text under a `약관 내용` subtitle, on the row's own background without a dashed border, ruled above and below only (no side borders, corners or fill) and aligned with the subtitle, and offer edit and publish only when unpublished; the terms in force have a disabled delete; adding suggests the next name, stays open until the server answers and shows a taken name inside the dialog; edit and publish send the revision they saw, and the publish confirmation names the number, the terms it retires and the others left unpublished; delete needs a reason and sends the revision; a refused publish closes the dialog, reloads and shows the failure notice
+- Observable expectation: The menu entry is the system administrator's only; sections are in force, unpublished (no numbers) and publish history (`배포 이력`, numbers descending, no side note) and rows carry no status label; each row has the version, its number badge and the author on the first line and the written and in-force times on the second, with no badge on unpublished terms, and the author reads `name(loginId)` or `서버` for terms the server made; the chevron sits at the right end after the delete icon and the whole header is one hover and click area (the delete icon only deletes), the row tints on hover only and an open row marks its chevron with the active colour, and unpublished terms carry no note beside their edit and publish buttons; rows open to plain text under a `약관 내용` subtitle, on the row's own background without a dashed border, ruled above and below only (no side borders, corners or fill) and aligned with the subtitle, and offer edit and publish only when unpublished; the terms in force have a disabled delete; adding suggests a `yyyy-mm-dd-vN` name dated today and numbered within that day, stays open until the server answers and shows a taken name inside the dialog; edit and publish send the revision they saw, and the publish confirmation names the number, the terms it retires and the others left unpublished; delete needs a reason and sends the revision; a refused publish closes the dialog, reloads and shows the failure notice
 - Level: unit
 - Execution group: Consumer contract tests
 - Boundary: jsdom with a stateful fake of the terms API
@@ -3375,3 +3375,18 @@ Use only when automation is genuinely unavailable.
 - A major feature, interface, or security boundary changes: rescan the affected critical path.
 - `contract/openapi.json` or Orca bundle fixtures change: revalidate the contract, regenerate console TS types, and rerun consumer, provider, and integration tests.
 - Before each stage (0–6) delivery: reconcile TEST-IDs and evidence touched by the stage.
+
+### TEST-MIG-020 — Upgrade Replaces Only the Untouched Built-In Terms With the Default Terms
+
+- State: covered
+- Purpose: rule protection, migration safety
+- Source: issue #104, `server/crates/storage/migrations/0030_default_terms.sql`, [ADR-0048](docs/adr/0048-default-terms.md)
+- Representative input: A database before migration 0030 with the built-in terms in force: without agreements, with one, with a changed text, and with the name `2026-12-17-v1` already taken
+- Observable expectation: Without agreements the default terms are the only version (`seq` 1, in force); with one the built-in terms are retired and the default terms take `seq` 2; a changed text stays in force; a taken name changes nothing and the server starts. The default text forbids copying and redistribution and fits 10,000 characters
+- Level: integration
+- Execution group: Default server tests
+- Boundary: Real migrations on a file SQLite database
+- Test file: `server/crates/storage/tests/upgrade_default_terms.rs`
+- Test node: `test_mig_020_upgrade_replaces_only_untouched_built_in_terms`
+- Command: `cargo test -p synapse-lab-storage --test upgrade_default_terms`
+- Evidence: Exit 0 — passed; full workspace passed (2026-12-17)

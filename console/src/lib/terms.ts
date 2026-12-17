@@ -4,17 +4,18 @@ export const MAX_TERMS_VERSION_CHARS = 40;
 export const MAX_TERMS_TEXT_CHARS = 10_000;
 
 /**
- * The name to offer for new terms: the last number in the previous name, one higher, with its
- * leading zeros kept (`2027-02-v4` → `2027-02-v5`). Empty when the name holds no number, or the
- * result would be too long to use. The administrator can change it.
+ * The name to offer for new terms: `yyyy-mm-dd-vN` for `today` (`YYYY-MM-DD`), `N` one above the
+ * highest already used that day (issue #104). The administrator can change it.
  */
-export function nextVersionName(previous: string): string {
-  const match = /(\d+)(?!.*\d)/.exec(previous);
-  if (!match || match[1].length > 15) return "";
-  const digits = match[1];
-  const bumped = String(Number(digits) + 1).padStart(digits.length, "0");
-  const next = previous.slice(0, match.index) + bumped + previous.slice(match.index + digits.length);
-  return next.length > MAX_TERMS_VERSION_CHARS ? "" : next;
+export function suggestedVersionName(existing: readonly string[], today: string): string {
+  const prefix = `${today}-v`;
+  let highest = 0;
+  for (const name of existing) {
+    // Names are unique ignoring case, so `-V2` takes `-v2` too.
+    const rest = name.toLowerCase().startsWith(prefix) ? name.slice(prefix.length) : "";
+    if (/^\d{1,9}$/.test(rest)) highest = Math.max(highest, Number(rest));
+  }
+  return `${prefix}${highest + 1}`;
 }
 
 /** Whether a name can be sent: 1 to 40 characters on one line once trimmed. */

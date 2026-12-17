@@ -88,8 +88,8 @@
 ```json
 {
   "signupEnabled": true,
-  "termsVersion": "2026-12-v1",
-  "termsText": "사내 개발 도구 사용 및 보안 정책 준수에 동의합니다.",
+  "termsVersion": "2026-12-17-v1",
+  "termsText": "Synapse Lab 이용 안내 및 개인정보 수집·이용 동의\n\n1. 이용 수칙\n…",
   "links": {
     "signup": "https://admin.example.internal/signup",
     "resubmit": "https://admin.example.internal/signup/resubmit"
@@ -113,7 +113,7 @@
   "loginId": "jane.doe", "password": "…", "name": "제인",
   "department": "프론트엔드개발팀", "email": "jane.doe@corp.example.com",
   "phone": "010-1234-5678", "purpose": "프로젝트 개발에 사용합니다",
-  "termsVersion": "2026-12-v1"
+  "termsVersion": "2026-12-17-v1"
 }
 ```
 
@@ -147,7 +147,7 @@
 {
   "loginId": "jane.doe", "currentPassword": "…", "newPassword": null,
   "name": "제인", "department": "백엔드개발팀", "email": "jane.doe@corp.example.com",
-  "phone": "+82 10-1234-5678", "purpose": "…", "termsVersion": "2026-12-v1"
+  "phone": "+82 10-1234-5678", "purpose": "…", "termsVersion": "2026-12-17-v1"
 }
 ```
 
