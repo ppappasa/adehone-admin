@@ -453,7 +453,7 @@ describe("Console security and Stage 1 UX invariants", () => {
 
     it("tells a revoked account so, and keeps a wrong password an error with no state in it", async () => {
       signInAs(403, { code: "account_revoked", message: "Your access approval has been revoked" });
-      expect((await screen.findByRole("status")).textContent).toContain("사용 승인이 철회되었습니다");
+      expect((await screen.findByRole("status")).textContent).toContain("계정이 비활성화되었습니다");
       cleanup();
       signInAs(401, { code: "invalid_credentials", message: "Invalid login ID or password" });
       expect((await screen.findByRole("alert")).textContent).toBe(
@@ -627,6 +627,7 @@ describe("Console security and Stage 1 UX invariants", () => {
       "콘솔 표시",
       "로그인 세션",
       "접근 정책",
+      "계정 비활성화",
       "약관 관리",
       "데이터 보존",
       "대리 승인",

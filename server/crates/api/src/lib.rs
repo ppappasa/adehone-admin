@@ -11,6 +11,7 @@ mod extract;
 pub mod handlers;
 mod idempotency;
 pub mod keystore;
+pub mod lifecycle;
 pub mod openapi;
 mod pagination;
 mod password_check;
@@ -34,8 +35,8 @@ use crate::dto::{HealthResponse, ReadyzResponse};
 use crate::error::ApiError;
 use crate::handlers::{
     admin, admin_skill_deletions, admin_skills, admin_terms, admin_user_deletions, approvals,
-    artifacts, delegates, groups, notifications, secret_scan_rules, skill_contribution,
-    skill_deletion, skill_files, skills, user_auth, user_deletion,
+    artifacts, delegates, groups, notifications, reactivation, secret_scan_rules,
+    skill_contribution, skill_deletion, skill_files, skills, user_auth, user_deletion,
 };
 pub use crate::state::{bootstrap_system_admin, AppState};
 
@@ -282,6 +283,42 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             post(secret_scan_rules::admin_secret_scan_test),
         )
         // Admin Console Skill Governance API (Stage 3)
+        .route(
+            "/v1/synapse-lab/reactivation-requests",
+            post(reactivation::v1_reactivation_request_create),
+        )
+        .route(
+            "/admin/api/users/reactivation-requests",
+            get(reactivation::admin_reactivation_requests_list),
+        )
+        .route(
+            "/admin/api/users/reactivation-requests/:request_id/approve",
+            post(reactivation::admin_reactivation_request_approve),
+        )
+        .route(
+            "/admin/api/users/reactivation-requests/:request_id/reject",
+            post(reactivation::admin_reactivation_request_reject),
+        )
+        .route(
+            "/admin/api/settings/inactivity",
+            get(admin::admin_inactivity_settings_get).put(admin::admin_inactivity_settings_update),
+        )
+        .route(
+            "/admin/api/skills/:id/disable",
+            post(admin_skills::admin_skill_disable),
+        )
+        .route(
+            "/admin/api/skills/:id/enable",
+            post(admin_skills::admin_skill_enable),
+        )
+        .route(
+            "/admin/api/groups/:id/disable",
+            post(groups::admin_group_disable),
+        )
+        .route(
+            "/admin/api/groups/:id/enable",
+            post(groups::admin_group_enable),
+        )
         .route("/admin/api/skills", get(admin_skills::admin_skills_list))
         .route(
             "/admin/api/skills/summary",

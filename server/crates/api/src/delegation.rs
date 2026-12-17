@@ -68,7 +68,7 @@ pub(crate) async fn require_may_modify_tx(
 pub(crate) async fn release_all_tx(
     tx: &mut Transaction<'_, Sqlite>,
     now_unix: i64,
-    actor_id: &str,
+    actor_id: Option<&str>,
     user_id: &str,
     cause: &str,
 ) -> Result<(), ApiError> {
@@ -82,7 +82,7 @@ pub(crate) async fn release_all_tx(
         record_audit_tx(
             tx,
             now_unix,
-            Some(actor_id),
+            actor_id,
             "approval_delegate.revoke",
             "user",
             Some(user_id),

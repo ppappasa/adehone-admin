@@ -119,7 +119,7 @@ function setup(
     if (url.endsWith("/block")) return onBlock();
     if (url === "/admin/api/approvals/history/skill/pkg_1") return json(SKILL_FLOW);
     if (url === "/admin/api/skills/summary") {
-      return json({ total: 57, approved: 41, versions: 133, blockedVersions: 2, deleted: 3 });
+      return json({ total: 57, approved: 41, versions: 133, blockedVersions: 2, deleted: 3, disabled: 16 });
     }
     if (url.startsWith("/admin/api/skills/pkg_1")) return json(shown);
     if (url.startsWith("/admin/api/skills")) return json({ items: [listed] });

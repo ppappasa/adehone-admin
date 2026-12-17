@@ -409,7 +409,7 @@ async fn authenticate_admin(
     let delegations = active_delegations(&state.db, &user_id, now_unix).await?;
 
     let leader_rows = sqlx::query_as::<_, (String,)>(
-        "SELECT id FROM groups WHERE leader_id = ? AND deleted_at IS NULL",
+        "SELECT id FROM groups WHERE leader_id = ? AND deleted_at IS NULL AND disabled_at IS NULL",
     )
     .bind(&user_id)
     .fetch_all(&state.db)
@@ -421,7 +421,7 @@ async fn authenticate_admin(
         r#"SELECT gm.group_id
            FROM group_members gm
            JOIN groups g ON g.id = gm.group_id
-           WHERE gm.user_id = ? AND g.deleted_at IS NULL"#,
+           WHERE gm.user_id = ? AND g.deleted_at IS NULL AND g.disabled_at IS NULL"#,
     )
     .bind(&user_id)
     .fetch_all(&state.db)

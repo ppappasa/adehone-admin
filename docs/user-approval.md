@@ -43,9 +43,9 @@
 ```
              가입 신청
                 │
-                ▼    승인              철회
+                ▼    승인          비활성화(관리자·장기 미접속)
  (재신청) ┌▶ PENDING ─────▶ ACTIVE ◀───────────▶ REVOKED
-          │     │                     재승인
+          │     │                     활성화
           │     │ 반려
           └── REJECTED          PENDING·REJECTED·ACTIVE·REVOKED ──삭제──▶ DELETED
 ```
@@ -53,10 +53,34 @@
 | 상태 | 로그인 | API | 의미 |
 |---|---|---|---|
 | `PENDING` | X | X | 승인 대기 |
-| `ACTIVE` | O | O | 사용 승인 |
+| `ACTIVE` | O | O | 활성화 |
 | `REJECTED` | X | X | 반려. 사유 확인 후 재신청 가능 |
-| `REVOKED` | X | X | 승인 철회. 관리자만 재승인 |
-| `DELETED` | X | X | 삭제. 복구 불가 |
+| `REVOKED` | X | X | 비활성화. 다시 활성화할 수 있다(아래) |
+| `DELETED` | X | X | 폐기. 복구 불가 |
+
+콘솔에서 관리 대상 사용자의 상태는 **활성화·비활성화·폐기** 세 가지로 보인다. 저장하는 값은 위의 값 그대로이며 `PENDING`·`REJECTED`는 가입 신청의 상태다. 이 문서의 "승인 철회"는 관리자의 비활성화를, "재승인"은 활성화를 뜻한다([ADR-0047](adr/0047-active-inactive-discarded-states.md)).
+
+### 비활성화와 다시 활성화
+
+`REVOKED` 계정은 `revoked_reason`으로 누가 비활성화했는지 남긴다.
+
+| 구분 | 언제 | 로그인 응답 | 다시 활성화 |
+|---|---|---|---|
+| `ADMIN` | 관리자가 비활성화(사유 필수) | `403 account_revoked` | 관리자가 활성화 |
+| `INACTIVITY` | 정한 기간 동안 사용하지 않아 서버가 비활성화 | `403 account_dormant`, `details.requestPending`·`details.rejectionReason` | 본인이 활성화 요청 → 승인. 관리자가 직접 활성화해도 된다 |
+
+**장기 미접속 자동 비활성화**
+- 기준 시각은 앱 로그인, 콘솔 로그인, 앱 토큰 갱신, 승인, 활성화 가운데 가장 최근이다(`users.last_active_at`, 없으면 승인·생성 시각).
+- 기간은 15·30·60·90일이며 기본 30일이다. `설정 > 계정 비활성화`에서 시스템 관리자가 사유와 비밀번호 재확인을 거쳐 바꾼다. 기존 계정에도 적용한다.
+- 1시간마다 정리하고, 로그인과 토큰 갱신은 기록 전에 먼저 확인한다.
+- 마지막 시스템 관리자와, 폐기되지 않은 그룹의 리더는 제외한다.
+- 비활성화는 세션 종료, 대리 지정 해제, 상태 이력, 감사 `user.auto_deactivate`를 한 트랜잭션으로 처리한다. 미리 알리지 않는다.
+- 이 규칙 이전의 토큰 갱신 시각은 남아 있지 않으므로, 업그레이드(`0029`) 때 `ACTIVE`였던 계정은 업그레이드 시점부터 센다.
+
+**활성화 요청**
+1. 콘솔 로그인 화면이 `account_dormant`를 받으면 사유(필수, 1~500자) 입력란을 보여 준다. 요청은 아이디와 비밀번호로 본인을 확인하며(`POST /v1/synapse-lab/reactivation-requests`), 틀린 비밀번호는 로그인 잠금에 함께 센다. 계정마다 대기 중인 요청은 하나다.
+2. 시스템 관리자, 사용자 관리자, 사용자 결재 대리자, 신청자가 속한 활성 그룹의 리더가 결재함 `활성화 요청` 구분에서 승인·반려한다. 관리자 역할이 있는 계정은 시스템 관리자만 결정한다.
+3. 승인하면 `ACTIVE`가 되고 기간을 처음부터 센다. 반려는 사유가 필수이며 다음 로그인 때 보여 준다.
 
 - 비밀번호 연속 실패에 따른 **일시 잠금**(`locked_until`)과 **비밀번호 변경 필요**(`must_change_password`)는 상태와 분리한 속성이다.
 - 위 그림에 없는 전이는 409로 거부한다. 관리자 두 명이 동시에 처리하는 경우를 막기 위해 모든 변경 요청은 `version`을 포함하고, 다르면 409를 반환한다.
@@ -85,7 +109,7 @@
            └ 서버 연결 불가 ─▶ 로그아웃하지 않고 작업 화면(연결 끊김 표시)
 ```
 
-### 승인 철회
+### 비활성화(승인 철회)
 1. 한 트랜잭션에서 상태를 `REVOKED`로 바꾸고 모든 세션을 폐기하고 감사 로그를 남긴다.
 2. 이후 모든 API 요청은 즉시 거부된다. 액세스 토큰은 불투명 토큰이며 **매 요청 DB에서 상태를 확인**한다(JWT만 검증하면 만료 전까지 철회가 반영되지 않는다).
 3. 실행 중인 연계 버전은 1분 주기의 상태 확인에서 철회를 알고 화면을 잠근다.
@@ -133,6 +157,7 @@
 | POST `/v1/synapse-lab/signups` | 멱등키 | `{loginId, password, name, department?, email, phone, purpose, termsVersion}` | 202 `{status:"PENDING"}` |
 | POST `/v1/synapse-lab/signups/resubmit` | 아이디·비밀번호 | `{loginId, currentPassword, newPassword?, name, department?, email, phone, purpose, termsVersion}` (반려 상태만 가능) | 202 `{status:"PENDING"}` |
 | POST `/v1/synapse-lab/auth/login` | - | `{loginId, password}` | 200 `{session}` |
+| POST `/v1/synapse-lab/reactivation-requests` | 아이디·비밀번호 | `{loginId, password, reason}` (장기 미접속으로 비활성화된 계정) | 202 `{requestedAt}`. `409 reactivation_request_pending`·`invalid_status_transition` |
 | POST `/v1/synapse-lab/auth/password` | Bearer 또는 일회용 `changeToken` | `{currentPassword, newPassword}` | 200 `{session}`, 다른 세션 폐기 |
 | POST `/v1/synapse-lab/session/status` | Bearer | - | 200 `{status:"ACTIVE", nextCheckSeconds}` |
 | GET `/v1/synapse-lab/me` | Bearer | - | 내 정보, 승인 일시, `skillAccess` |
@@ -149,7 +174,8 @@
 | 401 | `invalid_credentials` | 아이디 또는 비밀번호가 올바르지 않습니다 |
 | 403 | `account_pending` | 관리자 승인을 기다리고 있습니다 |
 | 403 | `account_rejected` | 반려 사유 표시(`details.reason`), 재신청 |
-| 403 | `account_revoked` | 사용 승인이 철회되었습니다 |
+| 403 | `account_revoked` | 계정이 비활성화되었습니다(관리자) |
+| 403 | `account_dormant` | 오래 사용하지 않아 비활성화됨. 콘솔 로그인 화면에서 활성화 요청 |
 | 403 | `password_change_required` | `details.changeToken`(짧은 수명의 일회용 토큰) 반환. `auth/password`만 호출 가능 |
 | 401 | `session_revoked` | 세션이 종료되었습니다. 다시 로그인해 주세요 |
 | 409 | `login_id_unavailable` | 사용할 수 없는 아이디입니다 |
@@ -426,6 +452,11 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | POST `/users/{id}/contact` | 이메일·전화번호 전체 값 `{email, phone}`. 같은 트랜잭션에서 감사 `user.contact_view`(`{source:"account"}`, 값은 남기지 않음). 상세를 읽을 수 있는 사람(시스템·사용자 관리자, 사용자 승인 대리자는 승인 대기만), CSRF 필요 ([ADR-0026](adr/0026-signup-email-and-phone.md)) |
 | PATCH `/users/{id}` | 이름·부서(글자)·이메일·전화번호 변경. 부서를 빈 값으로 보내면 지운다. 이메일·전화번호는 가입과 같은 규칙이며 지울 수 없다(빈 값은 `400`). 콘솔에는 아직 변경 화면이 없다 |
 | POST `/users/{id}/approve` · `/reject` · `/revoke` · `/reinstate` | 상태 전이 |
+| GET `/users/reactivation-requests?q=&from=&to=&cursor=` | 대기 중인 활성화 요청. 리더는 자기 그룹 구성원의 것만 |
+| POST `/users/reactivation-requests/{requestId}/approve` · `/reject` | `{version, reason?}`. 반려는 사유 필수. 응답 204, 처리된 요청은 `409 reactivation_request_closed`, 범위 밖은 `404` |
+| GET·PUT `/settings/inactivity` | 미접속 비활성화 기간 `{version, days, reason}`. 시스템 관리자, 변경은 비밀번호 재확인. 감사 `settings.inactivity_update` |
+| POST `/groups/{id}/disable` · `/enable` | 그룹 비활성화·활성화 `{version, reason}`. 시스템·사용자 관리자 |
+| POST `/skills/{id}/disable` · `/enable` | 스킬 비활성화·활성화 `{version, reason}`. 시스템·스킬 관리자 |
 | POST `/users/bulk-approve` | 일괄 승인 (`items:[{userId, version}]`, 건별 결과 반환) |
 | DELETE `/users/{id}` | 삭제(자산 이관 대상 또는 폐기 선택 포함). 대기 중인 계정 폐기 신청은 승인으로 닫는다 |
 | POST `/users/{id}/deletion-requests/{requestId}/approve` | 계정 폐기 신청 승인 `{version, assetDisposition, transferToUserId?, reason?}`(`version`은 신청의 값). 시스템 관리자, 비밀번호 재확인. 계정 삭제와 같은 처리, 감사 `user.delete_approve` ([ADR-0027](adr/0027-user-account-deletion-request.md)) |
@@ -509,6 +540,7 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | `users` | id, login_id(유일), password_hash, name, department?, contact_sealed?(이메일·전화번호를 함께 암호화한 값, [ADR-0026](adr/0026-signup-email-and-phone.md)), purpose, status, version, must_change_password, temp_password_expires_at, failed_count, locked_until, approved_by, approved_at, last_login_at, created_at, deleted_at, skill_access_revoked_at?, skill_access_revoked_reason? |
 | `user_status_history` | user_id, from, to, reason, actor_id, at (추가만 가능. 보존 기간 삭제와 이력 삭제만 예외) |
 | `user_deletion_requests` | id, user_id, reason, status(`PENDING`·`APPROVED`·`REJECTED`·`WITHDRAWN`), decided_by?, decision_reason?, created_at, decided_at?, closed_at?, version. 계정마다 대기 중인 신청 하나. 처리 이력의 폐기 신청·반려·취소 단계는 이 행에서 만든다([ADR-0027](adr/0027-user-account-deletion-request.md)) |
+| `user_reactivation_requests` | id, user_id, reason, status(`PENDING`·`APPROVED`·`REJECTED`·`WITHDRAWN`), decided_by?, decision_reason?, created_at, decided_at?, closed_at?, version. 계정마다 대기 중인 요청 하나. `users`에는 `revoked_reason`(`ADMIN`·`INACTIVITY`)과 `last_active_at`을 더했다([ADR-0047](adr/0047-active-inactive-discarded-states.md)) |
 | `user_skill_access_history` | user_id, action(`SKILL_ACCESS_REVOKED`·`SKILL_ACCESS_GRANTED`), reason, actor_id, at (추가만 가능. 이력 삭제와 가입 신청 삭제만 예외) |
 | `signup_applications` | history_id(가입 신청·재신청 단계의 `user_status_history.id`), user_id, name, department?, contact_sealed?(그 신청의 이메일·전화번호, 암호화), purpose, created_at (추가만 가능. 이력 삭제, 가입 신청 삭제, 계정 삭제 때 지운다. [ADR-0016](adr/0016-signup-submissions-in-decision-history.md)) |
 | `terms_versions` | id, version(이름, 대소문자 무시 유일), text, seq?(배포 순번, 배포할 때 부여), revision, created_by?, created_at, updated_at, published_at?, retired_at?. 배포 전(`published_at` 없음)·배포 중(`published_at`만)·이력(둘 다). 배포 중인 행은 하나만 둘 수 있다([ADR-0029](adr/0029-terms-versions.md)) |
@@ -563,3 +595,5 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 12. 권한은 사유(끌 때)와 함께 감사 로그와 같은 트랜잭션으로 저장되고, 자기 계정·관리자 역할 계정(사용자 관리자가 변경하는 경우)·`ACTIVE`가 아닌 계정은 변경할 수 없다.
 13. 철회 후 재승인, 비밀번호 초기화를 거쳐도 꺼진 권한이 유지된다.
 14. 사용자가 사유와 함께 계정 폐기를 신청하면 승인 전까지 계정을 그대로 쓰고 취소할 수 있다. 시스템 관리자만 승인·반려하며(대리자·사용자 관리자·본인 불가), 승인은 직접 삭제와 같이 계정을 지우고 반려는 사유를 신청자에게 알린다.
+15. 정한 기간 동안 쓰지 않은 계정은 비활성화되어 토큰을 받지 못하고, 토큰을 갱신하며 쓰는 계정은 비활성화되지 않는다. 마지막 시스템 관리자와 그룹 리더는 남는다.
+16. 장기 미접속으로 비활성화된 계정은 활성화 요청을 보낼 수 있고, 승인 전에는 로그인할 수 없다. 관리자가 비활성화한 계정은 요청할 수 없다.

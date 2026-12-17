@@ -108,7 +108,7 @@ describe("User list status", () => {
     const row = (await screen.findByText("alice.kim", { selector: "td span" })).closest("tr")!;
     expect(row.cells[0]?.querySelector("svg")).toBeNull();
     expect(row.cells[2]?.querySelector("svg")).toBeTruthy();
-    expect(row.cells[2]?.textContent).toBe("사용 승인");
+    expect(row.cells[2]?.textContent).toBe("활성화");
     // A skill block is other information and keeps its badge next to the ID.
     const bob = (await screen.findByText("bob.lee", { selector: "td span" })).closest("tr")!;
     expect(within(bob.cells[0]!).getByTestId("skill-blocked-badge")).toBeTruthy();

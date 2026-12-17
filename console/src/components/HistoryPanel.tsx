@@ -55,9 +55,27 @@ const DECISIONS: Record<ApiApprovalTargetType, ApiApprovalAction[]> = {
     "DELETE_REQUEST_REJECTED",
     "SKILL_ACCESS_REVOKED",
     "SKILL_ACCESS_GRANTED",
+    "AUTO_DEACTIVATED",
+    "REACTIVATION_REJECTED",
   ],
-  skill: ["APPROVED", "REJECTED", "BLOCKED", "UNBLOCKED", "DELETED", "DELETE_REQUEST_REJECTED"],
-  group: ["APPROVED", "REJECTED", "DELETED", "DELETE_REQUEST_REJECTED"],
+  skill: [
+    "APPROVED",
+    "REJECTED",
+    "BLOCKED",
+    "UNBLOCKED",
+    "DISABLED",
+    "ENABLED",
+    "DELETED",
+    "DELETE_REQUEST_REJECTED",
+  ],
+  group: [
+    "APPROVED",
+    "REJECTED",
+    "DISABLED",
+    "ENABLED",
+    "DELETED",
+    "DELETE_REQUEST_REJECTED",
+  ],
 };
 const ALL_DECISIONS: ApiApprovalAction[] = [
   "APPROVED",
@@ -70,6 +88,10 @@ const ALL_DECISIONS: ApiApprovalAction[] = [
   "DELETE_REQUEST_REJECTED",
   "SKILL_ACCESS_REVOKED",
   "SKILL_ACCESS_GRANTED",
+  "AUTO_DEACTIVATED",
+  "REACTIVATION_REJECTED",
+  "DISABLED",
+  "ENABLED",
 ];
 
 /** The screen opens on the last 30 days, so a long history does not load all at once. */

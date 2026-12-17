@@ -29,7 +29,8 @@ use crate::handlers::groups::{load_skill_allowed_groups, load_version_group_revi
 use crate::handlers::notifications::{notify_tx, skill_ref, version_label_tx};
 use crate::pagination::{decode_cursor, encode_cursor, PAGE_SIZE};
 use crate::skill_review::{
-    delete_skill_tx, record_group_review_tx, record_review_tx, ReviewAction, ReviewEntry,
+    delete_skill_tx, is_skill_disabled, record_group_review_tx, record_review_tx, skill_disabled,
+    ReviewAction, ReviewEntry,
 };
 use crate::state::AppState;
 
@@ -56,6 +57,7 @@ struct SkillRow {
     version: i64,
     created_at: String,
     deleted_at: Option<String>,
+    skill_status: String,
     contribution_policy: String,
     version_count: i64,
     pending_version_count: i64,
@@ -77,6 +79,8 @@ impl From<SkillRow> for AdminSkillSummaryDto {
                 .into(),
             status: if row.deleted_at.is_some() {
                 ApiSkillStatus::Deleted
+            } else if row.skill_status == "DISABLED" {
+                ApiSkillStatus::Disabled
             } else {
                 ApiSkillStatus::Active
             },
@@ -104,7 +108,8 @@ impl From<SkillRow> for AdminSkillSummaryDto {
 const SKILL_SELECT: &str = r#"
 SELECT s.id, s.name, s.owner_id, u.login_id AS owner_login_id,
        COALESCE(u.name, '') AS owner_name, u.status AS owner_status,
-       s.visibility, s.version, s.created_at, s.deleted_at, s.contribution_policy,
+       s.visibility, s.version, s.created_at, s.deleted_at, s.status AS skill_status,
+       s.contribution_policy,
        (SELECT COUNT(*) FROM skill_versions v WHERE v.skill_id = s.id) AS version_count,
        (SELECT COUNT(*) FROM skill_versions v
          WHERE v.skill_id = s.id AND v.status = 'PENDING') AS pending_version_count,
@@ -539,7 +544,11 @@ async fn require_can_decide_group_review_tx(
     group_id: &str,
 ) -> Result<String, ApiError> {
     let row: Option<(String, Option<String>)> =
-        sqlx::query_as("SELECT name, leader_id FROM groups WHERE id = ? AND deleted_at IS NULL")
+        // A disabled group has no leader to decide for it, so it falls to the global deciders.
+        sqlx::query_as(
+            "SELECT name, CASE WHEN disabled_at IS NULL THEN leader_id END FROM groups \
+             WHERE id = ? AND deleted_at IS NULL",
+        )
             .bind(group_id)
             .fetch_optional(&mut **tx)
             .await
@@ -660,6 +669,9 @@ async fn apply_decision(
 
         match &decision {
             Decision::Approve { bulk, .. } => {
+                if is_skill_disabled(&mut *tx, skill_id).await? {
+                    return Err(skill_disabled());
+                }
                 if owner_status != "ACTIVE" {
                     return Err(ApiError::conflict(
                         "owner_not_active",
@@ -915,6 +927,10 @@ async fn apply_decision(
             "invalid_status_transition",
             "Skill version is not PENDING",
         ));
+    }
+    if matches!(decision, Decision::Approve { .. }) && is_skill_disabled(&mut *tx, skill_id).await?
+    {
+        return Err(skill_disabled());
     }
 
     let (step, audit_action, scope_str, reason) = match &decision {
@@ -1241,10 +1257,10 @@ pub async fn admin_skills_list(
         return Err(ApiError::forbidden("forbidden", "Insufficient admin role"));
     }
     let status = query.status.as_deref().filter(|s| !s.is_empty());
-    if !matches!(status, None | Some("ACTIVE" | "DELETED")) {
+    if !matches!(status, None | Some("ACTIVE" | "DISABLED" | "DELETED")) {
         return Err(ApiError::bad_request(
             "validation_error",
-            "status must be ACTIVE or DELETED",
+            "status must be ACTIVE, DISABLED or DELETED",
         ));
     }
     let q_like = query
@@ -1282,7 +1298,8 @@ pub async fn admin_skills_list(
              AND {leader_scope}
              AND (?1 IS NULL OR LOWER(s.name) LIKE ?1)
              AND (?2 IS NULL
-                  OR (?2 = 'ACTIVE' AND s.deleted_at IS NULL)
+                  OR (?2 = 'ACTIVE' AND s.deleted_at IS NULL AND s.status <> 'DISABLED')
+                  OR (?2 = 'DISABLED' AND s.deleted_at IS NULL AND s.status = 'DISABLED')
                   OR (?2 = 'DELETED' AND s.deleted_at IS NOT NULL))
              AND (?4 IS NULL OR s.created_at < ?4 OR (s.created_at = ?4 AND s.id < ?5))
            ORDER BY s.created_at DESC, s.id DESC
@@ -1303,7 +1320,8 @@ pub async fn admin_skills_list(
              AND {leader_scope}
              AND (?1 IS NULL OR LOWER(s.name) LIKE ?1)
              AND (?2 IS NULL
-                  OR (?2 = 'ACTIVE' AND s.deleted_at IS NULL)
+                  OR (?2 = 'ACTIVE' AND s.deleted_at IS NULL AND s.status <> 'DISABLED')
+                  OR (?2 = 'DISABLED' AND s.deleted_at IS NULL AND s.status = 'DISABLED')
                   OR (?2 = 'DELETED' AND s.deleted_at IS NOT NULL))"#
     ))
     .bind(&q_like)
@@ -1365,7 +1383,7 @@ pub async fn admin_skills_summary(
         ids.sort();
         Some(serde_json::to_string(&ids).map_err(|_| ApiError::internal("encode leader groups"))?)
     };
-    let (total, approved, versions, blocked, deleted): (i64, i64, i64, i64, i64) =
+    let (total, approved, versions, blocked, deleted, disabled): (i64, i64, i64, i64, i64, i64) =
         sqlx::query_as(&format!(
             r#"SELECT COALESCE(SUM(CASE WHEN s.deleted_at IS NULL THEN 1 ELSE 0 END), 0),
                   COALESCE(SUM(CASE WHEN s.deleted_at IS NULL AND EXISTS(
@@ -1379,7 +1397,9 @@ pub async fn admin_skills_summary(
                       SELECT COUNT(*) FROM skill_versions v
                       WHERE v.skill_id = s.id AND v.status = 'BLOCKED'
                   ) ELSE 0 END), 0),
-                  COALESCE(SUM(CASE WHEN s.deleted_at IS NOT NULL THEN 1 ELSE 0 END), 0)
+                  COALESCE(SUM(CASE WHEN s.deleted_at IS NOT NULL THEN 1 ELSE 0 END), 0),
+                  COALESCE(SUM(CASE WHEN s.deleted_at IS NULL AND s.status = 'DISABLED'
+                               THEN 1 ELSE 0 END), 0)
            FROM skills s
            WHERE {HAS_BEEN_APPROVED}
              AND (?1 IS NULL OR EXISTS(
@@ -1402,6 +1422,7 @@ pub async fn admin_skills_summary(
         versions: count(versions),
         blocked_versions: count(blocked),
         deleted: count(deleted),
+        disabled: count(disabled),
     }))
 }
 
@@ -2265,5 +2286,153 @@ pub async fn admin_skill_delete(
     tx.commit()
         .await
         .map_err(|_| ApiError::internal("commit admin skill delete"))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Makes a skill inactive or active again. An inactive skill leaves the catalog and takes no new
+/// installation or version; installed copies stay in use and whoever downloaded it can fetch it
+/// again. The switch, its history step, the audit record and the owner's notification are written
+/// in one transaction.
+async fn set_skill_disabled(
+    state: &AppState,
+    admin: &AdminAuth,
+    skill_id: &str,
+    req: AdminEntityStateRequest,
+    disable: bool,
+) -> Result<(), ApiError> {
+    require_skill_admin(admin)?;
+    let reason = validate_mandatory_reason(Some(&req.reason))?;
+    let (from, to, action, step, title, verb) = if disable {
+        (
+            "ACTIVE",
+            "DISABLED",
+            "skill.disable",
+            ReviewAction::Disabled,
+            "스킬이 비활성화되었습니다",
+            "비활성화",
+        )
+    } else {
+        (
+            "DISABLED",
+            "ACTIVE",
+            "skill.enable",
+            ReviewAction::Enabled,
+            "스킬이 활성화되었습니다",
+            "활성화",
+        )
+    };
+    let now_unix = state.clock.now_unix();
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("begin skill state tx"))?;
+    claim_skill_tx(&mut tx, skill_id, req.version).await?;
+    let (status, owner_id, name): (String, String, String) =
+        sqlx::query_as("SELECT status, owner_id, name FROM skills WHERE id = ?")
+            .bind(skill_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal("read skill state"))?;
+    if status != from {
+        return Err(ApiError::conflict(
+            "invalid_status_transition",
+            "The skill is not in a state that allows this",
+        ));
+    }
+    sqlx::query("UPDATE skills SET status = ? WHERE id = ?")
+        .bind(to)
+        .bind(skill_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("update skill state"))?;
+    record_review_tx(
+        &mut tx,
+        now_unix,
+        ReviewEntry {
+            skill_id,
+            version_id: None,
+            action: step,
+            scope: None,
+            reason: Some(&reason),
+            actor_id: Some(&admin.user_id),
+        },
+    )
+    .await?;
+    record_audit_tx(
+        &mut tx,
+        now_unix,
+        Some(&admin.user_id),
+        action,
+        "skill",
+        Some(skill_id),
+        None,
+        "SUCCESS",
+        Some(&json!({ "reason": reason })),
+    )
+    .await?;
+    if owner_id != admin.user_id {
+        notify_tx(
+            &mut tx,
+            now_unix,
+            &owner_id,
+            action,
+            title,
+            &format!("{name} 스킬이 {verb}되었습니다. 사유: {reason}"),
+            Some(&skill_ref(skill_id, None)),
+        )
+        .await?;
+    }
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("commit skill state"))?;
+    Ok(())
+}
+
+#[utoipa::path(
+    post,
+    path = "/admin/api/skills/{id}/disable",
+    tag = "admin-skills",
+    params(("id" = String, Path, description = "Skill package ID")),
+    request_body = AdminEntityStateRequest,
+    responses(
+        (status = 204, description = "Skill made inactive"),
+        (status = 400, description = "Reason required", body = ErrorBody),
+        (status = 403, description = "Requires SystemAdmin or SkillAdmin", body = ErrorBody),
+        (status = 404, description = "Skill not found", body = ErrorBody),
+        (status = 409, description = "Version conflict or already inactive", body = ErrorBody)
+    )
+)]
+pub async fn admin_skill_disable(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+    Path(skill_id): Path<String>,
+    ApiJson(req): ApiJson<AdminEntityStateRequest>,
+) -> Result<StatusCode, ApiError> {
+    set_skill_disabled(&state, &admin, &skill_id, req, true).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post,
+    path = "/admin/api/skills/{id}/enable",
+    tag = "admin-skills",
+    params(("id" = String, Path, description = "Skill package ID")),
+    request_body = AdminEntityStateRequest,
+    responses(
+        (status = 204, description = "Skill active again"),
+        (status = 400, description = "Reason required", body = ErrorBody),
+        (status = 403, description = "Requires SystemAdmin or SkillAdmin", body = ErrorBody),
+        (status = 404, description = "Skill not found", body = ErrorBody),
+        (status = 409, description = "Version conflict or not inactive", body = ErrorBody)
+    )
+)]
+pub async fn admin_skill_enable(
+    State(state): State<Arc<AppState>>,
+    admin: AdminAuth,
+    Path(skill_id): Path<String>,
+    ApiJson(req): ApiJson<AdminEntityStateRequest>,
+) -> Result<StatusCode, ApiError> {
+    set_skill_disabled(&state, &admin, &skill_id, req, false).await?;
     Ok(StatusCode::NO_CONTENT)
 }

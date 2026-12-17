@@ -25,7 +25,12 @@ use crate::contact::{self, Contact};
 use crate::dto::*;
 use crate::error::ApiError;
 use crate::extract::ApiJson;
-use crate::handlers::groups::{load_active_group_refs, load_group_ref, load_user_groups};
+use crate::handlers::groups::{
+    load_active_group_refs, load_selectable_group_ref, load_user_groups,
+};
+use crate::lifecycle::{
+    deactivate_if_stale, dormant_error, revoked_for_inactivity, touch_activity_tx,
+};
 use crate::state::AppState;
 
 const ACCESS_TOKEN_TTL_SECONDS: i64 = 10 * 60; // 10 minutes
@@ -143,7 +148,7 @@ async fn issue_app_session_tx(
 /// Counts one wrong password for login, signup resubmission and password change alike, and locks
 /// the account at the fifth. The count is increased in the database, so parallel wrong guesses are
 /// all counted instead of overwriting each other.
-async fn record_failed_login_attempt(
+pub(crate) async fn record_failed_login_attempt(
     state: &AppState,
     user_id: &str,
     now_unix: i64,
@@ -164,7 +169,10 @@ async fn record_failed_login_attempt(
 }
 
 /// `429 too_many_attempts` while the account is locked.
-fn refuse_while_locked(locked_until: Option<&str>, now_unix: i64) -> Result<(), ApiError> {
+pub(crate) fn refuse_while_locked(
+    locked_until: Option<&str>,
+    now_unix: i64,
+) -> Result<(), ApiError> {
     if let Some(lock_unix) = locked_until.and_then(|s| s.parse::<i64>().ok()) {
         if lock_unix > now_unix {
             return Err(ApiError::too_many_attempts((lock_unix - now_unix) as u64));
@@ -337,9 +345,11 @@ pub async fn v1_signups(
     {
         None => None,
         Some(gid) => {
-            let group = load_group_ref(&state.db, gid).await?.ok_or_else(|| {
-                ApiError::bad_request("invalid_group", "Selected group does not exist")
-            })?;
+            let group = load_selectable_group_ref(&state.db, gid)
+                .await?
+                .ok_or_else(|| {
+                    ApiError::bad_request("invalid_group", "Selected group does not exist")
+                })?;
             Some(group)
         }
     };
@@ -553,9 +563,11 @@ pub async fn v1_signups_resubmit(
     {
         None => None,
         Some(gid) => {
-            let group = load_group_ref(&state.db, gid).await?.ok_or_else(|| {
-                ApiError::bad_request("invalid_group", "Selected group does not exist")
-            })?;
+            let group = load_selectable_group_ref(&state.db, gid)
+                .await?
+                .ok_or_else(|| {
+                    ApiError::bad_request("invalid_group", "Selected group does not exist")
+                })?;
             Some(group)
         }
     };
@@ -779,6 +791,10 @@ pub async fn v1_auth_login(
             .await;
     }
 
+    if status_str == "ACTIVE" && deactivate_if_stale(&state, &user_id).await? {
+        return Err(dormant_error(&state, &user_id).await);
+    }
+
     // Status checks happen ONLY after password verification succeeds (`user-approval.md` §6).
     match UserStatus::from_db_str(&status_str) {
         Some(UserStatus::Pending) => {
@@ -793,6 +809,9 @@ pub async fn v1_auth_login(
                 "Your signup application was rejected",
             )
             .with_details(json!({ "reason": rejection_reason.unwrap_or_default() })));
+        }
+        Some(UserStatus::Revoked) if revoked_for_inactivity(&state.db, &user_id).await? => {
+            return Err(dormant_error(&state, &user_id).await);
         }
         Some(UserStatus::Revoked) => {
             return Err(ApiError::forbidden(
@@ -850,6 +869,7 @@ pub async fn v1_auth_login(
         .execute(&mut *tx)
         .await
         .map_err(|_| ApiError::internal("update last_login_at"))?;
+    touch_activity_tx(&mut tx, &user_id, now_unix).await?;
 
     record_audit_tx(
         &mut tx,
@@ -1058,6 +1078,7 @@ pub async fn v1_auth_password(
     .execute(&mut *tx)
     .await
     .map_err(|_| ApiError::internal("update password"))?;
+    touch_activity_tx(&mut tx, &user_id, now_unix).await?;
 
     // Revoke all previous app sessions on password change.
     sqlx::query(
@@ -1270,7 +1291,11 @@ pub async fn v1_auth_refresh(
         ));
     };
 
-    if session_revoked_at.is_some() || status_str != "ACTIVE" {
+    // A client that has not refreshed for the whole period does not get to start it over.
+    if session_revoked_at.is_some()
+        || status_str != "ACTIVE"
+        || deactivate_if_stale(&state, &user_id).await?
+    {
         return Err(ApiError::unauthorized(
             "session_revoked",
             "Session has been revoked",
@@ -1368,6 +1393,11 @@ pub async fn v1_auth_refresh(
     .map_err(|_| ApiError::internal("rotate session"))?;
 
     if rotated.rows_affected() == 1 {
+        let _ = sqlx::query("UPDATE users SET last_active_at = ? WHERE id = ?")
+            .bind(format_unix_utc(now_unix))
+            .bind(&user_id)
+            .execute(&state.db)
+            .await;
         return Ok(Json(RefreshResponse {
             session: new_session,
         }));

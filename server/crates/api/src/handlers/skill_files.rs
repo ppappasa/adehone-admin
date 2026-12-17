@@ -22,7 +22,9 @@ use crate::auth_extractors::{record_audit_tx, SkillAuth};
 use crate::dto::*;
 use crate::error::ApiError;
 use crate::extract::ApiJson;
-use crate::skill_review::{is_version_visible_to_user, version_visible_sql};
+use crate::skill_review::{
+    holds_skill, is_skill_disabled, is_version_visible_to_user, skill_disabled, version_visible_sql,
+};
 use crate::state::AppState;
 
 const MAX_STATUS_ITEMS: usize = 200;
@@ -85,6 +87,12 @@ async fn load_readable_version(
             ))
         }
         _ => return Err(ApiError::not_found()),
+    }
+    // Reading before installing is for new installs, which an inactive skill does not take.
+    if is_skill_disabled(&state.db, skill_id).await?
+        && !holds_skill(&state.db, skill_id, caller_id).await?
+    {
+        return Err(skill_disabled());
     }
     Ok(VersionAccess {
         blob_sha256,
@@ -329,7 +337,15 @@ async fn skill_status(
     .await
     .map_err(|_| ApiError::internal("skill status lookup"))?;
     let (skill_state, is_owner) = match skill {
-        Some((None, owner_id, true, true)) => (ApiSkillState::Active, owner_id == caller_id),
+        Some((None, owner_id, true, true)) => {
+            // An installed copy of an inactive skill stays in use (ADR-0047).
+            let state = if is_skill_disabled(&state.db, &item.skill_id).await? {
+                ApiSkillState::Disabled
+            } else {
+                ApiSkillState::Active
+            };
+            (state, owner_id == caller_id)
+        }
         Some((Some(_), owner_id, true, _)) => (ApiSkillState::Deleted, owner_id == caller_id),
         _ => (ApiSkillState::NotFound, false),
     };
@@ -342,7 +358,10 @@ async fn skill_status(
     .fetch_optional(&state.db)
     .await
     .map_err(|_| ApiError::internal("skill version status lookup"))?;
-    let installed_visible = if skill_state == ApiSkillState::Active && !is_owner {
+    let installed_visible = if skill_state != ApiSkillState::NotFound
+        && skill_state != ApiSkillState::Deleted
+        && !is_owner
+    {
         is_version_visible_to_user(&state.db, &item.skill_id, &item.version_id, caller_id).await?
     } else {
         skill_state != ApiSkillState::NotFound

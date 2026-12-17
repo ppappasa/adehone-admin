@@ -8,6 +8,7 @@ pub mod artifacts;
 pub mod delegates;
 pub mod groups;
 pub mod notifications;
+pub mod reactivation;
 pub mod secret_scan_rules;
 pub mod skill_contribution;
 pub mod skill_deletion;

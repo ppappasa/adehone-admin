@@ -152,8 +152,8 @@ describe("List toolbars", () => {
       expect(lastQuery(calls, "/admin/api/skills").get("status")).toBe("ACTIVE")
     );
     expectToolbarOrder(["상태"]);
-    expect(filterButton("상태").textContent).toBe("상태:사용 중");
-    pick("상태", "삭제됨");
+    expect(filterButton("상태").textContent).toBe("상태:활성화");
+    pick("상태", "폐기");
     await waitFor(() =>
       expect(lastQuery(calls, "/admin/api/skills").get("status")).toBe("DELETED")
     );

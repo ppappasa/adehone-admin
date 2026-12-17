@@ -155,6 +155,15 @@ export function SkillBundleIcon({
   status: string;
   blockedVersionCount: number;
 }) {
+  if (status === "DISABLED") {
+    return (
+      <Ban
+        className={`${ICON_CLASS} text-[var(--status-warn)]`}
+        strokeWidth={2.1}
+        aria-hidden="true"
+      />
+    );
+  }
   if (status === "DELETED") {
     return (
       <Ban
@@ -282,6 +291,11 @@ const APPROVAL_ACTION_STYLE: Record<
   DELETE_REQUEST_WITHDRAWN: { Icon: Undo2, ...MUTED_TONE },
   SKILL_ACCESS_REVOKED: { Icon: OctagonAlert, ...DANGER_TONE },
   SKILL_ACCESS_GRANTED: { Icon: RotateCcw, ...OK_TONE },
+  DISABLED: { Icon: Ban, ...DANGER_TONE },
+  ENABLED: { Icon: RotateCcw, ...OK_TONE },
+  AUTO_DEACTIVATED: { Icon: Ban, ...DANGER_TONE },
+  REACTIVATION_REQUESTED: { Icon: Clock, ...WARN_TONE },
+  REACTIVATION_REJECTED: { Icon: Ban, ...DANGER_TONE },
 };
 
 const SKILL_VERSION_STYLE: Record<ApiSkillVersionStatus, { Icon: typeof Ban; tone: string }> = {
