@@ -8,8 +8,6 @@ use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use synapse_lab_storage::init_sqlite_pool;
 use tempfile::TempDir;
 
-const BUILT_IN_TEXT: &str = "사내 개발 도구 사용 및 보안 정책 준수에 동의합니다.";
-
 type Row = (
     String,
     String,
@@ -91,12 +89,14 @@ async fn test_mig_017_upgrade_turns_the_settings_terms_into_version_one() {
         )]
     );
 
+    // Without saved settings version 1 is the built-in terms, which migration 0030 then replaces
+    // with the default terms (TEST-MIG-020).
     let fresh = upgrade(None).await;
     assert_eq!(fresh.len(), 1);
-    let (version, text, seq, revision, published_at, retired_at) = &fresh[0];
+    let (version, _, seq, revision, published_at, retired_at) = &fresh[0];
     assert_eq!(
-        (version.as_str(), text.as_str(), *seq, *revision),
-        ("2026-12-v1", BUILT_IN_TEXT, Some(1), 1)
+        (version.as_str(), *seq, *revision),
+        ("2026-12-17-v1", Some(1), 1)
     );
     assert!(published_at.is_some() && retired_at.is_none());
 }
