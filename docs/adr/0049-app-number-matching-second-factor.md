@@ -133,3 +133,5 @@ Implementation is split by issue and is not part of this ADR: (a) device registr
 - **Mail and SMS methods**: their rows, availability rule and connection screens are built with issue #93. Which method a person is offered when several are on, and the code format of the mail and SMS methods (a code typed on the web instead of a number typed in the client), are decided then.
 - **Four-digit numbers** stay by decision of issue #94; widening to six digits is a one-line change of the number format if the owner wants it later.
 - **Client rules** for the pending state, the stored ID and every screen are written in [client-integration-auth.md](../client-integration-auth.md) 7.7, which is the document the client is built from.
+
+**Update (2026-12-18, [ADR-0051](0051-mail-smtp-connection.md))**: the mail connection of issue #93 is built (`설정 > 연동`, `GET /admin/api/settings/mail`). Its `available` flag is what the `email` row will read; the row, the code format and the SMS connection are still to come.

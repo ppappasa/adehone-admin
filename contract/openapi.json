@@ -3568,6 +3568,239 @@
         }
       }
     },
+    "/admin/api/settings/mail": {
+      "get": {
+        "tags": [
+          "admin-system"
+        ],
+        "summary": "Reads the mail connection. The password is never part of the answer.",
+        "operationId": "admin_mail_settings_get",
+        "responses": {
+          "200": {
+            "description": "The saved connection, or an empty one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminMailSettingsDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "admin-system"
+        ],
+        "summary": "Saves the mail connection. Needs a recent re-authentication and a reason. The saved test result",
+        "description": "is cleared, so the connection counts as available only after a new test send.",
+        "operationId": "admin_mail_settings_update",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminMailSettingsUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminMailSettingsDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A field is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin and recent reauth",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "admin-system"
+        ],
+        "summary": "Removes the mail connection, including the sealed password. Features that need mail go back to",
+        "description": "the administrator route.",
+        "operationId": "admin_mail_settings_delete",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminMailSettingsDeleteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminMailSettingsDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Reason missing or too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin and recent reauth",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nothing is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/settings/mail/test": {
+      "post": {
+        "tags": [
+          "admin-system"
+        ],
+        "summary": "Sends one test message through the saved connection. A pass marks the settings as tested, which",
+        "description": "is what makes them available. The recipient is not stored or logged; the audit record holds\nonly the result.",
+        "operationId": "admin_mail_settings_test",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminMailTestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The test ran; `ok` says whether it passed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminMailTestResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The recipient is not an email address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin and recent reauth",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not set up, or the version changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A test was sent a moment ago",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/api/settings/two-factor": {
       "get": {
         "tags": [
@@ -10365,6 +10598,187 @@
           },
           "password": {
             "type": "string"
+          }
+        }
+      },
+      "AdminMailSettingsDeleteRequest": {
+        "type": "object",
+        "description": "Removes the mail connection (`DELETE /admin/api/settings/mail`).",
+        "required": [
+          "version",
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "1 to 500 characters."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AdminMailSettingsDto": {
+        "type": "object",
+        "description": "The mail (SMTP) connection as the settings screen sees it. The password is never returned:\n`hasPassword` says only whether one is saved (ADR-0051).",
+        "required": [
+          "version",
+          "configured",
+          "available",
+          "hasPassword"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "Saved and its last test send passed, so mail features may use it."
+          },
+          "caPem": {
+            "type": "string",
+            "description": "The private CA certificates (PEM, public data), when one is saved.",
+            "nullable": true
+          },
+          "configured": {
+            "type": "boolean",
+            "description": "Whether a connection is saved."
+          },
+          "fromAddress": {
+            "type": "string",
+            "nullable": true
+          },
+          "fromName": {
+            "type": "string",
+            "nullable": true
+          },
+          "hasPassword": {
+            "type": "boolean"
+          },
+          "host": {
+            "type": "string",
+            "nullable": true
+          },
+          "port": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "security": {
+            "type": "string",
+            "description": "`TLS`, `STARTTLS` or `NONE`.",
+            "nullable": true
+          },
+          "testedAt": {
+            "type": "string",
+            "description": "When the settings as they are now last passed a test send.",
+            "nullable": true
+          },
+          "updatedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "username": {
+            "type": "string",
+            "nullable": true
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Optimistic lock; `0` while nothing has ever been saved. Counts on across a delete."
+          }
+        }
+      },
+      "AdminMailSettingsUpdateRequest": {
+        "type": "object",
+        "description": "Saves the mail connection (`PUT /admin/api/settings/mail`). Every field replaces the saved one;\nonly `password` may be left out to keep the saved password.",
+        "required": [
+          "version",
+          "host",
+          "port",
+          "security",
+          "fromAddress",
+          "reason"
+        ],
+        "properties": {
+          "caPem": {
+            "type": "string",
+            "description": "PEM text of a private CA that signed the mail server's certificate; absent or empty for none.",
+            "nullable": true
+          },
+          "fromAddress": {
+            "type": "string"
+          },
+          "fromName": {
+            "type": "string",
+            "nullable": true
+          },
+          "host": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string",
+            "description": "Absent keeps the saved password; a value replaces it. Needs a username.",
+            "nullable": true
+          },
+          "port": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reason": {
+            "type": "string",
+            "description": "1 to 500 characters."
+          },
+          "security": {
+            "type": "string",
+            "description": "`TLS`, `STARTTLS` or `NONE`."
+          },
+          "username": {
+            "type": "string",
+            "description": "Absent or empty means no sign-in (and removes a saved password).",
+            "nullable": true
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AdminMailTestRequest": {
+        "type": "object",
+        "description": "Sends one test message through the saved connection.",
+        "required": [
+          "version",
+          "to"
+        ],
+        "properties": {
+          "to": {
+            "type": "string",
+            "description": "Where the test message goes. Never stored or logged."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The saved version being tested; a newer save is `409 version_conflict`."
+          }
+        }
+      },
+      "AdminMailTestResponse": {
+        "type": "object",
+        "description": "The result of a test send. A failed send is `ok: false` with one fixed code, never the mail\nserver's own text.",
+        "required": [
+          "ok",
+          "settings"
+        ],
+        "properties": {
+          "failure": {
+            "type": "string",
+            "description": "`connect_failed`, `timeout`, `tls_failed`, `auth_failed`, `rejected` or `send_failed`.",
+            "nullable": true
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/AdminMailSettingsDto"
           }
         }
       },

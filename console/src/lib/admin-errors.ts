@@ -58,6 +58,7 @@ const KO_ERROR_BY_CODE: Record<string, string> = {
   not_group_member: "본인이 속한 그룹에만 배포할 수 있습니다.",
   group_id_required: "그룹 지정 스킬을 결재하려면 대상 그룹을 지정해야 합니다.",
   not_found: "요청한 대상을 찾을 수 없습니다.",
+  mail_not_configured: "메일 연결이 저장되어 있지 않습니다. 먼저 연결을 저장해 주세요.",
   skill_disabled: "비활성화된 스킬에는 이 작업을 할 수 없습니다. 먼저 활성화해 주세요.",
   reactivation_request_closed: "이미 처리되었거나 취소된 활성화 요청입니다.",
   reactivation_request_pending: "이미 처리를 기다리는 활성화 요청이 있습니다.",
@@ -104,6 +105,7 @@ const EN_ERROR_BY_CODE: Record<string, string> = {
   not_group_member: "You can only deploy to groups you belong to.",
   group_id_required: "A target group must be specified when deciding a group-scoped skill.",
   not_found: "Resource not found.",
+  mail_not_configured: "The mail connection is not saved. Save the connection first.",
   skill_disabled: "The skill is inactive. Activate it first.",
   reactivation_request_closed: "The activation request was already decided or withdrawn.",
   reactivation_request_pending: "An activation request is already waiting for a decision.",
@@ -133,6 +135,14 @@ const KO_FIELD_LABELS: Record<string, string> = {
   description: "설명",
   groupId: "그룹",
   leaderUserId: "그룹 리더",
+  host: "메일 서버 주소",
+  port: "포트",
+  security: "암호화 방식",
+  username: "계정",
+  fromAddress: "보내는 주소",
+  fromName: "보내는 이름",
+  caPem: "사설 CA 인증서",
+  to: "받는 주소",
 };
 
 function formatValidationError(

@@ -2,6 +2,7 @@ import {
   Archive,
   ArrowLeft,
   FileText,
+  Mail,
   Monitor,
   ScrollText,
   Server,
@@ -26,7 +27,8 @@ export type SettingsSection =
   | "filterRules"
   | "server"
   | "inactivity"
-  | "twoFactor";
+  | "twoFactor"
+  | "integrations";
 
 export const SETTINGS_SECTION_ICONS: Record<SettingsSection, LucideIcon> = {
   account: UserRound,
@@ -40,6 +42,7 @@ export const SETTINGS_SECTION_ICONS: Record<SettingsSection, LucideIcon> = {
   server: Server,
   inactivity: UserX,
   twoFactor: Smartphone,
+  integrations: Mail,
 };
 
 export interface SettingsNavProps {
