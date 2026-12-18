@@ -87,6 +87,7 @@ import { useResizableWidth } from "./components/useResizableWidth";
 import { useRailFold } from "./components/useRailFold";
 import { PolicySettings } from "./components/PolicySettings";
 import { InactivitySettings } from "./components/InactivitySettings";
+import { IntegrationSettings } from "./components/IntegrationSettings";
 import { TwoFactorSettings } from "./components/TwoFactorSettings";
 import { ReactivationDetail } from "./components/ReactivationDetail";
 import { DeviceResetDetail } from "./components/DeviceResetDetail";
@@ -400,7 +401,7 @@ function Console({
     "display",
     "session",
     ...(isSystemAdmin
-      ? (["policy", "twoFactor", "inactivity", "terms", "retention", "delegates"] as const)
+      ? (["policy", "twoFactor", "integrations", "inactivity", "terms", "retention", "delegates"] as const)
       : []),
     ...(isSystemAdmin || admin?.roles.includes("SKILL_ADMIN") ? (["filterRules"] as const) : []),
     ...(isSystemAdmin || admin?.roles.includes("AUDITOR") ? (["server"] as const) : []),
@@ -2798,6 +2799,9 @@ function Console({
                     <InactivitySettings api={api} lang={language} onError={setFailure} />
                   )}
 
+                  {activeSettings === "integrations" && (
+                    <IntegrationSettings api={api} lang={language} onError={setFailure} />
+                  )}
                   {activeSettings === "twoFactor" && (
                     <TwoFactorSettings api={api} lang={language} onError={setFailure} />
                   )}

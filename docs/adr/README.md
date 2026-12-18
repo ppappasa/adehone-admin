@@ -52,3 +52,4 @@
 | [0048](0048-default-terms.md) | Ship default terms as version `2026-12-17-v1`, replacing only the untouched built-in terms | accepted | 2026-12-17 |
 | [0049](0049-app-number-matching-second-factor.md) | Approve sensitive web actions and account recovery by matching a number in the linked client | accepted (amended by [0050](0050-device-required-for-app-sign-in.md)) | 2026-12-18 |
 | [0050](0050-device-required-for-app-sign-in.md) | The linked client must have a registered device to sign in, and a replaced device is reset by an administrator's decision | accepted | 2026-12-18 |
+| [0051](0051-mail-smtp-connection.md) | Mail is one SMTP connection set up in `설정 > 연동`, sealed, tested before use, and optional | accepted | 2026-12-18 |

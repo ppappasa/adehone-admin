@@ -3276,3 +3276,96 @@ pub struct AdminTwoFactorSettingsUpdateRequest {
 pub struct AdminTwoFactorResetRequest {
     pub reason: String,
 }
+
+/// The mail (SMTP) connection as the settings screen sees it. The password is never returned:
+/// `hasPassword` says only whether one is saved (ADR-0051).
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminMailSettingsDto {
+    /// Optimistic lock; `0` while nothing has ever been saved. Counts on across a delete.
+    pub version: i64,
+    /// Whether a connection is saved.
+    pub configured: bool,
+    /// Saved and its last test send passed, so mail features may use it.
+    pub available: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<i64>,
+    /// `TLS`, `STARTTLS` or `NONE`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub security: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    pub has_password: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_address: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_name: Option<String>,
+    /// The private CA certificates (PEM, public data), when one is saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ca_pem: Option<String>,
+    /// When the settings as they are now last passed a test send.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tested_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
+}
+
+/// Saves the mail connection (`PUT /admin/api/settings/mail`). Every field replaces the saved one;
+/// only `password` may be left out to keep the saved password.
+#[derive(Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminMailSettingsUpdateRequest {
+    pub version: i64,
+    pub host: String,
+    pub port: i64,
+    /// `TLS`, `STARTTLS` or `NONE`.
+    pub security: String,
+    /// Absent or empty means no sign-in (and removes a saved password).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    /// Absent keeps the saved password; a value replaces it. Needs a username.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password: Option<String>,
+    pub from_address: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_name: Option<String>,
+    /// PEM text of a private CA that signed the mail server's certificate; absent or empty for none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ca_pem: Option<String>,
+    /// 1 to 500 characters.
+    pub reason: String,
+}
+
+/// Removes the mail connection (`DELETE /admin/api/settings/mail`).
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminMailSettingsDeleteRequest {
+    pub version: i64,
+    /// 1 to 500 characters.
+    pub reason: String,
+}
+
+/// Sends one test message through the saved connection.
+#[derive(Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminMailTestRequest {
+    /// The saved version being tested; a newer save is `409 version_conflict`.
+    pub version: i64,
+    /// Where the test message goes. Never stored or logged.
+    pub to: String,
+}
+
+/// The result of a test send. A failed send is `ok: false` with one fixed code, never the mail
+/// server's own text.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminMailTestResponse {
+    pub ok: bool,
+    /// `connect_failed`, `timeout`, `tls_failed`, `auth_failed`, `rejected` or `send_failed`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<String>,
+    /// The new settings state after the test (passed tests set `testedAt`).
+    pub settings: AdminMailSettingsDto,
+}

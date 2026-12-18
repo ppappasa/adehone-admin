@@ -72,6 +72,7 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Deputy approvers: appointment, permissions, expiry, account protection (ADR-0009) | integration, contract | rule protection, specialized protection | Provider contract tests | SQLite + blob tempdir | `tests/contract/tests/delegate_approval.rs` | required |
 | Deputy approvers: console settings and deputy menus | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/Deputy.test.tsx` | required |
 | Linked-client simulator: client rules of `docs/client-integration-auth.md` (refresh single-flight, 401/403 procedure) and the skill flows of `docs/skill-registry-design.md` §10, §12.3 against a temp server over HTTP | E2E, unit | critical path, regression protection, specialized protection | Linked-client simulator | Node 22+, `sqlite3`, built `synapse-lab-console` binary | `tools/linked-client-sim/src/scenarios.mjs`, `tools/linked-client-sim/src/skill-scenarios.mjs`, `tools/linked-client-sim/test/*.test.mjs` | required |
+| Mail (SMTP) connection: who changes it, validation, sealed password, test send, delete, console screen (ADR-0051) | contract, unit | rule protection, specialized protection | Provider contract tests, Default server tests, Consumer contract tests | SQLite tempdir, local fake SMTP server, jsdom | `tests/contract/tests/mail_settings.rs`, `server/crates/api/src/mail.rs`, `console/src/IntegrationSettings.test.tsx` | required |
 | Stage 5: `install.sh`, systemd unit, `Dockerfile` | smoke | critical path | none automated | Linux host with systemd; Docker | `TODO: clean-host rehearsal` | missing |
 
 ## 3. Cross-Boundary Contract Evidence
@@ -3643,6 +3644,141 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `cargo test -p synapse-lab-contract-tests --test console_activity_labels`
 - Evidence: Exit 0 — failed on 11 actions before the fix, passes after it (2026-12-18)
 
+### TEST-MAIL-001 — Only the System Administrator Reads or Changes the Mail Connection
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #93, [ADR-0051](docs/adr/0051-mail-smtp-connection.md) decisions 1, 6
+- Representative input: Read, save and test as an app user, as `UserAdmin` and as `SYSTEM_ADMIN`
+- Observable expectation: An app token is `401`; `UserAdmin` is `403` on read, save and test; nothing is saved by the refused calls
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, SQLite tempdir, local fake SMTP server
+- Test file: `tests/contract/tests/mail_settings.rs`
+- Test node: `test_mail_001_only_system_administrators_read_or_change_it`
+- Command: `cargo test -p synapse-lab-contract-tests --test mail_settings`
+- Evidence: Exit 0 — 7 passed (2026-12-18)
+
+### TEST-MAIL-002 — Saving Needs Re-authentication, a Reason and the Current Version
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #93, [ADR-0051](docs/adr/0051-mail-smtp-connection.md) decisions 6
+- Representative input: Save after the re-authentication window, with a blank reason, with a stale version, then correctly; save again with the old version
+- Observable expectation: `403 reauth_required`, `400 validation_error`, `409 version_conflict`; the first save is version `1` with `configured:true`, `available:false` and no password; a repeat with the old version is `409`
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, SQLite tempdir, local fake SMTP server
+- Test file: `tests/contract/tests/mail_settings.rs`
+- Test node: `test_mail_002_saving_needs_reauth_a_reason_and_the_current_version`
+- Command: `cargo test -p synapse-lab-contract-tests --test mail_settings`
+- Evidence: Exit 0 — 7 passed (2026-12-18)
+
+### TEST-MAIL-003 — Every Field Is Checked and a Password Is Never Sent Unencrypted
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #93, [ADR-0051](docs/adr/0051-mail-smtp-connection.md) decisions 2
+- Representative input: A bad host, port, security, sender address (also with a line break), sender name (with a line break), a private key or non-certificate as the CA; an account with `NONE`; a password without a username; a username without any password
+- Observable expectation: Each is `400 validation_error` naming the field in `details.field`; nothing is saved
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, SQLite tempdir, local fake SMTP server
+- Test file: `tests/contract/tests/mail_settings.rs`
+- Test node: `test_mail_003_each_field_is_checked`
+- Command: `cargo test -p synapse-lab-contract-tests --test mail_settings`
+- Evidence: Exit 0 — 7 passed (2026-12-18)
+
+### TEST-MAIL-004 — The Password Is Sealed, Kept, Replaced, Dropped and Never Returned
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #93, [ADR-0051](docs/adr/0051-mail-smtp-connection.md) decisions 5, 6
+- Representative input: Save with a password, read it back, save without a password, with a new one, then without a username; read the table and the audit rows
+- Observable expectation: No response contains the password; the stored value is ciphertext; leaving it out keeps the sealed value byte for byte; a new value changes it; removing the username removes it; the audit rows hold field names and reasons but no host, account, address or password
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, SQLite tempdir, local fake SMTP server
+- Test file: `tests/contract/tests/mail_settings.rs`
+- Test node: `test_mail_004_the_password_is_sealed_kept_replaced_and_never_returned`
+- Command: `cargo test -p synapse-lab-contract-tests --test mail_settings`
+- Evidence: Exit 0 — 7 passed (2026-12-18)
+
+### TEST-MAIL-005 — A Test Send Marks Only the Tested Settings as Available
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #93, [ADR-0051](docs/adr/0051-mail-smtp-connection.md) decisions 3, 4
+- Representative input: Test with a bad recipient and a stale version; test against a fake SMTP server; test again at once; save a change; read the audit
+- Observable expectation: `400`/`409` first; success gives `ok:true`, `available:true`, `testedAt`, and the server received `MAIL FROM` and `RCPT TO`; the second test is `429`; any save clears `testedAt` and `available`; the audit holds `SUCCESS` and no recipient
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, SQLite tempdir, local fake SMTP server
+- Test file: `tests/contract/tests/mail_settings.rs`
+- Test node: `test_mail_005_a_test_send_marks_only_the_tested_settings_as_available`
+- Command: `cargo test -p synapse-lab-contract-tests --test mail_settings`
+- Evidence: Exit 0 — 7 passed (2026-12-18)
+
+### TEST-MAIL-006 — A Failed Test Reports One Fixed Code and Changes Nothing
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #93, [ADR-0051](docs/adr/0051-mail-smtp-connection.md) decisions 3, 4
+- Representative input: Test with nothing saved; against a closed port; against a server that refuses the recipient
+- Observable expectation: `409 mail_not_configured`; `ok:false` with `connect_failed`, then `rejected`; `available` stays false; the audit records `FAILURE` twice; no server text is returned
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, SQLite tempdir, local fake SMTP server
+- Test file: `tests/contract/tests/mail_settings.rs`
+- Test node: `test_mail_006_a_failed_test_reports_a_fixed_code_and_changes_nothing`
+- Command: `cargo test -p synapse-lab-contract-tests --test mail_settings`
+- Evidence: Exit 0 — 7 passed (2026-12-18)
+
+### TEST-MAIL-007 — Deleting Clears Everything and the Version Keeps Counting
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #93, [ADR-0051](docs/adr/0051-mail-smtp-connection.md) decisions 5, 6
+- Representative input: Delete with a stale version, a blank reason, then correctly; delete again; save with version `0` and with `2`
+- Observable expectation: `409`, `400`, then `200` with `configured:false` and `version` `2`; the sealed password is gone; deleting again is `404`; a stale form with version `0` is `409` and `2` creates version `3`
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, SQLite tempdir, local fake SMTP server
+- Test file: `tests/contract/tests/mail_settings.rs`
+- Test node: `test_mail_007_deleting_clears_everything_and_the_version_keeps_counting`
+- Command: `cargo test -p synapse-lab-contract-tests --test mail_settings`
+- Evidence: Exit 0 — 7 passed (2026-12-18)
+
+### TEST-MAIL-008 — The Integrations Screen Registers, Tests and Deletes Behind a Reason and the Password
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #93, [ADR-0051](docs/adr/0051-mail-smtp-connection.md) decisions 1–6
+- Representative input: Open `설정 > 연동` as each role; register with and without every needed field; keep the saved password; choose no encryption; test with a pass and a failure; delete
+- Observable expectation: Only `SYSTEM_ADMIN` sees the menu; the screen says nothing is set up and every feature still works; save needs fields, a reason and the password and sends the body shown; the password is never shown back; leaving it empty sends no `password`; `암호화 없음` removes the account fields, warns and moves the port to 25; a passed test shows `사용 가능` only after the server answers; a failed test keeps the dialog with a fixed reason; delete needs a reason and the password
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: jsdom
+- Test file: `console/src/IntegrationSettings.test.tsx`
+- Test node: `설정 > 연동`
+- Command: `cd console && npx vitest run src/IntegrationSettings.test.tsx`
+- Evidence: Exit 0 — 7 passed (2026-12-18)
+
+### TEST-MAIL-009 — Mail Inputs Are Validated Before They Are Saved or Used
+
+- State: covered
+- Purpose: rule protection, regression protection
+- Source: issue #93, [ADR-0051](docs/adr/0051-mail-smtp-connection.md) decision 2
+- Representative input: Host names and addresses, ports at and beyond the ends, sender addresses with display names, lists and line breaks, sender names, PEM text with a private key or a certificate of 20 KB, the three encryption names
+- Observable expectation: Only plain hosts and addresses pass; ports are 1 to 65535; the sender is one plain address; a name holds no line break; a key or oversized or non-certificate CA is refused; an account needs encryption; the stored encryption text round-trips
+- Level: unit
+- Execution group: Default server tests
+- Boundary: Rust unit test, no I/O
+- Test file: `server/crates/api/src/mail.rs`
+- Test node: `mail::tests`
+- Command: `cargo test -p synapse-lab-api mail::tests`
+- Evidence: Exit 0 — 7 passed (2026-12-18)
+
 ## 5. Manual Verification Exits
 
 Use only when automation is genuinely unavailable.
@@ -3660,6 +3796,7 @@ Use only when automation is genuinely unavailable.
 | P1 | Request body rejections | Malformed JSON returns the `axum` plain-text rejection instead of `{code, message}` | Add a shared JSON extractor mapped to `ApiError` | missing |
 | P1 | Master key rotation | The key file format holds several `kid`s, but no command re-wraps stored keys or registers a new active key | Add a rotation command before first key change | missing |
 | P1 | App number-match second factor (issue #94, ADR-0049) | Device, challenge core, client API, administrator switch and reset, device required for sign-in with its reset request and switch (ADR-0050), console screens and simulator are done (`TEST-2FA-001`–`005`, `009`, `011`–`017` covered; `008` and `010` in progress). Open recovery (`TEST-2FA-006`, `007`) waits for issue #97, `profile_change` for issue #82, and the real client is separate | Implement the open recovery endpoints with issue #97 and the `profile_change` issue with issue #82, writing each test first | in progress |
+| P1 | Mail and SMS connections (issue #93, ADR-0051) | The SMTP connection screen and API are covered (`TEST-MAIL-001`–`009`) against a plain local fake server only; TLS and STARTTLS handshakes, a private CA and a real account have not been run against a real server. The outbox, background sender, send limits and the SMS connection are not built | Rehearse one real server of each encryption kind in the release rehearsal; build the outbox with the first sending feature (recovery code step) and SMS in its own ADR | in progress |
 | P2 | Deleted skill ciphertext | Skill deletion (owner, admin, user disposal) marks rows deleted but keeps ciphertext until the background cleanup in `docs/architecture.md` §5 exists | Implement the cleanup job, or remove blobs on skill deletion as artifacts do | missing |
 | P2 | Admin console artifact management | `docs/architecture.md` §8 defers artifact list/delete/retention screens to a later release | Plan with the console roadmap | missing |
 | P1 | `packaging/install.sh`, `synapse-lab-console.service`, `packaging/Dockerfile` | Written and syntax-checked only; never executed (no Linux/systemd or Docker on the development machine) | Run the clean-host rehearsal in §5 and record the log | missing |

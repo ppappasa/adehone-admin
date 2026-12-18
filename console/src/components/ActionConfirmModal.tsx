@@ -68,7 +68,7 @@ export function ActionConfirmModal({
       aria-labelledby="action-modal-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--overlay-backdrop)] p-4"
     >
-      <div className="w-full max-w-md rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--surface-sheet)] p-5">
+      <div className="max-h-[calc(100vh-2rem)] w-full max-w-md overflow-y-auto rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--surface-sheet)] p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2">
             {destructive && (

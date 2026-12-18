@@ -798,6 +798,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/api/settings/mail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reads the mail connection. The password is never part of the answer. */
+        get: operations["admin_mail_settings_get"];
+        /**
+         * Saves the mail connection. Needs a recent re-authentication and a reason. The saved test result
+         * @description is cleared, so the connection counts as available only after a new test send.
+         */
+        put: operations["admin_mail_settings_update"];
+        post?: never;
+        /**
+         * Removes the mail connection, including the sealed password. Features that need mail go back to
+         * @description the administrator route.
+         */
+        delete: operations["admin_mail_settings_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/settings/mail/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sends one test message through the saved connection. A pass marks the settings as tested, which
+         * @description is what makes them available. The recipient is not stored or logged; the audit record holds
+         *     only the result.
+         */
+        post: operations["admin_mail_settings_test"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/api/settings/two-factor": {
         parameters: {
             query?: never;
@@ -2634,6 +2680,85 @@ export interface components {
         AdminLoginRequest: {
             loginId: string;
             password: string;
+        };
+        /** @description Removes the mail connection (`DELETE /admin/api/settings/mail`). */
+        AdminMailSettingsDeleteRequest: {
+            /** @description 1 to 500 characters. */
+            reason: string;
+            /** Format: int64 */
+            version: number;
+        };
+        /**
+         * @description The mail (SMTP) connection as the settings screen sees it. The password is never returned:
+         *     `hasPassword` says only whether one is saved (ADR-0051).
+         */
+        AdminMailSettingsDto: {
+            /** @description Saved and its last test send passed, so mail features may use it. */
+            available: boolean;
+            /** @description The private CA certificates (PEM, public data), when one is saved. */
+            caPem?: string | null;
+            /** @description Whether a connection is saved. */
+            configured: boolean;
+            fromAddress?: string | null;
+            fromName?: string | null;
+            hasPassword: boolean;
+            host?: string | null;
+            /** Format: int64 */
+            port?: number | null;
+            /** @description `TLS`, `STARTTLS` or `NONE`. */
+            security?: string | null;
+            /** @description When the settings as they are now last passed a test send. */
+            testedAt?: string | null;
+            updatedAt?: string | null;
+            username?: string | null;
+            /**
+             * Format: int64
+             * @description Optimistic lock; `0` while nothing has ever been saved. Counts on across a delete.
+             */
+            version: number;
+        };
+        /**
+         * @description Saves the mail connection (`PUT /admin/api/settings/mail`). Every field replaces the saved one;
+         *     only `password` may be left out to keep the saved password.
+         */
+        AdminMailSettingsUpdateRequest: {
+            /** @description PEM text of a private CA that signed the mail server's certificate; absent or empty for none. */
+            caPem?: string | null;
+            fromAddress: string;
+            fromName?: string | null;
+            host: string;
+            /** @description Absent keeps the saved password; a value replaces it. Needs a username. */
+            password?: string | null;
+            /** Format: int64 */
+            port: number;
+            /** @description 1 to 500 characters. */
+            reason: string;
+            /** @description `TLS`, `STARTTLS` or `NONE`. */
+            security: string;
+            /** @description Absent or empty means no sign-in (and removes a saved password). */
+            username?: string | null;
+            /** Format: int64 */
+            version: number;
+        };
+        /** @description Sends one test message through the saved connection. */
+        AdminMailTestRequest: {
+            /** @description Where the test message goes. Never stored or logged. */
+            to: string;
+            /**
+             * Format: int64
+             * @description The saved version being tested; a newer save is `409 version_conflict`.
+             */
+            version: number;
+        };
+        /**
+         * @description The result of a test send. A failed send is `ok: false` with one fixed code, never the mail
+         *     server's own text.
+         */
+        AdminMailTestResponse: {
+            /** @description `connect_failed`, `timeout`, `tls_failed`, `auth_failed`, `rejected` or `send_failed`. */
+            failure?: string | null;
+            ok: boolean;
+            settings: components["schemas"]["AdminMailSettingsDto"];
         };
         AdminMeResponse: {
             /**
@@ -7527,6 +7652,206 @@ export interface operations {
             };
             /** @description Version conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_mail_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The saved connection, or an empty one */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminMailSettingsDto"];
+                };
+            };
+            /** @description Requires SystemAdmin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_mail_settings_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminMailSettingsUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminMailSettingsDto"];
+                };
+            };
+            /** @description A field is invalid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin and recent reauth */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Version conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_mail_settings_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminMailSettingsDeleteRequest"];
+            };
+        };
+        responses: {
+            /** @description Removed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminMailSettingsDto"];
+                };
+            };
+            /** @description Reason missing or too long */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin and recent reauth */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Nothing is saved */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Version conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_mail_settings_test: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminMailTestRequest"];
+            };
+        };
+        responses: {
+            /** @description The test ran; `ok` says whether it passed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminMailTestResponse"];
+                };
+            };
+            /** @description The recipient is not an email address */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin and recent reauth */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not set up, or the version changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A test was sent a moment ago */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -1148,7 +1148,8 @@ export interface ConsoleMessages {
       | "filterRules"
       | "server"
       | "inactivity"
-      | "twoFactor",
+      | "twoFactor"
+      | "integrations",
       { title: string }
     >;
     languageLabel: string;
@@ -1207,6 +1208,57 @@ export interface ConsoleMessages {
     deviceRequiredOnConfirm: string;
     twoFactorLoadFailed: string;
     twoFactorSaveFailed: string;
+    mail: {
+      heading: string;
+      help: string;
+      statusNone: string;
+      statusUntested: string;
+      statusAvailable: string;
+      testedAt: string;
+      serverRow: string;
+      securityRow: string;
+      accountRow: string;
+      fromRow: string;
+      caRow: string;
+      caSaved: string;
+      noAccount: string;
+      passwordSaved: string;
+      securityNames: Record<"TLS" | "STARTTLS" | "NONE", string>;
+      register: string;
+      edit: string;
+      test: string;
+      remove: string;
+      smsHeading: string;
+      smsHelp: string;
+      editTitle: string;
+      registerTitle: string;
+      editDesc: string;
+      editConfirm: string;
+      hostLabel: string;
+      portLabel: string;
+      securityLabel: string;
+      securityNoneWarning: string;
+      usernameLabel: string;
+      usernameHelp: string;
+      passwordLabel: string;
+      passwordKeepPlaceholder: string;
+      fromAddressLabel: string;
+      fromNameLabel: string;
+      caLabel: string;
+      caHelp: string;
+      testTitle: string;
+      testDesc: string;
+      testToLabel: string;
+      testConfirm: string;
+      testFailures: Record<string, string>;
+      removeTitle: string;
+      removeDesc: string;
+      removeConfirm: string;
+      loadFailed: string;
+      saveFailed: string;
+      removeFailed: string;
+      testFailed: string;
+    };
     passwordCurrentLabel: string;
     passwordNewLabel: string;
     passwordConfirmLabel: string;
@@ -2342,6 +2394,7 @@ const KO_MESSAGES: ConsoleMessages = {
       server: { title: "서버 정보" },
       inactivity: { title: "계정 비활성화" },
       twoFactor: { title: "인증" },
+      integrations: { title: "연동" },
     },
     languageLabel: "언어 설정",
     languageHelp: "관리 콘솔 화면과 오류 메시지 표시 언어를 선택합니다. (기본값: 한국어)",
@@ -2407,6 +2460,70 @@ const KO_MESSAGES: ConsoleMessages = {
     deviceRequiredOnConfirm: "켜기",
     twoFactorLoadFailed: "2차 인증 설정을 불러오지 못했습니다.",
     twoFactorSaveFailed: "2차 인증 설정을 바꾸지 못했습니다.",
+    mail: {
+      heading: "메일(SMTP)",
+      help: "이 서버가 메일을 보낼 때 쓰는 메일 서버입니다. 등록하지 않아도 모든 기능은 그대로 동작하고, 메일이 필요한 기능은 관리자 요청으로 처리합니다. 저장한 뒤 시험 발송에 성공해야 사용 가능 상태가 됩니다.",
+      statusNone: "등록되지 않음",
+      statusUntested: "등록됨, 시험 발송 전",
+      statusAvailable: "사용 가능",
+      testedAt: "마지막 시험 발송 성공",
+      serverRow: "서버",
+      securityRow: "암호화",
+      accountRow: "계정",
+      fromRow: "보내는 사람",
+      caRow: "사설 CA",
+      caSaved: "등록됨",
+      noAccount: "로그인 없음",
+      passwordSaved: "비밀번호 저장됨",
+      securityNames: {
+        TLS: "TLS (처음부터 암호화)",
+        STARTTLS: "STARTTLS (연결 후 암호화)",
+        NONE: "암호화 없음",
+      },
+      register: "메일 서버 등록",
+      edit: "수정",
+      test: "시험 발송",
+      remove: "메일 연결 삭제",
+      smsHeading: "문자(SMS)",
+      smsHelp: "준비 중입니다. 문자 연동은 메일 다음에 추가됩니다.",
+      registerTitle: "메일 서버 등록",
+      editTitle: "메일 서버 수정",
+      editDesc: "저장하면 시험 발송 결과가 지워지고, 다시 시험 발송에 성공해야 사용 가능 상태가 됩니다.",
+      editConfirm: "저장",
+      hostLabel: "서버 주소",
+      portLabel: "포트",
+      securityLabel: "암호화 방식",
+      securityNoneWarning:
+        "암호화 없이 보내면 메일 내용이 네트워크에서 그대로 보입니다. 사내 중계 서버처럼 믿을 수 있는 구간에서만 쓰세요. 이 방식에서는 계정과 비밀번호를 쓸 수 없습니다.",
+      usernameLabel: "계정 (선택)",
+      usernameHelp: "비워 두면 로그인 없이 보냅니다.",
+      passwordLabel: "비밀번호",
+      passwordKeepPlaceholder: "저장된 비밀번호 유지 (바꿀 때만 입력)",
+      fromAddressLabel: "보내는 주소",
+      fromNameLabel: "보내는 이름 (선택)",
+      caLabel: "사설 CA 인증서 (선택)",
+      caHelp: "메일 서버 인증서를 사내 인증기관이 발급했을 때 그 인증서를 PEM 글자로 붙여 넣습니다. 인증서 검증을 끌 수는 없습니다.",
+      testTitle: "시험 발송",
+      testDesc: "저장된 연결로 시험 메일 한 통을 보냅니다. 받는 주소는 저장하거나 기록하지 않습니다.",
+      testToLabel: "받는 주소",
+      testConfirm: "보내기",
+      testFailures: {
+        connect_failed: "메일 서버에 연결하지 못했습니다. 주소와 포트를 확인해 주세요.",
+        timeout: "메일 서버가 시간 안에 응답하지 않았습니다.",
+        tls_failed: "암호화 연결을 만들지 못했습니다. 암호화 방식과 인증서(사설 CA)를 확인해 주세요.",
+        auth_failed: "메일 서버가 계정이나 비밀번호를 받아들이지 않았습니다.",
+        rejected: "메일 서버가 보내는 주소나 받는 주소를 거절했습니다.",
+        send_failed: "메일을 보내지 못했습니다.",
+      },
+      removeTitle: "메일 연결 삭제",
+      removeDesc:
+        "저장된 서버 정보와 비밀번호를 지웁니다. 메일이 필요한 기능은 다시 관리자 요청으로만 처리됩니다.",
+      removeConfirm: "삭제",
+      loadFailed: "메일 연결 설정을 불러오지 못했습니다.",
+      saveFailed: "메일 연결 설정을 저장하지 못했습니다.",
+      removeFailed: "메일 연결을 삭제하지 못했습니다.",
+      testFailed: "시험 발송을 하지 못했습니다.",
+    },
     passwordCurrentLabel: "현재 비밀번호",
     passwordNewLabel: "새 비밀번호",
     passwordConfirmLabel: "새 비밀번호 확인",
@@ -2548,6 +2665,10 @@ const KO_MESSAGES: ConsoleMessages = {
         "settings.update": "운영 설정 변경",
         "settings.inactivity_update": "비활성화 기간 변경",
         "settings.two_factor_update": "2차 인증 설정 변경",
+        "settings.mail_create": "메일 연결 등록",
+        "settings.mail_update": "메일 연결 변경",
+        "settings.mail_delete": "메일 연결 삭제",
+        "settings.mail_test": "메일 시험 발송",
         "two_factor.device_registered": "2차 인증 기기 등록",
         "two_factor.device_released": "2차 인증 기기 해제",
         "two_factor.device_reset": "2차 인증 기기 초기화",
@@ -3639,6 +3760,7 @@ const EN_MESSAGES: ConsoleMessages = {
       server: { title: "Server Information" },
       inactivity: { title: "Account Inactivity" },
       twoFactor: { title: "Authentication" },
+      integrations: { title: "Integrations" },
     },
     languageLabel: "Language",
     languageHelp: "Select the display language for console UI and error messages. (Default: Korean)",
@@ -3704,6 +3826,70 @@ const EN_MESSAGES: ConsoleMessages = {
     deviceRequiredOnConfirm: "Turn On",
     twoFactorLoadFailed: "Could not load the second-factor settings.",
     twoFactorSaveFailed: "Could not change the second-factor settings.",
+    mail: {
+      heading: "Mail (SMTP)",
+      help: "The mail server this server sends mail through. Every feature works without it, and features that need mail go through an administrator request instead. The connection becomes available only after a test send succeeds.",
+      statusNone: "Not set up",
+      statusUntested: "Saved, not tested yet",
+      statusAvailable: "Available",
+      testedAt: "Last test send passed",
+      serverRow: "Server",
+      securityRow: "Encryption",
+      accountRow: "Account",
+      fromRow: "Sender",
+      caRow: "Private CA",
+      caSaved: "Saved",
+      noAccount: "No sign-in",
+      passwordSaved: "password saved",
+      securityNames: {
+        TLS: "TLS (encrypted from the start)",
+        STARTTLS: "STARTTLS (encrypted after connecting)",
+        NONE: "No encryption",
+      },
+      register: "Set up mail server",
+      edit: "Edit",
+      test: "Send test",
+      remove: "Delete mail connection",
+      smsHeading: "Text messages (SMS)",
+      smsHelp: "Not available yet. Text message integration comes after mail.",
+      registerTitle: "Set Up Mail Server",
+      editTitle: "Edit Mail Server",
+      editDesc: "Saving clears the test result; a new test send must pass before the connection is available.",
+      editConfirm: "Save",
+      hostLabel: "Server address",
+      portLabel: "Port",
+      securityLabel: "Encryption",
+      securityNoneWarning:
+        "Without encryption the message is readable on the network. Use it only on a trusted segment such as an internal relay. An account and password cannot be used with it.",
+      usernameLabel: "Account (optional)",
+      usernameHelp: "Leave empty to send without signing in.",
+      passwordLabel: "Password",
+      passwordKeepPlaceholder: "Keep the saved password (type only to change it)",
+      fromAddressLabel: "Sender address",
+      fromNameLabel: "Sender name (optional)",
+      caLabel: "Private CA certificate (optional)",
+      caHelp: "When the mail server's certificate was issued by your own authority, paste that certificate as PEM text. Certificate checking cannot be turned off.",
+      testTitle: "Send Test",
+      testDesc: "Sends one test message through the saved connection. The recipient is neither stored nor logged.",
+      testToLabel: "Recipient address",
+      testConfirm: "Send",
+      testFailures: {
+        connect_failed: "Could not connect to the mail server. Check the address and port.",
+        timeout: "The mail server did not answer in time.",
+        tls_failed: "Could not make the encrypted connection. Check the encryption and the private CA.",
+        auth_failed: "The mail server did not accept the account or password.",
+        rejected: "The mail server refused the sender or the recipient.",
+        send_failed: "The message could not be sent.",
+      },
+      removeTitle: "Delete Mail Connection",
+      removeDesc:
+        "Removes the saved server details and password. Features that need mail go back to administrator requests only.",
+      removeConfirm: "Delete",
+      loadFailed: "Could not load the mail connection.",
+      saveFailed: "Could not save the mail connection.",
+      removeFailed: "Could not delete the mail connection.",
+      testFailed: "Could not send the test.",
+    },
     passwordCurrentLabel: "Current password",
     passwordNewLabel: "New password",
     passwordConfirmLabel: "Confirm new password",
@@ -3846,6 +4032,10 @@ const EN_MESSAGES: ConsoleMessages = {
         "settings.update": "Changed operating settings",
         "settings.inactivity_update": "Changed the inactivity period",
         "settings.two_factor_update": "Changed the second-factor settings",
+        "settings.mail_create": "Set up the mail connection",
+        "settings.mail_update": "Changed the mail connection",
+        "settings.mail_delete": "Deleted the mail connection",
+        "settings.mail_test": "Sent a mail test",
         "two_factor.device_registered": "Registered a second-factor device",
         "two_factor.device_released": "Released a second-factor device",
         "two_factor.device_reset": "Reset a second-factor device",

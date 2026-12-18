@@ -8,6 +8,7 @@ pub mod artifacts;
 pub mod delegates;
 pub mod device_reset;
 pub mod groups;
+pub mod mail_settings;
 pub mod notifications;
 pub mod reactivation;
 pub mod secret_scan_rules;

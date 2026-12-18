@@ -12,10 +12,12 @@ pub mod handlers;
 mod idempotency;
 pub mod keystore;
 pub mod lifecycle;
+mod mail;
 pub mod openapi;
 mod pagination;
 mod password_check;
 pub mod retention;
+mod sealed;
 mod secret_scan;
 mod skill_catalog;
 mod skill_review;
@@ -36,9 +38,9 @@ use crate::dto::{HealthResponse, ReadyzResponse};
 use crate::error::ApiError;
 use crate::handlers::{
     admin, admin_skill_deletions, admin_skills, admin_terms, admin_user_deletions, approvals,
-    artifacts, delegates, device_reset, groups, notifications, reactivation, secret_scan_rules,
-    skill_contribution, skill_deletion, skill_files, skills, two_factor as two_factor_routes,
-    user_auth, user_deletion,
+    artifacts, delegates, device_reset, groups, mail_settings, notifications, reactivation,
+    secret_scan_rules, skill_contribution, skill_deletion, skill_files, skills,
+    two_factor as two_factor_routes, user_auth, user_deletion,
 };
 pub use crate::state::{bootstrap_system_admin, AppState};
 
@@ -351,6 +353,16 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             "/admin/api/settings/two-factor",
             get(two_factor_routes::admin_two_factor_settings_get)
                 .put(two_factor_routes::admin_two_factor_settings_update),
+        )
+        .route(
+            "/admin/api/settings/mail",
+            get(mail_settings::admin_mail_settings_get)
+                .put(mail_settings::admin_mail_settings_update)
+                .delete(mail_settings::admin_mail_settings_delete),
+        )
+        .route(
+            "/admin/api/settings/mail/test",
+            post(mail_settings::admin_mail_settings_test),
         )
         .route(
             "/admin/api/users/:id/two-factor/reset",

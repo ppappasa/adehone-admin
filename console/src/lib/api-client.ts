@@ -61,6 +61,9 @@ export type AdminReactivationRequestListResponse =
   components["schemas"]["AdminReactivationRequestListResponse"];
 export type InactivitySettingsDto = components["schemas"]["InactivitySettingsDto"];
 export type AdminTwoFactorSettingsDto = components["schemas"]["AdminTwoFactorSettingsDto"];
+export type AdminMailSettingsDto = components["schemas"]["AdminMailSettingsDto"];
+export type AdminMailSettingsUpdateRequest = components["schemas"]["AdminMailSettingsUpdateRequest"];
+export type AdminMailTestResponse = components["schemas"]["AdminMailTestResponse"];
 export type ApiApprovalTargetType = components["schemas"]["ApiApprovalTargetType"];
 export type ApprovalHistoryItemDto = components["schemas"]["ApprovalHistoryItemDto"];
 export type ApprovalHistoryListResponse = components["schemas"]["ApprovalHistoryListResponse"];
@@ -531,6 +534,31 @@ export class AdminApiClient {
       methods,
       ...(deviceRequired === undefined ? {} : { deviceRequired }),
       ...(reason ? { reason } : {}),
+    });
+  }
+
+  /** The mail (SMTP) connection; the password is never part of the answer (ADR-0051). */
+  async getMailSettings(): Promise<AdminMailSettingsDto> {
+    return this.request<AdminMailSettingsDto>("GET", "/admin/api/settings/mail");
+  }
+
+  /** Saves the mail connection; needs a recent re-authentication and a reason. */
+  async saveMailSettings(body: AdminMailSettingsUpdateRequest): Promise<AdminMailSettingsDto> {
+    return this.request<AdminMailSettingsDto>("PUT", "/admin/api/settings/mail", body);
+  }
+
+  async deleteMailSettings(version: number, reason: string): Promise<AdminMailSettingsDto> {
+    return this.request<AdminMailSettingsDto>("DELETE", "/admin/api/settings/mail", {
+      version,
+      reason,
+    });
+  }
+
+  /** Sends one test message through the saved connection to `to`. */
+  async testMailSettings(version: number, to: string): Promise<AdminMailTestResponse> {
+    return this.request<AdminMailTestResponse>("POST", "/admin/api/settings/mail/test", {
+      version,
+      to,
     });
   }
 

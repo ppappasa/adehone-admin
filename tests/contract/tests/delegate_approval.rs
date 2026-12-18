@@ -391,6 +391,8 @@ async fn admitted(client: &TestClient, history_target: &str) -> BTreeSet<String>
         "skillApprovalRetentionDays": 90, "readNotificationRetentionDays": 30,
         "unreadNotificationRetentionDays": 90, "active": true, "scope": "org", "allowed": false,
         "pattern": "probe", "sample": "probe", "days": 30, "methods": [],
+        "host": "probe.example", "port": 25, "security": "NONE",
+        "fromAddress": "probe@corp.example", "to": "probe@corp.example",
     })
     .to_string();
     let terms_body =

@@ -33,6 +33,8 @@ pub struct AppState {
     public_origin: OnceLock<String>,
     /// Reads of the second-factor waiting list, per account (ADR-0049 decision 5).
     pub two_factor_list_guard: crate::two_factor::ListGuard,
+    /// Spacing of the mail connection's test sends (ADR-0051).
+    pub mail_test_guard: crate::mail::TestGuard,
 }
 
 impl AppState {
@@ -77,6 +79,7 @@ impl AppState {
             secret_scan_budget_ms: AtomicU64::new(crate::secret_scan::SCAN_BUDGET_MS),
             public_origin: OnceLock::new(),
             two_factor_list_guard: crate::two_factor::ListGuard::default(),
+            mail_test_guard: crate::mail::TestGuard::default(),
         })
     }
 

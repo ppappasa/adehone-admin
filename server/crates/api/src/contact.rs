@@ -5,14 +5,12 @@
 //! value copied to another row does not open. Plaintext lives only in memory, in zeroizing
 //! buffers, while a response is built.
 
-use base64::engine::general_purpose::STANDARD as B64;
-use base64::Engine;
 use serde::{Deserialize, Serialize};
-use synapse_lab_crypto::{decrypt_content, encrypt_content, generate_content_key, WrappedKey};
 use synapse_lab_domain::{mask_email, mask_phone};
 use zeroize::Zeroizing;
 
 use crate::error::ApiError;
+use crate::sealed::{open_bytes, seal_bytes};
 use crate::state::AppState;
 
 /// Associated data for an account's current contact details.
@@ -57,30 +55,12 @@ impl Contact {
     }
 }
 
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SealedContact {
-    wrapped_key: WrappedKey,
-    ciphertext_b64: String,
-}
-
 /// Encrypts `contact` for the row identified by `aad`.
 pub(crate) fn seal(state: &AppState, aad: &[u8], contact: &Contact) -> Result<String, ApiError> {
-    let key = generate_content_key();
-    let wrapped_key = state
-        .master_keys
-        .wrap_content_key(&key, aad)
-        .map_err(|_| ApiError::internal("wrap contact key"))?;
     let plaintext = Zeroizing::new(
         serde_json::to_vec(contact).map_err(|_| ApiError::internal("encode contact"))?,
     );
-    let ciphertext = encrypt_content(&key, aad, &plaintext)
-        .map_err(|_| ApiError::internal("encrypt contact"))?;
-    serde_json::to_string(&SealedContact {
-        wrapped_key,
-        ciphertext_b64: B64.encode(ciphertext),
-    })
-    .map_err(|_| ApiError::internal("serialize sealed contact"))
+    seal_bytes(state, aad, &plaintext)
 }
 
 /// Decrypts a value written by [`seal`] for the same row. `None` stays `None`.
@@ -92,17 +72,7 @@ pub(crate) fn open(
     let Some(sealed) = sealed else {
         return Ok(None);
     };
-    let blob: SealedContact =
-        serde_json::from_str(sealed).map_err(|_| ApiError::internal("parse sealed contact"))?;
-    let key = state
-        .master_keys
-        .unwrap_content_key(&blob.wrapped_key, aad)
-        .map_err(|_| ApiError::internal("unwrap contact key"))?;
-    let ciphertext = B64
-        .decode(&blob.ciphertext_b64)
-        .map_err(|_| ApiError::internal("decode sealed contact"))?;
-    let plaintext = decrypt_content(&key, aad, &ciphertext)
-        .map_err(|_| ApiError::internal("decrypt contact"))?;
+    let plaintext = open_bytes(state, aad, sealed)?;
     serde_json::from_slice(&plaintext)
         .map(Some)
         .map_err(|_| ApiError::internal("decode contact"))
