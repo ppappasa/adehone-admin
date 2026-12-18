@@ -1,7 +1,7 @@
 # ADR-0052: Open entrances are limited per address, login ID and overall, counted in memory
 
 **Date**: 2026-12-18
-**Status**: proposed
+**Status**: accepted
 **Deciders**: Synapse Lab Console project owner (issue #97)
 
 Builds on [ADR-0044](0044-open-account-pages-and-recovery.md) (open pages and recovery) and [ADR-0033](0033-console-current-password-lock.md) (the console's current-password lock). It answers the open questions of issue #97; the ones that deviate from the issue's draft are marked **(changed)**.
