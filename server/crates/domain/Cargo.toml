@@ -6,8 +6,5 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
-synapse-lab-crypto.workspace = true
-synapse-lab-skill-package.workspace = true
-synapse-lab-storage.workspace = true
 serde.workspace = true
 thiserror.workspace = true

@@ -103,7 +103,7 @@ impl Target {
 /// that filtering and display cannot disagree. Skill access switches (ADR-0011) come from
 /// `user_skill_access_history`, and the account holder's deletion requests with their rejection
 /// or withdrawal from `user_deletion_requests` (ADR-0027; an approval is the `DELETED` step). A deleted account keeps only a tombstone login ID, which is never
-/// shown as an identity.
+/// shown as an identity. `group_id` is read only by the leader scope filter of the history query.
 const USER_HISTORY_SOURCE: &str = r#"
     SELECT h.id, 'user' AS target_type, h.user_id AS target_id, NULL AS version_id, h.reason,
            h.actor_id, h.created_at,
@@ -328,8 +328,6 @@ struct HistoryRow {
     target_login_id: Option<String>,
     target_name: Option<String>,
     publisher_login_id: Option<String>,
-    #[allow(dead_code)]
-    group_id: Option<String>,
     group_name: Option<String>,
     actor_login_id: Option<String>,
     actor_name: Option<String>,

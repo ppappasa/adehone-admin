@@ -1,7 +1,6 @@
 import type { components } from "../generated/api";
 
 export type ErrorBody = components["schemas"]["ErrorBody"];
-export type HealthResponse = components["schemas"]["HealthResponse"];
 export type AdminMeResponse = components["schemas"]["AdminMeResponse"];
 export type ApiAdminRole = components["schemas"]["ApiAdminRole"];
 export type ApiUserStatus = components["schemas"]["ApiUserStatus"];
@@ -10,7 +9,6 @@ export type AdminUserListResponse = components["schemas"]["AdminUserListResponse
 export type AdminUserSummaryResponse = components["schemas"]["AdminUserSummaryResponse"];
 export type AdminSkillCountsResponse = components["schemas"]["AdminSkillCountsResponse"];
 export type AdminUserDetailResponse = components["schemas"]["AdminUserDetailResponse"];
-export type AdminUserUpdateRequest = components["schemas"]["AdminUserUpdateRequest"];
 export type AdminUserDeleteRequest = components["schemas"]["AdminUserDeleteRequest"];
 export type AdminPasswordResetResponse = components["schemas"]["AdminPasswordResetResponse"];
 export type BulkApproveRequest = components["schemas"]["BulkApproveRequest"];
@@ -23,7 +21,6 @@ export type AdminSessionResponse = components["schemas"]["AdminSessionResponse"]
 export type AdminPasswordStatusResponse = components["schemas"]["AdminPasswordStatusResponse"];
 export type AdminAccountResponse = components["schemas"]["AdminAccountResponse"];
 export type AdminAccountUpdateRequest = components["schemas"]["AdminAccountUpdateRequest"];
-export type AdminActivityDetailDto = components["schemas"]["AdminActivityDetailDto"];
 export type AdminActivityItemDto = components["schemas"]["AdminActivityItemDto"];
 export type AdminActivityListResponse = components["schemas"]["AdminActivityListResponse"];
 export type AuditLogListResponse = components["schemas"]["AuditLogListResponse"];
@@ -43,9 +40,7 @@ export type AdminSkillDeletionBulkApproveResponse =
   components["schemas"]["AdminSkillDeletionBulkApproveResponse"];
 export type AdminUserDeletionBulkApproveResponse =
   components["schemas"]["AdminUserDeletionBulkApproveResponse"];
-export type AdminSkillQueueEntryDto = components["schemas"]["AdminSkillQueueEntryDto"];
 export type AdminSkillQueueListResponse = components["schemas"]["AdminSkillQueueListResponse"];
-export type AdminUserQueueEntryDto = components["schemas"]["AdminUserQueueEntryDto"];
 export type AdminUserQueueListResponse = components["schemas"]["AdminUserQueueListResponse"];
 export type AdminUserDeletionRequestListResponse =
   components["schemas"]["AdminUserDeletionRequestListResponse"];
@@ -58,8 +53,6 @@ export type DelegateListResponse = components["schemas"]["DelegateListResponse"]
 export type DelegateCreateRequest = components["schemas"]["DelegateCreateRequest"];
 export type ApprovalSummaryResponse = components["schemas"]["ApprovalSummaryResponse"];
 export type ApiApprovalAction = components["schemas"]["ApiApprovalAction"];
-export type ApiRevokedReason = components["schemas"]["ApiRevokedReason"];
-export type ApiGroupStatus = components["schemas"]["ApiGroupStatus"];
 export type AdminReactivationRequestDto = components["schemas"]["AdminReactivationRequestDto"];
 export type AdminDeviceResetRequestDto = components["schemas"]["AdminDeviceResetRequestDto"];
 export type AdminDeviceResetRequestListResponse =
@@ -68,8 +61,6 @@ export type AdminReactivationRequestListResponse =
   components["schemas"]["AdminReactivationRequestListResponse"];
 export type InactivitySettingsDto = components["schemas"]["InactivitySettingsDto"];
 export type AdminTwoFactorSettingsDto = components["schemas"]["AdminTwoFactorSettingsDto"];
-export type AdminTwoFactorMethodDto = components["schemas"]["AdminTwoFactorMethodDto"];
-export type AdminTwoFactorDeviceDto = components["schemas"]["AdminTwoFactorDeviceDto"];
 export type ApiApprovalTargetType = components["schemas"]["ApiApprovalTargetType"];
 export type ApprovalHistoryItemDto = components["schemas"]["ApprovalHistoryItemDto"];
 export type ApprovalHistoryListResponse = components["schemas"]["ApprovalHistoryListResponse"];
@@ -86,31 +77,22 @@ export type TermsVersionDto = components["schemas"]["TermsVersionDto"];
 export type TermsListResponse = components["schemas"]["TermsListResponse"];
 export type TermsCreateRequest = components["schemas"]["TermsCreateRequest"];
 export type TermsUpdateRequest = components["schemas"]["TermsUpdateRequest"];
-export type ApiTermsStatus = components["schemas"]["ApiTermsStatus"];
 export type SecretScanRuleDto = components["schemas"]["SecretScanRuleDto"];
 export type SecretScanRuleListResponse = components["schemas"]["SecretScanRuleListResponse"];
 export type SecretScanRuleCreateRequest = components["schemas"]["SecretScanRuleCreateRequest"];
 export type SecretScanRuleUpdateRequest = components["schemas"]["SecretScanRuleUpdateRequest"];
 export type SecretScanTestRequest = components["schemas"]["SecretScanTestRequest"];
 export type SecretScanTestResponse = components["schemas"]["SecretScanTestResponse"];
-export type SkillScanWarningsDto = components["schemas"]["SkillScanWarningsDto"];
 export type ApiSkillScope = components["schemas"]["ApiSkillScope"];
 export type ApiSkillVersionGroupReviewStatus =
   components["schemas"]["ApiSkillVersionGroupReviewStatus"];
-export type SkillVersionGroupReviewDto = components["schemas"]["SkillVersionGroupReviewDto"];
 export type AdminSkillApproveRequest = components["schemas"]["AdminSkillApproveRequest"];
 export type AdminSkillScopeUpdateRequest = components["schemas"]["AdminSkillScopeUpdateRequest"];
 export type ApiGroupRequestKind = components["schemas"]["ApiGroupRequestKind"];
 export type ApiGroupRequestStatus = components["schemas"]["ApiGroupRequestStatus"];
-export type ApiUserQueueEntryKind = components["schemas"]["ApiUserQueueEntryKind"];
-export type AdminAccountGroupDto = components["schemas"]["AdminAccountGroupDto"];
-export type GroupRefDto = components["schemas"]["GroupRefDto"];
-export type GroupPersonDto = components["schemas"]["GroupPersonDto"];
 export type GroupSummaryDto = components["schemas"]["GroupSummaryDto"];
 export type GroupSummaryCountsResponse = components["schemas"]["GroupSummaryCountsResponse"];
 export type GroupListResponse = components["schemas"]["GroupListResponse"];
-export type GroupMemberDto = components["schemas"]["GroupMemberDto"];
-export type GroupSkillSummaryDto = components["schemas"]["GroupSkillSummaryDto"];
 export type GroupDetailResponse = components["schemas"]["GroupDetailResponse"];
 export type GroupCandidateDto = components["schemas"]["GroupCandidateDto"];
 export type GroupCandidateListResponse = components["schemas"]["GroupCandidateListResponse"];
@@ -405,14 +387,6 @@ export class AdminApiClient {
       "POST",
       `/admin/api/approvals/history/user/${encodeURIComponent(userId)}/applications/${encodeURIComponent(requestId)}/contact`,
       {}
-    );
-  }
-
-  async updateUser(userId: string, body: AdminUserUpdateRequest): Promise<AdminUserDetailResponse> {
-    return this.request<AdminUserDetailResponse>(
-      "PATCH",
-      `/admin/api/users/${encodeURIComponent(userId)}`,
-      body
     );
   }
 

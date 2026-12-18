@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { ApiClientError, type AdminApiClient, type AdminSessionResponse } from "./api-client";
 
 /** What counts as using the console (ADR-0023). Only while the tab is shown. */
-export const ACTIVITY_EVENTS = [
+const ACTIVITY_EVENTS = [
   "pointerdown",
   "pointermove",
   "keydown",
