@@ -3883,7 +3883,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test file: `server/crates/api/src/entry_limit.rs`, `tests/contract/tests/entry_limits.rs`, `console/src/ServerInfo.test.tsx`
 - Test node: `entry_limit::tests`, `test_entry_007_server_info_shows_how_addresses_are_read`, `Server information (issue #64)`
 - Command: `cargo test -p synapse-lab-api entry_limit::tests`, `cargo test -p synapse-lab-contract-tests --test entry_limits`, `npm --prefix console test -- --run ServerInfo`
-- Evidence: Exit 0 — 9 unit, 7 contract and 7 console passed (2026-12-18). The shipped binary's address handling (peer address, loopback proxy trusted) is also checked over real HTTP by simulator scenario `S20`: the sixth signup from one simulated PC is `429` with `Retry-After`, another PC is accepted (28 scenarios passed, 2026-12-18)
+- Evidence: Exit 0 — 9 unit, 7 contract and 7 console passed (2026-12-18). The shipped binary's address handling (peer address, loopback proxy trusted) is also checked over real HTTP by simulator scenario `S20`: the sixth signup from one simulated PC is `429` with `Retry-After`, another PC is accepted (whole suite: 29 scenarios passed, 2026-12-18)
 
 ## 5. Manual Verification Exits
 
