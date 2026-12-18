@@ -3628,6 +3628,21 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `cargo test -p synapse-lab-contract-tests --test two_factor_required`; `cd console && npx vitest run src/DeviceReset.test.tsx`
 - Evidence: Exit 0 (2026-12-18)
 
+### TEST-UI-049 — Every Action in an Account's Activity List Has Words
+
+- State: covered
+- Purpose: regression protection (issue #109: group requests, leader changes and scope changes read "기타 작업")
+- Source: issue #109, [ADR-0030](docs/adr/0030-account-page-avatar-activity.md)
+- Representative input: The audit action of every `record_audit_tx` call that names an actor, and the `account.actions` words of both console languages
+- Observable expectation: Both languages have words for every such action, and no words are kept for an action the server never records
+- Level: contract
+- Execution group: Consumer contract tests
+- Boundary: Server and console sources compared as text; actions chosen at run time through a variable are outside the first check
+- Test file: `tests/contract/tests/console_activity_labels.rs`
+- Test node: `test_ui_049_the_console_names_every_action_an_account_can_have_in_its_activity`
+- Command: `cargo test -p synapse-lab-contract-tests --test console_activity_labels`
+- Evidence: Exit 0 — failed on 11 actions before the fix, passes after it (2026-12-18)
+
 ## 5. Manual Verification Exits
 
 Use only when automation is genuinely unavailable.
