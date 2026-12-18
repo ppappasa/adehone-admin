@@ -1,0 +1,107 @@
+# 인수인계: 열린 입구 접수 제한(#97) 병합 이후 — 찾기 API와 메일 코드 단계
+
+> 작성: 2026-12-18, `develop` `86051b2`(PR #115 병합) 기준. 새 세션이 별도 설명 없이 바로 이어 갈 수 있게 쓴 자료다. 기준 설계는 [ADR-0052](adr/0052-open-entrance-limits.md), [ADR-0049](adr/0049-app-number-matching-second-factor.md), [ADR-0044](adr/0044-open-account-pages-and-recovery.md), [ADR-0051](adr/0051-mail-smtp-connection.md)이고, 다르면 ADR·`CLAUDE.md`가 우선한다. 메일·문자 쪽 이전 인수인계는 [handoff-mail-sms-integration.md](handoff-mail-sms-integration.md)(SMTP 구현 현황, 함정 목록)다.
+
+## 1. 한 줄 요약
+
+로그인 없이 부르는 입구(가입·재신청·앱 로그인·콘솔 로그인)에 **접속 주소·아이디·전체별 접수 제한이 들어갔다**(#97, PR #115). 이것은 **찾기(비밀번호·아이디) 열린 API를 열기 위한 선행 조건**이었고, **그 API와 메일 코드 단계는 아직 없다.** 다음 작업은 찾기 API(#83)이고, 메일 발송 대기열과 코드 단계는 그 위에 얹는다.
+
+## 2. 먼저 읽을 것
+
+1. `CLAUDE.md` — 불변 규칙(감사 원자성, 오류 형식, 연락처 봉인, `adehone:v1:` 라벨 유지)
+2. [ADR-0052](adr/0052-open-entrance-limits.md) — 방금 병합한 접수 제한(결정 1~8). **상태가 `proposed`다**(§6 참고)
+3. [ADR-0049](adr/0049-app-number-matching-second-factor.md) 결정 7 — 찾기 API의 모양(진짜·가짜 챌린지, 확인 응답). 결정 11 — `recoveryChannels`
+4. [ADR-0044](adr/0044-open-account-pages-and-recovery.md) 결정 6·7 — 관리자 중개 요청(기본 경로), 메일·문자가 더하는 코드 단계
+5. [ADR-0051](adr/0051-mail-smtp-connection.md) 결정 3·7 — 메일은 선택 사항, 발송은 대기열로(첫 발송 기능과 함께 만든다)
+6. `docs/user-approval.md` §6(API 표, 170~171행이 찾기 API), §11(보안), `TESTS.md`(`TEST-ENTRY-*`, `TEST-2FA-*`)
+7. 이슈 [#83](https://github.com/ppappasa/synapse-lab-console/issues/83)(아이디·비밀번호 찾기), [#97](https://github.com/ppappasa/synapse-lab-console/issues/97), [#93](https://github.com/ppappasa/synapse-lab-console/issues/93)
+
+## 3. 이미 된 것
+
+| 영역 | 내용 | 위치 |
+|---|---|---|
+| 접속 주소 판별 | 소켓 주소 + `SYNAPSE_LAB_TRUSTED_PROXIES`(기본 loopback)의 프록시가 보낸 `X-Forwarded-For`만 오른쪽부터 읽음, IPv6는 /64. 핸들러에서는 `ClientIp` 추출기로 받는다 | `server/crates/api/src/client_ip.rs`, `AppState::resolve_client` |
+| 제한기 | 메모리, 응용 시계. `Entry`(입구)·`Scope`(주소·아이디·전체)·`default_rule` 표. `admit`(모든 호출을 센다), `check_failures`+`record_failure`(실패만 센다), 키 상한 20,000, 매시간 정리 | `server/crates/api/src/entry_limit.rs` |
+| 연결된 입구 | 가입, 재신청, 앱 로그인, 콘솔 로그인. 모두 핸들러 맨 앞(해시·조회 전)에서 검사 | `handlers/user_auth.rs`, `handlers/admin.rs` |
+| 기록·화면 | 전체 한도에 처음 걸릴 때만 감사 `entry.limit_reached`(값 없음), 서버 정보에 신뢰 프록시 목록과 무시된 헤더 경고 | `entry_limit::refuse`, `ServerInfoSettings.tsx`, `GET /admin/api/system/status` |
+| 시험 | 계약 7개, 단위 20개(`client_ip` 11 + `entry_limit` 9), 콘솔 2개, 시뮬레이터 S20 | `tests/contract/tests/entry_limits.rs`, `TESTS.md` `TEST-ENTRY-001`~`007` |
+| 2차 인증 기반(#94, 이전 작업) | 기기 등록, 챌린지 발급(`issue_challenge`), **가짜 챌린지**(`issue_decoy`), 확인(`confirm_challenge`), 앱 승인·거부 API | `server/crates/api/src/two_factor.rs`, `handlers/two_factor.rs` |
+| 메일(#93, 이전 작업) | SMTP 연결 등록·시험 발송(`설정 > 연동`), `available` = 저장됨 **그리고** 마지막 시험 성공 | `server/crates/api/src/mail.rs`, `handlers/mail_settings.rs` |
+
+## 4. 아직 없는 것 (확인한 사실)
+
+- `/v1/synapse-lab/recovery/*` 열린 API **전부**. 코드에 `recovery` 라우트는 안내 페이지(`/recovery/password`, `/recovery/login-id`)뿐이고, `RecoveryPage.tsx`는 "관리자에게 문의" 안내만 보여 준다.
+- 관리자 중개 찾기 요청(ADR-0044 결정 6): 사용자 결재함의 새 종류, 접수·승인·임시 비밀번호 발급. 없다.
+- `signup-settings`의 `recoveryChannels`와 `links`의 찾기 주소. 없다(`grep recoveryChannels`가 비어 있다).
+- 발송 대기열(`mail_outbox`)·작업자, 연락처 인증 표식, 아이디 찾기용 봉인 주소 검색 색인(HMAC), 메일 코드 단계. 없다.
+- 문자(SMS) 연동 전부(ADR 포함).
+
+## 5. 다음에 할 일 (우선순위 제안)
+
+### ② 찾기 열린 API — 앱 숫자 매칭 경로 (이슈 #83, ADR-0049 결정 7)
+
+전제 기능이 대부분 있어서 가장 작게 끝낼 수 있다.
+
+- `POST /v1/synapse-lab/recovery/password`(아이디·이름), `POST .../recovery/login-id`(이름·부서). 진짜 챌린지는 **`ACTIVE`·관리자 역할 없음·기기 등록됨·잠금 없음**(아이디 찾기는 일치 계정이 정확히 하나)일 때만, 나머지는 `issue_decoy`로 **같은 모양·같은 시간**의 가짜를 준다. 응답 모양은 `docs/user-approval.md` 170행(`202 {challenge:{id, code, secret, expiresAt}}`).
+- `POST .../recovery/password/confirm`, `.../login-id/confirm`: `two_factor::confirm_challenge`로 확인하고, 비밀번호는 기존 **관리자 초기화 경로**(임시 비밀번호 24시간·변경 강제·세션 폐기)로 발급해 한 번만 보인다. 감사 `user.password_recovery`·`user.login_id_recovery`(방법 `two_factor`, 값 없음). 응답은 `no-store`.
+- **접수 제한을 이 입구에 붙인다.** `entry_limit.rs`에 `Entry::Recovery`를 더하고 `default_rule`에 한도를 정한다. 초안은 주소 1시간 5회, **아이디(입력)당 하루 3회**, 전체 하루 200회(#97 본문). 규칙: 핸들러 맨 앞에서 `admit`, 입력한 값이 있든 없든 같은 `429`, 입력한 아이디의 계정 존재 여부와 무관하게 센다(ADR-0049 결정 7). 아이디 찾기는 이름이 키다. `refuse`는 그대로 쓴다.
+- `signup-settings`에 `recoveryChannels`(`["app"]`, 방법이 켜져 있고 `available`인 것만, 순서 `app`·`sms`·`email`)와 `links`의 찾기 주소를 더한다.
+- 콘솔 열린 페이지: `RecoveryPage.tsx`에 요청 양식, 숫자·대기·만료 화면, 결과(임시 비밀번호는 한 번만, 아이디는 한 번만) 표시. 관리자 중개 요청은 모든 단계에서 계속 제안한다.
+- 시험: 계약(진짜와 가짜가 같은 모양·시각인지, 한도, 확인 1회성, 감사에 값 없음), 시뮬레이터 시나리오(요청 → 앱에서 숫자 승인 → 확인). 챌린지를 승인하는 앱 쪽 호출은 시뮬레이터에 이미 있다(S17~S19가 기기·챌린지를 쓴다).
+
+### ② 보조 — 관리자 중개 요청 (ADR-0044 결정 6)
+
+기본 경로이자 모든 단계의 대체 경로라, 앱 경로와 같은 PR로 하든 바로 뒤에 하든 빠뜨리면 안 된다. 사용자 결재함에 새 종류를 더하고(사유·승인·반려·처리 이력·감사), 승인하면 기존 관리자 초기화(비밀번호) 또는 아이디 전달(결과를 사람이 따로 전한다). 같은 계정에 열린 요청은 하나.
+
+### ③ 발송 대기열·메일 코드 단계 (이슈 #93 후속)
+
+찾기 API가 생긴 뒤에 한다. 자세한 설계 메모는 [handoff-mail-sms-integration.md](handoff-mail-sms-integration.md) §4(`mail_outbox`, 시작 시 도는 tokio 작업, 재시도·일일 상한, 발송 기록에는 사실만).
+
+- **연락처 인증 표식**이 먼저 필요하다("인증된 연락처만" 조건). 방식 미정(§7).
+- 아이디 찾기는 봉인된 주소의 **검색용 색인**(HMAC, `hmac_secret`)이 필요하다. 이메일은 중복 허용이라(ADR-0026) 일치가 둘 이상이면 가짜 응답 처리한다.
+- 코드: 10분·5회·1회용, **등록된 연락처로만**(화면에 쓴 주소 금지), 모든 첫 단계 응답은 같은 `202`·같은 시간(대기열에 넣고 바로 돌아옴). 메일 서버가 느려도 응답 시간이 연락처 유무로 달라지면 안 된다.
+- 메일 발송은 수신자별·전체 일일 상한을 **제한기와 별도로** 둔다(발송 비용·스팸 방지). 문자는 번호별 일일 상한을 더한다.
+
+### ④ 나머지
+
+- 문자(SMS) ADR: 범용 HTTP 방식과 SSRF 방어(사설 대역·리다이렉트·크기·시간 제한).
+- `설정 > 인증`의 `이메일`·`문자` 행(ADR-0049 결정 11).
+- 실제 서버 확인: SMTP TLS/STARTTLS/사설 CA, 신뢰 프록시를 둔 nginx·Docker(`SYNAPSE_LAB_TRUSTED_PROXIES`). `TESTS.md` 갭 P1 두 줄이 이 확인을 기다린다.
+
+## 6. 정리할 것 (이번 병합에서 남은 것)
+
+- **ADR-0052는 아직 `proposed`다.** 병합은 했지만 결정 자체는 확인받지 않았다. 특히 ①**콘솔 로그인에 계정 잠금을 두지 않은 것**(초안은 5회 15분 잠금, 관리자를 일부러 잠그는 공격 때문에 바꿈), ②**가입은 검증 오류도 센다**(NAT 사무실에서 빡빡할 수 있음), ③횟수가 메모리라 재시작하면 지워짐. 확인되면 `accepted`로 올리고 `docs/adr/README.md` 표도 고친다.
+- **이슈 #97은 열려 있다.** 찾기 요청 입구의 한도가 남았다(위 ②에서 함께 닫는다). 감사 로그 `client_ip` 칸에 주소를 남길지는 이번에 정하지 않았다(개인정보 성격, 보존 기간과 함께 결정).
+- 새 입구를 만들 때마다 같은 규칙을 지킨다: 핸들러 맨 앞에서 검사, 입력값 유무와 무관한 같은 응답, 값은 로그·감사에 남기지 않는다.
+
+## 7. 열린 결정
+
+- 연락처 인증 표식의 방식(코드를 보내 확인? 가입 때 한 번? 관리자 확인?) — 메일 코드 단계의 전제
+- 발송 상한의 구체 값(수신자별·전체 일일 상한, 재시도 횟수와 간격)
+- 찾기 요청 한도의 확정(초안: 주소 1시간 5회·아이디 하루 3회·전체 하루 200회)과, 한도에 걸린 요청이 같은 `Idempotency-Key` 재시도일 때의 처리(가입은 똑같이 센다)
+- 메일 본문 언어(계정별 언어 설정이 없다. 지금 시험 메일은 영문·한글 병기)
+- 문자 호출 양식의 SSRF 방어 방식
+
+## 8. 함정과 규칙 (이번에 부딪힌 것)
+
+- **시험 harness는 제한기를 꺼 둔다**(`tests/contract/src/lib.rs`의 `state.entry_limiter.set_enabled(false)`). 거의 모든 시험이 loopback 한 주소에서 부르기 때문이다. 제한을 시험하는 파일은 `entry_limits.rs`의 `limits_only(&server, &[...])`처럼 **필요한 규칙만 켠다**. 접속 주소는 `X-Forwarded-For`로 고른다(시험 서버의 피어가 loopback이라 기본으로 신뢰된다). 신뢰 프록시를 비운 상태는 `server.state().set_trusted_proxies(TrustedProxies::none())`.
+- **시뮬레이터는 통로마다 다른 PC 주소를 보낸다**(`tools/linked-client-sim/src/address.mjs`, `Transport.address`). 같은 주소로 가입을 여러 번 보내는 시나리오는 한도에 걸리므로 시도마다 `ctx.newClient()`와 다른 아이디를 쓴다(S12 참고). `sim --admin-origin`으로 신뢰 목록 밖 서버에 붙이면 헤더가 무시된다.
+- **새 감사 이름은 `console/src/lib/i18n.ts`의 한·영 `actions` 표에도 더한다.** 안 하면 `TEST-UI-049`(`console_activity_labels`)가 실패한다(이번에 `entry.limit_reached`를 더했다).
+- **새 관리자 API의 필수 필드는 `delegate_approval.rs`의 공통 본문에도** 더한다(안 하면 권한 검사보다 먼저 `422`).
+- **`cargo fmt --all --check`는 이전부터 `handlers/two_factor.rs`, `tests/contract/tests/two_factor_required.rs`에서 실패한다**(이번 변경과 무관). 새 파일만 `rustfmt --edition 2021 <파일>`로 맞추고, 무관한 서식 변경은 되돌린다.
+- `export-openapi`의 첫 인자는 **출력 경로**다. `--help`를 넘기면 그 이름의 파일이 만들어진다(이번에 지웠다). 갱신은 `cargo run -q -p synapse-lab-api --bin export-openapi -- contract/openapi.json`, 확인은 `-- --check contract/openapi.json`.
+- 콘솔에는 prettier가 설정되어 있지 않다. `npx prettier --write`를 돌리면 무관한 서식 변경이 크게 생기니 쓰지 않는다.
+- `lettre`는 `=0.11.19`로 고정, `cargo update` 금지(자세한 이유는 `handoff-mail-sms-integration.md` §5).
+- 저장 라벨은 `adehone:v1:` 접두어 유지(ADR-0046). 새 봉인 값도 같은 접두어를 쓴다.
+
+## 9. 검증 명령
+
+```bash
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo run -q -p synapse-lab-api --bin export-openapi -- --check contract/openapi.json
+cd console && npm run typecheck && npm test -- --run && npm run build && npm run check:csp
+# 실제 HTTP 인수 시험(바이너리를 먼저 빌드): 29개가 모두 통과해야 한다
+cargo build -p synapse-lab-api --bin synapse-lab-console
+node tools/linked-client-sim/bin/sim.mjs scenarios && npm --prefix tools/linked-client-sim test
+```
