@@ -302,7 +302,7 @@ async fn test_2fa_009_challenges_hold_only_hashes_and_expired_rows_are_swept() {
     use synapse_lab_api::two_factor::{ClosedReason, ConfirmOutcome};
     assert_eq!(
         w.server
-            .confirm_two_factor(&decoy.id, &decoy.secret, None)
+            .confirm_two_factor(&decoy.id, &decoy.secret, Purpose::PasswordRecovery, None)
             .await
             .unwrap(),
         ConfirmOutcome::Pending
@@ -310,7 +310,7 @@ async fn test_2fa_009_challenges_hold_only_hashes_and_expired_rows_are_swept() {
     w.server.clock.advance(121);
     assert_eq!(
         w.server
-            .confirm_two_factor(&decoy.id, &decoy.secret, None)
+            .confirm_two_factor(&decoy.id, &decoy.secret, Purpose::PasswordRecovery, None)
             .await
             .unwrap(),
         ConfirmOutcome::Closed(ClosedReason::Expired)

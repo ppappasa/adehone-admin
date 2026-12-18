@@ -2043,6 +2043,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/synapse-lab/recovery/login-id": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Starts a login ID recovery. */
+        post: operations["v1_recovery_login_id"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/synapse-lab/recovery/login-id/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Shows the login ID once, after the linked client approved the request. */
+        post: operations["v1_recovery_login_id_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/synapse-lab/recovery/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Starts a password recovery: the page shows the number the person types in the linked client. */
+        post: operations["v1_recovery_password"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/synapse-lab/recovery/password/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Shows the temporary password once, after the linked client approved the request. */
+        post: operations["v1_recovery_password_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/synapse-lab/session/status": {
         parameters: {
             query?: never;
@@ -4242,6 +4310,45 @@ export interface components {
             masterKeyKid: string;
             status: string;
         };
+        /**
+         * @description What the recovery page receives once. A request that matched no usable account gets one of the
+         *     same shape (ADR-0049 decision 7), so the page cannot tell the two apart.
+         */
+        RecoveryChallenge: {
+            /** @description The four digits to show; the person types them in the linked client. */
+            code: string;
+            expiresAt: string;
+            id: string;
+            /** @description Proves the page is the one that asked; sent back with the confirm. */
+            secret: string;
+        };
+        RecoveryChallengeResponse: {
+            challenge: components["schemas"]["RecoveryChallenge"];
+        };
+        RecoveryConfirmRequest: {
+            challengeId: string;
+            secret: string;
+        };
+        /** @description Asks to find a forgotten login ID with the number-matching second factor. */
+        RecoveryLoginIdRequest: {
+            /** @description The department as written at signup. Narrows the match when given. */
+            department?: string | null;
+            name: string;
+        };
+        /** @description The login ID, shown once. */
+        RecoveryLoginIdResult: {
+            loginId: string;
+        };
+        /** @description Asks to recover a forgotten password with the number-matching second factor. */
+        RecoveryPasswordRequest: {
+            loginId: string;
+            name: string;
+        };
+        /** @description The temporary password, shown once (24 hours, must be changed at the next sign-in). */
+        RecoveryPasswordResult: {
+            expiresAt: string;
+            temporaryPassword: string;
+        };
         RefreshRequest: {
             /**
              * @description As in `LoginRequest`. A refresh from another device answers `403 device_mismatch` and
@@ -4437,6 +4544,10 @@ export interface components {
         };
         /** @description Links to the open account pages. Independent of `signupEnabled`. */
         SignupLinks: {
+            /** @description Help with a forgotten login ID. */
+            recoveryLoginId: string;
+            /** @description Help with a forgotten password. */
+            recoveryPassword: string;
             /** @description The page where a rejected applicant sends the request again. */
             resubmit: string;
             /** @description The new signup page. */
@@ -4504,6 +4615,12 @@ export interface components {
             /** @description Active groups available to pick at signup (id and name only, sorted by name). */
             groups?: components["schemas"]["GroupRefDto"][];
             links?: components["schemas"]["SignupLinks"] | null;
+            /**
+             * @description Ways the recovery pages can confirm who is asking, in the order `app`, `sms`, `email`:
+             *     only methods that an administrator has on and that can work. `app` is the number
+             *     matching of ADR-0049. The administrator request is always possible and is not listed.
+             */
+            recoveryChannels?: string[];
             /** @description `false` while an administrator has paused new signups. */
             signupEnabled: boolean;
             /** @description Text of the privacy terms the user agrees to. */
@@ -11501,6 +11618,174 @@ export interface operations {
             };
             /** @description Account temporarily locked */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    v1_recovery_login_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecoveryLoginIdRequest"];
+            };
+        };
+        responses: {
+            /** @description A challenge, real or decoy; the page cannot tell which */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryChallengeResponse"];
+                };
+            };
+            /** @description Malformed input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The method is switched off (`two_factor_disabled`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too many attempts from this address, for this name or overall */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    v1_recovery_login_id_confirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecoveryConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description The login ID, shown once */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryLoginIdResult"];
+                };
+            };
+            /** @description Not approved yet (`two_factor_pending`) or over (`two_factor_expired`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    v1_recovery_password: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecoveryPasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description A challenge, real or decoy; the page cannot tell which */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryChallengeResponse"];
+                };
+            };
+            /** @description Malformed input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The method is switched off (`two_factor_disabled`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too many attempts from this address, for this ID or overall */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    v1_recovery_password_confirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecoveryConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description A 24-hour temporary password, shown once; the next sign-in must change it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryPasswordResult"];
+                };
+            };
+            /** @description Not approved yet (`two_factor_pending`) or over (`two_factor_expired`) */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -262,6 +262,31 @@ export interface RecoveryMessages {
   heading: string;
   body: Record<"password" | "loginId", string>;
   toLogin: string;
+  /** The way through the linked client (ADR-0049); shown only when the server offers it. */
+  app: {
+    heading: string;
+    intro: Record<"password" | "loginId", string>;
+    loginId: string;
+    name: string;
+    department: string;
+    submit: string;
+    submitting: string;
+    waitingHeading: string;
+    waitingBody: string;
+    refuseNote: string;
+    remaining: (seconds: number) => string;
+    expiredHeading: string;
+    expiredBody: string;
+    again: string;
+    doneHeading: Record<"password" | "loginId", string>;
+    doneBody: Record<"password" | "loginId", string>;
+    once: string;
+    adminAlso: string;
+    required: string;
+    errors: Record<string, string>;
+    fallbackError: string;
+    retryAfter: (seconds: number) => string;
+  };
 }
 
 const recoveryKo: RecoveryMessages = {
@@ -275,6 +300,45 @@ const recoveryKo: RecoveryMessages = {
     loginId: "관리자에게 이름과 부서를 알려 주세요. 본인을 확인한 뒤 아이디를 따로 알려 드립니다.",
   },
   toLogin: "로그인으로 돌아가기",
+  app: {
+    heading: "연계 클라이언트로 바로 확인",
+    intro: {
+      password:
+        "Synapse Lab 클라이언트에 로그인한 PC가 있으면, 관리자 없이 바로 임시 비밀번호를 받을 수 있습니다. 아이디와 이름을 입력하세요.",
+      loginId:
+        "Synapse Lab 클라이언트에 로그인한 PC가 있으면, 관리자 없이 바로 아이디를 확인할 수 있습니다. 이름을 입력하세요. 같은 이름이 둘 이상이면 부서까지 같아야 합니다.",
+    },
+    loginId: "아이디",
+    name: "이름",
+    department: "부서 (선택)",
+    submit: "확인 요청",
+    submitting: "요청하는 중",
+    waitingHeading: "클라이언트에서 이 숫자를 입력하세요",
+    waitingBody:
+      "Synapse Lab 클라이언트의 승인 요청 화면에서 아래 숫자 네 자리를 입력하면 이 화면이 자동으로 이어집니다.",
+    refuseNote: "직접 요청하지 않았는데 승인 요청이 보이면 숫자를 입력하지 말고 '요청하지 않았습니다'를 누르세요.",
+    remaining: (s) => `남은 시간 ${Math.floor(s / 60)}분 ${String(s % 60).padStart(2, "0")}초`,
+    expiredHeading: "요청이 끝났습니다",
+    expiredBody:
+      "시간이 지났거나 승인되지 않았습니다. 다시 요청하거나 관리자에게 도움을 요청하세요.",
+    again: "다시 요청하기",
+    doneHeading: { password: "임시 비밀번호", loginId: "아이디" },
+    doneBody: {
+      password:
+        "24시간 안에 이 비밀번호로 로그인하고 새 비밀번호로 바꾸세요. 이전 로그인은 모두 끝났습니다.",
+      loginId: "이 아이디로 로그인하세요.",
+    },
+    once: "이 화면을 닫거나 새로 고치면 다시 볼 수 없습니다.",
+    adminAlso: "클라이언트를 쓸 수 없다면 아래처럼 관리자에게 요청할 수 있습니다.",
+    required: "모두 입력해 주세요.",
+    errors: {
+      validation_error: "입력을 확인해 주세요.",
+      too_many_attempts: "요청이 너무 많습니다. 잠시 뒤에 다시 시도하세요.",
+      two_factor_disabled: "지금은 이 방법을 쓸 수 없습니다. 관리자에게 요청해 주세요.",
+    },
+    fallbackError: "요청을 보내지 못했습니다. 잠시 뒤에 다시 시도하세요.",
+    retryAfter: (s) => `${Math.max(1, Math.ceil(s / 60))}분 뒤에 다시 시도하세요.`,
+  },
 };
 
 const recoveryEn: RecoveryMessages = {
@@ -289,6 +353,45 @@ const recoveryEn: RecoveryMessages = {
       "Tell an administrator your name and department. Once they know it is you, they tell you your ID separately.",
   },
   toLogin: "Back to sign in",
+  app: {
+    heading: "Check with the linked client",
+    intro: {
+      password:
+        "If a PC is signed in to the Synapse Lab client, you can get a temporary password at once without an administrator. Enter your ID and name.",
+      loginId:
+        "If a PC is signed in to the Synapse Lab client, you can see your ID at once without an administrator. Enter your name. If two people share a name, the department must match too.",
+    },
+    loginId: "ID",
+    name: "Name",
+    department: "Department (optional)",
+    submit: "Ask for approval",
+    submitting: "Sending",
+    waitingHeading: "Type this number in the client",
+    waitingBody:
+      "Enter the four digits below on the approval request in the Synapse Lab client. This page continues by itself.",
+    refuseNote:
+      "If an approval request appears that you did not ask for, do not enter the number; choose \"I did not ask for this\".",
+    remaining: (s) => `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s left`,
+    expiredHeading: "The request is over",
+    expiredBody: "It ran out of time or was not approved. Ask again, or ask an administrator.",
+    again: "Ask again",
+    doneHeading: { password: "Temporary password", loginId: "Your ID" },
+    doneBody: {
+      password:
+        "Sign in with it within 24 hours and set a new password. Every earlier sign-in has ended.",
+      loginId: "Sign in with this ID.",
+    },
+    once: "You cannot see this again once you close or reload this page.",
+    adminAlso: "If you cannot use the client, you can ask an administrator as follows.",
+    required: "Fill in every box.",
+    errors: {
+      validation_error: "Check what you typed.",
+      too_many_attempts: "Too many requests. Try again in a moment.",
+      two_factor_disabled: "This way is not available now. Ask an administrator.",
+    },
+    fallbackError: "Could not send the request. Try again in a moment.",
+    retryAfter: (s) => `Try again in ${Math.max(1, Math.ceil(s / 60))} min.`,
+  },
 };
 
 export function recoveryMessages(lang: SignupLanguage): RecoveryMessages {

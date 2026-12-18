@@ -167,7 +167,7 @@ async fn test_2fa_003_confirm_is_used_once_within_60_seconds_of_the_approval() {
     let c = profile_challenge(&w).await;
     assert_eq!(
         w.server
-            .confirm_two_factor(&c.id, &c.secret, None)
+            .confirm_two_factor(&c.id, &c.secret, Purpose::ProfileChange, None)
             .await
             .unwrap(),
         ConfirmOutcome::Pending
@@ -175,14 +175,14 @@ async fn test_2fa_003_confirm_is_used_once_within_60_seconds_of_the_approval() {
     // A wrong secret and an unknown ID read as expired, the same for both.
     assert_eq!(
         w.server
-            .confirm_two_factor(&c.id, "wrong-secret", None)
+            .confirm_two_factor(&c.id, "wrong-secret", Purpose::ProfileChange, None)
             .await
             .unwrap(),
         ConfirmOutcome::Closed(ClosedReason::Expired)
     );
     assert_eq!(
         w.server
-            .confirm_two_factor("tfc_none", &c.secret, None)
+            .confirm_two_factor("tfc_none", &c.secret, Purpose::ProfileChange, None)
             .await
             .unwrap(),
         ConfirmOutcome::Closed(ClosedReason::Expired)
@@ -197,7 +197,7 @@ async fn test_2fa_003_confirm_is_used_once_within_60_seconds_of_the_approval() {
     w.server.clock.advance(59);
     assert_eq!(
         w.server
-            .confirm_two_factor(&c.id, &c.secret, None)
+            .confirm_two_factor(&c.id, &c.secret, Purpose::ProfileChange, None)
             .await
             .unwrap(),
         ConfirmOutcome::Approved {
@@ -207,7 +207,7 @@ async fn test_2fa_003_confirm_is_used_once_within_60_seconds_of_the_approval() {
     );
     assert_eq!(
         w.server
-            .confirm_two_factor(&c.id, &c.secret, None)
+            .confirm_two_factor(&c.id, &c.secret, Purpose::ProfileChange, None)
             .await
             .unwrap(),
         ConfirmOutcome::Closed(ClosedReason::Used)
@@ -223,7 +223,7 @@ async fn test_2fa_003_confirm_is_used_once_within_60_seconds_of_the_approval() {
     w.server.clock.advance(61);
     assert_eq!(
         w.server
-            .confirm_two_factor(&slow.id, &slow.secret, None)
+            .confirm_two_factor(&slow.id, &slow.secret, Purpose::ProfileChange, None)
             .await
             .unwrap(),
         ConfirmOutcome::Closed(ClosedReason::Expired)
@@ -251,7 +251,7 @@ async fn test_2fa_003_a_changed_action_is_refused_and_uses_nothing_up() {
 
     let err = w
         .server
-        .confirm_two_factor(&c.id, &c.secret, Some("digest-2"))
+        .confirm_two_factor(&c.id, &c.secret, Purpose::ProfileChange, Some("digest-2"))
         .await
         .unwrap_err();
     assert_eq!(err.status, StatusCode::CONFLICT);
@@ -259,7 +259,7 @@ async fn test_2fa_003_a_changed_action_is_refused_and_uses_nothing_up() {
     // The same request is still approved and can still be confirmed.
     assert!(matches!(
         w.server
-            .confirm_two_factor(&c.id, &c.secret, Some("digest-1"))
+            .confirm_two_factor(&c.id, &c.secret, Purpose::ProfileChange, Some("digest-1"))
             .await
             .unwrap(),
         ConfirmOutcome::Approved { .. }
@@ -284,7 +284,7 @@ async fn test_2fa_003_denied_and_replaced_challenges_are_never_approved() {
     assert_eq!(body.details.unwrap()["reason"], "denied");
     assert_eq!(
         w.server
-            .confirm_two_factor(&denied.id, &denied.secret, None)
+            .confirm_two_factor(&denied.id, &denied.secret, Purpose::ProfileChange, None)
             .await
             .unwrap(),
         ConfirmOutcome::Closed(ClosedReason::Denied)

@@ -165,6 +165,12 @@ pub const SIGNUP_PAGE_PATH: &str = "/signup";
 /// Path of the resubmission-after-rejection page (ADR-0044 decision 1).
 pub const SIGNUP_RESUBMIT_PAGE_PATH: &str = "/signup/resubmit";
 
+/// Path of the forgotten-password page (ADR-0044 decision 1).
+pub const RECOVERY_PASSWORD_PAGE_PATH: &str = "/recovery/password";
+
+/// Path of the forgotten-login-ID page (ADR-0044 decision 1).
+pub const RECOVERY_LOGIN_ID_PAGE_PATH: &str = "/recovery/login-id";
+
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PublicUrlError {
     #[error(

@@ -47,7 +47,7 @@ use crate::skill_review::{record_skill_deletion_tx, ReviewAction};
 use crate::state::AppState;
 use crate::SERVER_VERSION;
 
-const TEMP_PASSWORD_TTL_SECONDS: i64 = 24 * 3600; // 24 hours
+pub(crate) const TEMP_PASSWORD_TTL_SECONDS: i64 = 24 * 3600; // 24 hours
 
 /// The session cookie carries no `Max-Age`: a lifetime fixed at sign-in would drop the cookie
 /// once it passed even while the administrator keeps working. The server alone enforces the

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SignupApi } from "./signup/api";
 import { RecoveryPage } from "./signup/RecoveryPage";
@@ -444,27 +444,149 @@ describe("Signup web page (issue #78, ADR-0035)", () => {
   });
 });
 
-describe("Recovery pages (ADR-0044)", () => {
-  it("point to an administrator, send nothing, and lead back to sign-in", () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch");
-    render(<RecoveryPage kind="password" language="ko" />);
+describe("Recovery pages (ADR-0044, ADR-0049)", () => {
+  function recoveryApi(
+    handlers: Record<string, Handler>,
+    channels: string[] = []
+  ): { api: SignupApi; calls: { url: string; body: unknown }[] } {
+    const calls: { url: string; body: unknown }[] = [];
+    const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+      calls.push({ url, body });
+      if (url === "/v1/synapse-lab/signup-settings") {
+        return json({ ...SETTINGS, recoveryChannels: channels });
+      }
+      const handler = handlers[`${init?.method ?? "GET"} ${url}`];
+      if (!handler) throw new Error(`unexpected request ${init?.method} ${url}`);
+      return handler(url, init ?? {});
+    });
+    return { api: new SignupApi(fetchImpl), calls };
+  }
+
+  const CHALLENGE = {
+    id: "tfc_1",
+    code: "0427",
+    secret: "s3cret",
+    expiresAt: new Date(Date.now() + 120_000).toISOString(),
+  };
+
+  it("point to an administrator when the server offers no other way, and lead back to sign-in", async () => {
+    const { api, calls } = recoveryApi({}, []);
+    render(<RecoveryPage kind="password" language="ko" client={api} />);
     expect(screen.getByText("Synapse Lab 비밀번호 찾기")).toBeTruthy();
     expect(screen.getByText("지금은 관리자에게 요청해 주세요")).toBeTruthy();
     expect(screen.getByText(/임시 비밀번호를 따로 전달/)).toBeTruthy();
+    await waitFor(() => expect(calls.length).toBe(1));
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.getByRole("link", { name: "로그인으로 돌아가기" }).getAttribute("href")).toBe("/console/");
-    expect(fetchSpy).not.toHaveBeenCalled();
     cleanup();
-    render(<RecoveryPage kind="loginId" language="en" />);
+    render(<RecoveryPage kind="loginId" language="en" client={api} />);
     expect(screen.getByText("Synapse Lab ID help")).toBeTruthy();
     expect(screen.getByText(/name and department/)).toBeTruthy();
-    fetchSpy.mockRestore();
   });
 
   it("offers English and remembers the choice like the signup page", () => {
-    render(<RecoveryPage kind="loginId" language="ko" />);
+    const { api } = recoveryApi({}, []);
+    render(<RecoveryPage kind="loginId" language="ko" client={api} />);
     fireEvent.click(screen.getByRole("button", { name: "English" }));
     expect(screen.getByText("Synapse Lab ID help")).toBeTruthy();
     expect(window.localStorage.getItem("signup:language")).toBe("en");
+  });
+
+  it("asks, shows the number, waits for the client and shows the temporary password once", async () => {
+    let confirms = 0;
+    const { api, calls } = recoveryApi(
+      {
+        "POST /v1/synapse-lab/recovery/password": () => json({ challenge: CHALLENGE }, 202),
+        "POST /v1/synapse-lab/recovery/password/confirm": () => {
+          confirms += 1;
+          return confirms < 2
+            ? json({ code: "two_factor_pending", message: "wait" }, 409)
+            : json({ temporaryPassword: "Tmp-Pass-1234", expiresAt: "2026-12-19T00:00:00Z" });
+        },
+      },
+      ["app"]
+    );
+    render(<RecoveryPage kind="password" language="ko" client={api} />);
+    const idBox = await screen.findByLabelText("아이디");
+    // Nothing is sent until both boxes are filled.
+    expect((screen.getByRole("button", { name: "확인 요청" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(idBox, { target: { value: "jane.doe" } });
+    fireEvent.change(screen.getByLabelText("이름"), { target: { value: "제인" } });
+    vi.useFakeTimers({ shouldAdvanceTime: false });
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "확인 요청" }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByTestId("recovery-code").textContent).toBe("0427");
+      expect(calls.find((c) => c.url.endsWith("/recovery/password"))?.body).toEqual({
+        loginId: "jane.doe",
+        name: "제인",
+      });
+      // The administrator route stays visible while waiting.
+      expect(screen.getByText("지금은 관리자에게 요청해 주세요")).toBeTruthy();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      expect(screen.getByTestId("recovery-code")).toBeTruthy(); // still pending
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      expect(screen.getByTestId("recovery-result").textContent).toBe("Tmp-Pass-1234");
+      expect(screen.queryByTestId("recovery-code")).toBeNull();
+      expect(screen.getByText(/다시 볼 수 없습니다/)).toBeTruthy();
+      // Polling stops once the result is shown.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(9000);
+      });
+      expect(confirms).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("ends as expired the same way for any request and lets the person ask again", async () => {
+    const { api } = recoveryApi(
+      {
+        "POST /v1/synapse-lab/recovery/login-id": () => json({ challenge: CHALLENGE }, 202),
+        "POST /v1/synapse-lab/recovery/login-id/confirm": () =>
+          json({ code: "two_factor_expired", message: "over" }, 409),
+      },
+      ["app"]
+    );
+    render(<RecoveryPage kind="loginId" language="en" client={api} />);
+    fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Jane" } });
+    vi.useFakeTimers({ shouldAdvanceTime: false });
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Ask for approval" }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      expect(screen.getByText("The request is over")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Ask again" }));
+      expect(screen.getByLabelText("Department (optional)")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("tells a limit apart without saying anything about accounts", async () => {
+    const { api } = recoveryApi(
+      {
+        "POST /v1/synapse-lab/recovery/password": () =>
+          json({ code: "too_many_attempts", message: "slow", details: { retryAfterSeconds: 600 } }, 429),
+      },
+      ["app"]
+    );
+    render(<RecoveryPage kind="password" language="ko" client={api} />);
+    fireEvent.change(await screen.findByLabelText("아이디"), { target: { value: "jane.doe" } });
+    fireEvent.change(screen.getByLabelText("이름"), { target: { value: "제인" } });
+    fireEvent.click(screen.getByRole("button", { name: "확인 요청" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/요청이 너무 많습니다/);
   });
 });

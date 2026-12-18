@@ -74,6 +74,7 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Linked-client simulator: client rules of `docs/client-integration-auth.md` (refresh single-flight, 401/403 procedure) and the skill flows of `docs/skill-registry-design.md` §10, §12.3 against a temp server over HTTP | E2E, unit | critical path, regression protection, specialized protection | Linked-client simulator | Node 22+, `sqlite3`, built `synapse-lab-console` binary | `tools/linked-client-sim/src/scenarios.mjs`, `tools/linked-client-sim/src/skill-scenarios.mjs`, `tools/linked-client-sim/test/*.test.mjs` | required |
 | Mail (SMTP) connection: who changes it, validation, sealed password, test send, delete, console screen (ADR-0051) | contract, unit | rule protection, specialized protection | Provider contract tests, Default server tests, Consumer contract tests | SQLite tempdir, local fake SMTP server, jsdom | `tests/contract/tests/mail_settings.rs`, `server/crates/api/src/mail.rs`, `console/src/IntegrationSettings.test.tsx` | required |
 | Open entrances limited per address, login ID and overall: signup, resubmission, app and console sign-in; address from trusted proxies only; in-memory counts; audit once; server information (issue #97, ADR-0052) | unit, contract, e2e | rule protection, specialized protection | Default server tests, Provider contract tests, Consumer contract tests, Linked-client simulator | SQLite tempdir, manual clock, jsdom, built binary | `server/crates/api/src/client_ip.rs`, `server/crates/api/src/entry_limit.rs`, `tests/contract/tests/entry_limits.rs`, `console/src/ServerInfo.test.tsx`, `tools/linked-client-sim/src/scenarios.mjs` (`S20`) | required |
+| Forgotten password and login ID by app number matching: same-shape real and decoy answers, waiting then expired, one-time result, limits, console recovery pages (issue #83, ADR-0049) | contract, e2e, unit | rule protection, specialized protection, critical path | Provider contract tests, Consumer contract tests, Linked-client simulator | SQLite tempdir, manual clock, jsdom, built binary | `tests/contract/tests/two_factor_recovery.rs`, `console/src/Signup.test.tsx`, `tools/linked-client-sim/src/scenarios.mjs` (`S21`) | required |
 | Stage 5: `install.sh`, systemd unit, `Dockerfile` | smoke | critical path | none automated | Linux host with systemd; Docker | `TODO: clean-host rehearsal` | missing |
 
 ## 3. Cross-Boundary Contract Evidence
@@ -3422,33 +3423,33 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 
 ### TEST-2FA-006 — Open Recovery Answers Are the Same for Every Input
 
-- State: missing
+- State: covered
 - Purpose: rule protection, specialized protection
-- Source: issue #94, [ADR-0049](docs/adr/0049-app-number-matching-second-factor.md) (ADR-0044 decisions 6 and 7)
-- Representative input: Recover a password and a login ID with: an eligible account, an unknown login ID, a wrong name, an account with no device, a locked device, a revoked account, an admin-role account, an ambiguous name and department; then deny or wrongly answer the real ones
-- Observable expectation: Every first answer is `202` with the same shape, number format and life, and the confirm is `409 two_factor_pending` then `409 two_factor_expired` for all; deny, failure and lock never appear on the open page; decoys store no account and write no audit row; the number, secret and `deviceId` appear in no log or audit record
-- Level: contract
-- Execution group: Provider contract tests
-- Boundary: Real HTTP server (after issue #97's limits)
-- Test file: `tests/contract/tests/two_factor_recovery.rs`
-- Test node: to be named by the implementation issue
-- Command: to be set by the implementation issue
-- Evidence: None yet (design only, 2026-12-18)
+- Source: issue #83, issue #94, [ADR-0049](docs/adr/0049-app-number-matching-second-factor.md) (ADR-0044 decisions 6 and 7)
+- Representative input: Recover a password and a login ID with: an eligible account, an unknown login ID, a wrong name, an account with no device, a locked device, a revoked account, an admin-role account, a re-issue inside the 30-second cooldown, an ambiguous name and department; then deny or wrongly answer the real ones; switch the method off
+- Observable expectation: Every first answer is `202` with the same keys, a four-digit number and the same life, and the confirm is `409 two_factor_pending` then `409 two_factor_expired` for all (a denied, failed or replaced real challenge also reads as pending until it expires); decoys store no account and write no audit row; a real one is audited without the number, secret or id; a login ID matches whatever its case; a name is usable only when exactly one active account has it; malformed input is `400` for everyone and an unreadable body is not echoed; the method off is the same `403 two_factor_disabled` for every input and removes `app` from `recoveryChannels`; `links` carries the two recovery pages once the public address is set
+- Level: contract, unit (console)
+- Execution group: Provider contract tests, Consumer contract tests
+- Boundary: Real HTTP server, jsdom
+- Test file: `tests/contract/tests/two_factor_recovery.rs`, `tests/contract/tests/signup_department.rs`, `console/src/Signup.test.tsx`
+- Test node: `test_2fa_006_*` and `test_2fa_011_switching_the_method_off_closes_the_open_pages`, `test_auth_010_*`, `test_auth_032_*`, `Recovery pages (ADR-0044, ADR-0049)`
+- Command: `cargo test -p synapse-lab-contract-tests --test two_factor_recovery --test signup_department`, `npm --prefix console test -- --run Signup`
+- Evidence: Exit 0 — 10 recovery contract tests (7 here, 1 in `TEST-2FA-011`'s switch, 2 links/shape), 26 console tests passed (2026-12-18); simulator `S21` repeats the same-shape and waiting steps against the built binary. The number, secret and `deviceId` in no log is by construction (never passed to `tracing`) and is not asserted by a log capture
 
 ### TEST-2FA-007 — An Approved Recovery Gives a Temporary Password or the Login ID Once
 
-- State: missing
+- State: covered
 - Purpose: critical path, rule protection
-- Source: issue #94, [ADR-0049](docs/adr/0049-app-number-matching-second-factor.md)
-- Representative input: Recover a password and a login ID for an eligible account, approve in the simulator, confirm; confirm again; sign in with the temporary password
-- Observable expectation: The first confirm returns `{temporaryPassword, expiresAt}` (24 hours) or `{loginId}` with `Cache-Control: no-store`; every app session ends; the next sign-in is `403 password_change_required` and a change works; a second confirm is `409 two_factor_expired`; `user.password_recovery` and `user.login_id_recovery` are audited in the same transaction without the values
-- Level: contract
-- Execution group: Provider contract tests
-- Boundary: Real HTTP server, linked-client simulator
-- Test file: `tests/contract/tests/two_factor_recovery.rs`, `tools/linked-client-sim/`
-- Test node: to be named by the implementation issue
-- Command: to be set by the implementation issue
-- Evidence: None yet (design only, 2026-12-18)
+- Source: issue #83, issue #94, [ADR-0049](docs/adr/0049-app-number-matching-second-factor.md)
+- Representative input: Recover a password and a login ID for an eligible account, approve with the number, confirm; confirm again; a confirm at the other purpose's endpoint; a wrong secret; the account revoked after the approval; sign in with the temporary password
+- Observable expectation: The first confirm returns `{temporaryPassword, expiresAt}` (24 hours) or `{loginId}` with `Cache-Control: no-store`; every app session ends; the next sign-in is `403 password_change_required` and the old password is `401`; a second confirm is `409 two_factor_expired`; a challenge of one purpose is never used up by the other's endpoint or by a wrong secret; an account that lost eligibility after the approval gets nothing and is untouched; `user.password_recovery` and `user.login_id_recovery` are audited in the same transaction with only `{"method":"two_factor"}`
+- Level: contract, e2e
+- Execution group: Provider contract tests, Linked-client simulator
+- Boundary: Real HTTP server, linked-client simulator against the built binary
+- Test file: `tests/contract/tests/two_factor_recovery.rs`, `tools/linked-client-sim/src/scenarios.mjs` (`S21`)
+- Test node: `test_2fa_007_*`, `S21`
+- Command: `cargo test -p synapse-lab-contract-tests --test two_factor_recovery`, `node tools/linked-client-sim/bin/sim.mjs scenarios`
+- Evidence: Exit 0 — 3 contract tests passed; simulator 30 scenarios passed (2026-12-18). Not yet covered: the confirm failing after the challenge was used up (a database error between the two steps leaves the person to ask again)
 
 ### TEST-2FA-008 — Admin-Role and Unregistered Accounts Never Use the Number Match
 
@@ -3463,7 +3464,7 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test file: `tests/contract/tests/two_factor_settings.rs`
 - Test node: `test_2fa_008_admin_role_revoked_and_unregistered_accounts_get_no_challenge`
 - Command: `cargo test -p synapse-lab-contract-tests --test two_factor_settings`
-- Evidence: Exit 0 — passed (2026-12-18) for the issue side: no challenge for an account without a device (`409 two_factor_device_required`), with an admin role or revoked (`403 two_factor_not_available`). Still missing: the open recovery page answering with the decoy shape, which needs issue #97
+- Evidence: Exit 0 — passed (2026-12-18) for the issue side: no challenge for an account without a device (`409 two_factor_device_required`), with an admin role or revoked (`403 two_factor_not_available`). The open recovery page answers with the decoy shape for a revoked account, an admin-role account and an account with a locked device (`TEST-2FA-006`)
 
 ### TEST-2FA-009 — Challenge Storage Holds No Plain Number and Is Swept
 
@@ -3885,41 +3886,20 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `cargo test -p synapse-lab-api entry_limit::tests`, `cargo test -p synapse-lab-contract-tests --test entry_limits`, `npm --prefix console test -- --run ServerInfo`
 - Evidence: Exit 0 — 9 unit, 7 contract and 7 console passed (2026-12-18). The shipped binary's address handling (peer address, loopback proxy trusted) is also checked over real HTTP by simulator scenario `S20`: the sixth signup from one simulated PC is `429` with `Retry-After`, another PC is accepted (whole suite: 29 scenarios passed, 2026-12-18)
 
-## 5. Manual Verification Exits
+### TEST-ENTRY-008 — Recovery Requests Are Counted Per Address, Per ID or Name and Overall Whether or Not the Account Exists
 
-Use only when automation is genuinely unavailable.
-
-| Source | Why automation is unavailable | Manual steps | Passing evidence | Owner |
-|---|---|---|---|---|
-| `docs/architecture.md` §9 Stage 0 (agent session-scoped skill loading) | Requires validating real third-party agent CLIs (Claude, Codex, Gemini) against session-scoped skill directories on developer PCs | Test each target agent with a temporary session-only skill directory and verify cleanup on exit/crash | TODO: recorded validation note before Stage 2 | Linked-edition / architecture owner |
-| `docs/user-approval.md` §12 #3, #4, #10, #11 | Server-linked desktop edition does not exist yet in this repo | Execute integrated acceptance tests once linked edition implements `/v1/synapse-lab/*` gate & decryption | TODO: linked-edition Stage 5 integration report | Linked-edition owner |
-| `docs/architecture.md` §9 Stage 5 (clean-host install and restore) | The automated rehearsals (`TEST-BAK-001`, `TEST-PKG-003`) run the binary, not `install.sh`, systemd hardening, nginx, or the container image | On a clean Linux host: `./install.sh`, create admin, start, `backup`; on a second clean host `./install.sh --no-init`, bring back the key, `restore`, start, sign in, open a skill; build and run the `Dockerfile` image the same way | TODO: Stage 5 rehearsal log | Server owner |
-
-## 6. Current Gaps and Actions
-
-| Priority | TEST-ID or asset | Gap | Next action | State |
-|---|---|---|---|---|
-| P1 | Request body rejections | Malformed JSON returns the `axum` plain-text rejection instead of `{code, message}` | Add a shared JSON extractor mapped to `ApiError` | missing |
-| P1 | Master key rotation | The key file format holds several `kid`s, but no command re-wraps stored keys or registers a new active key | Add a rotation command before first key change | missing |
-| P1 | App number-match second factor (issue #94, ADR-0049) | Device, challenge core, client API, administrator switch and reset, device required for sign-in with its reset request and switch (ADR-0050), console screens and simulator are done (`TEST-2FA-001`–`005`, `009`, `011`–`017` covered; `008` and `010` in progress). Open recovery (`TEST-2FA-006`, `007`) waits for issue #97, `profile_change` for issue #82, and the real client is separate | Implement the open recovery endpoints with issue #97 and the `profile_change` issue with issue #82, writing each test first | in progress |
-| P1 | Mail and SMS connections (issue #93, ADR-0051) | The SMTP connection screen and API are covered (`TEST-MAIL-001`–`009`) against a plain local fake server only; TLS and STARTTLS handshakes, a private CA and a real account have not been run against a real server. The outbox, background sender, send limits and the SMS connection are not built | Rehearse one real server of each encryption kind in the release rehearsal; build the outbox with the first sending feature (recovery code step) and SMS in its own ADR | in progress |
-| P1 | Open-entrance limits (issue #97, ADR-0052) | The counts are covered with the manual clock and over real HTTP for signup (`S20`). The recovery request entrance is not built, so its limits are not set or tested; there is no per-account console lock by decision, so a distributed guess against one administrator is slowed only by Argon2id and the password policy; nginx/Docker with `SYNAPSE_LAB_TRUSTED_PROXIES` set has not been run on a real host | Fix and test the recovery request limits with that feature; check a real proxy in the release rehearsal | in progress |
-| P2 | Deleted skill ciphertext | Skill deletion (owner, admin, user disposal) marks rows deleted but keeps ciphertext until the background cleanup in `docs/architecture.md` §5 exists | Implement the cleanup job, or remove blobs on skill deletion as artifacts do | missing |
-| P2 | Admin console artifact management | `docs/architecture.md` §8 defers artifact list/delete/retention screens to a later release | Plan with the console roadmap | missing |
-| P1 | `packaging/install.sh`, `synapse-lab-console.service`, `packaging/Dockerfile` | Written and syntax-checked only; never executed (no Linux/systemd or Docker on the development machine) | Run the clean-host rehearsal in §5 and record the log | missing |
-| P2 | `TEST-UI-001` | Server-side embedding, CSP header and cache headers are tested; only the sign-in, user approval and decision history screens have been loaded in headless Chrome against a debug build (2026-12-03, no console errors), not the packaged binary or the other screens | Open `/console/` from the packaged binary in a browser and confirm no CSP violations in the console log | in progress |
-| P2 | Client IP behind the proxy | `X-Forwarded-For` is not read, so audit logs have no client IP; the packaged nginx example sets the header already | Implement trusted-proxy handling from `docs/architecture.md` §5 | missing |
-| P2 | Per-user download view | Downloads are audited (`skill.download`, `artifact.download`) but the console shows no per-user summary, so spotting a user to block means reading the audit log | Add a per-user download count and recent list to the user detail | missing |
-| P2 | Background cleanup (GC) | Only rejected and unprocessed signups, rejected or withdrawn skill versions and deletion requests, and expired notifications are cleaned up (`TEST-RET-002`, `TEST-RET-005`, `TEST-RET-007`, `TEST-NTF-006`). Expired uploads, idempotency keys, tokens, and unreferenced ciphertext are never removed; backups skip ciphertext already gone only for deleted records | Implement the jobs listed in `docs/architecture.md` §5 | missing |
-| P2 | Admin console system menu | `docs/architecture.md` §8 lists backup status; `/admin/api/system/status` has none | Record the last backup in the database and expose it through the contract | missing |
-
-## 7. Maintenance Triggers
-
-- Test directories, configuration, CI, or standard entry points change: rescan the affected area.
-- A requirement, business rule, risk, or bug is added: create or link a TEST-ID.
-- A major feature, interface, or security boundary changes: rescan the affected critical path.
-- `contract/openapi.json` or Orca bundle fixtures change: revalidate the contract, regenerate console TS types, and rerun consumer, provider, and integration tests.
-- Before each stage (0–6) delivery: reconcile TEST-IDs and evidence touched by the stage.
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #97, issue #83, [ADR-0052](docs/adr/0052-open-entrance-limits.md), [ADR-0049](docs/adr/0049-app-number-matching-second-factor.md) decision 7
+- Representative input: Password recovery from one address for an unknown and a real login ID until the limit; the same login ID in three spellings from other addresses; login-ID recovery by name until the per-name and the overall limit
+- Observable expectation: 5 per hour per address, 3 per day per login ID (or name) and 200 per day overall; the refusal is the same `429 too_many_attempts` with the same message for an unknown and a real ID and is made before any lookup (no real challenge is made for it); another address and another ID are unaffected; case and end spaces never make a new ID; the overall limit is audited once per window as `entry.limit_reached` with `{"scope":"all"}` and no value
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, manual clock, `X-Forwarded-For` from a trusted loopback peer
+- Test file: `tests/contract/tests/two_factor_recovery.rs`
+- Test node: `test_entry_008_recovery_is_counted_per_address_and_per_id_whether_or_not_it_exists`, `test_entry_008_the_login_id_entrance_counts_names_and_audits_the_overall_limit_once`
+- Command: `cargo test -p synapse-lab-contract-tests --test two_factor_recovery test_entry_008`
+- Evidence: Exit 0 — 2 passed (2026-12-18). The confirm endpoints have no limit of their own (the secret is 256 bits and a challenge lives two minutes); the first answer is not given an `Idempotency-Key`, so a retried request is counted again
 
 ### TEST-MIG-020 — Upgrade Replaces Only the Untouched Built-In Terms With the Default Terms
 
@@ -3950,3 +3930,39 @@ Use only when automation is genuinely unavailable.
 - Test node: `test_mig_021_upgrade_indexes_the_audit_log_by_target_and_actor`
 - Command: `cargo test -p synapse-lab-storage --test upgrade_audit_log_indexes`
 - Evidence: Exit 0 (2026-12-18)
+
+## 5. Manual Verification Exits
+
+Use only when automation is genuinely unavailable.
+
+| Source | Why automation is unavailable | Manual steps | Passing evidence | Owner |
+|---|---|---|---|---|
+| `docs/architecture.md` §9 Stage 0 (agent session-scoped skill loading) | Requires validating real third-party agent CLIs (Claude, Codex, Gemini) against session-scoped skill directories on developer PCs | Test each target agent with a temporary session-only skill directory and verify cleanup on exit/crash | TODO: recorded validation note before Stage 2 | Linked-edition / architecture owner |
+| `docs/user-approval.md` §12 #3, #4, #10, #11 | Server-linked desktop edition does not exist yet in this repo | Execute integrated acceptance tests once linked edition implements `/v1/synapse-lab/*` gate & decryption | TODO: linked-edition Stage 5 integration report | Linked-edition owner |
+| `docs/architecture.md` §9 Stage 5 (clean-host install and restore) | The automated rehearsals (`TEST-BAK-001`, `TEST-PKG-003`) run the binary, not `install.sh`, systemd hardening, nginx, or the container image | On a clean Linux host: `./install.sh`, create admin, start, `backup`; on a second clean host `./install.sh --no-init`, bring back the key, `restore`, start, sign in, open a skill; build and run the `Dockerfile` image the same way | TODO: Stage 5 rehearsal log | Server owner |
+
+## 6. Current Gaps and Actions
+
+| Priority | TEST-ID or asset | Gap | Next action | State |
+|---|---|---|---|---|
+| P1 | Request body rejections | Malformed JSON returns the `axum` plain-text rejection instead of `{code, message}` | Add a shared JSON extractor mapped to `ApiError` | missing |
+| P1 | Master key rotation | The key file format holds several `kid`s, but no command re-wraps stored keys or registers a new active key | Add a rotation command before first key change | missing |
+| P1 | App number-match second factor (issue #94, ADR-0049) | Device, challenge core, client API, administrator switch and reset, device required for sign-in with its reset request and switch (ADR-0050), console screens and simulator are done (`TEST-2FA-001`–`005`, `009`, `011`–`017` covered; `008` and `010` in progress). Open recovery (`TEST-2FA-006`, `007`) waits for issue #97, `profile_change` for issue #82, and the real client is separate | Implement the open recovery endpoints with issue #97 and the `profile_change` issue with issue #82, writing each test first | in progress |
+| P1 | Mail and SMS connections (issue #93, ADR-0051) | The SMTP connection screen and API are covered (`TEST-MAIL-001`–`009`) against a plain local fake server only; TLS and STARTTLS handshakes, a private CA and a real account have not been run against a real server. The outbox, background sender, send limits and the SMS connection are not built | Rehearse one real server of each encryption kind in the release rehearsal; build the outbox with the first sending feature (recovery code step) and SMS in its own ADR | in progress |
+| P1 | Open-entrance limits (issue #97, ADR-0052) | The counts are covered with the manual clock and over real HTTP for signup (`S20`). The recovery request limits are set and tested (`TEST-ENTRY-008`); there is no per-account console lock by decision, so a distributed guess against one administrator is slowed only by Argon2id and the password policy; nginx/Docker with `SYNAPSE_LAB_TRUSTED_PROXIES` set has not been run on a real host | Check a real proxy in the release rehearsal | in progress |
+| P2 | Deleted skill ciphertext | Skill deletion (owner, admin, user disposal) marks rows deleted but keeps ciphertext until the background cleanup in `docs/architecture.md` §5 exists | Implement the cleanup job, or remove blobs on skill deletion as artifacts do | missing |
+| P2 | Admin console artifact management | `docs/architecture.md` §8 defers artifact list/delete/retention screens to a later release | Plan with the console roadmap | missing |
+| P1 | `packaging/install.sh`, `synapse-lab-console.service`, `packaging/Dockerfile` | Written and syntax-checked only; never executed (no Linux/systemd or Docker on the development machine) | Run the clean-host rehearsal in §5 and record the log | missing |
+| P2 | `TEST-UI-001` | Server-side embedding, CSP header and cache headers are tested; only the sign-in, user approval and decision history screens have been loaded in headless Chrome against a debug build (2026-12-03, no console errors), not the packaged binary or the other screens | Open `/console/` from the packaged binary in a browser and confirm no CSP violations in the console log | in progress |
+| P2 | Client IP behind the proxy | `X-Forwarded-For` is not read, so audit logs have no client IP; the packaged nginx example sets the header already | Implement trusted-proxy handling from `docs/architecture.md` §5 | missing |
+| P2 | Per-user download view | Downloads are audited (`skill.download`, `artifact.download`) but the console shows no per-user summary, so spotting a user to block means reading the audit log | Add a per-user download count and recent list to the user detail | missing |
+| P2 | Background cleanup (GC) | Only rejected and unprocessed signups, rejected or withdrawn skill versions and deletion requests, and expired notifications are cleaned up (`TEST-RET-002`, `TEST-RET-005`, `TEST-RET-007`, `TEST-NTF-006`). Expired uploads, idempotency keys, tokens, and unreferenced ciphertext are never removed; backups skip ciphertext already gone only for deleted records | Implement the jobs listed in `docs/architecture.md` §5 | missing |
+| P2 | Admin console system menu | `docs/architecture.md` §8 lists backup status; `/admin/api/system/status` has none | Record the last backup in the database and expose it through the contract | missing |
+
+## 7. Maintenance Triggers
+
+- Test directories, configuration, CI, or standard entry points change: rescan the affected area.
+- A requirement, business rule, risk, or bug is added: create or link a TEST-ID.
+- A major feature, interface, or security boundary changes: rescan the affected critical path.
+- `contract/openapi.json` or Orca bundle fixtures change: revalidate the contract, regenerate console TS types, and rerun consumer, provider, and integration tests.
+- Before each stage (0–6) delivery: reconcile TEST-IDs and evidence touched by the stage.

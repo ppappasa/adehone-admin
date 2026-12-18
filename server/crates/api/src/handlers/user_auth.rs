@@ -207,6 +207,7 @@ pub async fn v1_signup_settings(
         terms_text,
         groups,
         links: signup_links(&state),
+        recovery_channels: recovery_channels(&state).await?,
     }))
 }
 
@@ -215,7 +216,19 @@ fn signup_links(state: &AppState) -> Option<SignupLinks> {
     Some(SignupLinks {
         signup: state.page_url(crate::state::SIGNUP_PAGE_PATH)?,
         resubmit: state.page_url(crate::state::SIGNUP_RESUBMIT_PAGE_PATH)?,
+        recovery_password: state.page_url(crate::state::RECOVERY_PASSWORD_PAGE_PATH)?,
+        recovery_login_id: state.page_url(crate::state::RECOVERY_LOGIN_ID_PAGE_PATH)?,
     })
+}
+
+/// The recovery methods that are switched on, in the order `app`, `sms`, `email` (ADR-0049
+/// decision 11). Only the app method exists so far.
+async fn recovery_channels(state: &AppState) -> Result<Vec<String>, ApiError> {
+    let mut channels = Vec::new();
+    if crate::two_factor::load_methods(&state.db).await?.app {
+        channels.push("app".to_owned());
+    }
+    Ok(channels)
 }
 
 /// Submits a new user signup request (`PENDING` until admin approval).

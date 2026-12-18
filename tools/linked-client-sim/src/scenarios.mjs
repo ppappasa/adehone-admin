@@ -2,7 +2,7 @@
 // 각 시나리오는 새 사용자를 만들어 쓰므로 순서와 무관하게 실행된다.
 import { LinkedClient } from "./client.mjs";
 import { Transport, TraceLog, newFaults } from "./transport.mjs";
-import { randomSuffix } from "./util.mjs";
+import { randomSuffix, sleep } from "./util.mjs";
 import { DUMMY_PASSWORD, DummySeeder } from "./dummy.mjs";
 import { Check, expect, ok } from "./checks.mjs";
 import { skillScenarios } from "./skill-scenarios.mjs";
@@ -559,6 +559,64 @@ export const scenarios = [
       // 다른 PC는 영향이 없다.
       expect(await ctx.newClient().signup({ ...v, loginId: `${v.loginId}y` }), 202, null, "다른 PC의 가입");
       return `5회 202 → 6회 429(Retry-After ${wait}초, 있는 아이디도 같은 답) → 다른 PC는 202`;
+    },
+  },
+
+  {
+    id: "S21", spec: "7.7", title: "비밀번호·아이디 찾기는 앱 숫자 승인으로 끝나고, 모르는 입력도 같은 모양이며, 결과는 한 번만 보인다 (이슈 #83)",
+    async run(ctx) {
+      // 이름이 하나뿐이어야 아이디 찾기가 진짜 요청을 만든다.
+      const client = ctx.newClient("앱");
+      const values = await ctx.signupValues({ name: `찾기${randomSuffix()}` });
+      expect(await client.signup(values), 202, null, "가입");
+      expect(await ctx.adminApi.act(values.loginId, "approve"), 200, null, "승인");
+      expect(await client.login(values.loginId, PASSWORD), 200, null, "로그인(기기 등록)");
+      const { loginId, name, department } = values;
+      const page = ctx.newClient("찾기 페이지"); // 로그인 없는 웹 페이지(다른 PC 주소)
+      const shape = (res) => JSON.stringify(Object.keys(res.json?.challenge ?? {}).sort());
+      const fourDigits = (res) => /^\d{4}$/.test(res.json?.challenge?.code ?? "");
+      const recoveryList = async (purpose) => (await client.twoFactorChallenges()).json.challenges.filter((c) => c.purpose === purpose);
+
+      // 아이디 찾기: 없는 이름은 가짜 요청이지만 모양이 같고, 확인하면 만료될 때까지 "기다림"이다.
+      const ghostId = await page.recoveryLoginId("이름이 없는 사람");
+      expect(ghostId, 202, null, "없는 이름");
+      const realId = await page.recoveryLoginId(name, department);
+      expect(realId, 202, null, "있는 이름");
+      ok(shape(ghostId) === shape(realId) && fourDigits(ghostId) && fourDigits(realId), "진짜와 가짜의 모양이 다름");
+      expect(await page.confirmRecoveryLoginId(ghostId.json.challenge), 409, "two_factor_pending", "가짜 요청 확인");
+      const idWaiting = await recoveryList("login_id_recovery");
+      ok(idWaiting.length === 1 && idWaiting[0].id === realId.json.challenge.id, "앱 대기 목록에 아이디 찾기 요청이 하나가 아님");
+      expect(await page.confirmRecoveryLoginId(realId.json.challenge), 409, "two_factor_pending", "승인 전 확인");
+      expect(await client.approveTwoFactor(realId.json.challenge.id, realId.json.challenge.code), 200, null, "앱 승인(아이디)");
+      const idDone = await page.confirmRecoveryLoginId(realId.json.challenge);
+      expect(idDone, 200, null, "승인 뒤 확인(아이디)");
+      ok(idDone.json.loginId === loginId && idDone.headers["cache-control"] === "no-store", "아이디나 no-store가 아님");
+      expect(await page.confirmRecoveryLoginId(realId.json.challenge), 409, "two_factor_expired", "두 번째 확인(아이디)");
+
+      // 비밀번호 찾기: 아이디와 이름이 맞아야 하고, 승인되면 임시 비밀번호가 한 번 보인다.
+      // 같은 계정의 새 요청은 30초 뒤에야 진짜가 되므로(안 그러면 가짜), 임시 DB의 앞선 요청 시각을 당긴다.
+      ctx.admin.sqlite(`update two_factor_challenges set created_at=created_at-60 where user_id=(select id from users where login_id='${loginId}')`);
+      const ghostPw = await page.recoveryPassword(`ghost${randomSuffix()}.sim`, "없는 사람");
+      expect(ghostPw, 202, null, "없는 아이디");
+      const realPw = await page.recoveryPassword(loginId, name);
+      expect(realPw, 202, null, "있는 계정");
+      ok(shape(ghostPw) === shape(realPw) && fourDigits(realPw), "진짜와 가짜의 모양이 다름(비밀번호)");
+      await sleep(2100); // 앱은 대기 목록을 2초에 한 번만 읽을 수 있다
+      const pwWaiting = await recoveryList("password_recovery");
+      ok(pwWaiting.length === 1 && pwWaiting[0].id === realPw.json.challenge.id, `앱 대기 목록에 비밀번호 찾기 요청이 하나가 아님: ${JSON.stringify(pwWaiting)}`);
+      ok(!Object.keys(pwWaiting[0]).includes("code") && !JSON.stringify(pwWaiting[0].summary).includes("code"), "앱 목록에 숫자가 보임");
+      expect(await client.approveTwoFactor(realPw.json.challenge.id, realPw.json.challenge.code), 200, null, "앱 승인(비밀번호)");
+      const done = await page.confirmRecoveryPassword(realPw.json.challenge);
+      expect(done, 200, null, "승인 뒤 확인(비밀번호)");
+      ok(typeof done.json.temporaryPassword === "string" && done.json.temporaryPassword.length > 0 && done.headers["cache-control"] === "no-store", "임시 비밀번호나 no-store가 아님");
+      expect(await page.confirmRecoveryPassword(realPw.json.challenge), 409, "two_factor_expired", "두 번째 확인(비밀번호)");
+
+      // 앱 세션은 끝났고, 옛 비밀번호는 안 되며, 임시 비밀번호는 변경을 요구한다.
+      const temp = ctx.newClient("임시 비밀번호");
+      temp.autoRegisterDevice = false;
+      expect(await temp.login(loginId, done.json.temporaryPassword), 403, "password_change_required", "임시 비밀번호 로그인");
+      expect(await ctx.newClient("옛 비밀번호").login(loginId, PASSWORD), 401, "invalid_credentials", "옛 비밀번호");
+      return "아이디: 가짜·진짜 같은 모양 → 승인 → 한 번 → expired / 비밀번호: 승인 → 임시 비밀번호 한 번 → 변경 강제";
     },
   },
 

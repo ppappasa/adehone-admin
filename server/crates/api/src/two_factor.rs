@@ -626,12 +626,13 @@ pub enum ConfirmOutcome {
 }
 
 /// The page's confirm: approved challenges are used once, inside the confirm window, and only
-/// with the secret the page received. `action_digest` must equal the stored one when the
+/// with the secret the page received and for the `expected` purpose. `action_digest` must equal the stored one when the
 /// challenge carries one (`409 two_factor_action_mismatch`, nothing used up).
 pub async fn confirm_challenge(
     state: &AppState,
     challenge_id: &str,
     secret: &str,
+    expected: Purpose,
     action_digest: Option<&str>,
 ) -> Result<ConfirmOutcome, ApiError> {
     let now = state.clock.now_unix();
@@ -678,8 +679,9 @@ pub async fn confirm_challenge(
     else {
         return Ok(ConfirmOutcome::Closed(ClosedReason::Expired));
     };
-    if hash_token(secret) != secret_hash {
-        // A wrong secret reads like an unknown challenge.
+    if hash_token(secret) != secret_hash || purpose != expected.as_str() {
+        // A wrong secret, or a challenge made for another purpose, reads like an unknown one and
+        // is never used up.
         return Ok(ConfirmOutcome::Closed(ClosedReason::Expired));
     }
     let outcome = match status.as_str() {
@@ -732,6 +734,20 @@ pub async fn confirm_challenge(
         .await
         .map_err(|_| ApiError::internal("commit two-factor confirm"))?;
     Ok(outcome)
+}
+
+/// When the challenge stops accepting anything, whatever its state. `None` for an unknown id.
+pub async fn challenge_expires_at<'e>(
+    db: impl SqliteExecutor<'e>,
+    challenge_id: &str,
+) -> Result<Option<i64>, ApiError> {
+    let row: Option<(i64,)> =
+        sqlx::query_as("SELECT expires_at FROM two_factor_challenges WHERE id = ?")
+            .bind(challenge_id)
+            .fetch_optional(db)
+            .await
+            .map_err(|_| ApiError::internal("load two-factor challenge expiry"))?;
+    Ok(row.map(|(at,)| at))
 }
 
 /// How many challenges wait for this account's client, for `session/status`. Zero when the

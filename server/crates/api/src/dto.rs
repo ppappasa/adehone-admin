@@ -100,6 +100,11 @@ pub struct SignupSettingsResponse {
     /// until the installation sets `SYNAPSE_LAB_PUBLIC_URL` (ADR-0042, ADR-0044). A link carries
     /// only the address and the path, never a login ID, password or reason.
     pub links: Option<SignupLinks>,
+    /// Ways the recovery pages can confirm who is asking, in the order `app`, `sms`, `email`:
+    /// only methods that an administrator has on and that can work. `app` is the number
+    /// matching of ADR-0049. The administrator request is always possible and is not listed.
+    #[serde(default)]
+    pub recovery_channels: Vec<String>,
 }
 
 /// Links to the open account pages. Independent of `signupEnabled`.
@@ -110,6 +115,10 @@ pub struct SignupLinks {
     pub signup: String,
     /// The page where a rejected applicant sends the request again.
     pub resubmit: String,
+    /// Help with a forgotten password.
+    pub recovery_password: String,
+    /// Help with a forgotten login ID.
+    pub recovery_login_id: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -3374,4 +3383,62 @@ pub struct AdminMailTestResponse {
     pub failure: Option<String>,
     /// The new settings state after the test (passed tests set `testedAt`).
     pub settings: AdminMailSettingsDto,
+}
+
+/// Asks to recover a forgotten password with the number-matching second factor.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RecoveryPasswordRequest {
+    pub login_id: String,
+    pub name: String,
+}
+
+/// Asks to find a forgotten login ID with the number-matching second factor.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RecoveryLoginIdRequest {
+    pub name: String,
+    /// The department as written at signup. Narrows the match when given.
+    pub department: Option<String>,
+}
+
+/// What the recovery page receives once. A request that matched no usable account gets one of the
+/// same shape (ADR-0049 decision 7), so the page cannot tell the two apart.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RecoveryChallenge {
+    pub id: String,
+    /// The four digits to show; the person types them in the linked client.
+    pub code: String,
+    /// Proves the page is the one that asked; sent back with the confirm.
+    pub secret: String,
+    pub expires_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RecoveryChallengeResponse {
+    pub challenge: RecoveryChallenge,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RecoveryConfirmRequest {
+    pub challenge_id: String,
+    pub secret: String,
+}
+
+/// The temporary password, shown once (24 hours, must be changed at the next sign-in).
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RecoveryPasswordResult {
+    pub temporary_password: String,
+    pub expires_at: String,
+}
+
+/// The login ID, shown once.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RecoveryLoginIdResult {
+    pub login_id: String,
 }

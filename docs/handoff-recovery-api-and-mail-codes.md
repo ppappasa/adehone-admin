@@ -2,6 +2,8 @@
 
 > 작성: 2026-12-18, `develop` `86051b2`(PR #115 병합) 기준. 새 세션이 별도 설명 없이 바로 이어 갈 수 있게 쓴 자료다. 기준 설계는 [ADR-0052](adr/0052-open-entrance-limits.md), [ADR-0049](adr/0049-app-number-matching-second-factor.md), [ADR-0044](adr/0044-open-account-pages-and-recovery.md), [ADR-0051](adr/0051-mail-smtp-connection.md)이고, 다르면 ADR·`CLAUDE.md`가 우선한다. 메일·문자 쪽 이전 인수인계는 [handoff-mail-sms-integration.md](handoff-mail-sms-integration.md)(SMTP 구현 현황, 함정 목록)다.
 
+> **2026-12-18 갱신**: 아래 §5 ②(찾기 열린 API, 앱 숫자 매칭 경로, 이슈 #83)는 브랜치 `ppappasa/issue-83-recovery-api-app-number-matching`에서 구현·검증을 끝냈다(커밋·PR 전). §4·§5의 "없는 것"과 "다음에 할 일" 중 ②는 이미 된 것이고, 남은 것은 **② 보조(관리자 중개 요청)**, ③, ④다. 구현 위치와 시험은 §3 마지막 줄을 본다.
+
 ## 1. 한 줄 요약
 
 로그인 없이 부르는 입구(가입·재신청·앱 로그인·콘솔 로그인)에 **접속 주소·아이디·전체별 접수 제한이 들어갔다**(#97, PR #115). 이것은 **찾기(비밀번호·아이디) 열린 API를 열기 위한 선행 조건**이었고, **그 API와 메일 코드 단계는 아직 없다.** 다음 작업은 찾기 API(#83)이고, 메일 발송 대기열과 코드 단계는 그 위에 얹는다.
@@ -28,7 +30,11 @@
 | 2차 인증 기반(#94, 이전 작업) | 기기 등록, 챌린지 발급(`issue_challenge`), **가짜 챌린지**(`issue_decoy`), 확인(`confirm_challenge`), 앱 승인·거부 API | `server/crates/api/src/two_factor.rs`, `handlers/two_factor.rs` |
 | 메일(#93, 이전 작업) | SMTP 연결 등록·시험 발송(`설정 > 연동`), `available` = 저장됨 **그리고** 마지막 시험 성공 | `server/crates/api/src/mail.rs`, `handlers/mail_settings.rs` |
 
+| 찾기 열린 API(#83, 이 갱신) | `POST /recovery/password`·`/login-id`와 `.../confirm`, 진짜·가짜 챌린지(계정 사유 거절도 가짜), 만료 전에는 `pending`만, 접수 제한(`Entry::PasswordRecovery`·`LoginIdRecovery`), `signup-settings`의 `recoveryChannels`·`links.recoveryPassword`·`recoveryLoginId`, 열린 찾기 화면(숫자·대기·결과·만료), `confirm_challenge`에 용도 인자 | `server/crates/api/src/handlers/recovery.rs`, `entry_limit.rs`, `two_factor.rs`, `console/src/signup/RecoveryPage.tsx`, `tests/contract/tests/two_factor_recovery.rs`(`TEST-2FA-006`·`007`, `TEST-ENTRY-008`), 시뮬레이터 `S21` |
+
 ## 4. 아직 없는 것 (확인한 사실)
+
+> 아래 첫 세 줄 중 `recovery` 열린 API, `recoveryChannels`, `links`의 찾기 주소는 이번 갱신으로 생겼다. 관리자 중개 요청과 그 뒤는 그대로 없다.
 
 - `/v1/synapse-lab/recovery/*` 열린 API **전부**. 코드에 `recovery` 라우트는 안내 페이지(`/recovery/password`, `/recovery/login-id`)뿐이고, `RecoveryPage.tsx`는 "관리자에게 문의" 안내만 보여 준다.
 - 관리자 중개 찾기 요청(ADR-0044 결정 6): 사용자 결재함의 새 종류, 접수·승인·임시 비밀번호 발급. 없다.
@@ -38,7 +44,9 @@
 
 ## 5. 다음에 할 일 (우선순위 제안)
 
-### ② 찾기 열린 API — 앱 숫자 매칭 경로 (이슈 #83, ADR-0049 결정 7)
+### ② 찾기 열린 API — 앱 숫자 매칭 경로 (이슈 #83, ADR-0049 결정 7) — **구현 완료(2026-12-18, 커밋 전)**
+
+구현하면서 정한 것: 계정 사유 거절(재발급 30초 한도, 잠긴 기기, 관리자 역할)도 가짜로 답한다. 거부·실패·교체된 진짜 요청은 만료 전까지 `two_factor_pending`으로 보이게 해 가짜와 구분되지 않게 했다(`Used`만 즉시 `expired`). 확인 주소에는 접수 제한을 두지 않았다(비밀 256비트, 수명 2분). 임시 비밀번호 발급은 챌린지를 쓴 뒤 별도 트랜잭션이라 그 사이 DB 오류가 나면 다시 요청해야 한다. 이름 비교는 공백만 다듬고 정확히 일치(대소문자 구분)이며 아이디는 대소문자 무시다. 아래는 구현 전 계획 원문이다.
 
 전제 기능이 대부분 있어서 가장 작게 끝낼 수 있다.
 
