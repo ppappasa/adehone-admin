@@ -68,6 +68,9 @@ export type AdminTwoFactorSettingsDto = components["schemas"]["AdminTwoFactorSet
 export type AdminMailSettingsDto = components["schemas"]["AdminMailSettingsDto"];
 export type AdminMailSettingsUpdateRequest = components["schemas"]["AdminMailSettingsUpdateRequest"];
 export type AdminMailTestResponse = components["schemas"]["AdminMailTestResponse"];
+export type AccountEmailVerificationDto = components["schemas"]["AccountEmailVerificationDto"];
+export type EmailVerificationRequestResponse =
+  components["schemas"]["EmailVerificationRequestResponse"];
 export type ApiApprovalTargetType = components["schemas"]["ApiApprovalTargetType"];
 export type ApprovalHistoryItemDto = components["schemas"]["ApprovalHistoryItemDto"];
 export type ApprovalHistoryListResponse = components["schemas"]["ApprovalHistoryListResponse"];
@@ -256,6 +259,23 @@ export class AdminApiClient {
   /** Changes this account's own name, email or phone; the current password is checked first. */
   async updateAccount(request: AdminAccountUpdateRequest): Promise<AdminAccountResponse> {
     return this.request<AdminAccountResponse>("PATCH", "/admin/api/auth/account", request);
+  }
+
+  /** Asks for a six-digit code to be mailed to the address on file (ADR-0054). */
+  async requestEmailVerification(): Promise<EmailVerificationRequestResponse> {
+    return this.request<EmailVerificationRequestResponse>(
+      "POST",
+      "/admin/api/auth/account/email-verification"
+    );
+  }
+
+  /** Checks the code from the mail; the account comes back with the address verified. */
+  async confirmEmailVerification(code: string): Promise<AdminAccountResponse> {
+    return this.request<AdminAccountResponse>(
+      "POST",
+      "/admin/api/auth/account/email-verification/confirm",
+      { code }
+    );
   }
 
   /** Picks this account's avatar: `initial` or `01`–`23` in `face-`, `critter-`, `geo-`, `pixel-`. */

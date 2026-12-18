@@ -44,6 +44,8 @@ pub struct AppState {
     /// Requests for an administrator's help that are still being filed. They are filed after the
     /// answer is sent, so the answer's timing cannot tell whether an account matched (ADR-0053).
     recovery_requests_in_flight: AtomicUsize,
+    /// Wakes the task that sends queued mail when a message is added (ADR-0054).
+    pub(crate) mail_outbox_wake: tokio::sync::Notify,
 }
 
 /// Ends the count of one recovery request being filed.
@@ -104,6 +106,7 @@ impl AppState {
             trusted_proxies: RwLock::new(crate::client_ip::TrustedProxies::loopback()),
             forwarded_warned_at: AtomicI64::new(i64::MIN),
             recovery_requests_in_flight: AtomicUsize::new(0),
+            mail_outbox_wake: tokio::sync::Notify::new(),
         })
     }
 
@@ -129,6 +132,12 @@ impl AppState {
         while self.recovery_requests_in_flight.load(Ordering::SeqCst) > 0 {
             tokio::time::sleep(std::time::Duration::from_millis(5)).await;
         }
+    }
+
+    /// Tells the task that sends queued mail there is something to send. Called after the
+    /// transaction that queued it has committed.
+    pub(crate) fn wake_mail_outbox(&self) {
+        self.mail_outbox_wake.notify_one();
     }
 
     /// Replaces the list of trusted proxies (default: loopback only).

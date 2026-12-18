@@ -15,17 +15,19 @@ use crate::dto::*;
 use crate::error::ApiError;
 use crate::extract::ApiJson;
 use crate::mail::{self, MailFailure, Security, StoredMail};
+use crate::mail_outbox;
 use crate::state::AppState;
 
 /// Least time between two test sends, so the form cannot be used to flood a mailbox.
 const TEST_MIN_INTERVAL_SECONDS: i64 = 10;
 
-fn dto(stored: &StoredMail) -> AdminMailSettingsDto {
+async fn dto(state: &AppState, stored: &StoredMail) -> Result<AdminMailSettingsDto, ApiError> {
     let configured = stored.is_configured();
-    AdminMailSettingsDto {
+    let outbox = mail_outbox::summary(&state.db, state.clock.now_unix()).await?;
+    Ok(AdminMailSettingsDto {
         version: stored.version,
         configured,
-        available: configured && stored.tested_at.is_some(),
+        available: stored.is_available(),
         host: stored.host.clone(),
         port: stored.port,
         security: stored.security.clone(),
@@ -36,7 +38,13 @@ fn dto(stored: &StoredMail) -> AdminMailSettingsDto {
         ca_pem: stored.ca_pem.clone(),
         tested_at: stored.tested_at.clone(),
         updated_at: stored.updated_at.clone(),
-    }
+        outbox: AdminMailOutboxDto {
+            queued: outbox.queued,
+            sent_last_24_hours: outbox.sent_last_24h,
+            failed_last_24_hours: outbox.failed_last_24h,
+            last_failure: outbox.last_failure,
+        },
+    })
 }
 
 fn version_conflict() -> ApiError {
@@ -58,7 +66,7 @@ pub async fn admin_mail_settings_get(
     admin: AdminAuth,
 ) -> Result<Json<AdminMailSettingsDto>, ApiError> {
     admin.require_role(&[AdminRole::SystemAdmin])?;
-    Ok(Json(dto(&mail::load(&state.db).await?)))
+    Ok(Json(dto(&state, &mail::load(&state.db).await?).await?))
 }
 
 /// Saves the mail connection. Needs a recent re-authentication and a reason. The saved test result
@@ -211,7 +219,7 @@ pub async fn admin_mail_settings_update(
     tx.commit()
         .await
         .map_err(|_| ApiError::internal("commit mail settings"))?;
-    Ok(Json(dto(&saved)))
+    Ok(Json(dto(&state, &saved).await?))
 }
 
 /// Removes the mail connection, including the sealed password. Features that need mail go back to
@@ -284,7 +292,7 @@ pub async fn admin_mail_settings_delete(
     tx.commit()
         .await
         .map_err(|_| ApiError::internal("commit mail delete"))?;
-    Ok(Json(dto(&saved)))
+    Ok(Json(dto(&state, &saved).await?))
 }
 
 /// Sends one test message through the saved connection. A pass marks the settings as tested, which
@@ -372,6 +380,6 @@ pub async fn admin_mail_settings_test(
     Ok(Json(AdminMailTestResponse {
         ok: outcome.is_ok(),
         failure: outcome.err().map(|f| f.code().to_owned()),
-        settings: dto(&after),
+        settings: dto(&state, &after).await?,
     }))
 }

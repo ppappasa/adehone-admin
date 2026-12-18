@@ -1296,6 +1296,11 @@ export interface ConsoleMessages {
       saveFailed: string;
       removeFailed: string;
       testFailed: string;
+      /** What the send queue has done (ADR-0054). */
+      outboxRow: string;
+      outboxText: (queued: number, sent: number, failed: number) => string;
+      outboxLastFailure: string;
+      outboxFailures: Record<string, string>;
     };
     passwordCurrentLabel: string;
     passwordNewLabel: string;
@@ -1357,6 +1362,28 @@ export interface ConsoleMessages {
     passwordChangeButton: string;
     passwordDialogTitle: string;
     passwordSessionsEndNote: string;
+    /** The proof of the email address on file (issue #93, ADR-0054). */
+    emailVerification: {
+      verified: string;
+      unverified: string;
+      verifyButton: string;
+      title: string;
+      desc: (address: string) => string;
+      sendButton: string;
+      resendButton: string;
+      resendWait: (seconds: number) => string;
+      queued: string;
+      sent: string;
+      failed: string;
+      codeLabel: string;
+      confirmButton: string;
+      close: string;
+      wrongCode: (left: number) => string;
+      wrongCodeNoneLeft: string;
+      requestFailed: string;
+      confirmFailed: string;
+      loadFailed: string;
+    };
     permissionsTitle: string;
     permissionsNone: string;
     groupsTitle: string;
@@ -2601,6 +2628,21 @@ const KO_MESSAGES: ConsoleMessages = {
       saveFailed: "메일 연결 설정을 저장하지 못했습니다.",
       removeFailed: "메일 연결을 삭제하지 못했습니다.",
       testFailed: "시험 발송을 하지 못했습니다.",
+      outboxRow: "발송 현황",
+      outboxText: (queued, sent, failed) =>
+        `대기 ${queued}건 · 최근 24시간 성공 ${sent}건 · 실패 ${failed}건`,
+      outboxLastFailure: "마지막 실패 원인",
+      outboxFailures: {
+        connect_failed: "메일 서버에 연결하지 못함",
+        timeout: "메일 서버가 시간 안에 응답하지 않음",
+        tls_failed: "암호화 연결을 만들지 못함",
+        auth_failed: "계정 또는 비밀번호가 거절됨",
+        rejected: "받는 주소가 거절됨",
+        send_failed: "보내지 못함",
+        expired: "유효 시간이 지나 보내지 않음",
+        not_configured: "메일 연결이 없어 보내지 않음",
+        account_changed: "주소가 바뀌어 보내지 않음",
+      },
     },
     passwordCurrentLabel: "현재 비밀번호",
     passwordNewLabel: "새 비밀번호",
@@ -2661,6 +2703,28 @@ const KO_MESSAGES: ConsoleMessages = {
     passwordDialogTitle: "비밀번호 변경",
     passwordSessionsEndNote:
       "비밀번호가 변경되면 연계 클라이언트에서 다시 로그인해야 합니다. 이 화면을 뺀 다른 콘솔 로그인도 모두 끝납니다.",
+    emailVerification: {
+      verified: "인증됨",
+      unverified: "인증 안 됨",
+      verifyButton: "인증하기",
+      title: "이메일 인증",
+      desc: (address) =>
+        `${address} 주소로 6자리 인증 코드를 보냅니다. 코드는 10분 동안만 유효하고, 5번 틀리면 새로 받아야 합니다. 이메일 주소를 바꾸면 인증은 다시 받아야 합니다.`,
+      sendButton: "코드 보내기",
+      resendButton: "다시 보내기",
+      resendWait: (seconds) => `${seconds}초 뒤에 다시 보낼 수 있습니다.`,
+      queued: "코드 발송을 요청했습니다. 메일 서버로 보내는 중입니다.",
+      sent: "메일 서버가 코드를 받았습니다. 메일함을 확인해 주세요. 오지 않으면 스팸함을 보거나 잠시 뒤 다시 보내 주세요.",
+      failed: "코드를 보내지 못했습니다. 잠시 뒤 다시 보내고, 계속되면 관리자에게 알려 주세요.",
+      codeLabel: "인증 코드 (6자리)",
+      confirmButton: "확인",
+      close: "닫기",
+      wrongCode: (left) => `코드가 맞지 않거나 만료되었습니다. 남은 시도 ${left}번`,
+      wrongCodeNoneLeft: "코드가 맞지 않거나 만료되었습니다. 코드를 다시 받아 주세요.",
+      requestFailed: "인증 코드를 요청하지 못했습니다.",
+      confirmFailed: "인증 코드를 확인하지 못했습니다.",
+      loadFailed: "인증 상태를 불러오지 못했습니다.",
+    },
     permissionsTitle: "부여된 권한",
     permissionsNone: "부여된 권한이 없습니다.",
     groupsTitle: "속한 그룹",
@@ -2702,6 +2766,9 @@ const KO_MESSAGES: ConsoleMessages = {
         "admin.idle_timeout.update": "세션 만료 시간 변경",
         "admin.avatar.update": "아바타 변경",
         "admin.account.update": "계정 정보 변경",
+        "account.email_verification_request": "이메일 인증 코드 요청",
+        "account.email_verified": "이메일 인증 완료",
+        "account.email_verification_failed": "이메일 인증 코드 확인 실패",
         "auth.login": "로그인",
         "auth.logout": "로그아웃",
         "auth.password_change": "비밀번호 변경",
@@ -4013,6 +4080,21 @@ const EN_MESSAGES: ConsoleMessages = {
       saveFailed: "Could not save the mail connection.",
       removeFailed: "Could not delete the mail connection.",
       testFailed: "Could not send the test.",
+      outboxRow: "Sending",
+      outboxText: (queued, sent, failed) =>
+        `${queued} waiting · last 24 hours: ${sent} sent, ${failed} failed`,
+      outboxLastFailure: "Last failure",
+      outboxFailures: {
+        connect_failed: "Could not reach the mail server",
+        timeout: "The mail server did not answer in time",
+        tls_failed: "Could not make the encrypted connection",
+        auth_failed: "The account or password was refused",
+        rejected: "The recipient was refused",
+        send_failed: "Could not send",
+        expired: "Not sent: its time ran out",
+        not_configured: "Not sent: no mail connection",
+        account_changed: "Not sent: the address changed",
+      },
     },
     passwordCurrentLabel: "Current password",
     passwordNewLabel: "New password",
@@ -4073,6 +4155,28 @@ const EN_MESSAGES: ConsoleMessages = {
     passwordDialogTitle: "Change Password",
     passwordSessionsEndNote:
       "Once the password changes, sign in again in the linked client. Your other console sessions also end.",
+    emailVerification: {
+      verified: "Verified",
+      unverified: "Not verified",
+      verifyButton: "Verify",
+      title: "Verify Email",
+      desc: (address) =>
+        `A six-digit code is sent to ${address}. It is valid for 10 minutes and five wrong tries use it up. If you change the email address, you have to verify it again.`,
+      sendButton: "Send code",
+      resendButton: "Send again",
+      resendWait: (seconds) => `You can send it again in ${seconds} seconds.`,
+      queued: "The code was queued and is being sent to the mail server.",
+      sent: "The mail server accepted the code. Check your inbox; if it does not arrive, look in the spam folder or send it again in a moment.",
+      failed: "The code could not be sent. Send it again in a moment, and tell an administrator if this keeps happening.",
+      codeLabel: "Verification code (6 digits)",
+      confirmButton: "Verify",
+      close: "Close",
+      wrongCode: (left) => `The code is wrong or has expired. ${left} tries left.`,
+      wrongCodeNoneLeft: "The code is wrong or has expired. Ask for a new code.",
+      requestFailed: "Could not ask for a verification code.",
+      confirmFailed: "Could not check the verification code.",
+      loadFailed: "Could not load the verification state.",
+    },
     permissionsTitle: "Permissions",
     permissionsNone: "No permissions granted.",
     groupsTitle: "Groups",
@@ -4115,6 +4219,9 @@ const EN_MESSAGES: ConsoleMessages = {
         "admin.idle_timeout.update": "Changed session timeout",
         "admin.avatar.update": "Changed avatar",
         "admin.account.update": "Changed account details",
+        "account.email_verification_request": "Asked for an email verification code",
+        "account.email_verified": "Verified the email address",
+        "account.email_verification_failed": "Email code check failed",
         "auth.login": "Signed in",
         "auth.logout": "Signed out",
         "auth.password_change": "Changed own password",

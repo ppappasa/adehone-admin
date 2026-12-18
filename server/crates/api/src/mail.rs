@@ -241,6 +241,12 @@ impl StoredMail {
     pub(crate) fn is_configured(&self) -> bool {
         self.host.is_some()
     }
+
+    /// Saved and passed a test send as it is now. Features that send mail look only at this
+    /// (ADR-0051 decision 5).
+    pub(crate) fn is_available(&self) -> bool {
+        self.is_configured() && self.tested_at.is_some()
+    }
 }
 
 type MailRow = (
@@ -375,6 +381,24 @@ fn classify(err: &lettre::transport::smtp::Error) -> MailFailure {
 /// Sends one fixed test message to `to` through `config` and reports only whether it was
 /// accepted. The recipient is never stored or logged.
 pub(crate) async fn send_test(config: &MailConfig, to: &str) -> Result<(), MailFailure> {
+    send_message(
+        config,
+        to,
+        "Synapse Lab Console mail test / 메일 연결 시험",
+        "This is a test message from Synapse Lab Console. No action is needed.\n\
+         Synapse Lab Console의 메일 연결 시험 메시지입니다. 따로 하실 일은 없습니다.\n",
+    )
+    .await
+}
+
+/// Sends one plain-text message through `config` and reports only whether it was accepted. Neither
+/// the recipient nor the text is stored or logged here.
+pub(crate) async fn send_message(
+    config: &MailConfig,
+    to: &str,
+    subject: &str,
+    body: &str,
+) -> Result<(), MailFailure> {
     let to_address: Address = to.parse().map_err(|_| MailFailure::Rejected)?;
     let from_address: Address = config
         .from_address
@@ -383,13 +407,9 @@ pub(crate) async fn send_test(config: &MailConfig, to: &str) -> Result<(), MailF
     let message = Message::builder()
         .from(Mailbox::new(config.from_name.clone(), from_address))
         .to(Mailbox::new(None, to_address))
-        .subject("Synapse Lab Console mail test / 메일 연결 시험")
+        .subject(subject)
         .header(ContentType::TEXT_PLAIN)
-        .body(
-            "This is a test message from Synapse Lab Console. No action is needed.\n\
-             Synapse Lab Console의 메일 연결 시험 메시지입니다. 따로 하실 일은 없습니다.\n"
-                .to_owned(),
-        )
+        .body(body.to_owned())
         .map_err(|_| MailFailure::Other)?;
 
     let tls = || -> Result<TlsParameters, MailFailure> {

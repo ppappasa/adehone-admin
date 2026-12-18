@@ -888,6 +888,50 @@ pub struct AdminAccountResponse {
     /// that would ask for the password until then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub password_check_locked_seconds: Option<u64>,
+    /// Whether the email address on file is proven, and where a code stands (ADR-0054).
+    pub email_verification: AccountEmailVerificationDto,
+}
+
+/// The proof of an account's own email address, as the account screen needs it (ADR-0054).
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountEmailVerificationDto {
+    /// The address on file now is the one a code was entered for. Any change of the address drops
+    /// this.
+    pub verified: bool,
+    /// A code can be asked for: an address is on file and the mail connection is usable.
+    pub available: bool,
+    /// The code that was asked for and not yet used up; absent when none is waiting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending: Option<EmailVerificationPendingDto>,
+}
+
+/// A code that was sent (or is being sent) to the address on file.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct EmailVerificationPendingDto {
+    /// `QUEUED` (not sent yet or being retried), `SENT` (the mail server accepted it) or `FAILED`
+    /// (it could not be sent; ask again later or tell an administrator).
+    pub delivery: String,
+    /// When the code stops working.
+    pub expires_at: String,
+    /// Seconds until another code may be asked for; `0` when it may be asked for now.
+    pub resend_after_seconds: u64,
+}
+
+/// A code was queued for the address on file. Nothing says whether it was sent yet.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct EmailVerificationRequestResponse {
+    pub expires_at: String,
+    pub resend_after_seconds: u64,
+}
+
+/// The six-digit code from the mail.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct EmailVerificationConfirmRequest {
+    pub code: String,
 }
 
 /// The account holder changes their own name, email, phone number or department (issues #62 and
@@ -3347,6 +3391,22 @@ pub struct AdminMailSettingsDto {
     pub tested_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updated_at: Option<String>,
+    /// What the queue holds and has done lately (ADR-0054). Facts only: no address, no text.
+    pub outbox: AdminMailOutboxDto,
+}
+
+/// What the mail queue holds and has done in the last 24 hours.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminMailOutboxDto {
+    /// Messages waiting to be sent or being retried.
+    pub queued: i64,
+    pub sent_last_24_hours: i64,
+    pub failed_last_24_hours: i64,
+    /// The fixed code of the latest failure (`connect_failed`, `timeout`, `tls_failed`,
+    /// `auth_failed`, `rejected`, `send_failed`, `expired`, `not_configured`, `account_changed`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_failure: Option<String>,
 }
 
 /// Saves the mail connection (`PUT /admin/api/settings/mail`). Every field replaces the saved one;

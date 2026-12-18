@@ -75,6 +75,7 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Mail (SMTP) connection: who changes it, validation, sealed password, test send, delete, console screen (ADR-0051) | contract, unit | rule protection, specialized protection | Provider contract tests, Default server tests, Consumer contract tests | SQLite tempdir, local fake SMTP server, jsdom | `tests/contract/tests/mail_settings.rs`, `server/crates/api/src/mail.rs`, `console/src/IntegrationSettings.test.tsx` | required |
 | Open entrances limited per address, login ID and overall: signup, resubmission, app and console sign-in; address from trusted proxies only; in-memory counts; audit once; server information (issue #97, ADR-0052) | unit, contract, e2e | rule protection, specialized protection | Default server tests, Provider contract tests, Consumer contract tests, Linked-client simulator | SQLite tempdir, manual clock, jsdom, built binary | `server/crates/api/src/client_ip.rs`, `server/crates/api/src/entry_limit.rs`, `tests/contract/tests/entry_limits.rs`, `console/src/ServerInfo.test.tsx`, `tools/linked-client-sim/src/scenarios.mjs` (`S20`) | required |
 | Forgotten password and login ID by app number matching: same-shape real and decoy answers, waiting then expired, one-time result, limits, console recovery pages (issue #83, ADR-0049) | contract, e2e, unit | rule protection, specialized protection, critical path | Provider contract tests, Consumer contract tests, Linked-client simulator | SQLite tempdir, manual clock, jsdom, built binary | `tests/contract/tests/two_factor_recovery.rs`, `console/src/Signup.test.tsx`, `tools/linked-client-sim/src/scenarios.mjs` (`S21`) | required |
+| Outgoing mail queue and task: send, retries, expiry, limits, facts only, settings summary; proof of an account's email address by a mailed code (issue #93, ADR-0054) | contract, unit | rule protection, specialized protection | Provider contract tests, Default server tests, Consumer contract tests | SQLite tempdir, local fake SMTP server, jsdom | `tests/contract/tests/mail_outbox.rs`, `tests/contract/tests/email_verification.rs`, `tests/contract/src/fake_smtp.rs`, `server/crates/api/src/mail_outbox.rs`, `console/src/EmailVerification.test.tsx`, `console/src/IntegrationSettings.test.tsx` | required |
 | Forgotten password and login ID asked of an administrator from the open pages: one answer, one request per usable account, approval resets or shows the ID once to the approver, deputies refused, own limits, console queue and open page (issue #83, ADR-0053) | contract, e2e, unit | rule protection, critical path, specialized protection | Provider contract tests, Consumer contract tests, Linked-client simulator | SQLite tempdir, jsdom, built binary | `tests/contract/tests/recovery_request.rs`, `console/src/RecoveryRequest.test.tsx`, `console/src/Signup.test.tsx`, `tools/linked-client-sim/src/scenarios.mjs` (`S22`) | required |
 | Stage 5: `install.sh`, systemd unit, `Dockerfile` | smoke | critical path | none automated | Linux host with systemd; Docker | `TODO: clean-host rehearsal` | missing |
 
@@ -3782,6 +3783,291 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `cargo test -p synapse-lab-api mail::tests`
 - Evidence: Exit 0 — 7 passed (2026-12-18)
 
+### TEST-MAILQ-001 — A Pass Sends the Message and the Finished Row Keeps Only Facts
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #93, [ADR-0054](docs/adr/0054-mail-queue-and-email-verification.md) decisions 1, 2
+- Representative input: Ask for a code, look at the queue, run one pass, look again
+- Observable expectation: A request returns before anything reaches the mail server; the row is `QUEUED` with a sealed message; after one pass it is `SENT`, attempts 1, the sealed message is `NULL` and `finished_at` is set; the mail server got one message with a six-digit code and the ten minutes in both languages; a second pass does nothing
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, SQLite tempdir, local fake SMTP server
+- Test file: `tests/contract/tests/mail_outbox.rs`
+- Test node: `test_mailq_001_a_pass_sends_the_message_and_the_finished_row_keeps_only_facts`
+- Command: `cargo test -p synapse-lab-contract-tests --test mail_outbox`
+- Evidence: Exit 0 — 7 passed (2026-12-18)
+
+### TEST-MAILQ-002 — A Failed Try Waits Longer Each Time and a Late Message Is Dropped
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #93, [ADR-0054](docs/adr/0054-mail-queue-and-email-verification.md) decision 4
+- Representative input: Point the saved connection at a closed port, ask for a code, run passes while moving the clock by 29, 1, 119, 1 and 601 seconds
+- Observable expectation: The row stays `QUEUED` with `connect_failed` and is not due 1 second early at 30 and 120 seconds; the fourth pass finds the code's life over and finishes the row as `FAILED` `expired` with no sealed message; nothing reached the mail server; the code itself is gone from the account screen
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, SQLite tempdir, local fake SMTP server
+- Test file: `tests/contract/tests/mail_outbox.rs`
+- Test node: `test_mailq_002_a_failed_try_waits_longer_each_time_and_a_late_message_is_dropped`
+- Command: `cargo test -p synapse-lab-contract-tests --test mail_outbox`
+- Evidence: Exit 0 — 7 passed (2026-12-18)
+
+### TEST-MAILQ-003 — A Refused Recipient Fails at Once and the Account Screen Says So
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #93, [ADR-0054](docs/adr/0054-mail-queue-and-email-verification.md) decisions 4, 7
+- Representative input: Move the connection to a server that refuses every recipient, ask for a code, run passes
+- Observable expectation: One pass finishes the row as `FAILED` `rejected` after one try; the account screen's `pending.delivery` is `FAILED`; later passes, even much later, try nothing
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, SQLite tempdir, local fake SMTP server
+- Test file: `tests/contract/tests/mail_outbox.rs`
+- Test node: `test_mailq_003_a_refused_recipient_fails_at_once_and_the_account_screen_says_so`
+- Command: `cargo test -p synapse-lab-contract-tests --test mail_outbox`
+- Evidence: Exit 0 — 7 passed (2026-12-18)
+
+### TEST-MAILQ-004 — A Message Waits No Longer Than Its Code and Needs a Connection
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #93, [ADR-0054](docs/adr/0054-mail-queue-and-email-verification.md) decisions 2, 4
+- Representative input: Ask for a code and let 601 seconds pass; ask again and delete the mail connection before the pass
+- Observable expectation: The first row is `FAILED` `expired` and nothing is sent; the second is `FAILED` `not_configured`
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, SQLite tempdir, local fake SMTP server
+- Test file: `tests/contract/tests/mail_outbox.rs`
+- Test node: `test_mailq_004_a_message_waits_no_longer_than_its_code_and_needs_a_connection`
+- Command: `cargo test -p synapse-lab-contract-tests --test mail_outbox`
+- Evidence: Exit 0 — 7 passed (2026-12-18)
+
+### TEST-MAILQ-005 — Sends Are Limited per Account, per Address and Overall
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #93, [ADR-0054](docs/adr/0054-mail-queue-and-email-verification.md) decision 5
+- Representative input: Five requests by one account a minute apart, a sixth, another account with the same address, a day later, then 500 rows of other senders
+- Observable expectation: The sixth is `429 too_many_attempts` with a wait of at most a day; the other account is refused by the address limit though it asked for nothing; a day after the oldest send both may ask again; with 500 sends in the window anyone is refused
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, SQLite tempdir, local fake SMTP server
+- Test file: `tests/contract/tests/mail_outbox.rs`
+- Test node: `test_mailq_005_sends_are_limited_per_account_per_address_and_overall`
+- Command: `cargo test -p synapse-lab-contract-tests --test mail_outbox`
+- Evidence: Exit 0 — 7 passed (2026-12-18)
+
+### TEST-MAILQ-006 — The Task Sends on Its Own When a Message Is Queued
+
+- State: covered
+- Purpose: rule protection, regression protection
+- Source: issue #93, [ADR-0054](docs/adr/0054-mail-queue-and-email-verification.md) decision 1
+- Representative input: Start the task, ask for a code, wait without running a pass
+- Observable expectation: The mail server receives the message and the row becomes `SENT` without any pass being run by hand
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, SQLite tempdir, local fake SMTP server
+- Test file: `tests/contract/tests/mail_outbox.rs`
+- Test node: `test_mailq_006_the_task_sends_on_its_own_when_a_message_is_queued`
+- Command: `cargo test -p synapse-lab-contract-tests --test mail_outbox`
+- Evidence: Exit 0 — 7 passed (2026-12-18)
+
+### TEST-MAILQ-007 — The Settings Screen Shows Counts and the Last Failure Only
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #93, [ADR-0054](docs/adr/0054-mail-queue-and-email-verification.md) decision 8
+- Representative input: Read the connection when nothing was sent, with one message waiting, after one sent and one refused, and a month later
+- Observable expectation: Counts of waiting, sent and failed in 24 hours and the last fixed failure code, no address; finished rows older than 30 days are swept
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, SQLite tempdir, local fake SMTP server
+- Test file: `tests/contract/tests/mail_outbox.rs`
+- Test node: `test_mailq_007_the_settings_screen_shows_counts_and_the_last_failure_only`
+- Command: `cargo test -p synapse-lab-contract-tests --test mail_outbox`
+- Evidence: Exit 0 — 7 passed (2026-12-18)
+
+### TEST-MAILQ-008 — The Integrations Screen Shows What the Send Queue Holds and Did
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #93, [ADR-0054](docs/adr/0054-mail-queue-and-email-verification.md) decision 8
+- Representative input: Open `설정 > 연동` with 2 waiting, 7 sent, 1 failed and the last failure `rejected`
+- Observable expectation: `대기 2건 · 최근 24시간 성공 7건 · 실패 1건` and the last failure in words, not the code
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: jsdom
+- Test file: `console/src/IntegrationSettings.test.tsx`
+- Test node: `TEST-MAILQ-008`
+- Command: `cd console && npx vitest run src/IntegrationSettings.test.tsx`
+- Evidence: Exit 0 — 8 passed (2026-12-18)
+
+### TEST-MAILQ-009 — The Waits, the Retry Rule, the Limit Wait and the Mail Text Are Fixed
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #93, [ADR-0054](docs/adr/0054-mail-queue-and-email-verification.md) decisions 3, 4, 5
+- Representative input: 30, 120, 600 seconds and the last repeated; each failure kind; the wait named by a limit; the verification text; six-digit codes
+- Observable expectation: Only a refused recipient is not tried again; a limit's wait is never zero and ends when the oldest counted send leaves the window; the text carries the code and the minutes in both languages; a code is always six digits
+- Level: unit
+- Execution group: Default server tests
+- Boundary: Rust unit test, no I/O
+- Test file: `server/crates/api/src/mail_outbox.rs`
+- Test node: `mail_outbox::tests`
+- Command: `cargo test -p synapse-lab-api mail_outbox::tests && cargo test -p synapse-lab-crypto six_digit`
+- Evidence: Exit 0 — 4 passed (2026-12-18) and 1 passed (crypto)
+
+### TEST-VERIFY-001 — Asking Needs Usable Mail, an Address and an Unproven One
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #93, [ADR-0054](docs/adr/0054-mail-queue-and-email-verification.md) decision 7
+- Representative input: Ask without a mail connection, as the bootstrapped administrator with no address, as a user with one, twice in a row, and a minute later
+- Observable expectation: `409 mail_unavailable`, `409 email_not_registered`; `202` with a wait of 60 seconds before anything is sent, `pending.delivery` `QUEUED` then `SENT` after a pass; the second request at once is `429` and after 61 seconds `202`
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, SQLite tempdir, local fake SMTP server
+- Test file: `tests/contract/tests/email_verification.rs`
+- Test node: `test_verify_001_asking_needs_usable_mail_an_address_and_an_unproven_one`
+- Command: `cargo test -p synapse-lab-contract-tests --test email_verification`
+- Evidence: Exit 0 — 6 passed (2026-12-18)
+
+### TEST-VERIFY-002 — The Mailed Code Verifies the Address Once
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #93, [ADR-0054](docs/adr/0054-mail-queue-and-email-verification.md) decisions 3, 6, 7
+- Representative input: Enter the mailed code with spaces around it, enter it again, ask again, enter it as another account, read the audit
+- Observable expectation: The account is `verified`, with no pending code; the second entry, another account's entry and a new request are refused (`verification_code_invalid`, `email_already_verified`); the audit holds the request, the verification and the two failures by name and result
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, SQLite tempdir, local fake SMTP server
+- Test file: `tests/contract/tests/email_verification.rs`
+- Test node: `test_verify_002_the_mailed_code_verifies_the_address_once`
+- Command: `cargo test -p synapse-lab-contract-tests --test email_verification`
+- Evidence: Exit 0 — 6 passed (2026-12-18)
+
+### TEST-VERIFY-003 — Five Wrong Tries Delete the Code
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #93, [ADR-0054](docs/adr/0054-mail-queue-and-email-verification.md) decision 3
+- Representative input: Not six digits, then four and a fifth wrong code, then the right one, then a new code after a minute
+- Observable expectation: Malformed input is `400 validation_error` and not a try; the wrong tries say 4, 3, 2, 1 left and the fifth has no count; the right code no longer works; a new code verifies
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, SQLite tempdir, local fake SMTP server
+- Test file: `tests/contract/tests/email_verification.rs`
+- Test node: `test_verify_003_five_wrong_tries_delete_the_code`
+- Command: `cargo test -p synapse-lab-contract-tests --test email_verification`
+- Evidence: Exit 0 — 6 passed (2026-12-18)
+
+### TEST-VERIFY-004 — A Code Lasts Ten Minutes and a New One Replaces It
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #93, [ADR-0054](docs/adr/0054-mail-queue-and-email-verification.md) decision 3
+- Representative input: Two requests a minute apart, enter the first code, wait ten minutes and enter the second
+- Observable expectation: Only the latest code is alive; the first is refused; the second is refused after its ten minutes and leaves nothing pending
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, SQLite tempdir, local fake SMTP server
+- Test file: `tests/contract/tests/email_verification.rs`
+- Test node: `test_verify_004_a_code_lasts_ten_minutes_and_a_new_one_replaces_it`
+- Command: `cargo test -p synapse-lab-contract-tests --test email_verification`
+- Evidence: Exit 0 — 6 passed (2026-12-18)
+
+### TEST-VERIFY-005 — Changing the Address Drops the Mark and Any Waiting Code
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #93, [ADR-0054](docs/adr/0054-mail-queue-and-email-verification.md) decision 6
+- Representative input: Change the address by the holder (same letters in another case, then a new address), with a message still queued, and by an administrator
+- Observable expectation: Another case keeps the mark; a new address is unproven and the next code goes to it; a queued message to the old address is finished as `account_changed` and never sent; an administrator's change drops the mark the same way
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, SQLite tempdir, local fake SMTP server
+- Test file: `tests/contract/tests/email_verification.rs`
+- Test node: `test_verify_005_changing_the_address_drops_the_mark_and_any_waiting_code`
+- Command: `cargo test -p synapse-lab-contract-tests --test email_verification`
+- Evidence: Exit 0 — 6 passed (2026-12-18)
+
+### TEST-VERIFY-006 — Neither the Address nor the Code Is Kept in the Clear
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #93, [ADR-0054](docs/adr/0054-mail-queue-and-email-verification.md) decisions 2, 3, 6
+- Representative input: Queue a code, read the row, send it, verify, and read every table that holds facts
+- Observable expectation: The queued message is sealed; afterwards the message is `NULL`; no queue, code, mark or audit text holds the address, its domain or the code; the mark is a 64-digit hexadecimal hash
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, SQLite tempdir, local fake SMTP server
+- Test file: `tests/contract/tests/email_verification.rs`
+- Test node: `test_verify_006_neither_the_address_nor_the_code_is_kept_in_the_clear`
+- Command: `cargo test -p synapse-lab-contract-tests --test email_verification`
+- Evidence: Exit 0 — 6 passed (2026-12-18)
+
+### TEST-VERIFY-007 — The Account Page Shows the State of the Address and Offers the Button Only When It Can Work
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #93, [ADR-0054](docs/adr/0054-mail-queue-and-email-verification.md) decision 7
+- Representative input: Open the account page with the address unverified and mail usable, unverified without mail, and verified
+- Observable expectation: `인증 안 됨` with `인증하기` only when mail is usable; `인증됨` with no button when verified
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: jsdom
+- Test file: `console/src/EmailVerification.test.tsx`
+- Test node: `TEST-VERIFY-007`
+- Command: `cd console && npx vitest run src/EmailVerification.test.tsx`
+- Evidence: Exit 0 — 4 passed (2026-12-18)
+
+### TEST-VERIFY-008 — The Dialog Asks for a Code, Tells Only What the Server Says and Closes Once It Verified
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #93, [ADR-0054](docs/adr/0054-mail-queue-and-email-verification.md) decision 7
+- Representative input: Open the dialog, ask for a code, type letters and too few digits, a wrong code, then the right one
+- Observable expectation: No code box before a code is asked for; the status says queued, not sent; only six digits are kept; a wrong code says how many tries are left and empties the box; the dialog closes only after the server verified and the page shows `인증됨`
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: jsdom
+- Test file: `console/src/EmailVerification.test.tsx`
+- Test node: `TEST-VERIFY-008`
+- Command: `cd console && npx vitest run src/EmailVerification.test.tsx`
+- Evidence: Exit 0 — 4 passed (2026-12-18)
+
+### TEST-VERIFY-009 — The Dialog Follows the Delivery of the Code and Says When It Could Not Be Sent
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #93, [ADR-0054](docs/adr/0054-mail-queue-and-email-verification.md) decision 7
+- Representative input: The server moves the code from queued to sent, the wait of a minute passes, then the next code fails
+- Observable expectation: The status follows the server's word each few seconds; sending again is possible after the wait; a failed code shows no code box
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: jsdom, fake timers
+- Test file: `console/src/EmailVerification.test.tsx`
+- Test node: `TEST-VERIFY-009`
+- Command: `cd console && npx vitest run src/EmailVerification.test.tsx`
+- Evidence: Exit 0 — 4 passed (2026-12-18)
+
+### TEST-VERIFY-010 — A Refused Request Is Reported as a Failure and Nothing Else Is Sent
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #93, [ADR-0054](docs/adr/0054-mail-queue-and-email-verification.md) decision 7
+- Representative input: The server refuses the request with `409 mail_unavailable`
+- Observable expectation: A failure with the request's title and the reason is shown; no code box appears; the dialog closes without any confirm call
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: jsdom
+- Test file: `console/src/EmailVerification.test.tsx`
+- Test node: `TEST-VERIFY-010`
+- Command: `cd console && npx vitest run src/EmailVerification.test.tsx`
+- Evidence: Exit 0 — 4 passed (2026-12-18)
+
 ### TEST-ENTRY-001 — Signup Is Counted Per Address and Opens Again With Time
 
 - State: covered
@@ -4024,7 +4310,7 @@ Use only when automation is genuinely unavailable.
 | P1 | Request body rejections | Malformed JSON returns the `axum` plain-text rejection instead of `{code, message}` | Add a shared JSON extractor mapped to `ApiError` | missing |
 | P1 | Master key rotation | The key file format holds several `kid`s, but no command re-wraps stored keys or registers a new active key | Add a rotation command before first key change | missing |
 | P1 | App number-match second factor (issue #94, ADR-0049) | Device, challenge core, client API, administrator switch and reset, device required for sign-in with its reset request and switch (ADR-0050), console screens and simulator are done (`TEST-2FA-001`–`005`, `009`, `011`–`017` covered; `008` and `010` in progress). Open recovery (`TEST-2FA-006`, `007`) waits for issue #97, `profile_change` for issue #82, and the real client is separate | Implement the open recovery endpoints with issue #97 and the `profile_change` issue with issue #82, writing each test first | in progress |
-| P1 | Mail and SMS connections (issue #93, ADR-0051) | The SMTP connection screen and API are covered (`TEST-MAIL-001`–`009`) against a plain local fake server only; TLS and STARTTLS handshakes, a private CA and a real account have not been run against a real server. The outbox, background sender, send limits and the SMS connection are not built | Rehearse one real server of each encryption kind in the release rehearsal; build the outbox with the first sending feature (recovery code step) and SMS in its own ADR | in progress |
+| P1 | Mail and SMS connections (issue #93, ADR-0051, ADR-0054) | The SMTP connection screen and API (`TEST-MAIL-001`–`009`), the send queue and task (`TEST-MAILQ-001`–`009`) and the email proof (`TEST-VERIFY-001`–`010`) are covered against a plain local fake server only; TLS and STARTTLS handshakes, a private CA and a real account have not been run against a real server. The recovery code step and the SMS connection are not built | Rehearse one real server of each encryption kind in the release rehearsal; build the recovery code step on the verified mark, and SMS in its own ADR | in progress |
 | P1 | Open-entrance limits (issue #97, ADR-0052) | The counts are covered with the manual clock and over real HTTP for signup (`S20`). The recovery request limits are set and tested (`TEST-ENTRY-008`); there is no per-account console lock by decision, so a distributed guess against one administrator is slowed only by Argon2id and the password policy; nginx/Docker with `SYNAPSE_LAB_TRUSTED_PROXIES` set has not been run on a real host | Check a real proxy in the release rehearsal | in progress |
 | P2 | Deleted skill ciphertext | Skill deletion (owner, admin, user disposal) marks rows deleted but keeps ciphertext until the background cleanup in `docs/architecture.md` §5 exists | Implement the cleanup job, or remove blobs on skill deletion as artifacts do | missing |
 | P2 | Admin console artifact management | `docs/architecture.md` §8 defers artifact list/delete/retention screens to a later release | Plan with the console roadmap | missing |

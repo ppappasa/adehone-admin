@@ -1049,6 +1049,130 @@
         }
       }
     },
+    "/admin/api/auth/account/email-verification": {
+      "post": {
+        "tags": [
+          "admin-auth"
+        ],
+        "summary": "Queues a six-digit code for the address on file. Answers at once: it says the code was queued,",
+        "description": "not that it arrived (the account screen shows the delivery state). A new request replaces the\ncode before it, and is refused for a minute after the last one and beyond the daily send\nlimits.",
+        "operationId": "admin_email_verification_request",
+        "responses": {
+          "202": {
+            "description": "The code was queued for the address on file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailVerificationRequestResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin session missing or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing or invalid CSRF token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`email_not_registered`, `email_already_verified` or `mail_unavailable` (no tested mail connection)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A code was asked for a minute ago, or a daily send limit is reached (`too_many_attempts`, `Retry-After`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/auth/account/email-verification/confirm": {
+      "post": {
+        "tags": [
+          "admin-auth"
+        ],
+        "summary": "Checks the code and marks the address on file as verified. A wrong code, an expired one and one",
+        "description": "meant for another address all answer the same `400 verification_code_invalid`; the fifth wrong\ntry deletes the code, so a new one has to be asked for.",
+        "operationId": "admin_email_verification_confirm",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailVerificationConfirmRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Verified; the account as it now stands",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAccountResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The code is not six digits (`validation_error`), or wrong, expired or used up (`verification_code_invalid`, `details.remainingAttempts` while tries are left)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin session missing or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing or invalid CSRF token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/api/auth/activity": {
       "get": {
         "tags": [
@@ -10747,6 +10871,32 @@
   },
   "components": {
     "schemas": {
+      "AccountEmailVerificationDto": {
+        "type": "object",
+        "description": "The proof of an account's own email address, as the account screen needs it (ADR-0054).",
+        "required": [
+          "verified",
+          "available"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "A code can be asked for: an address is on file and the mail connection is usable."
+          },
+          "pending": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EmailVerificationPendingDto"
+              }
+            ],
+            "nullable": true
+          },
+          "verified": {
+            "type": "boolean",
+            "description": "The address on file now is the one a code was entered for. Any change of the address drops\nthis."
+          }
+        }
+      },
       "AdminAccountGroupDto": {
         "type": "object",
         "required": [
@@ -10773,7 +10923,8 @@
           "loginId",
           "name",
           "avatar",
-          "groups"
+          "groups",
+          "emailVerification"
         ],
         "properties": {
           "avatar": {
@@ -10789,6 +10940,9 @@
             "type": "string",
             "description": "Absent for accounts made before email was collected, or by `bootstrap-admin` (ADR-0026).",
             "nullable": true
+          },
+          "emailVerification": {
+            "$ref": "#/components/schemas/AccountEmailVerificationDto"
           },
           "groups": {
             "type": "array",
@@ -11150,6 +11304,35 @@
           }
         }
       },
+      "AdminMailOutboxDto": {
+        "type": "object",
+        "description": "What the mail queue holds and has done in the last 24 hours.",
+        "required": [
+          "queued",
+          "sentLast24Hours",
+          "failedLast24Hours"
+        ],
+        "properties": {
+          "failedLast24Hours": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "lastFailure": {
+            "type": "string",
+            "description": "The fixed code of the latest failure (`connect_failed`, `timeout`, `tls_failed`,\n`auth_failed`, `rejected`, `send_failed`, `expired`, `not_configured`, `account_changed`).",
+            "nullable": true
+          },
+          "queued": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Messages waiting to be sent or being retried."
+          },
+          "sentLast24Hours": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "AdminMailSettingsDeleteRequest": {
         "type": "object",
         "description": "Removes the mail connection (`DELETE /admin/api/settings/mail`).",
@@ -11175,7 +11358,8 @@
           "version",
           "configured",
           "available",
-          "hasPassword"
+          "hasPassword",
+          "outbox"
         ],
         "properties": {
           "available": {
@@ -11205,6 +11389,9 @@
           "host": {
             "type": "string",
             "nullable": true
+          },
+          "outbox": {
+            "$ref": "#/components/schemas/AdminMailOutboxDto"
           },
           "port": {
             "type": "integer",
@@ -14694,6 +14881,61 @@
           "registrationToken": {
             "type": "string",
             "description": "The one-time token from `device_mismatch`."
+          }
+        }
+      },
+      "EmailVerificationConfirmRequest": {
+        "type": "object",
+        "description": "The six-digit code from the mail.",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          }
+        }
+      },
+      "EmailVerificationPendingDto": {
+        "type": "object",
+        "description": "A code that was sent (or is being sent) to the address on file.",
+        "required": [
+          "delivery",
+          "expiresAt",
+          "resendAfterSeconds"
+        ],
+        "properties": {
+          "delivery": {
+            "type": "string",
+            "description": "`QUEUED` (not sent yet or being retried), `SENT` (the mail server accepted it) or `FAILED`\n(it could not be sent; ask again later or tell an administrator)."
+          },
+          "expiresAt": {
+            "type": "string",
+            "description": "When the code stops working."
+          },
+          "resendAfterSeconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds until another code may be asked for; `0` when it may be asked for now.",
+            "minimum": 0
+          }
+        }
+      },
+      "EmailVerificationRequestResponse": {
+        "type": "object",
+        "description": "A code was queued for the address on file. Nothing says whether it was sent yet.",
+        "required": [
+          "expiresAt",
+          "resendAfterSeconds"
+        ],
+        "properties": {
+          "expiresAt": {
+            "type": "string"
+          },
+          "resendAfterSeconds": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           }
         }
       },

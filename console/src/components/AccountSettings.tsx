@@ -20,6 +20,7 @@ import { getMessages, permissionLabels, type ConsoleLanguage } from "../lib/i18n
 import { Avatar } from "./Avatar";
 import { AvatarPickerDialog } from "./AvatarPickerDialog";
 import { BusyButton } from "./BusyButton";
+import { EmailVerificationDialog } from "./EmailVerificationDialog";
 import { HoverTip } from "./HoverTip";
 import { PasswordChangeDialog } from "./PasswordChangeDialog";
 import { ProfileEditDialog } from "./ProfileEditDialog";
@@ -67,6 +68,7 @@ export function AccountSettings({
   const [avatarOpen, setAvatarOpen] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [verifyingEmail, setVerifyingEmail] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   // When the lock on the password checks ends, as a time on this browser's clock (ADR-0033); the
   // buttons that would ask for the current password are off until then.
@@ -240,7 +242,44 @@ export function AccountSettings({
 
             <dl>
               {detail(a.nameLabel, account.name)}
-              {detail(a.emailLabel, account.email)}
+              <div className="grid grid-cols-[84px_1fr] items-center gap-2 py-2">
+                <dt className="text-[12px] text-[var(--text-muted)]">{a.emailLabel}</dt>
+                <dd className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[13px] text-[var(--text-primary)]">
+                  {account.email ? (
+                    <>
+                      <span data-testid="account-email" className="min-w-0 break-all">
+                        {account.email}
+                      </span>
+                      <span className="flex shrink-0 items-center gap-2">
+                        <span
+                          data-testid="email-verification-state"
+                          className={`text-[11.5px] ${
+                            account.emailVerification.verified
+                              ? "font-semibold text-[var(--status-ok)]"
+                              : "text-[var(--text-muted)]"
+                          }`}
+                        >
+                          {account.emailVerification.verified
+                            ? a.emailVerification.verified
+                            : a.emailVerification.unverified}
+                        </span>
+                        {!account.emailVerification.verified &&
+                          account.emailVerification.available && (
+                            <button
+                              type="button"
+                              onClick={() => setVerifyingEmail(true)}
+                              className={SECONDARY_BUTTON}
+                            >
+                              {a.emailVerification.verifyButton}
+                            </button>
+                          )}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="text-[var(--text-muted)]">{a.notRegistered}</span>
+                  )}
+                </dd>
+              </div>
               {detail(a.phoneLabel, account.phone)}
               {detail(a.departmentLabel, account.department)}
               <div className="grid grid-cols-[84px_1fr] items-center gap-2 py-2">
@@ -503,6 +542,24 @@ export function AccountSettings({
             void refreshActivity();
           }}
           onClose={() => setEditing(false)}
+        />
+      )}
+      {verifyingEmail && account && (
+        <EmailVerificationDialog
+          api={api}
+          account={account}
+          lang={lang}
+          onError={onError}
+          onVerified={(verified) => {
+            setAccount(verified);
+            setVerifyingEmail(false);
+            void refreshActivity();
+          }}
+          onClose={() => {
+            setVerifyingEmail(false);
+            // A code may have been asked for: the page shows where it stands now.
+            api.getAccount().then(setAccount, () => undefined);
+          }}
         />
       )}
       {avatarOpen && account && (

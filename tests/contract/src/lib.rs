@@ -1,6 +1,7 @@
 //! Reusable Stage 0–5 HTTP test client standing in for the future Synapse Lab linked edition
 //! and admin console during standalone server verification.
 
+pub mod fake_smtp;
 pub mod skill_fixtures;
 pub mod two_factor_fixtures;
 
@@ -168,6 +169,14 @@ impl TestServer {
         synapse_lab_api::lifecycle::run_once(&self.state)
             .await
             .expect("inactivity pass")
+    }
+
+    /// One pass of the task that sends queued mail (ADR-0054); returns how many messages it
+    /// handled. The task itself does not run in these tests unless a test starts it.
+    pub async fn run_mail_outbox(&self) -> usize {
+        synapse_lab_api::mail_outbox::process_due(&self.state)
+            .await
+            .expect("mail outbox pass")
     }
 
     /// One retention pass whose failure the caller wants to observe.

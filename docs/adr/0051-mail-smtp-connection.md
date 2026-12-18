@@ -4,6 +4,8 @@
 **Status**: accepted
 **Deciders**: Synapse Lab Console project owner (issue #93)
 
+Decision 7's queue and worker are built in [ADR-0054](0054-mail-queue-and-email-verification.md), with the proof of an email address as the first feature that sends.
+
 Builds on [ADR-0044](0044-open-account-pages-and-recovery.md) decision 7 and [ADR-0049](0049-app-number-matching-second-factor.md) decision 11, which left the mail and SMS connection to issue #93. This ADR decides the **mail (SMTP)** half and fixes the rules the SMS half will follow. Nothing here sends mail to anyone yet except a test message; recovery codes, notifications and the `email` second-factor row are built on top of it later.
 
 ## Context

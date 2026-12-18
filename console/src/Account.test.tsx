@@ -62,6 +62,7 @@ const ACCOUNT = {
   phone: "+82 10-1234-5678",
   avatar: "initial",
   groups: [] as { id: string; name: string }[],
+  emailVerification: { verified: false, available: false },
 };
 
 function entry(
