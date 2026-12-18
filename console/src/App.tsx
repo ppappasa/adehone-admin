@@ -38,15 +38,17 @@ import {
   countLabel,
   permissionLabels,
   getMessages,
-  readStoredLanguage,
-  readStoredTheme,
   roleLabel,
   userStatusLabel,
+  type ConsoleLanguage,
+} from "./lib/i18n";
+import {
+  readStoredLanguage,
+  readStoredTheme,
   writeStoredLanguage,
   writeStoredTheme,
-  type ConsoleLanguage,
   type ConsoleTheme,
-} from "./lib/i18n";
+} from "./lib/preferences";
 import { localDayBoundary, periodRange, type Period } from "./lib/datetime";
 import { useIdleSignOut } from "./lib/idle-sign-out";
 import { isImeComposing } from "./lib/ime";

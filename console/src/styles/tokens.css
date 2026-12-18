@@ -534,13 +534,6 @@ pre,
   overflow-x: clip;
 }
 
-.console-split-wide {
-  display: grid;
-  min-height: 0;
-  flex: 1 1 auto;
-  grid-template-columns: minmax(0, 1.15fr) minmax(340px, 1fr);
-}
-
 /* The button whose request is on its way stays legible; those merely waiting are dimmed more. */
 button[aria-busy="true"]:disabled {
   opacity: 0.8;

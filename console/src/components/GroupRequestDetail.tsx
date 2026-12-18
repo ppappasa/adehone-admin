@@ -1,11 +1,10 @@
 import { useState } from "react";
 import {
-  ApiClientError,
   type AdminApiClient,
   type GroupCandidateDto,
   type GroupRequestDto,
 } from "../lib/api-client";
-import { describeFailure, errorMessage, type Failure } from "../lib/admin-errors";
+import { describeFailure, errorMessage, isStaleRequest, type Failure } from "../lib/admin-errors";
 import { getMessages, type ConsoleLanguage } from "../lib/i18n";
 import { ActionConfirmModal } from "./ActionConfirmModal";
 import { BusyButton } from "./BusyButton";
@@ -20,10 +19,6 @@ export interface GroupRequestDetailProps {
   item: GroupRequestDto;
   onClosed: () => Promise<void> | void;
   onError: (failure: Failure) => void;
-}
-
-function isStale(error: unknown): error is ApiClientError {
-  return error instanceof ApiClientError && (error.status === 409 || error.status === 404);
 }
 
 /** Inspector detail for pending `GROUP_CREATE` and `GROUP_DELETE` requests in `계정·그룹 결재`. */
@@ -62,7 +57,7 @@ export function GroupRequestDetail({
       await onClosed();
     } catch (e) {
       onError(describeFailure(e, t.pending.groupApproveFailed(item.requestedName), lang));
-      if (isStale(e)) await onClosed();
+      if (isStaleRequest(e)) await onClosed();
     } finally {
       setBusy(false);
     }
@@ -87,7 +82,7 @@ export function GroupRequestDetail({
       setModal(null);
       await onClosed();
     } catch (e) {
-      if (isStale(e)) {
+      if (isStaleRequest(e)) {
         setModal(null);
         onError(
           describeFailure(

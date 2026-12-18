@@ -10,7 +10,7 @@ export const OK_CHIP = `${CHIP} border-[var(--pill-ok-border)] bg-[var(--pill-ok
 export const WARN_CHIP = `${CHIP} border-[var(--pill-warn-border)] bg-[var(--pill-warn-bg)] text-[var(--pill-warn-fg)]`;
 export const DANGER_CHIP = `${CHIP} border-[var(--pill-danger-border)] bg-[var(--pill-danger-bg)] text-[var(--pill-danger-fg)]`;
 /** A state or value that is neither good nor bad: a version number, an agreed terms version. */
-export const NEUTRAL_CHIP = `${CHIP} border-transparent bg-[var(--pill-neutral-bg)] text-[var(--pill-neutral-fg)]`;
+const NEUTRAL_CHIP = `${CHIP} border-transparent bg-[var(--pill-neutral-bg)] text-[var(--pill-neutral-fg)]`;
 /** Secondary information: a role, a binary file, a version from someone other than the owner. */
 export const MUTED_CHIP = `${CHIP} border-[var(--pill-muted-border)] bg-[var(--pill-muted-bg)] text-[var(--pill-muted-fg)]`;
 /** A scope or a note, often with an icon in front. */

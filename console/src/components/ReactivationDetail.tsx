@@ -1,10 +1,9 @@
 import { useState } from "react";
 import {
-  ApiClientError,
   type AdminApiClient,
   type AdminReactivationRequestDto,
 } from "../lib/api-client";
-import { describeFailure, errorMessage, type Failure } from "../lib/admin-errors";
+import { describeFailure, errorMessage, isStaleRequest, type Failure } from "../lib/admin-errors";
 import { getMessages, type ConsoleLanguage } from "../lib/i18n";
 import { ActionConfirmModal } from "./ActionConfirmModal";
 import { BusyButton } from "./BusyButton";
@@ -18,10 +17,6 @@ export interface ReactivationDetailProps {
   item: AdminReactivationRequestDto;
   onClosed: () => Promise<void> | void;
   onError: (failure: Failure) => void;
-}
-
-function isStale(error: unknown): error is ApiClientError {
-  return error instanceof ApiClientError && (error.status === 409 || error.status === 404);
 }
 
 /** A pending request to activate an account made inactive from disuse (ADR-0047). */
@@ -45,7 +40,7 @@ export function ReactivationDetail({
       await onClosed();
     } catch (e) {
       onError(describeFailure(e, t.pending.reactivationApproveFailed(item.loginId), lang));
-      if (isStale(e)) await onClosed();
+      if (isStaleRequest(e)) await onClosed();
     } finally {
       setBusy(false);
     }
@@ -60,7 +55,7 @@ export function ReactivationDetail({
       setRejecting(false);
       await onClosed();
     } catch (e) {
-      if (isStale(e)) {
+      if (isStaleRequest(e)) {
         setRejecting(false);
         onError(describeFailure(e, t.pending.reactivationRejectFailed(item.loginId), lang));
         await onClosed();

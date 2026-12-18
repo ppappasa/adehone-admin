@@ -10,7 +10,13 @@ import {
   type AdminSkillReviewItemDto,
   type AdminSkillVersionDto,
 } from "../lib/api-client";
-import { describeFailure, errorMessage, explainFailure, type Failure } from "../lib/admin-errors";
+import {
+  describeFailure,
+  errorMessage,
+  explainFailure,
+  isStaleRequest,
+  type Failure,
+} from "../lib/admin-errors";
 import {
   getMessages,
   skillRequestKindLabel,
@@ -81,11 +87,6 @@ function reviewRowKey(item: Pick<AdminSkillReviewItemDto, "versionId" | "groupId
 type QueueRow =
   | { kind: "version"; key: string; item: AdminSkillReviewItemDto }
   | { kind: "deletion"; key: string; item: AdminSkillDeletionRequestDto };
-
-/** The row on screen is stale: somebody decided, withdrew, or deleted the request. */
-function isStale(error: unknown): error is ApiClientError {
-  return error instanceof ApiClientError && (error.status === 409 || error.status === 404);
-}
 
 const ALL_TIME: Period = { kind: "all" };
 
@@ -320,7 +321,7 @@ export function SkillReviewPanel({
       await finish();
     } catch (e) {
       const title = t.reviews.approveFailed(current.detail.skill.name);
-      if (isStale(e)) await recoverFromStale(e, title);
+      if (isStaleRequest(e)) await recoverFromStale(e, title);
       else onError(describeFailure(e, title, lang));
     } finally {
       setApproving(null);
@@ -484,7 +485,7 @@ export function SkillReviewPanel({
       );
       await finish();
     } catch (e) {
-      if (isStale(e)) await recoverFromStale(e, t.reviews.rejectFailed(rejecting.detail.skill.name));
+      if (isStaleRequest(e)) await recoverFromStale(e, t.reviews.rejectFailed(rejecting.detail.skill.name));
       else setModalError(errorMessage(e, t.common.requestFailed, lang));
     } finally {
       setBusy(false);

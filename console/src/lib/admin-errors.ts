@@ -6,13 +6,18 @@ export function isConflict(error: unknown): boolean {
   return error instanceof ApiClientError && error.status === 409;
 }
 
-export const CONFLICT_MESSAGE =
+const CONFLICT_MESSAGE =
   "다른 곳에서 먼저 변경되어 처리하지 않았습니다. 다시 불러온 내용을 확인해 주세요.";
 
-export const CONFLICT_MESSAGE_EN =
+const CONFLICT_MESSAGE_EN =
   "The item was modified elsewhere. Please review the reloaded state and try again.";
 
-export function conflictMessage(lang: ConsoleLanguage = "ko"): string {
+/** The request on screen is stale: somebody decided, withdrew or deleted it meanwhile. */
+export function isStaleRequest(error: unknown): error is ApiClientError {
+  return error instanceof ApiClientError && (error.status === 409 || error.status === 404);
+}
+
+function conflictMessage(lang: ConsoleLanguage = "ko"): string {
   return lang === "en" ? CONFLICT_MESSAGE_EN : CONFLICT_MESSAGE;
 }
 

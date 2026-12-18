@@ -388,12 +388,6 @@ impl ClosedReason {
             ClosedReason::Used => "used",
         }
     }
-
-    /// What an open page may learn: only that time ran out (ADR-0049 decision 7), so a refusal,
-    /// a failure and an input that matched nothing look the same.
-    pub fn for_open_page(self) -> ClosedReason {
-        ClosedReason::Expired
-    }
 }
 
 /// A challenge as the page that asked receives it, once.

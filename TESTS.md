@@ -3628,6 +3628,21 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `cargo test -p synapse-lab-contract-tests --test two_factor_required`; `cd console && npx vitest run src/DeviceReset.test.tsx`
 - Evidence: Exit 0 (2026-12-18)
 
+### TEST-UI-049 — Every Action in an Account's Activity List Has Words
+
+- State: covered
+- Purpose: regression protection (issue #109: group requests, leader changes and scope changes read "기타 작업")
+- Source: issue #109, [ADR-0030](docs/adr/0030-account-page-avatar-activity.md)
+- Representative input: The audit action of every `record_audit_tx` call that names an actor, and the `account.actions` words of both console languages
+- Observable expectation: Both languages have words for every such action, and no words are kept for an action the server never records
+- Level: contract
+- Execution group: Consumer contract tests
+- Boundary: Server and console sources compared as text; actions chosen at run time through a variable are outside the first check
+- Test file: `tests/contract/tests/console_activity_labels.rs`
+- Test node: `test_ui_049_the_console_names_every_action_an_account_can_have_in_its_activity`
+- Command: `cargo test -p synapse-lab-contract-tests --test console_activity_labels`
+- Evidence: Exit 0 — failed on 11 actions before the fix, passes after it (2026-12-18)
+
 ## 5. Manual Verification Exits
 
 Use only when automation is genuinely unavailable.
@@ -3676,3 +3691,18 @@ Use only when automation is genuinely unavailable.
 - Test node: `test_mig_020_upgrade_replaces_only_untouched_built_in_terms`
 - Command: `cargo test -p synapse-lab-storage --test upgrade_default_terms`
 - Evidence: Exit 0 — passed; full workspace passed (2026-12-17)
+
+### TEST-MIG-021 — Upgrade Indexes the Audit Log by Target and by Actor
+
+- State: covered
+- Purpose: migration safety, regression protection (lookups that read the whole, never-deleted log)
+- Source: issue #109, `server/crates/storage/migrations/0033_audit_log_indexes.sql`, [ADR-0008](docs/adr/0008-retention-and-decision-history-deletion.md)
+- Representative input: A database before migration 0033 with one audit entry; the query plans of a decision flow's lookup by target and of the activity list by actor
+- Observable expectation: The entry survives; both lookups search their index and need no separate sort
+- Level: integration
+- Execution group: Default server tests
+- Boundary: Real migrations on a file SQLite database
+- Test file: `server/crates/storage/tests/upgrade_audit_log_indexes.rs`
+- Test node: `test_mig_021_upgrade_indexes_the_audit_log_by_target_and_actor`
+- Command: `cargo test -p synapse-lab-storage --test upgrade_audit_log_indexes`
+- Evidence: Exit 0 (2026-12-18)

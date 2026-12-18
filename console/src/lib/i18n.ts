@@ -9,45 +9,6 @@ import type { DeletionWidening } from "./retention";
 
 export type ConsoleLanguage = "ko" | "en";
 
-export type ConsoleTheme = "light" | "dark";
-
-export const LANGUAGE_STORAGE_KEY = "console:language";
-export const THEME_STORAGE_KEY = "console:theme";
-
-export function readStoredLanguage(): ConsoleLanguage {
-  try {
-    const raw = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
-    return raw === "en" ? "en" : "ko";
-  } catch {
-    return "ko";
-  }
-}
-
-export function writeStoredLanguage(lang: ConsoleLanguage): void {
-  try {
-    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, lang);
-  } catch {
-    // Ignore storage quota or restricted environment errors.
-  }
-}
-
-export function readStoredTheme(): ConsoleTheme {
-  try {
-    const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
-    return raw === "dark" ? "dark" : "light";
-  } catch {
-    return "light";
-  }
-}
-
-export function writeStoredTheme(theme: ConsoleTheme): void {
-  try {
-    window.localStorage.setItem(THEME_STORAGE_KEY, theme);
-  } catch {
-    // Ignore storage quota or restricted environment errors.
-  }
-}
-
 export function roleLabel(role: ApiAdminRole, lang: ConsoleLanguage): string {
   const ko: Record<ApiAdminRole, string> = {
     SYSTEM_ADMIN: "시스템 관리자",
@@ -199,12 +160,6 @@ export function skillVersionStatusLabel(
   return (lang === "en" ? en : ko)[status];
 }
 
-/** What a deputy approver is shown as, in place of an administrator role. */
-export function deputyLabel(kind: ApiApprovalTargetType, lang: ConsoleLanguage): string {
-  if (kind === "user") return lang === "en" ? "User Approval Deputy" : "사용자 승인 대리";
-  return lang === "en" ? "Skill Approval Deputy" : "스킬 승인 대리";
-}
-
 /**
  * What an account has been granted, worded for the account page and the sidebar: its admin roles,
  * then its deputy appointments. Empty for an account with neither.
@@ -277,7 +232,6 @@ export interface ConsoleMessages {
     contactRevealNote: string;
     contactRevealFailed: string;
     query: string;
-    loadMore: string;
     pagerAria: string;
     pagerPrev: string;
     pagerNext: string;
@@ -293,8 +247,6 @@ export interface ConsoleMessages {
     periodFrom: string;
     periodTo: string;
     none: string;
-    latest: string;
-    themeToggle: string;
     logout: string;
     sidebarResize: string;
     railCollapse: string;
@@ -302,14 +254,12 @@ export interface ConsoleMessages {
     railOpen: string;
     navAriaLabel: string;
     dragToResizeTitle: string;
-    defaultInspectorResizeLabel: string;
     dismissNotice: string;
     screenLoadFailed: (screen: string) => string;
     detailLoadFailed: (name: string) => string;
     reloadFailed: string;
     changeApplied: string;
     requestFailed: string;
-    conflictBanner: string;
   };
   login: {
     title: string;
@@ -423,7 +373,6 @@ export interface ConsoleMessages {
     deleteConfirm: string;
     deleteFailed: (name: string) => string;
     targetFilterAria: string;
-    allTargets: string;
     targetUsers: string;
     targetSkills: string;
     targetGroups: string;
@@ -459,7 +408,6 @@ export interface ConsoleMessages {
     emptyAll: string;
     scriptsBadge: string;
     publisherLabel: string;
-    kindLabel: string;
     versionLabel: string;
     requestedAtLabel: string;
     releaseNotesLabel: string;
@@ -474,14 +422,11 @@ export interface ConsoleMessages {
     scopeLabel: string;
     scopeNone: string;
     scopeHelp: string;
-    scopeOrg: string;
-    scopeGroups: string;
     scopeTargetGroup: string;
     groupReviewPending: string;
     groupReviewApproved: string;
     groupReviewRejected: string;
     groupReviewWithdrawn: string;
-    colScope: string;
     approve: string;
     reject: string;
     ownerInactive: (statusText: string) => string;
@@ -495,7 +440,6 @@ export interface ConsoleMessages {
     deletionEmpty: string;
     deletionColOwner: string;
     deletionColReason: string;
-    deletionColInstallers: string;
     deletionOwnerLabel: string;
     deletionRequesterLabel: string;
     deletionReasonLabel: string;
@@ -745,15 +689,12 @@ export interface ConsoleMessages {
     colSelect: string;
     colLoginId: string;
     colName: string;
-    colDepartment: string;
     colRequestedAt: string;
     selectAria: (loginId: string) => string;
     empty: string;
     requestedAt: string;
     department: string;
     purposeLabel: string;
-    emailLabel: string;
-    phoneLabel: string;
     approveConfirm: string;
     rejectReasonBtn: string;
     approveFailed: (loginId: string) => string;
@@ -811,7 +752,6 @@ export interface ConsoleMessages {
     requestedGroupLabel: string;
     requestedGroupNone: string;
     groupRequesterLabel: string;
-    groupRequestedNameLabel: string;
     groupDescriptionLabel: string;
     groupLeaderWantedLabel: string;
     groupLeaderWantedYes: string;
@@ -890,7 +830,6 @@ export interface ConsoleMessages {
     twoFactorDeviceNone: string;
     twoFactorDeviceLocked: string;
     twoFactorReset: string;
-    twoFactorResetFailed: (loginId: string) => string;
     twoFactorResetModalTitle: string;
     twoFactorResetModalDesc: (loginId: string) => string;
     twoFactorResetModalConfirm: string;
@@ -916,8 +855,6 @@ export interface ConsoleMessages {
     skillAccessReason: string;
     skillAccessOff: string;
     skillAccessOn: string;
-    skillAccessOffFailed: (loginId: string) => string;
-    skillAccessOnFailed: (loginId: string) => string;
     skillAccessOffModalTitle: string;
     skillAccessOffModalDesc: (loginId: string) => string;
     skillAccessOffModalConfirm: string;
@@ -960,7 +897,6 @@ export interface ConsoleMessages {
     filterDeleted: string;
     colName: string;
     colOwner: string;
-    colScope: string;
     colVersion: string;
     scopeLabel: string;
     scopeOrg: string;
@@ -1136,13 +1072,11 @@ export interface ConsoleMessages {
     deleteRequestModalConfirm: string;
     loadFailed: string;
     detailLoadFailed: (name: string) => string;
-    createFailed: string;
     updateFailed: (name: string) => string;
     deleteFailed: (name: string) => string;
     leaderUpdateFailed: (name: string) => string;
     memberAddFailed: string;
     memberRemoveFailed: (loginId: string) => string;
-    requestCreateFailed: string;
     requestDeleteFailed: (name: string) => string;
     requestWithdrawFailed: string;
     requestsLoadFailed: string;
@@ -1253,7 +1187,6 @@ export interface ConsoleMessages {
     inactivitySaveFailed: string;
     twoFactorAppLabel: string;
     twoFactorAppHelp: string;
-    twoFactorAria: string;
     twoFactorUnavailable: string;
     twoFactorOffTitle: string;
     twoFactorOffDesc: string;
@@ -1394,7 +1327,6 @@ const KO_MESSAGES: ConsoleMessages = {
     contactRevealNote: "보면 감사 로그에 기록됩니다",
     contactRevealFailed: "연락처를 불러오지 못했습니다",
     query: "조회",
-    loadMore: "더 보기",
     pagerAria: "목록 페이지",
     pagerPrev: "이전",
     pagerNext: "다음",
@@ -1410,8 +1342,6 @@ const KO_MESSAGES: ConsoleMessages = {
     periodFrom: "시작일",
     periodTo: "종료일",
     none: "없음",
-    latest: "최신",
-    themeToggle: "테마 전환",
     logout: "로그아웃",
     sidebarResize: "사이드바 너비 조절",
     railCollapse: "사이드바 접기",
@@ -1419,15 +1349,12 @@ const KO_MESSAGES: ConsoleMessages = {
     railOpen: "사이드바 열기",
     navAriaLabel: "관리 메뉴",
     dragToResizeTitle: "드래그하여 너비 조절 (더블클릭 시 기본값 복원)",
-    defaultInspectorResizeLabel: "상세 패널 너비 조절",
     dismissNotice: "알림 닫기",
     screenLoadFailed: (screen) => `${screen} 화면을 불러오지 못했습니다.`,
     detailLoadFailed: (name) => `${name}의 상세 정보를 불러오지 못했습니다.`,
     reloadFailed: "처리한 뒤 화면을 다시 불러오지 못했습니다.",
     changeApplied: "요청한 변경은 서버에 적용되었습니다.",
     requestFailed: "요청 처리에 실패했습니다.",
-    conflictBanner:
-      "다른 곳에서 먼저 변경되어 처리하지 않았습니다. 다시 불러온 내용을 확인해 주세요.",
   },
   login: {
     title: "Synapse Lab Console 로그인",
@@ -1540,7 +1467,6 @@ const KO_MESSAGES: ConsoleMessages = {
     deleteConfirm: "삭제 확정",
     deleteFailed: (name) => `${name}의 처리 이력을 삭제하지 못했습니다.`,
     targetFilterAria: "대상 필터",
-    allTargets: "전체 대상",
     targetUsers: "사용자",
     targetSkills: "스킬",
     targetGroups: "그룹",
@@ -1577,7 +1503,6 @@ const KO_MESSAGES: ConsoleMessages = {
     emptyAll: "대기 중인 요청이 없습니다.",
     scriptsBadge: "스크립트 포함",
     publisherLabel: "게시자",
-    kindLabel: "요청 구분",
     versionLabel: "버전",
     requestedAtLabel: "요청 시각",
     releaseNotesLabel: "릴리스 노트",
@@ -1592,14 +1517,11 @@ const KO_MESSAGES: ConsoleMessages = {
     scopeLabel: "공유 범위",
     scopeNone: "없음 (모든 승인 사용자에게 공유)",
     scopeHelp: "게시자가 지정한 배포 범위로 승인됩니다. 그룹 지정 스킬은 각 그룹 리더가 독립적으로 결재합니다.",
-    scopeOrg: "전체",
-    scopeGroups: "지정 그룹",
     scopeTargetGroup: "결재 대상 그룹",
     groupReviewPending: "대기",
     groupReviewApproved: "승인",
     groupReviewRejected: "반려",
     groupReviewWithdrawn: "취소",
-    colScope: "배포 범위",
     approve: "승인 확정",
     reject: "반려 사유 입력",
     ownerInactive: (statusText) =>
@@ -1616,7 +1538,6 @@ const KO_MESSAGES: ConsoleMessages = {
     deletionEmpty: "대기 중인 폐기 요청이 없습니다.",
     deletionColOwner: "소유자",
     deletionColReason: "사유",
-    deletionColInstallers: "설치한 사용자",
     deletionOwnerLabel: "소유자",
     deletionRequesterLabel: "요청자",
     deletionReasonLabel: "폐기 사유",
@@ -1930,15 +1851,12 @@ const KO_MESSAGES: ConsoleMessages = {
     colSelect: "선택",
     colLoginId: "아이디",
     colName: "이름",
-    colDepartment: "부서",
     colRequestedAt: "신청 시각",
     selectAria: (loginId) => `${loginId} 선택`,
     empty: "승인 대기 중인 신청이 없습니다.",
     requestedAt: "신청 시각",
     department: "부서",
     purposeLabel: "사용 목적",
-    emailLabel: "이메일",
-    phoneLabel: "전화번호",
     approveConfirm: "승인 확정",
     rejectReasonBtn: "반려 사유 입력",
     approveFailed: (loginId) => `${loginId} 가입 신청을 승인하지 못했습니다.`,
@@ -2005,7 +1923,6 @@ const KO_MESSAGES: ConsoleMessages = {
     requestedGroupLabel: "희망 그룹",
     requestedGroupNone: "미지정",
     groupRequesterLabel: "요청자",
-    groupRequestedNameLabel: "그룹명",
     groupDescriptionLabel: "설명",
     groupLeaderWantedLabel: "리더 희망",
     groupLeaderWantedYes: "요청자 본인을 초대 리더로 지정 희망",
@@ -2091,7 +2008,6 @@ const KO_MESSAGES: ConsoleMessages = {
     twoFactorDeviceNone: "등록 안 됨",
     twoFactorDeviceLocked: "승인 잠금 중",
     twoFactorReset: "2차 인증 기기 초기화",
-    twoFactorResetFailed: (loginId) => `${loginId} 계정의 2차 인증 기기를 초기화하지 못했습니다.`,
     twoFactorResetModalTitle: "2차 인증 기기 초기화",
     twoFactorResetModalDesc: (loginId) =>
       `${loginId}의 등록된 기기를 지우고 대기 중인 인증 요청을 끝냅니다. 기기를 잃어버렸거나 클라이언트를 다시 설치한 경우에 쓰며, 사용자는 설정에서 새 기기를 등록해야 합니다. 본인이 맞는지 확인한 뒤에 진행하세요.`,
@@ -2118,8 +2034,6 @@ const KO_MESSAGES: ConsoleMessages = {
     skillAccessReason: "차단 사유",
     skillAccessOff: "스킬 사용 차단",
     skillAccessOn: "스킬 사용 허용",
-    skillAccessOffFailed: (loginId) => `${loginId} 계정의 스킬 사용을 차단하지 못했습니다.`,
-    skillAccessOnFailed: (loginId) => `${loginId} 계정의 스킬 사용을 허용하지 못했습니다.`,
     skillAccessOffModalTitle: "스킬 사용 차단",
     skillAccessOffModalDesc: (loginId) =>
       `${loginId}의 스킬 검색, 내려받기, 게시를 차단합니다. 로그인과 아티팩트는 계속 쓸 수 있고, 이미 받은 파일은 회수되지 않습니다.`,
@@ -2166,7 +2080,6 @@ const KO_MESSAGES: ConsoleMessages = {
     filterDeleted: "폐기",
     colName: "스킬명",
     colOwner: "소유자",
-    colScope: "배포 범위",
     colVersion: "버전",
     scopeLabel: "배포 범위",
     scopeOrg: "전체",
@@ -2351,13 +2264,11 @@ const KO_MESSAGES: ConsoleMessages = {
     deleteRequestModalConfirm: "삭제 요청 제출",
     loadFailed: "그룹 목록을 불러오지 못했습니다.",
     detailLoadFailed: (name) => `그룹 '${name}'의 상세 정보를 불러오지 못했습니다.`,
-    createFailed: "그룹을 생성하지 못했습니다.",
     updateFailed: (name) => `그룹 '${name}' 정보를 수정하지 못했습니다.`,
     deleteFailed: (name) => `그룹 '${name}'을(를) 삭제하지 못했습니다.`,
     leaderUpdateFailed: (name) => `그룹 '${name}'의 리더를 변경하지 못했습니다.`,
     memberAddFailed: "구성원을 추가하지 못했습니다.",
     memberRemoveFailed: (loginId) => `${loginId} 사용자를 구성원에서 제외하지 못했습니다.`,
-    requestCreateFailed: "그룹 생성 요청을 제출하지 못했습니다.",
     requestDeleteFailed: (name) => `그룹 '${name}' 삭제 요청을 제출하지 못했습니다.`,
     requestWithdrawFailed: "그룹 요청을 취소하지 못했습니다.",
     requestsLoadFailed: "그룹 요청 목록을 불러오지 못했습니다.",
@@ -2471,7 +2382,6 @@ const KO_MESSAGES: ConsoleMessages = {
     twoFactorAppLabel: "앱 숫자 매칭",
     twoFactorAppHelp:
       "웹에 보이는 4자리 숫자를 연계 클라이언트에서 입력해 본인임을 확인합니다. 본인 정보 변경과 비밀번호·아이디 찾기에 쓰며 로그인에는 쓰지 않습니다. 관리자 계정은 대상이 아닙니다. 숫자는 2분 안에 입력해야 하고, 3번 틀리면 그 요청이 닫히며, 5번 연속 틀리면 15분간 승인할 수 없습니다. (기본값: 켜짐)",
-    twoFactorAria: "앱 숫자 매칭 사용",
     twoFactorUnavailable: "먼저 연동 설정이 필요합니다.",
     twoFactorOffTitle: "앱 숫자 매칭 끄기",
     twoFactorOffDesc:
@@ -2661,6 +2571,11 @@ const KO_MESSAGES: ConsoleMessages = {
         "approval_history.delete": "처리 이력 삭제",
         "approval_delegate.grant": "대리 승인자 지정",
         "approval_delegate.revoke": "대리 승인자 해제",
+        "user.signup": "가입 신청",
+        "user.resubmit": "가입 재신청",
+        "auth.refresh_reuse_detected": "로그인 토큰 재사용으로 세션 종료",
+        "two_factor.challenge_used": "2차 인증 완료",
+        "skill.secret_scan_timeout": "비밀 정보 검사 시간 초과",
         "artifact.create": "산출물 등록",
         "artifact.update": "산출물 수정",
         "artifact.delete": "산출물 삭제",
@@ -2668,15 +2583,16 @@ const KO_MESSAGES: ConsoleMessages = {
         "group.create": "그룹 생성",
         "group.update": "그룹 정보 수정",
         "group.delete": "그룹 삭제",
-        "group.leader_change": "그룹 리더 변경",
+        "group.leader_update": "그룹 리더 변경",
         "group.member_add": "그룹 구성원 추가",
         "group.member_remove": "그룹 구성원 제외",
-        "group.request_create": "그룹 생성 요청",
-        "group.request_delete": "그룹 삭제 요청",
-        "group.request_approve": "그룹 요청 승인",
+        "group.create_request": "그룹 생성 요청",
+        "group.delete_request": "그룹 삭제 요청",
+        "group.create_request_approve": "그룹 생성 요청 승인",
+        "group.delete_request_approve": "그룹 삭제 요청 승인",
         "group.request_reject": "그룹 요청 반려",
         "group.request_withdraw": "그룹 요청 취소",
-        "skill.scope_change": "스킬 배포 범위 변경",
+        "skill.scope_update": "스킬 배포 범위 변경",
         "skill.disable": "스킬 비활성화",
         "skill.enable": "스킬 활성화",
         "group.disable": "그룹 비활성화",
@@ -2700,7 +2616,6 @@ const EN_MESSAGES: ConsoleMessages = {
     contactRevealNote: "Viewing is recorded in the audit log",
     contactRevealFailed: "Could not load the contact details",
     query: "Search",
-    loadMore: "Load more",
     pagerAria: "List pages",
     pagerPrev: "Previous",
     pagerNext: "Next",
@@ -2716,8 +2631,6 @@ const EN_MESSAGES: ConsoleMessages = {
     periodFrom: "From",
     periodTo: "To",
     none: "None",
-    latest: "Latest",
-    themeToggle: "Toggle theme",
     logout: "Log out",
     sidebarResize: "Resize sidebar",
     railCollapse: "Collapse sidebar",
@@ -2725,15 +2638,12 @@ const EN_MESSAGES: ConsoleMessages = {
     railOpen: "Open sidebar",
     navAriaLabel: "Admin navigation",
     dragToResizeTitle: "Drag to resize (double-click to reset)",
-    defaultInspectorResizeLabel: "Resize detail panel",
     dismissNotice: "Dismiss notice",
     screenLoadFailed: (screen) => `Could not load ${screen}.`,
     detailLoadFailed: (name) => `Could not load the details of ${name}.`,
     reloadFailed: "The screen could not be reloaded afterwards.",
     changeApplied: "The change itself was applied on the server.",
     requestFailed: "Failed to process request.",
-    conflictBanner:
-      "The item was updated elsewhere. Please review the reloaded state and try again.",
   },
   login: {
     title: "Synapse Lab Console Sign In",
@@ -2846,7 +2756,6 @@ const EN_MESSAGES: ConsoleMessages = {
     deleteConfirm: "Confirm Deletion",
     deleteFailed: (name) => `Could not delete the decision history of ${name}.`,
     targetFilterAria: "Target filter",
-    allTargets: "All targets",
     targetUsers: "Users",
     targetSkills: "Skills",
     targetGroups: "Groups",
@@ -2883,7 +2792,6 @@ const EN_MESSAGES: ConsoleMessages = {
     emptyAll: "No requests are waiting.",
     scriptsBadge: "Has scripts",
     publisherLabel: "Publisher",
-    kindLabel: "Request",
     versionLabel: "Version",
     requestedAtLabel: "Requested At",
     releaseNotesLabel: "Release Notes",
@@ -2900,14 +2808,11 @@ const EN_MESSAGES: ConsoleMessages = {
     scopeNone: "None (shared with every approved user)",
     scopeHelp:
       "Approved with the publisher's requested scope. Group-scoped skills are reviewed independently by each target group leader.",
-    scopeOrg: "All users",
-    scopeGroups: "Selected groups",
     scopeTargetGroup: "Target group",
     groupReviewPending: "Pending",
     groupReviewApproved: "Approved",
     groupReviewRejected: "Rejected",
     groupReviewWithdrawn: "Withdrawn",
-    colScope: "Scope",
     approve: "Confirm Approval",
     reject: "Enter Rejection Reason",
     ownerInactive: (statusText) =>
@@ -2924,7 +2829,6 @@ const EN_MESSAGES: ConsoleMessages = {
     deletionEmpty: "No deletion requests are waiting.",
     deletionColOwner: "Owner",
     deletionColReason: "Reason",
-    deletionColInstallers: "Users who downloaded",
     deletionOwnerLabel: "Owner",
     deletionRequesterLabel: "Requested by",
     deletionReasonLabel: "Reason for deletion",
@@ -3241,15 +3145,12 @@ const EN_MESSAGES: ConsoleMessages = {
     colSelect: "Select",
     colLoginId: "ID",
     colName: "Name",
-    colDepartment: "Department",
     colRequestedAt: "Requested At",
     selectAria: (loginId) => `Select ${loginId}`,
     empty: "No pending signup requests.",
     requestedAt: "Requested At",
     department: "Department",
     purposeLabel: "Purpose",
-    emailLabel: "Email",
-    phoneLabel: "Phone",
     approveConfirm: "Confirm Approval",
     rejectReasonBtn: "Enter Rejection Reason",
     approveFailed: (loginId) => `Could not approve the signup of ${loginId}.`,
@@ -3317,7 +3218,6 @@ const EN_MESSAGES: ConsoleMessages = {
     requestedGroupLabel: "Requested Group",
     requestedGroupNone: "Unassigned",
     groupRequesterLabel: "Requester",
-    groupRequestedNameLabel: "Group Name",
     groupDescriptionLabel: "Description",
     groupLeaderWantedLabel: "Leader Request",
     groupLeaderWantedYes: "Requester asked to be initial leader",
@@ -3405,7 +3305,6 @@ const EN_MESSAGES: ConsoleMessages = {
     twoFactorDeviceNone: "Not registered",
     twoFactorDeviceLocked: "Approving locked",
     twoFactorReset: "Reset Second-Factor Device",
-    twoFactorResetFailed: (loginId) => `Could not reset the second-factor device of ${loginId}.`,
     twoFactorResetModalTitle: "Reset Second-Factor Device",
     twoFactorResetModalDesc: (loginId) =>
       `Removes the registered device of ${loginId} and ends the verification requests waiting. Use it when the device was lost or the client was reinstalled; the user then registers a new device in the client settings. Confirm it is really them first.`,
@@ -3432,8 +3331,6 @@ const EN_MESSAGES: ConsoleMessages = {
     skillAccessReason: "Reason",
     skillAccessOff: "Block Skill Access",
     skillAccessOn: "Allow Skill Access",
-    skillAccessOffFailed: (loginId) => `Could not block skill access for ${loginId}.`,
-    skillAccessOnFailed: (loginId) => `Could not allow skill access for ${loginId}.`,
     skillAccessOffModalTitle: "Block Skill Access",
     skillAccessOffModalDesc: (loginId) =>
       `Blocks skill search, download and publishing for ${loginId}. Sign-in and artifacts keep working, and files already downloaded are not recalled.`,
@@ -3480,7 +3377,6 @@ const EN_MESSAGES: ConsoleMessages = {
     filterDeleted: "Disposed",
     colName: "Skill name",
     colOwner: "Owner",
-    colScope: "Scope",
     colVersion: "Versions",
     scopeLabel: "Deployment Scope",
     scopeOrg: "All users",
@@ -3665,13 +3561,11 @@ const EN_MESSAGES: ConsoleMessages = {
     deleteRequestModalConfirm: "Submit Request",
     loadFailed: "Could not load groups.",
     detailLoadFailed: (name) => `Could not load details of group '${name}'.`,
-    createFailed: "Could not create the group.",
     updateFailed: (name) => `Could not update group '${name}'.`,
     deleteFailed: (name) => `Could not delete group '${name}'.`,
     leaderUpdateFailed: (name) => `Could not update the leader of group '${name}'.`,
     memberAddFailed: "Could not add the member.",
     memberRemoveFailed: (loginId) => `Could not remove ${loginId} from the group.`,
-    requestCreateFailed: "Could not submit the group creation request.",
     requestDeleteFailed: (name) => `Could not submit deletion request for '${name}'.`,
     requestWithdrawFailed: "Could not withdraw the group request.",
     requestsLoadFailed: "Could not load group requests.",
@@ -3785,7 +3679,6 @@ const EN_MESSAGES: ConsoleMessages = {
     twoFactorAppLabel: "App number matching",
     twoFactorAppHelp:
       "The person types the 4-digit number shown on the web page into the linked client to prove who they are. It is used for changing one's own details and for finding a forgotten password or ID, not for signing in. Administrator accounts are not covered. The number must be entered within 2 minutes, 3 wrong numbers close that request, and 5 wrong in a row block approving for 15 minutes. (Default: on)",
-    twoFactorAria: "Use app number matching",
     twoFactorUnavailable: "Set up the integration first.",
     twoFactorOffTitle: "Turn Off App Number Matching",
     twoFactorOffDesc:
@@ -3976,6 +3869,11 @@ const EN_MESSAGES: ConsoleMessages = {
         "approval_history.delete": "Deleted decision history",
         "approval_delegate.grant": "Appointed a deputy approver",
         "approval_delegate.revoke": "Released a deputy approver",
+        "user.signup": "Requested an account",
+        "user.resubmit": "Resubmitted an account request",
+        "auth.refresh_reuse_detected": "Sessions ended after a sign-in token was reused",
+        "two_factor.challenge_used": "Completed the second factor",
+        "skill.secret_scan_timeout": "Secret scan timed out",
         "artifact.create": "Created an artifact",
         "artifact.update": "Updated an artifact",
         "artifact.delete": "Deleted an artifact",
@@ -3983,15 +3881,16 @@ const EN_MESSAGES: ConsoleMessages = {
         "group.create": "Created a group",
         "group.update": "Updated a group",
         "group.delete": "Deleted a group",
-        "group.leader_change": "Changed a group leader",
+        "group.leader_update": "Changed a group leader",
         "group.member_add": "Added a group member",
         "group.member_remove": "Removed a group member",
-        "group.request_create": "Requested group creation",
-        "group.request_delete": "Requested group deletion",
-        "group.request_approve": "Approved a group request",
+        "group.create_request": "Requested group creation",
+        "group.delete_request": "Requested group deletion",
+        "group.create_request_approve": "Approved a group creation request",
+        "group.delete_request_approve": "Approved a group deletion request",
         "group.request_reject": "Rejected a group request",
         "group.request_withdraw": "Withdrew a group request",
-        "skill.scope_change": "Changed skill deployment scope",
+        "skill.scope_update": "Changed skill deployment scope",
         "skill.disable": "Deactivated a skill",
         "skill.enable": "Activated a skill",
         "group.disable": "Deactivated a group",

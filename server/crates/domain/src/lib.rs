@@ -184,10 +184,6 @@ impl UserStatus {
                 | (Self::Revoked, Self::Active | Self::Deleted)
         )
     }
-
-    pub fn can_use_api(self) -> bool {
-        matches!(self, Self::Active)
-    }
 }
 
 /// Administrative RBAC roles (`docs/user-approval.md` §9).

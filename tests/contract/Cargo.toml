@@ -7,7 +7,6 @@ license.workspace = true
 
 [dependencies]
 synapse-lab-api.workspace = true
-synapse-lab-crypto.workspace = true
 synapse-lab-domain.workspace = true
 synapse-lab-skill-package.workspace = true
 synapse-lab-storage.workspace = true

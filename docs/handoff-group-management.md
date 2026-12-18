@@ -4,7 +4,7 @@
 
 ## 1. 한 줄 요약
 
-[이슈 #96](https://github.com/ppappasa/synapse-lab-console/issues/96)에 따라 **그룹 구성, 단일 그룹 리더 지정 및 리더의 가입·스킬 결재 권한, 일반 사용자·리더의 콘솔 로그인과 그룹 생성·삭제 요청, 스킬 다중 그룹 독립 결재·배포**를 서버와 관리 콘솔에 구현한다. (아직 구현 전 단계이며, 설계 협의가 완료된 상태다.)
+[이슈 #96](https://github.com/ppappasa/synapse-lab-console/issues/96)에 따라 **그룹 구성, 단일 그룹 리더 지정 및 리더의 가입·스킬 결재 권한, 일반 사용자·리더의 콘솔 로그인과 그룹 생성·삭제 요청, 스킬 다중 그룹 독립 결재·배포**를 서버와 관리 콘솔에 구현한다. (**구현 완료.** 커밋 `7757f9d`로 반영되었으며, 이 문서는 당시 인수인계 기록으로만 남긴다.)
 
 ## 2. 먼저 읽을 것 (순서대로)
 
@@ -82,12 +82,6 @@
 | 콘솔 빌드·CSP 검사 | `npm --prefix console run build && npm --prefix console run check:csp` |
 | 내장 콘솔 포함 E2E | `npm --prefix console run build && SYNAPSE_LAB_REQUIRE_CONSOLE=1 cargo test -p synapse-lab-api --test e2e` |
 
-## 7. 현재 작업 상태 & 새 창 첫 메시지
+## 7. 현재 작업 상태
 
-- 현재 브랜치 `ppappasa/feat-2`에 설계 문서 `docs/group-management-design.md`와 본 인수인계 문서 `docs/handoff-group-management.md`가 작성되어 있다(아직 커밋 전).
-- 내일 새 창에서 아래 메시지로 바로 이어서 진행할 수 있다:
-
-```text
-docs/handoff-group-management.md와 docs/group-management-design.md를 읽고,
-4장의 G1(DB 마이그레이션 0028_groups.sql 및 업그레이드 테스트)과 G2(도메인 규칙 및 OpenAPI 계약 갱신)부터 순서대로 구현해줘.
-```
+구현이 끝났다(커밋 `7757f9d`). 이어서 할 작업은 이 문서가 아니라 열린 이슈를 따른다.

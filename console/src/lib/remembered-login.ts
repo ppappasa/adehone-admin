@@ -3,7 +3,7 @@
  * storage, and only when the person ticks the box; the password is never kept. An ID is not a
  * secret, but it still stays off by default so a shared computer remembers nobody unasked.
  */
-export const REMEMBERED_LOGIN_ID_KEY = "console:remembered-login-id";
+const REMEMBERED_LOGIN_ID_KEY = "console:remembered-login-id";
 
 /** The remembered login ID, or `null` when none is kept or storage cannot be read. */
 export function readRememberedLoginId(): string | null {

@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FocusEvent, KeyboardEvent } from "react";
 
-export const RAIL_FOLDED_STORAGE_KEY = "console:rail-folded";
+const RAIL_FOLDED_STORAGE_KEY = "console:rail-folded";
 
 /** How long the pointer rests on the strip before the rail floats open, and before it folds back. */
 const OPEN_DELAY_MS = 120;
 const CLOSE_DELAY_MS = 250;
 /** The width transition of a floating rail, the same as the page column's when the rail folds. */
-export const RAIL_TRANSITION_MS = 160;
+const RAIL_TRANSITION_MS = 160;
 
 function readFolded(): boolean {
   try {
