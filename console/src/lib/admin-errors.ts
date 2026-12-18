@@ -12,6 +12,11 @@ const CONFLICT_MESSAGE =
 const CONFLICT_MESSAGE_EN =
   "The item was modified elsewhere. Please review the reloaded state and try again.";
 
+/** The request on screen is stale: somebody decided, withdrew or deleted it meanwhile. */
+export function isStaleRequest(error: unknown): error is ApiClientError {
+  return error instanceof ApiClientError && (error.status === 409 || error.status === 404);
+}
+
 function conflictMessage(lang: ConsoleLanguage = "ko"): string {
   return lang === "en" ? CONFLICT_MESSAGE_EN : CONFLICT_MESSAGE;
 }

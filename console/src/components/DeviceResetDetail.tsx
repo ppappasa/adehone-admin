@@ -1,10 +1,9 @@
 import { useState } from "react";
 import {
-  ApiClientError,
   type AdminApiClient,
   type AdminDeviceResetRequestDto,
 } from "../lib/api-client";
-import { describeFailure, errorMessage, type Failure } from "../lib/admin-errors";
+import { describeFailure, errorMessage, isStaleRequest, type Failure } from "../lib/admin-errors";
 import { getMessages, type ConsoleLanguage } from "../lib/i18n";
 import { ActionConfirmModal } from "./ActionConfirmModal";
 import { WARN_CHIP } from "./chips";
@@ -21,10 +20,6 @@ export interface DeviceResetDetailProps {
   isSystemAdmin: boolean;
   onClosed: () => Promise<void> | void;
   onError: (failure: Failure) => void;
-}
-
-function isStale(error: unknown): error is ApiClientError {
-  return error instanceof ApiClientError && (error.status === 409 || error.status === 404);
 }
 
 /**
@@ -68,7 +63,7 @@ export function DeviceResetDetail({
       setAsking(null);
       await onClosed();
     } catch (e) {
-      if (isStale(e)) {
+      if (isStaleRequest(e)) {
         setAsking(null);
         onError(
           describeFailure(
