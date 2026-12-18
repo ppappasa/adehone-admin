@@ -81,7 +81,10 @@ fn test_ui_049_the_console_names_every_action_an_account_can_have_in_its_activit
     for (language, messages) in [("ko", korean), ("en", english)] {
         let labelled = labelled_actions(messages);
         let unnamed: Vec<_> = recorded.difference(&labelled).collect();
-        assert!(unnamed.is_empty(), "{language} has no words for {unnamed:?}");
+        assert!(
+            unnamed.is_empty(),
+            "{language} has no words for {unnamed:?}"
+        );
 
         let stale: Vec<_> = labelled
             .iter()

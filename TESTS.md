@@ -3691,3 +3691,18 @@ Use only when automation is genuinely unavailable.
 - Test node: `test_mig_020_upgrade_replaces_only_untouched_built_in_terms`
 - Command: `cargo test -p synapse-lab-storage --test upgrade_default_terms`
 - Evidence: Exit 0 — passed; full workspace passed (2026-12-17)
+
+### TEST-MIG-021 — Upgrade Indexes the Audit Log by Target and by Actor
+
+- State: covered
+- Purpose: migration safety, regression protection (lookups that read the whole, never-deleted log)
+- Source: issue #109, `server/crates/storage/migrations/0033_audit_log_indexes.sql`, [ADR-0008](docs/adr/0008-retention-and-decision-history-deletion.md)
+- Representative input: A database before migration 0033 with one audit entry; the query plans of a decision flow's lookup by target and of the activity list by actor
+- Observable expectation: The entry survives; both lookups search their index and need no separate sort
+- Level: integration
+- Execution group: Default server tests
+- Boundary: Real migrations on a file SQLite database
+- Test file: `server/crates/storage/tests/upgrade_audit_log_indexes.rs`
+- Test node: `test_mig_021_upgrade_indexes_the_audit_log_by_target_and_actor`
+- Command: `cargo test -p synapse-lab-storage --test upgrade_audit_log_indexes`
+- Evidence: Exit 0 (2026-12-18)

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Info } from "lucide-react";
-import { readStoredTheme } from "../lib/i18n";
+import { readStoredTheme } from "../lib/preferences";
 import { PageShell } from "./PageShell";
 import { initialLanguage, SIGNUP_LANGUAGE_KEY } from "./SignupPage";
 import { recoveryMessages, type SignupLanguage } from "./messages";

@@ -3,7 +3,7 @@ import { CheckCircle2, Eye, EyeOff } from "lucide-react";
 import { BusyButton } from "../components/BusyButton";
 import { isImeComposing } from "../lib/ime";
 import { PageShell } from "./PageShell";
-import { readStoredTheme } from "../lib/i18n";
+import { readStoredTheme } from "../lib/preferences";
 import { SignupApi, SignupApiError, type SignupSettings } from "./api";
 import {
   signupMessages,

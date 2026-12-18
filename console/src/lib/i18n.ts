@@ -9,45 +9,6 @@ import type { DeletionWidening } from "./retention";
 
 export type ConsoleLanguage = "ko" | "en";
 
-export type ConsoleTheme = "light" | "dark";
-
-export const LANGUAGE_STORAGE_KEY = "console:language";
-export const THEME_STORAGE_KEY = "console:theme";
-
-export function readStoredLanguage(): ConsoleLanguage {
-  try {
-    const raw = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
-    return raw === "en" ? "en" : "ko";
-  } catch {
-    return "ko";
-  }
-}
-
-export function writeStoredLanguage(lang: ConsoleLanguage): void {
-  try {
-    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, lang);
-  } catch {
-    // Ignore storage quota or restricted environment errors.
-  }
-}
-
-export function readStoredTheme(): ConsoleTheme {
-  try {
-    const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
-    return raw === "dark" ? "dark" : "light";
-  } catch {
-    return "light";
-  }
-}
-
-export function writeStoredTheme(theme: ConsoleTheme): void {
-  try {
-    window.localStorage.setItem(THEME_STORAGE_KEY, theme);
-  } catch {
-    // Ignore storage quota or restricted environment errors.
-  }
-}
-
 export function roleLabel(role: ApiAdminRole, lang: ConsoleLanguage): string {
   const ko: Record<ApiAdminRole, string> = {
     SYSTEM_ADMIN: "시스템 관리자",
