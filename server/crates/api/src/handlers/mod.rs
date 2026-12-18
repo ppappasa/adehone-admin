@@ -7,6 +7,7 @@ pub mod approvals;
 pub mod artifacts;
 pub mod delegates;
 pub mod device_reset;
+pub mod email_verification;
 pub mod groups;
 pub mod mail_settings;
 pub mod notifications;

@@ -355,6 +355,22 @@ export function IntegrationSettings({
                   </dd>
                 </>
               )}
+              <dt className="text-[var(--text-muted)]">{m.outboxRow}</dt>
+              <dd data-testid="mail-outbox" className="text-[var(--text-primary)]">
+                {m.outboxText(
+                  saved.outbox.queued,
+                  saved.outbox.sentLast24Hours,
+                  saved.outbox.failedLast24Hours,
+                )}
+              </dd>
+              {saved.outbox.lastFailure && (
+                <>
+                  <dt className="text-[var(--text-muted)]">{m.outboxLastFailure}</dt>
+                  <dd data-testid="mail-outbox-failure" className="text-[var(--text-primary)]">
+                    {m.outboxFailures[saved.outbox.lastFailure] ?? saved.outbox.lastFailure}
+                  </dd>
+                </>
+              )}
             </dl>
           )}
         </div>

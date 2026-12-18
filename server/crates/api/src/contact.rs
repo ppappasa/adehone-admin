@@ -6,6 +6,7 @@
 //! buffers, while a response is built.
 
 use serde::{Deserialize, Serialize};
+use synapse_lab_crypto::{hmac_sha256_hex, verify_hmac_sha256_hex};
 use synapse_lab_domain::{mask_email, mask_phone};
 use zeroize::Zeroizing;
 
@@ -87,4 +88,40 @@ pub(crate) fn open_masked(
     Ok(open(state, aad, sealed)?
         .map(|c| c.masked())
         .unwrap_or_default())
+}
+
+/// The keyed hash that stands for "this account has this email address": what a code is tied to
+/// and what the verified mark stores (ADR-0054 decision 2). The address is lower-cased first, so a
+/// change of letter case alone does not drop a mark. Nothing here is searchable across accounts:
+/// the account is part of the message.
+pub(crate) fn email_mac(state: &AppState, user_id: &str, email: &str) -> Result<String, ApiError> {
+    hmac_sha256_hex(
+        state.hmac_secret.as_ref(),
+        &format!(
+            "synapse-lab:v1:email-verified:{user_id}:{}",
+            email.trim().to_lowercase()
+        ),
+    )
+    .map_err(|_| ApiError::internal("hmac email"))
+}
+
+/// Whether `stored_mark` (the account's `email_verified_mac`) proves the address on file now.
+/// False without a mark, without an address, or when the address is not the one that was proven.
+pub(crate) fn email_is_verified(
+    state: &AppState,
+    user_id: &str,
+    contact: &Contact,
+    stored_mark: Option<&str>,
+) -> bool {
+    let (Some(email), Some(mark)) = (contact.email.as_deref(), stored_mark) else {
+        return false;
+    };
+    verify_hmac_sha256_hex(
+        state.hmac_secret.as_ref(),
+        &format!(
+            "synapse-lab:v1:email-verified:{user_id}:{}",
+            email.trim().to_lowercase()
+        ),
+        mark,
+    )
 }

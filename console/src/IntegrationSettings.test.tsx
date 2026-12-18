@@ -51,7 +51,15 @@ interface Mail {
   fromAddress?: string;
   fromName?: string;
   testedAt?: string;
+  outbox?: {
+    queued: number;
+    sentLast24Hours: number;
+    failedLast24Hours: number;
+    lastFailure?: string;
+  };
 }
+
+const NO_MAIL_SENT = { queued: 0, sentLast24Hours: 0, failedLast24Hours: 0 };
 
 function fakeServer(initial: Partial<Mail> = {}, testFails?: string) {
   const calls: Call[] = [];
@@ -93,13 +101,13 @@ function fakeServer(initial: Partial<Mail> = {}, testFails?: string) {
             hasPassword: false,
           };
         }
-        return json(mail);
+        return json({ outbox: NO_MAIL_SENT, ...mail });
       }
       if (url === "/admin/api/settings/mail/test") {
         if (testFails)
-          return json({ ok: false, failure: testFails, settings: mail });
+          return json({ ok: false, failure: testFails, settings: { outbox: NO_MAIL_SENT, ...mail } });
         mail = { ...mail, available: true, testedAt: "2026-12-18T01:00:00Z" };
-        return json({ ok: true, settings: mail });
+        return json({ ok: true, settings: { outbox: NO_MAIL_SENT, ...mail } });
       }
       if (url === "/admin/api/auth/reauth")
         return new Response(null, { status: 204 });
@@ -393,5 +401,24 @@ describe("설정 > 연동", () => {
         "등록되지 않음",
       ),
     );
+  });
+  it("TEST-MAILQ-008 shows what the send queue holds and did, and the last failure in words", async () => {
+    const api = fakeServer({
+      version: 3,
+      configured: true,
+      available: true,
+      hasPassword: false,
+      host: "mail.corp.example",
+      port: 25,
+      security: "NONE",
+      fromAddress: "noreply@corp.example",
+      testedAt: "2026-12-18T01:00:00Z",
+      outbox: { queued: 2, sentLast24Hours: 7, failedLast24Hours: 1, lastFailure: "rejected" },
+    });
+    render(<App client={api.client} initialAdmin={signedIn(["SYSTEM_ADMIN"])} />);
+    await openIntegrations();
+    const row = await screen.findByTestId("mail-outbox");
+    expect(row.textContent).toBe("대기 2건 · 최근 24시간 성공 7건 · 실패 1건");
+    expect(screen.getByTestId("mail-outbox-failure").textContent).toBe("받는 주소가 거절됨");
   });
 });

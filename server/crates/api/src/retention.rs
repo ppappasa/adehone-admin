@@ -67,6 +67,10 @@ pub fn spawn(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
             timer.tick().await;
             // Counts of the open entrances whose window has passed (issue #97).
             state.entry_limiter.sweep(state.clock.now_unix());
+            // Finished mail and codes that ran out long ago (ADR-0054).
+            if let Err(err) = crate::mail_outbox::sweep(&state).await {
+                error!(code = %err.body.code, "mail outbox sweep failed; retrying later");
+            }
             // Inactive accounts are a separate pass on the same schedule (ADR-0047).
             match crate::lifecycle::run_once(&state).await {
                 Ok(0) => {}

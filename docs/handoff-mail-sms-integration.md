@@ -2,6 +2,8 @@
 
 > 작성: 2026-12-18, 브랜치 `ppappasa/feat-smtp-sms` (`2896503` 기반). 새 세션이 별도 설명 없이 바로 이어 갈 수 있게 쓴 자료다. 기준 설계는 [ADR-0051](adr/0051-mail-smtp-connection.md)이고, 다르면 ADR·`CLAUDE.md`가 우선한다.
 
+> **2026-12-18 갱신**: 아래 §4의 1번(발송 대기열·백그라운드 발송)은 구현했다([ADR-0054](adr/0054-mail-queue-and-email-verification.md)). 이어서 볼 문서는 [handoff-recovery-api-and-mail-codes.md](handoff-recovery-api-and-mail-codes.md) §5 ③이다.
+
 ## 1. 한 줄 요약
 
 [이슈 #93](https://github.com/ppappasa/synapse-lab-console/issues/93) 중 **메일(SMTP) 연결 등록 화면과 API가 구현되어 있다**(설정 > 연동). **발송 대기열·백그라운드 발송, 문자(SMS) 연동, 메일을 쓰는 기능(복구 코드·이메일 2차 인증)은 아직 없다.**

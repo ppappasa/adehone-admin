@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context};
 use sqlx::SqlitePool;
 use synapse_lab_api::{
-    backup, bootstrap_system_admin, build_router, keystore, retention, AppState,
+    backup, bootstrap_system_admin, build_router, keystore, mail_outbox, retention, AppState,
 };
 use synapse_lab_domain::{Clock, SystemClock};
 use synapse_lab_storage::{init_sqlite_pool, LocalFsBlobStore};
@@ -193,6 +193,7 @@ async fn serve() -> anyhow::Result<()> {
     let listener = TcpListener::bind(bind_addr).await?;
     info!(%bind_addr, "synapse-lab-console listening");
     // Started only once the server is certain to run, so a failed start deletes nothing.
+    let mailer = mail_outbox::spawn(state.clone());
     let cleanup = retention::spawn(state);
     // The peer address is what the per-address limits count (issue #97).
     axum::serve(
@@ -202,6 +203,7 @@ async fn serve() -> anyhow::Result<()> {
     .with_graceful_shutdown(shutdown_signal())
     .await?;
     cleanup.abort();
+    mailer.abort();
     info!("synapse-lab-console stopped");
     Ok(())
 }

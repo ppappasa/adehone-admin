@@ -221,6 +221,49 @@ export interface paths {
         patch: operations["admin_auth_account_update"];
         trace?: never;
     };
+    "/admin/api/auth/account/email-verification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Queues a six-digit code for the address on file. Answers at once: it says the code was queued,
+         * @description not that it arrived (the account screen shows the delivery state). A new request replaces the
+         *     code before it, and is refused for a minute after the last one and beyond the daily send
+         *     limits.
+         */
+        post: operations["admin_email_verification_request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/auth/account/email-verification/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Checks the code and marks the address on file as verified. A wrong code, an expired one and one
+         * @description meant for another address all answer the same `400 verification_code_invalid`; the fifth wrong
+         *     try deletes the code, so a new one has to be asked for.
+         */
+        post: operations["admin_email_verification_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/api/auth/activity": {
         parameters: {
             query?: never;
@@ -2666,6 +2709,17 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description The proof of an account's own email address, as the account screen needs it (ADR-0054). */
+        AccountEmailVerificationDto: {
+            /** @description A code can be asked for: an address is on file and the mail connection is usable. */
+            available: boolean;
+            pending?: components["schemas"]["EmailVerificationPendingDto"] | null;
+            /**
+             * @description The address on file now is the one a code was entered for. Any change of the address drops
+             *     this.
+             */
+            verified: boolean;
+        };
         AdminAccountGroupDto: {
             id: string;
             isLeader?: boolean;
@@ -2686,6 +2740,7 @@ export interface components {
             department?: string | null;
             /** @description Absent for accounts made before email was collected, or by `bootstrap-admin` (ADR-0026). */
             email?: string | null;
+            emailVerification: components["schemas"]["AccountEmailVerificationDto"];
             /** @description Groups the account belongs to. Always empty until groups exist (architecture D20). */
             groups: components["schemas"]["AdminAccountGroupDto"][];
             id: string;
@@ -2845,6 +2900,23 @@ export interface components {
             loginId: string;
             password: string;
         };
+        /** @description What the mail queue holds and has done in the last 24 hours. */
+        AdminMailOutboxDto: {
+            /** Format: int64 */
+            failedLast24Hours: number;
+            /**
+             * @description The fixed code of the latest failure (`connect_failed`, `timeout`, `tls_failed`,
+             *     `auth_failed`, `rejected`, `send_failed`, `expired`, `not_configured`, `account_changed`).
+             */
+            lastFailure?: string | null;
+            /**
+             * Format: int64
+             * @description Messages waiting to be sent or being retried.
+             */
+            queued: number;
+            /** Format: int64 */
+            sentLast24Hours: number;
+        };
         /** @description Removes the mail connection (`DELETE /admin/api/settings/mail`). */
         AdminMailSettingsDeleteRequest: {
             /** @description 1 to 500 characters. */
@@ -2867,6 +2939,7 @@ export interface components {
             fromName?: string | null;
             hasPassword: boolean;
             host?: string | null;
+            outbox: components["schemas"]["AdminMailOutboxDto"];
             /** Format: int64 */
             port?: number | null;
             /** @description `TLS`, `STARTTLS` or `NONE`. */
@@ -4184,6 +4257,31 @@ export interface components {
             reason: string;
             /** @description The one-time token from `device_mismatch`. */
             registrationToken: string;
+        };
+        /** @description The six-digit code from the mail. */
+        EmailVerificationConfirmRequest: {
+            code: string;
+        };
+        /** @description A code that was sent (or is being sent) to the address on file. */
+        EmailVerificationPendingDto: {
+            /**
+             * @description `QUEUED` (not sent yet or being retried), `SENT` (the mail server accepted it) or `FAILED`
+             *     (it could not be sent; ask again later or tell an administrator).
+             */
+            delivery: string;
+            /** @description When the code stops working. */
+            expiresAt: string;
+            /**
+             * Format: int64
+             * @description Seconds until another code may be asked for; `0` when it may be asked for now.
+             */
+            resendAfterSeconds: number;
+        };
+        /** @description A code was queued for the address on file. Nothing says whether it was sent yet. */
+        EmailVerificationRequestResponse: {
+            expiresAt: string;
+            /** Format: int64 */
+            resendAfterSeconds: number;
         };
         /** @description Unified error response payload shared across `/v1/synapse-lab/*` and `/admin/api/*`. */
         ErrorBody: {
@@ -5908,6 +6006,113 @@ export interface operations {
             };
             /** @description Locked for 15 minutes after five wrong current passwords in a row (`too_many_attempts`, `Retry-After`); shared with the other two current-password checks and kept apart from the app's login lock */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_email_verification_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The code was queued for the address on file */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailVerificationRequestResponse"];
+                };
+            };
+            /** @description Admin session missing or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing or invalid CSRF token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `email_not_registered`, `email_already_verified` or `mail_unavailable` (no tested mail connection) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A code was asked for a minute ago, or a daily send limit is reached (`too_many_attempts`, `Retry-After`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_email_verification_confirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailVerificationConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description Verified; the account as it now stands */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAccountResponse"];
+                };
+            };
+            /** @description The code is not six digits (`validation_error`), or wrong, expired or used up (`verification_code_invalid`, `details.remainingAttempts` while tries are left) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admin session missing or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing or invalid CSRF token */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -314,6 +314,22 @@ pub fn generate_four_digit_code() -> Zeroizing<String> {
     }
 }
 
+/// Random six-digit decimal number (`000000`–`999999`) from the system random source, without
+/// modulo bias, for the one-time code mailed to a registered address (ADR-0054 decision 3).
+pub fn generate_six_digit_code() -> Zeroizing<String> {
+    let mut rng = OsRng;
+    loop {
+        let mut b = [0u8; 4];
+        rng.fill_bytes(&mut b);
+        let n = u32::from_le_bytes(b);
+        // 2^32 = 4294 * 1_000_000 + 967_296: values at or above 4_294_000_000 would favour small
+        // numbers.
+        if n < 4_294_000_000 {
+            return Zeroizing::new(format!("{:06}", n % 1_000_000));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -400,6 +416,15 @@ mod tests {
         for _ in 0..500 {
             let code = generate_four_digit_code();
             assert_eq!(code.len(), 4);
+            assert!(code.bytes().all(|b| b.is_ascii_digit()));
+        }
+    }
+
+    #[test]
+    fn six_digit_code_is_always_six_digits() {
+        for _ in 0..500 {
+            let code = generate_six_digit_code();
+            assert_eq!(code.len(), 6);
             assert!(code.bytes().all(|b| b.is_ascii_digit()));
         }
     }

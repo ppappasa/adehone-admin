@@ -15,6 +15,7 @@ mod idempotency;
 pub mod keystore;
 pub mod lifecycle;
 mod mail;
+pub mod mail_outbox;
 pub mod openapi;
 mod pagination;
 mod password_check;
@@ -40,9 +41,9 @@ use crate::dto::{HealthResponse, ReadyzResponse};
 use crate::error::ApiError;
 use crate::handlers::{
     admin, admin_skill_deletions, admin_skills, admin_terms, admin_user_deletions, approvals,
-    artifacts, delegates, device_reset, groups, mail_settings, notifications, reactivation,
-    recovery, recovery_request, secret_scan_rules, skill_contribution, skill_deletion, skill_files,
-    skills, two_factor as two_factor_routes, user_auth, user_deletion,
+    artifacts, delegates, device_reset, email_verification, groups, mail_settings, notifications,
+    reactivation, recovery, recovery_request, secret_scan_rules, skill_contribution,
+    skill_deletion, skill_files, skills, two_factor as two_factor_routes, user_auth, user_deletion,
 };
 pub use crate::state::{bootstrap_system_admin, AppState};
 
@@ -259,6 +260,14 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route(
             "/admin/api/auth/account",
             get(admin::admin_auth_account).patch(admin::admin_auth_account_update),
+        )
+        .route(
+            "/admin/api/auth/account/email-verification",
+            post(email_verification::admin_email_verification_request),
+        )
+        .route(
+            "/admin/api/auth/account/email-verification/confirm",
+            post(email_verification::admin_email_verification_confirm),
         )
         .route(
             "/admin/api/auth/avatar",

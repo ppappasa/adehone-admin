@@ -2,74 +2,17 @@
 //! sealed password that never comes back, the test send and what it changes, and the audit trail
 //! (`TEST-MAIL-001` to `TEST-MAIL-006`).
 
-use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
-use std::sync::{Arc, Mutex};
 
 use http::StatusCode;
 use serde_json::{json, Value};
 use synapse_lab_api::dto::*;
+use synapse_lab_contract_tests::fake_smtp::fake_smtp;
 use synapse_lab_contract_tests::two_factor_fixtures::*;
 use synapse_lab_contract_tests::{TestClient, TestResponse};
 
 const MAIL: &str = "/admin/api/settings/mail";
 const MAIL_TEST: &str = "/admin/api/settings/mail/test";
-
-/// A one-connection-at-a-time SMTP server that accepts any message and keeps what it was sent, so
-/// a test can check what reached it. Returns the port and the received lines.
-fn fake_smtp(accept: bool) -> (u16, Arc<Mutex<Vec<String>>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let log = Arc::clone(&seen);
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(stream) = stream else { return };
-            let mut out = stream.try_clone().unwrap();
-            let mut input = BufReader::new(stream);
-            let _ = out.write_all(b"220 fake ESMTP\r\n");
-            let mut in_data = false;
-            let mut line = String::new();
-            loop {
-                line.clear();
-                if input.read_line(&mut line).unwrap_or(0) == 0 {
-                    break;
-                }
-                let text = line.trim_end().to_owned();
-                log.lock().unwrap().push(text.clone());
-                if in_data {
-                    if text == "." {
-                        in_data = false;
-                        let _ = out.write_all(b"250 queued\r\n");
-                    }
-                    continue;
-                }
-                let upper = text.to_ascii_uppercase();
-                let reply: &[u8] = if upper.starts_with("EHLO") || upper.starts_with("HELO") {
-                    b"250 fake\r\n"
-                } else if upper.starts_with("MAIL FROM") {
-                    b"250 ok\r\n"
-                } else if upper.starts_with("RCPT TO") {
-                    if accept {
-                        b"250 ok\r\n"
-                    } else {
-                        b"550 no such user\r\n"
-                    }
-                } else if upper == "DATA" {
-                    in_data = true;
-                    b"354 go ahead\r\n"
-                } else if upper == "QUIT" {
-                    let _ = out.write_all(b"221 bye\r\n");
-                    break;
-                } else {
-                    b"250 ok\r\n"
-                };
-                let _ = out.write_all(reply);
-            }
-        }
-    });
-    (port, seen)
-}
 
 fn save_body(version: i64, port: i64) -> Value {
     json!({
