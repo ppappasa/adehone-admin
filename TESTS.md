@@ -3343,6 +3343,186 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `cd console && npx vitest run src/StatusLifecycle.test.tsx`
 - Evidence: Exit 0 — 6 passed (2026-12-17)
 
+### TEST-2FA-001 — One Device per Account, Registered Only by the Owner
+
+- State: missing
+- Purpose: rule protection, specialized protection
+- Source: issue #94, [ADR-0049](docs/adr/0049-app-number-matching-second-factor.md)
+- Representative input: Register a client-made `deviceId` (43 characters, 32 bytes) with the right and the wrong current password, and with a malformed, short, long and repeated-byte value; repeat the same registration (a lost answer); register a second `deviceId` with the right password; sign in from another computer;  release with the right and a wrong `deviceId`; an administrator reset with and without a reason, on oneself, on an admin-role account, on a deputy account as `UserAdmin`
+- Observable expectation: A malformed or repeated-byte ID is `400 validation_error`; the first registration stores only the SHA-256 (the ID appears in no column, log, audit record or response); a wrong password is `401` and counts toward the app sign-in lock; the same ID again is `200` and changes nothing; a second ID is `409 two_factor_device_exists` even with the right password and signing in elsewhere never replaces the device; the login request and response are unchanged and no environment field is accepted; a wrong release is `403 two_factor_device_mismatch`; a reset needs a reason and recent re-auth, is refused on oneself, on admin-role accounts and, for `UserAdmin`, on deputy accounts, is audited and ends waiting challenges and clears the lock without touching sessions or the password
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, SQLite tempdir
+- Test file: `tests/contract/tests/two_factor_device.rs`
+- Test node: to be named by the implementation issue
+- Command: to be set by the implementation issue
+- Evidence: None yet (design only, 2026-12-18)
+
+### TEST-2FA-002 — Approval Needs the Token and the Registered Device
+
+- State: missing
+- Purpose: rule protection, critical path
+- Source: issue #94, [ADR-0049](docs/adr/0049-app-number-matching-second-factor.md)
+- Representative input: Approve a waiting challenge from the account's session with the registered `deviceId`, with another `deviceId`, with no registered device, from another user's session, and for an unknown or foreign challenge ID
+- Observable expectation: Only the matching device approves (`200`); a wrong or missing device is `403 two_factor_device_mismatch` and counts no wrong number; another user's or unknown ID is `404 two_factor_challenge_not_found`; the list never carries the number; `session/status` shows `pendingTwoFactor` and a read-only call writes nothing
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, linked-client simulator
+- Test file: `tests/contract/tests/two_factor_challenge.rs`, `tools/linked-client-sim/`
+- Test node: to be named by the implementation issue
+- Command: to be set by the implementation issue
+- Evidence: None yet (design only, 2026-12-18)
+
+### TEST-2FA-003 — Challenge Life, Single Use and Action Binding
+
+- State: missing
+- Purpose: rule protection, regression protection
+- Source: issue #94, [ADR-0049](docs/adr/0049-app-number-matching-second-factor.md)
+- Representative input: Approve at 119 s and at 121 s; confirm 59 s and 61 s after approval and after 180 s in all; confirm twice; confirm a `profile_change` with the same and with a changed field value; approve a denied, failed or used challenge (clock moved with `state.clock`)
+- Observable expectation: Approval after 120 s is `409 two_factor_challenge_closed` (`expired`); confirm works until 60 s after approval and never past 180 s; a challenge is used once and the second confirm fails; a changed field is `409 two_factor_action_mismatch` and uses nothing up; denied and failed challenges are never approved
+- Level: integration, contract
+- Execution group: Default server tests, Provider contract tests
+- Boundary: SQLite tempdir, controllable clock
+- Test file: `server/crates/api/src/` (unit), `tests/contract/tests/two_factor_challenge.rs`
+- Test node: to be named by the implementation issue
+- Command: to be set by the implementation issue
+- Evidence: None yet (design only, 2026-12-18)
+
+### TEST-2FA-004 — Three Wrong Numbers Close a Challenge, Five in a Row Lock Approving for 15 Minutes
+
+- State: missing
+- Purpose: rule protection, regression protection
+- Source: issue #94, [ADR-0049](docs/adr/0049-app-number-matching-second-factor.md)
+- Representative input: Enter wrong numbers 3 times on one challenge; request a new one and enter 2 more; enter the right number while locked; deny while locked; wait 15 minutes; succeed once, then fail again; parallel wrong numbers
+- Observable expectation: The third wrong number is `409` (`failed`) and the fifth in a row is `429 too_many_attempts` with `retryAfterSeconds` even if it was also the third; the count carries across re-issued challenges and survives a new session; the right number is `429` while locked, deny still works, no session ends and neither the app sign-in lock nor the console current-password lock moves; the first wrong number after the lock counts as one; a success resets to 0; parallel guesses are all counted
+- Level: integration, contract
+- Execution group: Default server tests, Provider contract tests
+- Boundary: SQLite tempdir, controllable clock
+- Test file: `tests/contract/tests/two_factor_lock.rs`
+- Test node: to be named by the implementation issue
+- Command: to be set by the implementation issue
+- Evidence: None yet (design only, 2026-12-18)
+
+### TEST-2FA-005 — Re-Issue Limits and the Client's Query Guard
+
+- State: missing
+- Purpose: rule protection
+- Source: issue #94, [ADR-0049](docs/adr/0049-app-number-matching-second-factor.md)
+- Representative input: Issue a challenge for a signed-in account twice within 30 s, six times within 10 minutes, then after the windows; list challenges twice within 2 s
+- Observable expectation: A second issue within 30 s and a sixth within 10 minutes are `429 too_many_attempts` with `Retry-After`; the windows open again on schedule; a second list within 2 s is `429` and writes no row
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Controllable clock
+- Test file: `tests/contract/tests/two_factor_limits.rs`
+- Test node: to be named by the implementation issue
+- Command: to be set by the implementation issue
+- Evidence: None yet (design only, 2026-12-18)
+
+### TEST-2FA-006 — Open Recovery Answers Are the Same for Every Input
+
+- State: missing
+- Purpose: rule protection, specialized protection
+- Source: issue #94, [ADR-0049](docs/adr/0049-app-number-matching-second-factor.md) (ADR-0044 decisions 6 and 7)
+- Representative input: Recover a password and a login ID with: an eligible account, an unknown login ID, a wrong name, an account with no device, a locked device, a revoked account, an admin-role account, an ambiguous name and department; then deny or wrongly answer the real ones
+- Observable expectation: Every first answer is `202` with the same shape, number format and life, and the confirm is `409 two_factor_pending` then `409 two_factor_expired` for all; deny, failure and lock never appear on the open page; decoys store no account and write no audit row; the number, secret and `deviceId` appear in no log or audit record
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server (after issue #97's limits)
+- Test file: `tests/contract/tests/two_factor_recovery.rs`
+- Test node: to be named by the implementation issue
+- Command: to be set by the implementation issue
+- Evidence: None yet (design only, 2026-12-18)
+
+### TEST-2FA-007 — An Approved Recovery Gives a Temporary Password or the Login ID Once
+
+- State: missing
+- Purpose: critical path, rule protection
+- Source: issue #94, [ADR-0049](docs/adr/0049-app-number-matching-second-factor.md)
+- Representative input: Recover a password and a login ID for an eligible account, approve in the simulator, confirm; confirm again; sign in with the temporary password
+- Observable expectation: The first confirm returns `{temporaryPassword, expiresAt}` (24 hours) or `{loginId}` with `Cache-Control: no-store`; every app session ends; the next sign-in is `403 password_change_required` and a change works; a second confirm is `409 two_factor_expired`; `user.password_recovery` and `user.login_id_recovery` are audited in the same transaction without the values
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, linked-client simulator
+- Test file: `tests/contract/tests/two_factor_recovery.rs`, `tools/linked-client-sim/`
+- Test node: to be named by the implementation issue
+- Command: to be set by the implementation issue
+- Evidence: None yet (design only, 2026-12-18)
+
+### TEST-2FA-008 — Admin-Role and Unregistered Accounts Never Use the Number Match
+
+- State: missing
+- Purpose: rule protection
+- Source: issue #94, [ADR-0049](docs/adr/0049-app-number-matching-second-factor.md)
+- Representative input: Start a `profile_change` or a recovery for an account with an admin role, for a revoked account and for an account that released its device
+- Observable expectation: No real challenge is made; the console keeps its password re-check (ADR-0024, ADR-0033); the open page's answer is the decoy shape; the administrator request of ADR-0044 stays available
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server
+- Test file: `tests/contract/tests/two_factor_scope.rs`
+- Test node: to be named by the implementation issue
+- Command: to be set by the implementation issue
+- Evidence: None yet (design only, 2026-12-18)
+
+### TEST-2FA-009 — Challenge Storage Holds No Plain Number and Is Swept
+
+- State: missing
+- Purpose: rule protection, specialized protection
+- Source: issue #94, [ADR-0049](docs/adr/0049-app-number-matching-second-factor.md)
+- Representative input: Make and approve challenges, read `two_factor_challenges`, logs and `audit_logs`; let rows expire and make a new challenge
+- Observable expectation: Only the HMAC of the number and the hash of the web secret are stored; no number, secret, `deviceId` or temporary password in any column, log or audit record; expired rows are never accepted and are removed ten minutes after expiry; challenges are not in `notifications`; deleting the user removes the device
+- Level: integration
+- Execution group: Default server tests
+- Boundary: SQLite tempdir
+- Test file: `server/crates/storage/tests/`
+- Test node: to be named by the implementation issue
+- Command: to be set by the implementation issue
+- Evidence: None yet (design only, 2026-12-18)
+
+### TEST-2FA-010 — The Simulator Drives the Whole Flow Without the Real Client
+
+- State: missing
+- Purpose: critical path
+- Source: issue #94, [ADR-0049](docs/adr/0049-app-number-matching-second-factor.md)
+- Representative input: `tools/linked-client-sim` registers a device, reads `pendingTwoFactor`, lists, approves, denies and releases against a built server; the recovery scenario runs end to end
+- Observable expectation: Each scenario ends with the expected status codes and no value from 1–9 printed in its output
+- Level: E2E
+- Execution group: Linked-client simulator
+- Boundary: Node 22+, built `target/debug/synapse-lab-console`
+- Test file: `tools/linked-client-sim/`
+- Test node: to be named by the implementation issue
+- Command: to be set by the implementation issue
+- Evidence: None yet (design only, 2026-12-18)
+
+### TEST-2FA-011 — The Method Switch Is Controlled by the System Administrator and Keeps Registered Devices
+
+- State: missing
+- Purpose: rule protection, specialized protection
+- Source: issue #94, [ADR-0049](docs/adr/0049-app-number-matching-second-factor.md) decision 11
+- Representative input: Read and change `/settings/two-factor` as `SYSTEM_ADMIN`, as `UserAdmin`, as a deputy and as an app user; turn `app` off with and without a reason, with a stale `version`, without recent re-auth; turn on `sms` (not available); with a challenge waiting and a device registered, turn off and on again
+- Observable expectation: Only `SYSTEM_ADMIN` changes it (others `403`); the default is on; turning off needs a reason (1 to 500 characters), turning on does not; both need recent re-auth and write `settings.two_factor_update` with the method, before and after and the reason in the same transaction; a stale `version` is `409`; an unavailable method cannot be turned on (`409 two_factor_method_unavailable`) and an unknown method is `400`; off ends waiting challenges, makes no new one, answers `enabled:false` on `GET /two-factor/device`, `403 two_factor_disabled` on registration and removes `app` from `recoveryChannels`; the registered device is still there after turning it on again and the number limits are not in the settings
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, SQLite tempdir
+- Test file: `tests/contract/tests/two_factor_settings.rs`
+- Test node: to be named by the implementation issue
+- Command: to be set by the implementation issue
+- Evidence: None yet (design only, 2026-12-18)
+
+### TEST-2FA-012 — The Two-Factor Settings Screen Draws One Row Per Method With Reason-Gated Off
+
+- State: missing
+- Purpose: rule protection, regression protection
+- Source: issue #94, [ADR-0049](docs/adr/0049-app-number-matching-second-factor.md) decision 11
+- Representative input: Open `설정 > 2차 인증` as `SYSTEM_ADMIN` and as other roles; turn the switch off and cancel, off with an empty and a valid reason, and on; a failed save; an unavailable method row
+- Observable expectation: The menu shows only to `SYSTEM_ADMIN`; one row (`앱 숫자 매칭`) with the device count; off asks for a reason and shows the effect text, and the switch changes only after the server confirms; a failure keeps the switch and shows the top failure notice; an unavailable method's switch is `aria-disabled` with the reason on hover; no field for digits, seconds or tries exists
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: jsdom
+- Test file: `console/src/TwoFactorSettings.test.tsx`
+- Test node: to be named by the implementation issue
+- Command: to be set by the implementation issue
+- Evidence: None yet (design only, 2026-12-18)
+
 ## 5. Manual Verification Exits
 
 Use only when automation is genuinely unavailable.
@@ -3359,6 +3539,7 @@ Use only when automation is genuinely unavailable.
 |---|---|---|---|---|
 | P1 | Request body rejections | Malformed JSON returns the `axum` plain-text rejection instead of `{code, message}` | Add a shared JSON extractor mapped to `ApiError` | missing |
 | P1 | Master key rotation | The key file format holds several `kid`s, but no command re-wraps stored keys or registers a new active key | Add a rotation command before first key change | missing |
+| P1 | App number-match second factor (issue #94, ADR-0049) | Designed only: no code, migration, contract entry or simulator step exists. `TEST-2FA-001`–`012` are `missing` | Implement in the order of ADR-0049 "Work that follows" (device and challenge core, console reset, recovery after issue #97, `profile_change` with issue #82, client), writing each test first | missing |
 | P2 | Deleted skill ciphertext | Skill deletion (owner, admin, user disposal) marks rows deleted but keeps ciphertext until the background cleanup in `docs/architecture.md` §5 exists | Implement the cleanup job, or remove blobs on skill deletion as artifacts do | missing |
 | P2 | Admin console artifact management | `docs/architecture.md` §8 defers artifact list/delete/retention screens to a later release | Plan with the console roadmap | missing |
 | P1 | `packaging/install.sh`, `synapse-lab-console.service`, `packaging/Dockerfile` | Written and syntax-checked only; never executed (no Linux/systemd or Docker on the development machine) | Run the clean-host rehearsal in §5 and record the log | missing |

@@ -4,6 +4,8 @@
 **Status**: accepted
 **Deciders**: Synapse Lab Console project owner (`docs/user-approval.md` §6, §7)
 
+Amended by [ADR-0049](0049-app-number-matching-second-factor.md): a device record returns for second-factor approvals only. Sessions, the login body and any lease stay without devices.
+
 Supersedes the offline lease of [ADR-0003](0003-opaque-sessions-and-ed25519-lease.md) and all of [ADR-0012](0012-device-identity-without-public-key.md).
 
 ## Context

@@ -164,6 +164,10 @@
 | GET `/v1/synapse-lab/me/deletion-request` | Bearer | - | 200 `{request?}`. 가장 최근 폐기 신청(`status`: `PENDING`·`REJECTED`·`WITHDRAWN`, 반려면 `decisionReason`), 없으면 `request` 생략 |
 | POST `/v1/synapse-lab/me/deletion-request` | Bearer | `{reason}` | 201 `{request}`. 대기 중인 신청이 있으면 `409 deletion_request_pending` |
 | DELETE `/v1/synapse-lab/me/deletion-request/{requestId}` | Bearer | - | 204. 대기 중이 아니면 `409 deletion_request_closed` |
+| GET·POST `/v1/synapse-lab/two-factor/device`, POST `.../device/release` | Bearer | 등록 `{deviceId, deviceName, currentPassword}`, 해제 `{deviceId}` | 앱 숫자 매칭 2차 인증 기기를 계정당 1대 등록·해제한다. `deviceId`는 클라이언트가 만든 32바이트 난수(43자)이며 서버는 만들지 않고 SHA-256만 저장한다. 같은 값을 다시 보내면 200(멱등), 다른 기기가 있으면 비밀번호가 맞아도 덮어쓰지 않고 `409 two_factor_device_exists`, 다른 `deviceId`로 해제하면 `403 two_factor_device_mismatch` ([client-integration-auth.md](client-integration-auth.md) 7.7, [ADR-0049](adr/0049-app-number-matching-second-factor.md)) |
+| GET `/v1/synapse-lab/two-factor/challenges`, POST `.../challenges/{id}/approve`·`/deny` | Bearer | 승인 `{deviceId, code}`, 거부 `{deviceId}` | 앱이 대기 중인 요청을 보고 웹에 보이는 4자리 숫자를 입력해 승인한다. 숫자는 목록에 없다. 요청당 3번 틀리면 끝나고 연속 5번 틀리면 15분 동안 승인이 `429`다(거부는 항상 된다) |
+| POST `/v1/synapse-lab/recovery/password` · `/recovery/login-id` | - | 비밀번호 `{loginId, name}`, 아이디 `{name, department?}` | 202 `{challenge:{id, code, secret, expiresAt}}`. 같은 입력이든 아니든 같은 모양이다(승인할 수 있는 계정일 때만 진짜 요청, 아니면 가짜 요청). **#97의 접수 제한이 생긴 뒤에 연다** |
+| POST `/v1/synapse-lab/recovery/password/confirm` · `/recovery/login-id/confirm` | 요청 `secret` | `{challengeId, secret}` | 승인됐으면 200 `{temporaryPassword, expiresAt}`(24시간, 변경 강제, 세션 폐기) 또는 `{loginId}`. 한 번만 보여 주며 `no-store`. 그 밖에는 `409 two_factor_pending`, 시간이 지나면 `409 two_factor_expired`(거부·실패도 같은 `expired`로만 알려 존재 여부가 드러나지 않는다) |
 | POST `/v1/synapse-lab/auth/refresh` | refresh 토큰 | `{refreshToken}` | 200 `{session}` |
 | POST `/v1/synapse-lab/auth/logout` | Bearer | `{refreshToken}` | 204 |
 
@@ -454,6 +458,7 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | POST `/users/{id}/approve` · `/reject` · `/revoke` · `/reinstate` | 상태 전이 |
 | GET `/users/reactivation-requests?q=&from=&to=&cursor=` | 대기 중인 활성화 요청. 리더는 자기 그룹 구성원의 것만 |
 | POST `/users/reactivation-requests/{requestId}/approve` · `/reject` | `{version, reason?}`. 반려는 사유 필수. 응답 204, 처리된 요청은 `409 reactivation_request_closed`, 범위 밖은 `404` |
+| GET·PUT `/settings/two-factor` | 2차 인증 방법 사용 여부 `{version, methods:[{method, enabled, available, registeredDevices?}], reason?}`. 지금 방법은 `app` 하나이며 `sms`·`email`은 메일·문자 연동(#93)이 생길 때 목록에 더해진다. `available`은 쓸 수 있는 상태인지(`app`은 항상, `sms`·`email`은 연동 저장·시험 발송 성공 뒤)이고 `available:false`인 방법은 켤 수 없다(`409 two_factor_method_unavailable`). `registeredDevices`는 `app`의 기기 등록 계정 수. PUT은 모든 방법의 `enabled`가 필요하며 모르는 방법은 `400 validation_error`. **끄는 변경은 사유 필수**(1~500자), 켜는 변경은 사유가 없어도 된다. 시스템 관리자, 비밀번호 재확인, `version` 낙관적 잠금. 끄면 새 요청을 만들지 않고 대기 중인 요청을 끝내며 기기 등록은 지우지 않는다. 감사 `settings.two_factor_update`(방법, 이전→새 값, 사유). 기본은 `app` 켜짐. 한도(4자리·120초·3회·5회·15분)는 설정으로 바꾸지 않는다([ADR-0049](adr/0049-app-number-matching-second-factor.md) 결정 11) |
 | GET·PUT `/settings/inactivity` | 미접속 비활성화 기간 `{version, days, reason}`. 시스템 관리자, 변경은 비밀번호 재확인. 감사 `settings.inactivity_update` |
 | POST `/groups/{id}/disable` · `/enable` | 그룹 비활성화·활성화 `{version, reason}`. 시스템·사용자 관리자 |
 | POST `/skills/{id}/disable` · `/enable` | 스킬 비활성화·활성화 `{version, reason}`. 시스템·스킬 관리자 |
@@ -463,6 +468,7 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | POST `/users/{id}/deletion-requests/{requestId}/reject` | 계정 폐기 신청 반려 `{version, reason}`(사유 필수). 시스템 관리자. 감사 `user.delete_reject`, 신청자 알림 `user.deletion_rejected` |
 | POST `/users/{id}/skill-access` | 스킬 사용 권한 변경 `{version, allowed, reason?}`. 끌 때(`allowed:false`)는 사유 필수(1~500자). 응답 200 |
 | POST `/users/{id}/password-reset` | 24시간 유효한 임시 비밀번호 1회 표시(콘솔은 팝업으로 보여 주고 저장하지 않는다), 변경 강제, 세션 폐기 |
+| POST `/users/{id}/two-factor/reset` | 2차 인증 기기 등록을 지운다 `{reason}`(사유 필수 1~500자). 대기 중인 요청을 끝내고 틀린 횟수 잠금을 풀지만 세션과 비밀번호는 그대로다. 시스템·사용자 관리자, 최근 비밀번호 재확인. 자기 계정·관리자 역할 계정은 불가, 대리 승인 지정이 있는 계정은 시스템 관리자만. 감사 `two_factor.device_reset`. 사용자 상세에는 기기 등록 여부와 등록일만 보인다([ADR-0049](adr/0049-app-number-matching-second-factor.md)) |
 | POST `/users/{id}/unlock` | 잠금 해제 |
 | DELETE `/users/{id}/sessions[/{sessionId}]` | 강제 로그아웃 |
 | PUT `/users/{id}/roles` | 관리자 역할 |
@@ -546,6 +552,9 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | `signup_applications` | history_id(가입 신청·재신청 단계의 `user_status_history.id`), user_id, name, department?, contact_sealed?(그 신청의 이메일·전화번호, 암호화), purpose, created_at (추가만 가능. 이력 삭제, 가입 신청 삭제, 계정 삭제 때 지운다. [ADR-0016](adr/0016-signup-submissions-in-decision-history.md)) |
 | `terms_versions` | id, version(이름, 대소문자 무시 유일), text, seq?(배포 순번, 배포할 때 부여), revision, created_by?, created_at, updated_at, published_at?, retired_at?. 배포 전(`published_at` 없음)·배포 중(`published_at`만)·이력(둘 다). 배포 중인 행은 하나만 둘 수 있다([ADR-0029](adr/0029-terms-versions.md)) |
 | `user_consents` | user_id, terms_version, terms_text?(동의한 약관 본문 사본. 사본 보관 전 기록은 동의 버전이 그때의 현재 버전일 때만 채움), agreed_at |
+| `two_factor_devices` | user_id(유일), device_hash(SHA-256), name, failed_count, locked_until?, registered_at, last_used_at?. 계정당 1행이며 계정을 삭제하면 함께 지운다. 세션·로그인과 무관하다([ADR-0049](adr/0049-app-number-matching-second-factor.md)) |
+| `two_factor_challenges` | id, user_id?(가짜 요청은 없음), purpose(`profile_change`·`password_recovery`·`login_id_recovery`), summary_fields?(바뀔 항목 이름), code_hmac, secret_hash, action_digest?, status, wrong_count, created_at, expires_at, approved_at?. 숫자 원문은 저장하지 않는다. 알림과 별개이며 만료 10분 뒤 지운다 |
+| `two_factor_methods` | method(`app`·`sms`·`email`, 지금은 `app`만 행이 있다), enabled, version, updated_by, updated_at. 방법마다 한 행이며 `설정 > 2차 인증`이 바꾼다. `two_factor_challenges`에는 `method` 열이 있다 |
 | `admin_roles` | user_id, role, granted_by, granted_at |
 | `approval_delegates` | id, user_id, kind(`user`·`skill`), expires_at?, granted_by, granted_at. 사용자·종류마다 하나 |
 | `app_sessions` | id, user_id, access_hash, refresh_hash, family_id, expires_at, revoked_at, revoke_reason |
@@ -573,6 +582,8 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 | 오류 응답의 입력값 노출 | 읽을 수 없는 본문도 `{code, message}`로 답하고 보낸 값을 되풀이하지 않는다 |
 | 서버 위장 | TLS 인증서 검증 |
 | 장기 보관 | 반려·미처리 신청과 반려·취소된 스킬 버전은 기본 90일 뒤 삭제(설정에서 끄거나 사용자·스킬별 기간 변경, 사용자 알림 기간도 따로 설정, 9장) |
+| 도난 비밀번호로 2차 인증 승인 | 승인은 액세스 토큰과 등록된 기기의 `deviceId`가 함께 맞아야 한다(해시만 저장). 기기는 계정당 1대이며 비밀번호만으로 덮어쓸 수 없고 관리자만 초기화한다. 숫자 3번 오답 시 요청 폐기, 연속 5번 오답 시 15분 잠금(앱 로그인·콘솔 확인 잠금과 따로 센다) |
+| 찾기 화면으로 계정·기기·승인 여부 탐색 | 열린 화면에는 항상 같은 모양의 숫자와 [인증 완료 확인]이 나오고(승인할 수 없는 입력은 가짜 요청), "대기"와 "만료"만 알려 준다. 거부·실패·잠금도 `expired`로만 보인다 |
 | 문제 사용자의 스킬 반출 | 스킬 사용 권한을 꺼 새 요청을 거부, 내려받기마다 감사 로그. 이미 받은 평문은 회수할 수 없음([ADR-0011](adr/0011-plaintext-delivery-and-skill-access-permission.md)) |
 | 대리 권한의 남용·확대 | 승인 전용 API만 허용, 지정·해제는 시스템 관리자와 재확인, 대리자 계정은 사용자 관리자가 변경 불가, 모든 처리를 처리자와 함께 기록([ADR-0009](adr/0009-deputy-approvers.md)) |
 
@@ -580,7 +591,7 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 
 ## 12. 인수 기준
 
-1·2·4~8번과 11~14번은 서버 항목이라 시험 클라이언트로 확인한다. 3·9·10번은 연계 버전이 준비된 뒤 확인한다.
+1·2·4~8번, 11~14번과 17~20번은 서버 항목이라 시험 클라이언트로 확인한다. 3·9·10번은 연계 버전이 준비된 뒤 확인한다.
 
 1. 승인 전 계정은 올바른 비밀번호로도 토큰을 받지 못한다.
 2. 철회 직후 같은 액세스 토큰의 다음 스킬 API 요청이 거부된다.
@@ -598,3 +609,7 @@ session = { accessToken, refreshToken, expiresAt /* epoch ms */ }
 14. 사용자가 사유와 함께 계정 폐기를 신청하면 승인 전까지 계정을 그대로 쓰고 취소할 수 있다. 시스템 관리자만 승인·반려하며(대리자·사용자 관리자·본인 불가), 승인은 직접 삭제와 같이 계정을 지우고 반려는 사유를 신청자에게 알린다.
 15. 정한 기간 동안 쓰지 않은 계정은 비활성화되어 토큰을 받지 못하고, 토큰을 갱신하며 쓰는 계정은 비활성화되지 않는다. 마지막 시스템 관리자와 그룹 리더는 남는다.
 16. 장기 미접속으로 비활성화된 계정은 활성화 요청을 보낼 수 있고, 승인 전에는 로그인할 수 없다. 관리자가 비활성화한 계정은 요청할 수 없다.
+17. 2차 인증 기기는 계정당 1대이며 비밀번호만으로 덮어쓸 수 없다. 등록하지 않은 계정과 `deviceId`가 다른 세션은 요청을 승인할 수 없다. 관리자 초기화는 사유와 감사 기록을 남기고, 자기 계정과 관리자 역할 계정에는 쓸 수 없다.
+18. 2차 인증 요청은 120초 뒤 만료되고, 승인된 뒤에는 한 번만 쓸 수 있다. 숫자를 3번 틀리면 요청이 끝나고, 요청을 다시 받아도 연속 5번 틀리면 15분 동안 승인이 잠긴다. 잠금은 세션을 끝내지 않으며 다른 잠금에 영향이 없다.
+19. 비밀번호·아이디 찾기의 첫 응답은 계정이 있든 없든, 기기가 있든 없든 모양이 같고, 거부·실패·잠금은 열린 화면에서 `expired`로만 보인다. 승인되면 임시 비밀번호(세션 모두 폐기, 변경 강제) 또는 아이디를 한 번만 보여 주고, 숫자·비밀·임시 비밀번호는 로그와 감사 기록에 남지 않는다.
+20. `설정 > 2차 인증`은 시스템 관리자만 바꿀 수 있고(최근 비밀번호 재확인, 사유와 감사 기록과 같은 트랜잭션, `version` 충돌은 `409`) 끄는 변경은 사유가 필요하다. 끄면 새 요청이 만들어지지 않고 대기 중인 요청이 끝나며, 기기 등록은 남아 다시 켜면 그대로 쓸 수 있다. 끈 동안 `GET /two-factor/device`는 `enabled:false`, 등록은 `403 two_factor_disabled`이고 찾기 화면의 `recoveryChannels`에서 `app`이 빠진다. `available:false`인 방법은 켤 수 없다.

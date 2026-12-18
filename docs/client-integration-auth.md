@@ -93,13 +93,15 @@
   "links": {
     "signup": "https://admin.example.internal/signup",
     "resubmit": "https://admin.example.internal/signup/resubmit"
-  }
+  },
+  "recoveryChannels": ["app"]
 }
 ```
 
 - `signupEnabled`가 `false`면 가입 폼을 열지 않고 접수 중지를 안내한다.
 - `links`는 서버의 열린 화면 주소다. `signup`은 새 가입, `resubmit`은 반려 뒤 다시 신청하는 화면이다. 클라이언트는 로그인 화면 아래에 `signup`을 "가입하기"로 보여 주고, 반려 안내(`account_rejected`)에는 `resubmit`을 "다시 신청하기"로 보여 준다. 값이 `null`(설치 때 `SYNAPSE_LAB_PUBLIC_URL`을 정하지 않음)이면 링크를 보여 주지 않는다. `signupEnabled`가 `false`여도 `resubmit`은 쓸 수 있다.
 - 링크에는 주소와 경로만 있고 아이디·비밀번호·반려 사유·`returnTo`는 담지 않는다. 클라이언트는 **설정된 서버와 origin이 같은** 링크만 **시스템 브라우저**로 열고(내장 웹뷰로 열지 않는다), 다른 origin이면 열지 않는다. 비밀번호 찾기·아이디 찾기 링크는 그 화면이 생길 때 `links`에 추가된다([ADR-0044](adr/0044-open-account-pages-and-recovery.md)).
+- `recoveryChannels`는 서버의 비밀번호·아이디 찾기 화면이 쓸 수 있는 본인 확인 방법이다. 지금은 `["app"]`(앱 숫자 매칭, 7.7)이며, 메일·문자 연동이 생기면 `email`·`sms`가 더해진다. 관리자에게 요청하는 방법은 항상 있고 이 목록에 없다([ADR-0049](adr/0049-app-number-matching-second-factor.md), [ADR-0044](adr/0044-open-account-pages-and-recovery.md)).
 - `termsText`를 보여 주고 동의를 받은 뒤, 표시한 `termsVersion`을 그대로 보낸다. 동의 여부 자체는 보내지 않는다. 두 값은 관리자가 배포한 약관의 이름과 본문이며, 관리자가 새 약관을 배포하면 바뀐다([ADR-0029](adr/0029-terms-versions.md)). 이미 동의한 사용자에게 다시 동의를 받는 절차는 없다.
 - 입력 칸: 아이디, 비밀번호, 비밀번호 확인, 이름, 부서(선택), 이메일(선택), 전화번호(선택), 사용 목적, 약관 동의. 필수 칸을 채우고 약관에 동의하기 전에는 신청 버튼이 꺼져 있다. 규칙은 5.2의 표를 따른다. **비밀번호 확인은 화면에서만 비교하고 보내지 않는다.**
 - 부서는 사용자가 직접 적는다. 서버는 부서 목록을 내려 주지 않으며, 사용자를 묶는 그룹은 관리자가 서버에서 정한다.
@@ -241,11 +243,12 @@
 요청 본문은 없다.
 
 ```json
-{ "status": "ACTIVE", "nextCheckSeconds": 60, "unreadNotifications": 2 }
+{ "status": "ACTIVE", "nextCheckSeconds": 60, "unreadNotifications": 2, "pendingTwoFactor": 1 }
 ```
 
 - 시작할 때와 `nextCheckSeconds`(현재 60초)마다 호출한다. 철회·삭제된 계정은 오류로 알려 준다.
 - `unreadNotifications`는 읽지 않은 알림 수다. 배지에 쓰고, 늘었을 때와 알림 화면을 열 때만 `GET /v1/synapse-lab/notifications`를 부른다. 알림 API는 스킬 사용 권한과 무관하다([skill-registry-design.md](skill-registry-design.md) 5.10, 7장).
+- `pendingTwoFactor`는 이 계정이 앱에서 승인해야 하는 2차 인증 요청의 수다(기기를 등록하지 않았으면 항상 0). 0보다 크면 7.7의 목록을 한 번 부른다. 푸시가 없으므로 이 값과 앱 창을 다시 열 때, 2차 인증 화면의 새로고침 버튼으로만 알게 된다.
 - 사용자 정보와 스킬 사용 권한은 응답에 없다. 필요하면 7.4의 `GET /me`를 쓴다. 관리자가 스킬 사용을 끄면 스킬 API(`/v1/synapse-lab/skills*`)가 `403 skill_access_denied`이며, 로그아웃하지 않는다. 로그인, 갱신, 아티팩트, 알림은 영향이 없다. 이때 스킬 화면을 닫고 캐시한 스킬 내용을 지운다. 스킬 내려받기와 설치는 [skill-registry-design.md](skill-registry-design.md) 4.4, 10.5장을 본다.
 - 철회된 계정은 `403 account_revoked`다(폐기 후 30일 동안). 이 사유를 알려 주는 경로는 로그인과 이 API다.
 
@@ -275,6 +278,76 @@
 
 - 액세스 토큰이 만료되었으면 `401`이므로, 갱신한 뒤 로그아웃한다.
 - **서버 호출이 실패해도** 로컬의 토큰과 캐시한 스킬·아티팩트 내용은 지운다.
+
+### 7.7 앱 숫자 매칭 2차 인증 (`/v1/synapse-lab/two-factor/*`)
+
+사용자가 서버 웹 화면에서 본인 정보를 바꾸거나 비밀번호·아이디를 찾을 때, 웹에 보이는 4자리 숫자를 이 앱에서 입력해 본인임을 확인하는 방법이다. 로그인에는 쓰지 않는다. 관리자 역할 계정은 대상이 아니다. 모두 액세스 토큰 인증이다([ADR-0049](adr/0049-app-number-matching-second-factor.md)).
+
+**기기 등록 (계정당 1대, 기기 ID는 클라이언트가 만든다)**
+
+| 요청 | 응답 |
+|---|---|
+| `GET /two-factor/device` | `200 {"enabled": bool, "registered": bool, "deviceName"?, "registeredAt"?}`. `enabled`는 관리자가 이 방법을 켜 두었는지다. 어느 설치인지는 알려 주지 않는다. "이 기기가 그 기기인가"는 앱이 저장한 `deviceId`가 있는지로 안다 |
+| `POST /two-factor/device` `{"deviceId","deviceName","currentPassword"}` | `201 {"registered": true, "deviceName", "registeredAt"}`. 같은 `deviceId`를 다시 보내면 `200`(멱등) |
+| `POST /two-factor/device/release` `{"deviceId"}` | `204` |
+
+| 등록·해제 응답 | `code` | 처리 |
+|---|---|---|
+| 400 | `validation_error` (`details.field`: `deviceId`·`deviceName`) | 형식 오류. 아래 `deviceId` 규칙을 다시 확인한다 |
+| 401 | `invalid_credentials` | 현재 비밀번호 오류. 앱 로그인 잠금 횟수에 센다(6.2와 같다). 자동 재시도하지 않는다 |
+| 403 | `two_factor_disabled` | 관리자가 앱 숫자 매칭을 꺼 두었다. 등록·승인 화면을 막고 "관리자가 2차 인증을 사용하지 않도록 설정했습니다"를 보여 준다. 이미 등록된 `deviceId`는 지우지 않는다(다시 켜지면 그대로 쓴다) |
+| 409 | `two_factor_device_exists` | 이미 다른 기기가 등록되어 있다. **비밀번호가 맞아도 덮어쓰지 않는다.** 이전 설치의 "등록 해제" 또는 관리자 초기화 안내를 보여 준다 |
+| 403 | `two_factor_device_mismatch` | 해제할 때 보낸 `deviceId`가 등록된 것과 다르다 |
+| 429 | `too_many_attempts` | 로그인 잠금. `retryAfterSeconds`를 보여 준다 |
+
+**`deviceId` 규칙 (클라이언트 구현 기준)**
+
+- **만드는 쪽은 클라이언트다.** 서버는 만들어 주지 않으며, 응답에도 담지 않는다.
+- 시스템 난수(CSPRNG, 예: Node `crypto.randomBytes(32)`)로 32바이트를 만들어 **URL-safe base64, 패딩 없음**(43자, `A-Za-z0-9_-`)으로 쓴다. 같은 바이트의 반복(예: 모두 0)은 서버가 거절한다(`400 validation_error`).
+- `deviceName`은 사용자에게 보일 표시용 글자(앞뒤 공백 제외 1~100자, 예: "JANE-PC (Windows)")다. 식별에 쓰지 않는다. MAC 주소, 일련번호, 하드웨어 정보 등 **환경 정보는 보내지도 모으지도 않는다.**
+- **저장**: OS 보안 저장소에 `서버 origin + 로그인 아이디` 단위로 둔다. 보안 저장소를 쓸 수 없으면 등록 기능을 제공하지 않는다(메모리에만 두면 재시작 때 잃어버려 관리자 초기화가 필요해진다). 로그·진단 정보·화면·클립보드에 남기지 않는다.
+- **로그아웃, 비밀번호 변경·초기화, 사용자 전환으로 지우지 않는다.** 기기는 세션이 아니라 사람의 설치에 붙는다. 지우는 때는 ① 등록 해제에 성공했을 때 ② 계정이 삭제되어 `401 session_revoked`로 로컬 데이터를 모두 지울 때(7.5)다.
+
+**등록 절차 (사용자가 설정에서 직접 한다. 로그인할 때 자동으로 하지 않는다)**
+
+1. 설정의 "2차 인증 기기" 화면에서 `GET /two-factor/device`로 상태를 본다.
+   - `enabled: false` → 등록·승인 기능을 보여 주지 않고 꺼져 있다는 안내만 보여 준다. 대기 요청도 오지 않는다(`pendingTwoFactor`는 0).
+   - `registered: false` → "이 기기를 등록" 버튼을 보여 준다.
+   - `registered: true`이고 앱에 저장된 `deviceId`가 있다 → "등록됨(이 기기)"과 "등록 해제"를 보여 준다.
+   - `registered: true`인데 앱에 `deviceId`가 없다 → "다른 기기가 등록되어 있습니다. 이전 기기에서 해제하거나 관리자에게 초기화를 요청하세요."를 보여 주고 등록 버튼은 막는다.
+2. 사용자가 비밀번호를 입력하고 등록을 누르면 `deviceId`를 새로 만들어 보안 저장소에 **"대기" 상태로 먼저 저장**한 뒤 `POST /two-factor/device`를 보낸다.
+3. `201` 또는 `200`이면 "대기"를 "등록됨"으로 바꾼다.
+4. 응답을 받지 못했거나 네트워크가 끊겼으면 **같은 `deviceId`로 다시 보낸다**(`200`이면 이미 등록된 것이다). 새 값을 만들지 않는다. 사용자가 취소하면 "대기"를 지운다.
+5. `409 two_factor_device_exists`로 거절되면 "대기"를 지운다.
+
+**해제 절차**: 설정에서 "등록 해제"를 누르고 `POST /two-factor/device/release`에 저장된 `deviceId`를 보낸다. `204`이면 저장된 값을 지운다. 이 앱에서 해제할 수 없는 경우(`deviceId`를 잃음)는 관리자 초기화로만 풀 수 있다.
+
+**기기를 바꿀 때**: 새 설치는 새 `deviceId`가 되므로 이전 설치가 등록되어 있는 동안 등록할 수 없다. ① 이전 설치에서 해제하거나 ② 이전 설치를 잃었다면 관리자에게 "2차 인증 기기 초기화"를 요청한다(관리자는 콘솔에서 등록만 지우며 세션과 비밀번호는 그대로다). 이전 기기의 승인으로 새 기기를 옮기는 방법은 결정하지 않았다([ADR-0049](adr/0049-app-number-matching-second-factor.md) 열린 항목).
+
+**등록하지 않은 계정**: 2차 인증을 쓰지 않으며, 서버 웹 화면은 관리자에게 요청하는 방법으로 안내한다. 앱은 승인할 요청이 없으므로 `pendingTwoFactor`가 항상 0이다.
+
+**대기 중인 요청과 승인**
+
+| 요청 | 응답 |
+|---|---|
+| `GET /two-factor/challenges` | `200 {"challenges":[{id, purpose, summary:{fields?}, createdAt, expiresAt}]}`. 승인 대기 중이고 만료되지 않은 것만. **숫자는 없다.** `purpose`는 `profile_change`·`password_recovery`·`login_id_recovery`. `fields`는 바뀔 항목 이름(`name`·`email`·`phone`·`department`)이며 값은 없다. 마지막 조회 후 2초 안에 다시 부르면 `429 too_many_attempts`(`Retry-After`) |
+| `POST /two-factor/challenges/{id}/approve` `{"deviceId","code"}` | `200 {"status":"APPROVED"}` |
+| `POST /two-factor/challenges/{id}/deny` `{"deviceId"}` | `204`. "내가 요청하지 않았다". 잠겨 있어도 된다 |
+
+| `approve` 응답 | `code` | `details` | 처리 |
+|---|---|---|---|
+| 403 | `two_factor_device_mismatch` | | 등록된 기기가 아니다. 횟수에 세지 않는다. 등록 화면으로 안내 |
+| 400 | `two_factor_code_invalid` | `failedAttempts`, `maxAttempts` | 숫자가 틀렸다. 그 요청에서 3번째 오답이면 `409`(`failed`), 연속 5번째 오답이면 `429`가 된다 |
+| 409 | `two_factor_challenge_closed` | `reason` (`expired`·`failed`·`denied`·`used`) | 요청이 끝났다. 웹에서 새 번호를 받는다 |
+| 404 | `two_factor_challenge_not_found` | | 없는 ID이거나 남의 요청 |
+| 429 | `too_many_attempts` | `retryAfterSeconds` | 틀린 숫자가 연속 5번이라 15분 잠겼다. 이때는 맞는 숫자도 거절한다. 로그아웃하지 않는다 |
+
+- 숫자는 4자리(`0000`~`9999`)이고 앞의 `0`도 입력한다. 요청 하나에서 3번 틀리면 그 요청은 끝나고, 새로 받아도 연속 틀린 횟수는 이어진다. 승인에 성공하면 0으로 돌아간다.
+- 요청은 만들어진 뒤 120초 안에 승인해야 한다.
+- **보여 줄 것**: 무슨 일인지 문장(`profile_change`는 "내 정보 변경: 이름, 전화번호", 복구는 "비밀번호 찾기"·"아이디 찾기"), 바뀔 항목 이름, 요청 시각, 숫자 입력 칸, "승인"과 "내가 요청하지 않았다" 버튼. 내가 방금 웹에서 받은 숫자일 때만 입력하라는 문구를 반드시 둔다. 서버는 숫자를 앱에 내려 주지 않으므로 앱 화면에는 숫자가 나올 수 없다.
+- **언제 조회하는가**: `session/status`의 `pendingTwoFactor`가 0보다 클 때, 앱 창이 포커스를 얻을 때, 2차 인증 화면의 새로고침 버튼을 눌렀을 때. 어느 경우든 **3초 안에 다시 부르지 않는다**(포커스 연타·버튼 연타 방지). 짧은 주기로 조회하지 않는다.
+- 승인 뒤에는 사용자가 웹 화면에서 [인증 완료 확인]을 누를 때 서버가 일을 처리한다. 앱은 결과를 기다리지 않는다. 비밀번호 찾기에서 임시 비밀번호가 발급되면 이 앱의 세션도 끝나므로 로그인 화면으로 돌아가고, 다음 로그인에서 `password_change_required`(6.1)로 이어진다.
+- 숫자, `deviceId`는 로그와 진단 정보에 남기지 않는다.
 
 ## 8. `401`과 `403` 처리 절차
 
@@ -366,3 +439,5 @@
 9. CLI, 화면 없는 실행, 자동화, 모바일 등 모든 진입점에서 미승인 사용자는 실행할 수 없다.
 10. 관리자가 스킬 사용 권한을 끄면 스킬 API만 `403 skill_access_denied`를 받고 로그아웃 없이 로그인, 갱신, 아티팩트는 계속 쓸 수 있으며, `/me`의 `skillAccess`가 `false`로 바뀐다. 켜면 곧바로 복구된다.
 11. 계정 폐기를 신청해도 승인 전까지 계속 쓰고 취소할 수 있다. 반려되면 사유를 보여 주고, 승인되면 로그인 화면으로 돌아가 캐시를 지운다.
+12. 2차 인증 기기는 앱이 만든 `deviceId`로 사용자가 설정에서 직접 등록하며(로그인 때 자동 등록이 없다), 계정당 1대다. 다른 `deviceId`로는 비밀번호가 맞아도 등록할 수 없고(`409`), 같은 `deviceId`를 다시 보내면 `200`이다. 응답이 유실된 뒤 같은 `deviceId`로 재시도해 등록이 끝난다. 이전 설치에서 해제하면 새 기기를 등록할 수 있다. 기기를 등록하지 않은 계정과 `deviceId`가 다른 세션은 요청을 승인할 수 없다. 로그아웃·비밀번호 변경·사용자 전환 뒤에도 `deviceId`가 남아 있다.
+13. 웹에서 만든 요청이 `session/status`의 `pendingTwoFactor`, 앱 포커스, 새로고침 버튼으로 보이고, 숫자를 입력하면 승인되며, 3초 안의 반복 조회는 하지 않는다. 숫자를 3번 틀리면 그 요청이 끝나고 연속 5번이면 15분 잠긴다.
