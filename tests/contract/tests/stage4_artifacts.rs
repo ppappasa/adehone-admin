@@ -595,6 +595,7 @@ async fn admin_app_list(server: &TestServer) -> ArtifactListResponse {
             &LoginRequest {
                 login_id: "sysadmin".into(),
                 password: "CorpRootKey!2026".into(),
+                device_id: None,
             },
         )
         .await;

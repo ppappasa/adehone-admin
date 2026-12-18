@@ -7,6 +7,7 @@ import {
   Lock,
   OctagonAlert,
   RotateCcw,
+  Smartphone,
   Terminal,
   Trash2,
   Undo2,
@@ -296,6 +297,13 @@ const APPROVAL_ACTION_STYLE: Record<
   AUTO_DEACTIVATED: { Icon: Ban, ...DANGER_TONE },
   REACTIVATION_REQUESTED: { Icon: Clock, ...WARN_TONE },
   REACTIVATION_REJECTED: { Icon: Ban, ...DANGER_TONE },
+  DEVICE_RESET_REQUESTED: { Icon: Clock, ...WARN_TONE },
+  DEVICE_RESET_APPROVED: { Icon: RotateCcw, ...OK_TONE },
+  DEVICE_RESET_REJECTED: { Icon: Ban, ...DANGER_TONE },
+  DEVICE_REGISTERED: { Icon: Smartphone, ...OK_TONE },
+  DEVICE_RELEASED: { Icon: Smartphone, ...MUTED_TONE },
+  DEVICE_RESET_DIRECT: { Icon: RotateCcw, ...OK_TONE },
+  DEVICE_RESET_WITHDRAWN: { Icon: Undo2, ...MUTED_TONE },
 };
 
 const SKILL_VERSION_STYLE: Record<ApiSkillVersionStatus, { Icon: typeof Ban; tone: string }> = {

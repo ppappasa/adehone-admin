@@ -42,6 +42,7 @@ async fn app_login_response(server: &TestServer, login_id: &str, password: &str)
             &LoginRequest {
                 login_id: login_id.into(),
                 password: password.into(),
+                device_id: None,
             },
         )
         .await
@@ -412,6 +413,7 @@ async fn test_life_003_use_and_exemptions_keep_accounts_active() {
             "/v1/synapse-lab/auth/refresh",
             &RefreshRequest {
                 refresh_token: alice.session.refresh_token.clone(),
+                device_id: None,
             },
         )
         .await;

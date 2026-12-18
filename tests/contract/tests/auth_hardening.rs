@@ -25,6 +25,7 @@ async fn login(server: &TestServer, login_id: &str, password: &str) -> TestRespo
             &LoginRequest {
                 login_id: login_id.into(),
                 password: password.into(),
+                device_id: None,
             },
         )
         .await
@@ -72,6 +73,7 @@ async fn test_auth_014_concurrent_refresh_returns_only_stored_tokens() {
                         "/v1/synapse-lab/auth/refresh",
                         &RefreshRequest {
                             refresh_token: token,
+                            device_id: None,
                         },
                     )
                     .await
@@ -108,7 +110,10 @@ async fn test_auth_014_concurrent_refresh_returns_only_stored_tokens() {
         .client()
         .post_json(
             "/v1/synapse-lab/auth/refresh",
-            &RefreshRequest { refresh_token },
+            &RefreshRequest {
+                refresh_token,
+                device_id: None,
+            },
         )
         .await;
     assert_eq!(next.status, StatusCode::OK);
@@ -215,6 +220,7 @@ async fn test_auth_015_password_change_counts_toward_the_login_lock() {
                 &LoginRequest {
                     login_id: "bob.dev".into(),
                     password: WRONG.into(),
+                    device_id: None,
                 },
             )
             .await

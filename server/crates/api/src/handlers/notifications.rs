@@ -245,6 +245,17 @@ pub fn group_ref(group_id: Option<&str>, request_id: Option<&str>) -> Notificati
     }
 }
 
+/// The reference of a notification about a request to reset the account's registered device.
+pub fn device_reset_ref(request_id: &str) -> NotificationRefDto {
+    NotificationRefDto {
+        ref_type: "device_reset".to_owned(),
+        skill_id: None,
+        version_id: None,
+        group_id: None,
+        request_id: Some(request_id.to_owned()),
+    }
+}
+
 /// ` v3` for an approved version, empty when the version has no number.
 pub async fn version_label_tx(
     tx: &mut Transaction<'_, Sqlite>,

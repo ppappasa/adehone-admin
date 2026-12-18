@@ -535,6 +535,7 @@ async fn test_udr_005_self_and_deputy_refused() {
                 &LoginRequest {
                     login_id: "sysadmin".into(),
                     password: ADMIN_PASSWORD.into(),
+                    device_id: None,
                 },
             )
             .await,
@@ -662,6 +663,7 @@ async fn test_udr_006_direct_delete_history_and_retention() {
                 &LoginRequest {
                     login_id: "alice.dev".into(),
                     password: "AliceSkillPass!26".into(),
+                    device_id: None,
                 },
             )
             .await,

@@ -516,6 +516,7 @@ async fn test_skill_004_rbac_owner_and_delete_governance() {
                 "/v1/synapse-lab/auth/refresh",
                 &RefreshRequest {
                     refresh_token: bob.session.refresh_token.clone(),
+                    device_id: None,
                 },
             )
             .await

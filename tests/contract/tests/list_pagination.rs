@@ -204,6 +204,7 @@ async fn test_list_001_app_skill_catalog_serves_every_row_once() {
             &LoginRequest {
                 login_id: "alice.kim".into(),
                 password: "AliceStrongPass!99".into(),
+                device_id: None,
             },
         )
         .await;

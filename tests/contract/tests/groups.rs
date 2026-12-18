@@ -144,6 +144,7 @@ async fn app_login(server: &TestServer, login_id: &str, password: &str) -> TestC
             &LoginRequest {
                 login_id: login_id.into(),
                 password: password.into(),
+                device_id: None,
             },
         )
         .await;

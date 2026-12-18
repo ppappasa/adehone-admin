@@ -126,6 +126,63 @@ export class AdminApi {
     return this.request("POST", path, { version: item.version, ...(reason ? { reason } : {}) });
   }
 
+  /** 2차 인증 방법 설정(ADR-0049). 끌 때는 사유와 최근 재인증이 필요하다. */
+  async twoFactorSettings() { return (await this.request("GET", "/settings/two-factor")).json; }
+  async setTwoFactor(enabled, reason) {
+    const re = await this.reauth();
+    if (re.status !== 204) return re;
+    const current = await this.twoFactorSettings();
+    return this.request("PUT", "/settings/two-factor", {
+      version: current.version,
+      methods: current.methods.map((m) => ({ method: m.method, enabled })),
+      ...(reason ? { reason } : {}),
+    });
+  }
+
+  /** 기기 등록 필수(ADR-0050 결정 9)를 켜거나 끈다. 끌 때는 사유와 최근 재인증이 필요하다. */
+  async setDeviceRequired(required, reason) {
+    const re = await this.reauth();
+    if (re.status !== 204) return re;
+    const current = await this.twoFactorSettings();
+    return this.request("PUT", "/settings/two-factor", {
+      version: current.version,
+      methods: current.methods.map((m) => ({ method: m.method, enabled: m.enabled })),
+      deviceRequired: required,
+      ...(reason !== undefined && reason !== null ? { reason } : {}),
+    });
+  }
+
+  /** 대기 중인 기기 초기화 요청 중 이 계정의 것. */
+  async deviceResetRequest(loginId) {
+    const res = await this.request("GET", `/users/device-reset-requests?q=${encodeURIComponent(loginId)}`);
+    return res.json?.items?.find((i) => i.loginId === loginId) ?? null;
+  }
+
+  /** approve(최근 재인증) 또는 reject(사유 필수). */
+  async decideDeviceReset(loginId, what, reason) {
+    const item = await this.deviceResetRequest(loginId);
+    if (!item) throw new Error(`대기 중인 기기 초기화 요청 없음: ${loginId}`);
+    if (what === "approve") {
+      const re = await this.reauth();
+      if (re.status !== 204) return re;
+    }
+    return this.request("POST", `/users/device-reset-requests/${item.id}/${what}`, { version: item.version, ...(reason !== undefined ? { reason } : {}) });
+  }
+
+  /** 계정의 등록 기기를 지운다(사유 필수, 최근 재인증). */
+  async resetTwoFactorDevice(loginId, reason) {
+    const user = await this.findUser(loginId);
+    if (!user) throw new Error(`사용자 없음: ${loginId}`);
+    const re = await this.reauth();
+    if (re.status !== 204) return re;
+    return this.request("POST", `/users/${user.id}/two-factor/reset`, { reason });
+  }
+
+  async userDetail(loginId) {
+    const user = await this.findUser(loginId);
+    return user ? (await this.request("GET", `/users/${user.id}`)).json : null;
+  }
+
   async settings() { return (await this.request("GET", "/settings")).json; }
   async updateSettings(patch) { return this.request("PUT", "/settings", { ...(await this.settings()), ...patch }); }
 }

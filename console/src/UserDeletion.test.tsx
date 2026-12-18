@@ -270,7 +270,7 @@ describe("Account deletion requests in the user approval screen", () => {
     const options = within(screen.getByRole("menu"))
       .getAllByRole("menuitemradio")
       .map((o) => o.textContent);
-    expect(options).toEqual(["전체", "신규", "재신청", "활성화 요청", "폐기", "그룹 생성", "그룹 삭제"]);
+    expect(options).toEqual(["전체", "신규", "재신청", "활성화 요청", "기기 초기화", "폐기", "그룹 생성", "그룹 삭제"]);
     // The menu draws the kinds as the same pills as the list; `전체` stays plain text.
     const items = within(screen.getByRole("menu")).getAllByRole("menuitemradio");
     const pillOf = (name: string) =>

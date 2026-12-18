@@ -66,6 +66,7 @@ async fn test_api_002_api_responses_are_never_cached() {
                     &LoginRequest {
                         login_id: "nobody".into(),
                         password: "wrong-password-1".into(),
+                        device_id: None,
                     },
                 )
                 .await,

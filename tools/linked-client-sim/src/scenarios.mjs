@@ -19,7 +19,8 @@ export function createContext({ admin, adminApi }) {
     newClient(label = "client", { clock } = {}) {
       const faults = newFaults();
       const transport = new Transport({ origin: admin.origin, trace, faults, who: label });
-      const client = new LinkedClient({ transport, clock, label });
+      // 시나리오의 클라이언트는 "이 PC를 등록합니다" 창에서 곧바로 등록하는 사용자처럼 움직인다.
+      const client = new LinkedClient({ transport, clock, label, autoRegisterDevice: true });
       client.faults = faults;
       return client;
     },
@@ -51,6 +52,66 @@ export function createContext({ admin, adminApi }) {
   return ctx;
 }
 
+
+/** S17의 본문: 기기 등록이 선택인 동안(관리자가 끈 때)의 설정 화면 흐름. */
+async function runOptionalDeviceScenario(ctx) {
+  const { client, loginId } = await ctx.provision();
+  const dev = (r) => r.json ?? {};
+  const state0 = await client.twoFactorDevice();
+  expect(state0, 200, null, "등록 전 상태");
+  ok(dev(state0).enabled === true && dev(state0).registered === false, `등록 전 상태가 다름: ${JSON.stringify(dev(state0))}`);
+
+  // 등록: 현재 비밀번호를 다시 받고(틀리면 로그인 잠금 횟수에 든다), 서버는 ID를 해시로만 둔다.
+  expect(await client.registerTwoFactorDevice("시험 PC", "wrong-password-x"), 401, "invalid_credentials", "틀린 비밀번호로 등록");
+  expect(await client.registerTwoFactorDevice("시험 PC", PASSWORD), 201, null, "등록");
+  expect(await client.registerTwoFactorDevice("시험 PC", PASSWORD), 200, null, "같은 ID 다시 등록(멱등)");
+  const detail = await ctx.adminApi.userDetail(loginId);
+  ok(detail?.twoFactorDevice?.name === "시험 PC", "관리자 상세에 등록 기기가 안 보임");
+  ok(!JSON.stringify(detail).includes(client.deviceId), "관리자 응답에 기기 ID가 들어 있음");
+  ok(dev(await client.twoFactorDevice()).registered === true, "등록 뒤 상태가 registered가 아님");
+
+  // 다른 PC(다른 ID)는 비밀번호가 맞아도 거절하고, 해제는 등록한 ID로만 한다.
+  const other = ctx.newClient("other-pc");
+  expect(await other.login(loginId, PASSWORD), 200, null, "다른 PC 로그인");
+  expect(await other.registerTwoFactorDevice("다른 PC", PASSWORD), 409, "two_factor_device_exists", "다른 ID 등록");
+  expect(await other.releaseTwoFactorDevice(), 403, "two_factor_device_mismatch", "다른 ID 해제");
+
+  // 기다리는 요청이 없으면 목록이 비고, 알려 주는 개수도 0이다. 없는 요청 승인은 404다.
+  const list = await client.twoFactorChallenges();
+  expect(list, 200, null, "대기 목록");
+  ok((dev(list).challenges ?? []).length === 0, "기다리는 요청이 없는데 목록이 비어 있지 않음");
+  const status = await client.sessionStatus();
+  ok(status.json?.pendingTwoFactor === 0, `session/status의 pendingTwoFactor가 0이 아님: ${status.json?.pendingTwoFactor}`);
+  expect(await client.approveTwoFactor("tfc_missing", "0000"), 404, "two_factor_challenge_not_found", "없는 요청 승인");
+
+  // 관리자가 초기화하면 새 PC가 등록할 수 있다.
+  const bare = await ctx.adminApi.resetTwoFactorDevice(loginId, "");
+  ok(bare.status === 400, `사유 없는 초기화: 400 기대, 실제 ${bare.status}`);
+  expect(await ctx.adminApi.resetTwoFactorDevice(loginId, "PC를 바꿨습니다"), 204, null, "관리자 초기화");
+  // 초기화는 이 계정의 앱 세션을 모두 끝낸다(ADR-0050).
+  const cut = await client.sessionStatus();
+  ok(cut.status === 401 && client.state.phase === "loggedOut", `초기화 뒤에도 세션이 남음(${cut.status})`);
+  expect(await other.login(loginId, PASSWORD), 200, null, "초기화 뒤 다시 로그인");
+  expect(await other.registerTwoFactorDevice("다른 PC", PASSWORD), 201, null, "초기화 뒤 새 PC 등록");
+  expect(await other.releaseTwoFactorDevice(), 204, null, "등록한 ID로 해제(세션도 끝남)");
+  expect(await client.login(loginId, PASSWORD), 200, null, "해제 뒤 다시 로그인");
+  expect(await client.registerTwoFactorDevice("시험 PC", PASSWORD), 201, null, "해제 뒤 다시 등록");
+
+  // 끄면 새 등록은 막히고 상태가 알려 주며, 기기는 남는다. 다시 켜면 그대로 쓴다.
+  const noReason = await ctx.adminApi.setTwoFactor(false, "");
+  ok(noReason.status === 400 && noReason.json?.code === "validation_error", `사유 없이 끄기: 400 validation_error 기대, 실제 ${noReason.status} ${noReason.json?.code ?? ""}`);
+  expect(await ctx.adminApi.setTwoFactor(false, "시험"), 200, null, "끄기");
+  try {
+    ok(dev(await client.twoFactorDevice()).enabled === false, "꺼진 뒤 상태가 enabled=false가 아님");
+    expect(await other.login(loginId, PASSWORD), 200, null, "다른 PC 로그인");
+    expect(await other.registerTwoFactorDevice("다른 PC", PASSWORD), 403, "two_factor_disabled", "꺼진 동안 등록");
+  } finally {
+    expect(await ctx.adminApi.setTwoFactor(true), 200, null, "켜기");
+  }
+  const back = await client.twoFactorDevice();
+  ok(dev(back).enabled === true && dev(back).registered === true, "다시 켠 뒤 기기가 남아 있지 않음");
+  return "등록(비밀번호 재확인·멱등) → 다른 ID 409 → 해제 403 → 빈 목록·0건 → 초기화 → 새 PC 등록·해제 → 끄기(기기 유지)·켜기";
+}
 
 // 시나리오 한 건: {id, spec, title, known?, run(ctx) → 메모 문자열}. known이 있으면 실패해도 "알려진 결함"으로 본다.
 export const scenarios = [
@@ -100,6 +161,7 @@ export const scenarios = [
       expect(reset, 200, null, "비밀번호 초기화");
       const temp = reset.json.temporaryPassword;
       const other = ctx.newClient("pc-2");
+      other.deviceId = client.ensureDeviceId(); // 같은 PC의 다른 창: 기기 확인(ADR-0050)을 같은 ID로 통과한다
       expect(await other.login(loginId, PASSWORD), 401, "invalid_credentials", "초기화 뒤 기존 비밀번호");
       const r = await other.login(loginId, temp);
       expect(r, 403, "password_change_required", "임시 비밀번호 로그인");
@@ -269,12 +331,15 @@ export const scenarios = [
     async run(ctx) {
       const { client: a, loginId } = await ctx.provision({ label: "pc-1" });
       const b = ctx.newClient("pc-2");
+      b.deviceId = a.ensureDeviceId(); // 같은 PC의 다른 창
       expect(await b.login(loginId, PASSWORD), 200, null, "두 번째 로그인");
       expect(await a.changePassword(PASSWORD, "Meadow-Lantern-77"), 200, null, "비밀번호 변경");
       ok(a.state.phase === "active", "변경한 쪽이 로그인 상태를 잃음");
       await b.me();
       ok(b.state.phase === "loggedOut", `다른 세션 상태 ${b.state.phase}`);
-      expect(await ctx.newClient("old-pw").login(loginId, PASSWORD), 401, "invalid_credentials", "이전 비밀번호");
+      const oldPw = ctx.newClient("old-pw");
+      oldPw.deviceId = a.ensureDeviceId();
+      expect(await oldPw.login(loginId, PASSWORD), 401, "invalid_credentials", "이전 비밀번호");
       return "변경한 쪽은 새 세션, 다른 세션은 8장 절차로 로그인 화면";
     },
   },
@@ -344,6 +409,132 @@ export const scenarios = [
   },
 
   {
+    id: "S17", spec: "7.7", title: "2차 인증 기기는 계정당 한 대만 등록하고, 비밀번호를 다시 받으며, 관리자가 끄거나 초기화할 수 있다",
+    async run(ctx) {
+      // 기기 등록이 필수인 동안에는 설정에서 등록하는 길이 닫혀 있다(ADR-0050). 이 시나리오는 선택일 때의 길을 본다.
+      expect(await ctx.adminApi.setDeviceRequired(false, "설정에서 등록하는 길 시험"), 200, null, "기기 등록 필수 끄기");
+      try {
+        return await runOptionalDeviceScenario(ctx);
+      } finally {
+        expect(await ctx.adminApi.setDeviceRequired(true), 200, null, "기기 등록 필수 켜기");
+      }
+    },
+  },
+
+  {
+    id: "S18", spec: "7.7", title: "기기 등록이 필수이면 로그인은 등록 창을 거치고, 다른 PC는 로그인·갱신이 거절되며, 기기 초기화는 관리자가 결정한다",
+    async run(ctx) {
+      const { client, loginId, values } = await ctx.provision({ login: false });
+      client.autoRegisterDevice = false;
+      // 처음 로그인: 기기가 없으니 등록 창을 거친다. 틀린 토큰은 거절하고, 임시 토큰으로는 등록만 된다.
+      const first = await client.login(loginId, PASSWORD);
+      expect(first, 403, "device_registration_required", "기기 없이 로그인");
+      ok(first.next === "registerDevice" && client.state.phase === "registerDevice", "등록 창으로 넘어가지 않음");
+      ok(client.state.session === null, "등록 전에 세션이 있음");
+      const stale = client.state.registrationToken;
+      client.state.registrationToken = "not-a-token";
+      expect(await client.registerThisPc("시험 PC"), 401, "invalid_registration_token", "틀린 토큰으로 등록");
+      client.state = { ...client.state, phase: "registerDevice", loginId, registrationToken: stale };
+      expect(await client.registerThisPc("시험 PC"), 201, null, "등록과 로그인");
+      expect(await client.me(), 200, null, "등록한 PC의 호출");
+      const detail = await ctx.adminApi.userDetail(loginId);
+      ok(detail?.twoFactorDevice?.name === "시험 PC", "관리자 상세에 등록 기기가 안 보임");
+      ok(!JSON.stringify(detail).includes(client.deviceId), "관리자 응답에 기기 ID가 들어 있음");
+
+      // 다른 PC: 비밀번호가 맞아도 device_mismatch이고, 등록한 PC 이름이 보인다.
+      const other = ctx.newClient("other-pc");
+      other.autoRegisterDevice = false;
+      const mismatch = await other.login(loginId, PASSWORD);
+      expect(mismatch, 403, "device_mismatch", "다른 PC 로그인");
+      ok(mismatch.details?.deviceName === "시험 PC" && mismatch.next === "deviceMismatch", `device_mismatch 안내가 다름: ${JSON.stringify(mismatch.details)}`);
+      ok(other.state.session === null, "다른 PC에 세션이 있음");
+
+      // 다른 PC로 복사된 갱신 토큰은 거절하고, 주인의 세션은 그대로 쓴다(토큰을 돌리지 않는다).
+      const copied = client.state.session.refreshToken;
+      const stolen = await other.call("POST", "/v1/synapse-lab/auth/refresh", { body: { refreshToken: copied, deviceId: other.ensureDeviceId() } });
+      expect(stolen, 403, "device_mismatch", "다른 PC의 갱신");
+      ok(!stolen.details, "갱신 거절에 토큰이 따라옴");
+      ctx.expireAccessTokens(loginId);
+      expect(await client.me(), 200, null, "주인의 갱신과 호출");
+
+      // 요청: 사유가 있어야 하고, 한 번에 하나만 대기한다.
+      expect(await other.requestDeviceReset("  "), 400, "validation_error", "사유 없는 요청");
+      await other.login(loginId, PASSWORD);
+      expect(await other.requestDeviceReset("기존 PC를 분실했습니다"), 202, null, "초기화 요청");
+      // 등록된 PC의 알림함에 접수가 오고(사유·요청 PC는 없다), 그 PC만 철회할 수 있다. 철회 뒤 다시 요청한다.
+      const inbox = (await client.authed("GET", "/v1/synapse-lab/notifications")).json?.items ?? [];
+      const note = inbox.find((n) => n.kind === "device.reset_requested");
+      ok(note && note.ref?.type === "device_reset", `등록된 PC에 접수 알림이 없음: ${JSON.stringify(inbox)}`);
+      ok(!note.body.includes("기존 PC를 분실했습니다"), "알림에 요청 사유가 들어 있음");
+      const waiting = await client.twoFactorDevice();
+      ok(waiting.json?.resetRequest?.id === note.ref.requestId, `기기 상태에 대기 요청이 없음: ${JSON.stringify(waiting.json)}`);
+      expect(await client.withdrawDeviceReset(other.ensureDeviceId()), 403, "two_factor_device_mismatch", "다른 PC의 철회");
+      expect(await client.withdrawDeviceReset(), 204, null, "등록된 PC의 철회");
+      expect(await client.withdrawDeviceReset(), 409, "device_reset_request_closed", "대기 없는 철회");
+      ok(await ctx.adminApi.deviceResetRequest(loginId) === null, "철회한 요청이 결재함에 남음");
+      expect(await client.me(), 200, null, "철회해도 등록된 PC의 세션은 그대로");
+      await other.login(loginId, PASSWORD);
+      expect(await other.requestDeviceReset("기존 PC를 분실했습니다"), 202, null, "철회 뒤 다시 요청");
+      const again = await other.login(loginId, PASSWORD);
+      ok(again.details?.resetRequest?.status === "PENDING", `대기 중 안내가 없음: ${JSON.stringify(again.details)}`);
+      expect(await other.requestDeviceReset("다시"), 409, "device_reset_request_pending", "대기 중 다시 요청");
+
+      // 관리자: 반려하면 사유가 다른 PC에 보이고, 다시 요청해 승인하면 기기와 세션이 지워진다.
+      const first1 = await ctx.adminApi.deviceResetRequest(loginId);
+      ok(first1?.reason === "기존 PC를 분실했습니다" && first1.deviceName === "시험 PC", `결재 항목이 다름: ${JSON.stringify(first1)}`);
+      const noWhy = await ctx.adminApi.decideDeviceReset(loginId, "reject", "");
+      ok(noWhy.status === 400 && noWhy.json?.code === "validation_error", `사유 없는 반려: 400 기대, 실제 ${noWhy.status}`);
+      expect(await ctx.adminApi.decideDeviceReset(loginId, "reject", "전화로 확인되지 않았습니다"), 204, null, "반려");
+      const rejected = await other.login(loginId, PASSWORD);
+      ok(rejected.details?.resetRequest?.status === "REJECTED" && rejected.details.resetRequest.reason === "전화로 확인되지 않았습니다", `반려 사유가 안 보임: ${JSON.stringify(rejected.details)}`);
+      expect(await other.requestDeviceReset("다시 부탁드립니다"), 202, null, "반려 뒤 다시 요청");
+      expect(await ctx.adminApi.decideDeviceReset(loginId, "approve"), 204, null, "승인(재인증)");
+      const ended = await client.sessionStatus();
+      ok(ended.status === 401 && client.state.phase === "loggedOut", `승인 뒤에도 기존 PC의 세션이 남음(${ended.status})`);
+      expect(await other.login(loginId, PASSWORD), 403, "device_registration_required", "승인 뒤 다른 PC 로그인");
+      expect(await other.registerThisPc("새 PC"), 201, null, "새 PC 등록");
+      expect(await other.me(), 200, null, "새 PC의 호출");
+      // 이전 PC는 이제 다른 PC다.
+      expect(await client.login(loginId, PASSWORD), 403, "device_mismatch", "이전 PC 로그인");
+      return "등록 창 → 다른 PC mismatch·갱신 거절(주인은 계속) → 요청 → 등록된 PC 알림·철회 → 재요청·대기 중 409 → 반려(사유) → 재요청·승인 → 세션 종료·새 PC 등록";
+    },
+  },
+
+  {
+    id: "S19", spec: "7.7", title: "임시 비밀번호는 기기를 등록하지 못하고, 기기 확인은 시스템 관리자가 사유를 남기고 끄고 켠다",
+    async run(ctx) {
+      const { client, loginId } = await ctx.provision({ login: false });
+      client.autoRegisterDevice = false;
+      const issued = await ctx.adminApi.resetPassword(loginId);
+      expect(issued, 200, null, "임시 비밀번호 발급");
+      const temp = issued.json.temporaryPassword;
+      const fresh = client; // 새로 가입한 PC: 아직 기기가 없다
+      expect(await fresh.login(loginId, temp), 403, "password_change_required", "임시 비밀번호 로그인");
+      // 변경은 세션을 주지 않는다: 새 비밀번호로 다시 로그인해야 기기 확인을 거친다.
+      const changed = await fresh.changePassword(temp, "Harbor-Sunrise-77");
+      ok(changed.status === 204 && fresh.state.session === null, `기기 필수인데 변경이 세션을 줌(${changed.status})`);
+      expect(await fresh.login(loginId, "Harbor-Sunrise-77"), 403, "device_registration_required", "변경 뒤 로그인");
+      expect(await fresh.registerThisPc("시험 PC"), 201, null, "변경 뒤 등록");
+
+      // 끄기: 사유가 필요하다. 꺼지면 ID 없이도 로그인하고, 켜면 다시 400이다.
+      const noReason = await ctx.adminApi.setDeviceRequired(false, "");
+      ok(noReason.status === 400 && noReason.json?.code === "validation_error", `사유 없이 끄기: 400 기대, 실제 ${noReason.status}`);
+      expect(await ctx.adminApi.setDeviceRequired(false, "클라이언트가 아직 기기 ID를 보내지 못함"), 200, null, "끄기");
+      try {
+        const bare = await fresh.call("POST", "/v1/synapse-lab/auth/login", { body: { loginId, password: "Harbor-Sunrise-77" } });
+        expect(bare, 200, null, "끈 동안 ID 없는 로그인");
+        const state = await fresh.twoFactorDevice();
+        ok(state.json?.required === false && state.json?.registered === true, `끈 동안 기기 상태가 다름: ${JSON.stringify(state.json)}`);
+      } finally {
+        expect(await ctx.adminApi.setDeviceRequired(true), 200, null, "켜기");
+      }
+      const missing = await fresh.call("POST", "/v1/synapse-lab/auth/login", { body: { loginId, password: "Harbor-Sunrise-77" } });
+      expect(missing, 400, "validation_error", "켠 뒤 ID 없는 로그인");
+      return "임시 비밀번호 → 변경(204, 세션 없음) → 기기 등록 → 끄기(사유 필수)·ID 없는 로그인 → 켜기·400";
+    },
+  },
+
+  {
     id: "T01", spec: "도구", title: "더미 데이터는 메뉴(8개)마다 생성한 내용 그대로 실제 API로 한 건씩 들어가고, 앞선 데이터가 없으면 생성을 거절한다",
     async run(ctx) {
       const seeder = new DummySeeder({ origin: ctx.admin.origin, adminApi: ctx.adminApi });
@@ -358,7 +549,9 @@ export const scenarios = [
       const rejected = await make("signup", { outcome: "rejected" });
       ok((await ctx.adminApi.findUser(rejected.g.draft.loginId))?.status === "REJECTED", "반려된 가입 신청이 아님");
       const active = await make("user");
-      expect(await ctx.newClient("dummy").login(active.g.draft.loginId, DUMMY_PASSWORD), 200, null, "승인된 더미 사용자 로그인");
+      const dummyPc = ctx.newClient("dummy");
+      dummyPc.deviceId = seeder.deviceIdFor(active.g.draft.loginId);
+      expect(await dummyPc.login(active.g.draft.loginId, DUMMY_PASSWORD), 200, null, "승인된 더미 사용자 로그인");
 
       const request = await make("skill-request");
       const queue = (await ctx.adminApi.request("GET", "/approvals/skills")).json?.items ?? [];

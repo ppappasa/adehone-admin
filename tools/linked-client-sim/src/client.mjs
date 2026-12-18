@@ -13,7 +13,7 @@ export class LinkedClient {
   /**
    * @param {{transport:object, clock?:()=>number, label?:string}} options
    */
-  constructor({ transport, clock = () => Date.now(), label = "client" }) {
+  constructor({ transport, clock = () => Date.now(), label = "client", autoRegisterDevice = false }) {
     this.transport = transport;
     this.clock = clock;
     this.label = label;
@@ -23,10 +23,13 @@ export class LinkedClient {
     this.online = true;
     this.nextCheckSeconds = 60;
     this._refreshing = null;
+    this.deviceId = null; // 기기 ID(ADR-0049, ADR-0050). 이 PC의 비밀이라 로그아웃해도 남기고 화면에 주지 않는다.
+    // true면 "이 PC를 등록합니다" 창에서 곧바로 등록하는 사용자처럼 동작한다(시나리오용). 화면의 클라이언트는 끈다.
+    this.autoRegisterDevice = autoRegisterDevice;
   }
 
   #emptyState() {
-    return { phase: "loggedOut", session: null, loginId: null, changeToken: null, notice: null };
+    return { phase: "loggedOut", session: null, loginId: null, changeToken: null, registrationToken: null, mismatch: null, notice: null };
   }
 
   #event(text) {
@@ -68,23 +71,63 @@ export class LinkedClient {
   // ---- 로그인과 비밀번호 -----------------------------------------------------
 
   async login(loginId, password) {
-    const res = await this.call("POST", "/v1/synapse-lab/auth/login", { body: { loginId, password } });
+    // 기기 ID를 함께 보낸다(ADR-0050). 서버가 기기 확인을 끈 동안에는 무시한다.
+    const res = await this.call("POST", "/v1/synapse-lab/auth/login", { body: { loginId, password, deviceId: this.ensureDeviceId() } });
     if (res.status === 200) return this.#adopt(res, loginId);
     if (res.status === 403 && res.code === "password_change_required") {
       this.state = { ...this.#emptyState(), phase: "passwordChange", loginId, changeToken: res.details?.changeToken ?? null };
       this.#event("임시 비밀번호: 비밀번호 변경이 필요합니다");
       return { ...res, next: "changePassword" };
     }
+    if (res.status === 403 && res.code === "device_registration_required") {
+      this.state = { ...this.#emptyState(), phase: "registerDevice", loginId, registrationToken: res.details?.registrationToken ?? null };
+      this.#event("기기 등록 필요: 이 PC를 등록하는 창을 띄웁니다");
+      if (this.autoRegisterDevice) return this.#asSignIn(await this.registerThisPc(`${this.label} PC`));
+      return { ...res, next: "registerDevice" };
+    }
+    if (res.status === 403 && res.code === "device_mismatch") {
+      this.state = { ...this.#emptyState(), phase: "deviceMismatch", loginId, registrationToken: res.details?.registrationToken ?? null, mismatch: { deviceName: res.details?.deviceName ?? null, registeredAt: res.details?.registeredAt ?? null, resetRequest: res.details?.resetRequest ?? null } };
+      this.#event("다른 PC가 등록된 계정입니다");
+      return { ...res, next: "deviceMismatch" };
+    }
     if (res.status === 403 && res.code === "account_revoked") this.state.notice = "승인이 철회된 계정입니다";
     return res;
   }
+
+  /** 등록 창에서 이 PC를 등록하면 곧바로 로그인된다(201, 같은 ID를 다시 보내면 200). */
+  async registerThisPc(deviceName) {
+    const token = this.state.registrationToken;
+    const loginId = this.state.loginId;
+    const res = await this.call("POST", "/v1/synapse-lab/auth/device", { body: { registrationToken: token, deviceId: this.ensureDeviceId(), deviceName } });
+    if (res.status === 200 || res.status === 201) return this.#adopt(res, loginId);
+    if (res.status === 401 && res.code === "invalid_registration_token") { this.state = this.#emptyState(); this.#event("등록 토큰이 거부되어 로그인부터 다시 합니다"); }
+    return res;
+  }
+
+  /** "기존 PC를 쓸 수 없음": 관리자에게 기기 초기화를 요청한다. 토큰은 한 번만 쓴다. */
+  async requestDeviceReset(reason) {
+    const res = await this.call("POST", "/v1/synapse-lab/auth/device/reset-request", { body: { registrationToken: this.state.registrationToken, reason } });
+    if (res.status === 202 || (res.status === 401 && res.code === "invalid_registration_token")) { this.state = { ...this.#emptyState(), loginId: this.state.loginId }; }
+    return res;
+  }
+
+  /** 자동 등록 모드에서 로그인 결과를 시나리오가 기대하는 200으로 맞춘다. */
+  #asSignIn(res) { return res.status === 201 ? { ...res, status: 200 } : res; }
 
   /** 강제 변경(changeToken)이면 changeToken으로, 아니면 현재 액세스 토큰으로 보낸다(6.2). */
   async changePassword(currentPassword, newPassword) {
     const body = { currentPassword, newPassword };
     if (this.state.phase === "passwordChange") {
+      const loginId = this.state.loginId;
       const res = await this.call("POST", "/v1/synapse-lab/auth/password", { body, bearer: this.state.changeToken });
-      if (res.status === 200) return this.#adopt(res, this.state.loginId);
+      if (res.status === 200) return this.#adopt(res, loginId);
+      if (res.status === 204) {
+        // 기기 등록이 필수인 동안에는 세션을 주지 않는다. 새 비밀번호로 다시 로그인하면 기기 확인을 거친다(ADR-0050).
+        this.state = { ...this.#emptyState(), notice: "비밀번호를 바꿨습니다. 다시 로그인하세요" };
+        this.#event("비밀번호 변경 완료: 다시 로그인합니다");
+        if (this.autoRegisterDevice) return this.login(loginId, newPassword);
+        return { ...res, next: "login" };
+      }
       if (res.code === "invalid_change_token") { this.state = this.#emptyState(); this.#event("변경 토큰이 거부되어 로그인부터 다시 합니다"); }
       return res; // invalid_credentials는 세션 종료가 아니다
     }
@@ -114,7 +157,7 @@ export class LinkedClient {
     const started = this.clock();
     let res;
     for (let attempt = 0; attempt < 3; attempt++) {
-      res = await this.call("POST", "/v1/synapse-lab/auth/refresh", { body: { refreshToken: stale.refreshToken } });
+      res = await this.call("POST", "/v1/synapse-lab/auth/refresh", { body: { refreshToken: stale.refreshToken, deviceId: this.ensureDeviceId() } });
       // 응답을 잃었으면 60초 안에 같은 토큰으로 다시 보낸다. 서버가 같은 후속 토큰을 돌려준다.
       if (res.status === 0 && this.clock() - started < REFRESH_RETRY_WINDOW_MS) { await sleep(150); continue; }
       break;
@@ -125,6 +168,8 @@ export class LinkedClient {
       return { ok: true, outcome: "refreshed" };
     }
     if (res.status === 401) return { ok: false, outcome: "rejected", res };
+    // 이 PC가 등록된 기기가 아니거나 기기가 지워졌다. 서버는 토큰을 돌리지 않는다. 로그인부터 다시 한다(ADR-0050).
+    if (res.status === 403 && (res.code === "device_mismatch" || res.code === "device_registration_required")) return { ok: false, outcome: "device_rejected", res };
     return { ok: false, outcome: "unreachable", res }; // 5xx, 연결 실패: 로그아웃하지 않는다
   }
 
@@ -137,6 +182,7 @@ export class LinkedClient {
     if (this.state.session.expiresAt - this.clock() < REFRESH_LEAD_MS) {
       const pre = await this.refresh();
       if (!pre.ok && pre.outcome === "rejected") return this.#afterRefreshRejected(method, path, body, this.state.session?.accessToken);
+      if (!pre.ok && pre.outcome === "device_rejected") return this.#onDeviceRejected(pre.res);
     }
     const used = this.state.session?.accessToken;
     if (!used) return { status: 0, code: "not_logged_in", net: false, json: null, text: "로그인 상태가 아닙니다" };
@@ -149,9 +195,15 @@ export class LinkedClient {
       const r = await this.refresh();
       if (r.ok) return this.#send(method, path, body, this.state.session.accessToken, options);
       if (r.outcome === "unreachable") return { ...res, offline: true }; // 로그아웃하지 않는다
+      if (r.outcome === "device_rejected") return this.#onDeviceRejected(r.res);
       return this.#afterRefreshRejected(method, path, body, used, res);
     }
     if (res.status === 403 && res.code === "account_revoked") this.#onRevoked();
+    return res;
+  }
+
+  #onDeviceRejected(res) {
+    this.#endSession("기기 확인이 거절되어 로그인 화면으로 돌아갑니다");
     return res;
   }
 
@@ -194,6 +246,49 @@ export class LinkedClient {
     return this.authed("DELETE", `/v1/synapse-lab/me/deletion-request/${encodeURIComponent(request.id)}`);
   }
 
+  // ---- 2차 인증 기기(ADR-0049) -------------------------------------------------
+  // 기기 ID는 클라이언트가 만든 무작위 32바이트(URL-safe base64, 43자)다. 서버는 해시만 저장하고,
+  // 같은 계정에 다른 ID를 등록하면 409로 거절한다. 규격 7.7.
+
+  /** 이 PC의 기기 ID. 없으면 만든다(실제 클라이언트는 OS 보안 저장소에 둔다). */
+  ensureDeviceId() { return (this.deviceId ??= crypto.randomBytes(32).toString("base64url")); }
+
+  twoFactorDevice() { return this.authed("GET", "/v1/synapse-lab/two-factor/device"); }
+
+  /**
+   * 기기 등록이 필수가 아닌 동안(관리자가 끈 때) 설정에서 현재 비밀번호를 다시 받아 이 PC를 등록한다.
+   * 필수인 동안에는 로그인 창에서 등록한다(registerThisPc). 같은 ID로 다시 보내면 200이다.
+   */
+  registerTwoFactorDevice(deviceName, currentPassword) {
+    return this.authed("POST", "/v1/synapse-lab/two-factor/device", { deviceId: this.ensureDeviceId(), deviceName, currentPassword });
+  }
+
+  /** 등록한 기기 ID로 해제한다. 성공하면 이 PC의 ID는 버린다. */
+  async releaseTwoFactorDevice() {
+    const res = await this.authed("POST", "/v1/synapse-lab/two-factor/device/release", { deviceId: this.ensureDeviceId() });
+    if (res.status === 204) { this.deviceId = null; this.#endSession("기기를 해제했습니다. 서버가 이 계정의 세션을 모두 끝냈습니다"); }
+    return res;
+  }
+
+  /**
+   * 등록된 기기가 자기 계정에 접수된 기기 초기화 요청을 철회한다("내가 요청하지 않았다").
+   * 등록된 기기의 ID를 보내야 하므로 비밀번호만 아는 쪽은 할 수 없다. 규격 7.7.
+   */
+  withdrawDeviceReset(deviceId = this.ensureDeviceId()) {
+    return this.authed("POST", "/v1/synapse-lab/two-factor/device/reset-request/withdraw", { deviceId });
+  }
+
+  twoFactorChallenges() { return this.authed("GET", "/v1/synapse-lab/two-factor/challenges"); }
+
+  /** 웹에 보이는 4자리 숫자를 입력해 승인한다. 앞자리 0도 글자 그대로 보낸다. */
+  approveTwoFactor(challengeId, code) {
+    return this.authed("POST", `/v1/synapse-lab/two-factor/challenges/${encodeURIComponent(challengeId)}/approve`, { deviceId: this.ensureDeviceId(), code: String(code) });
+  }
+
+  denyTwoFactor(challengeId) {
+    return this.authed("POST", `/v1/synapse-lab/two-factor/challenges/${encodeURIComponent(challengeId)}/deny`, { deviceId: this.ensureDeviceId() });
+  }
+
   async logout() {
     // 서버 호출이 실패해도 로컬 정보는 지운다(7.5)
     const res = await this.authed("POST", "/v1/synapse-lab/auth/logout", (s) => ({ refreshToken: s.session?.refreshToken }));
@@ -222,16 +317,26 @@ export class LinkedClient {
       notice: s.notice,
       loginId: s.loginId,
       hasChangeToken: Boolean(s.changeToken),
+      hasRegistrationToken: Boolean(s.registrationToken),
+      mismatch: s.mismatch,
       session: s.session ? { accessTokenLength: s.session.accessToken.length, expiresAt: s.session.expiresAt } : null,
       online: this.online,
+      hasDeviceId: Boolean(this.deviceId),
       nextCheckSeconds: this.nextCheckSeconds,
       events: this.events.slice(-12),
     };
   }
 
+  /** 등록 창이나 "등록된 PC가 아님" 화면을 닫고 로그인 화면으로 돌아간다. 기기 ID는 그대로 둔다. */
+  cancelSignIn() {
+    this.state = this.#emptyState();
+    this.#event("로그인 화면으로 돌아갔습니다");
+  }
+
   reset() {
     this.state = this.#emptyState();
     this.signupAttempt = null;
+    this.deviceId = null; // 다시 설치한 PC처럼 기기 ID도 잃는다
     this.#event("클라이언트 초기화");
   }
 }

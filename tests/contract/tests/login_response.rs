@@ -1,5 +1,5 @@
 //! The login and session-status responses carry only what the client needs (ADR-0013,
-//! `docs/user-approval.md` §6).
+//! ADR-0049, `docs/user-approval.md` §6).
 
 use http::StatusCode;
 use serde_json::{json, Value};
@@ -39,8 +39,15 @@ async fn test_auth_009_login_and_status_responses_are_minimal() {
     let body: Value = status.json();
     assert_eq!(
         keys(&body),
-        ["nextCheckSeconds", "status", "unreadNotifications"]
+        [
+            "nextCheckSeconds",
+            "pendingTwoFactor",
+            "status",
+            "unreadNotifications"
+        ]
     );
+    // The count of waiting second-factor challenges is the only addition (ADR-0049).
+    assert_eq!(body["pendingTwoFactor"], 0);
     assert_eq!(body["status"], "ACTIVE");
     assert_eq!(body["unreadNotifications"], 0);
 

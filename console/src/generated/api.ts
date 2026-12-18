@@ -798,6 +798,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/api/settings/two-factor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reads which second-factor methods are on (`설정 > 2차 인증`). */
+        get: operations["admin_two_factor_settings_get"];
+        /**
+         * Switches methods and the device requirement on or off. Needs a recent password
+         * @description re-authentication, and a reason (1 to 500 characters) when either is switched off. Switching a
+         *     method off ends the waiting requests; neither switch removes registered devices (ADR-0049
+         *     decision 11, ADR-0050 decision 9).
+         */
+        put: operations["admin_two_factor_settings_update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/api/skills": {
         parameters: {
             query?: never;
@@ -1233,6 +1256,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/api/users/device-reset-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Pending requests to remove a registered device, newest first. */
+        get: operations["admin_device_reset_requests_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/users/device-reset-requests/{request_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approves a request: the device is removed, waiting requests end, the lock clears and every app
+         * @description session of the account ends. The person then signs in again and registers. Needs a recent
+         *     password re-authentication; `reason` is an optional comment.
+         */
+        post: operations["admin_device_reset_request_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/users/device-reset-requests/{request_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rejects a request with a reason, which the person reads at the next sign-in from another
+         * @description computer.
+         */
+        post: operations["admin_device_reset_request_reject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/api/users/reactivation-requests": {
         parameters: {
             query?: never;
@@ -1540,6 +1621,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/api/users/{id}/two-factor/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Removes an account's registered second-factor device after a loss or a reinstall. Waiting
+         * @description requests end, the wrong-number lock clears, a pending reset request is withdrawn and every app
+         *     session of the account ends, so the person signs in again and registers (ADR-0050); the
+         *     password is not touched.
+         */
+        post: operations["admin_user_two_factor_reset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/api/users/{id}/unlock": {
         parameters: {
             query?: never;
@@ -1645,6 +1748,47 @@ export interface paths {
         get: operations["v1_artifact_content"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/synapse-lab/auth/device": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Registers this computer from the dialog a refused sign-in asked for, and signs in. The
+         * @description password was checked when the token was made, so it is not asked again. The same `deviceId`
+         *     sent again answers `200` with a new session, so a lost answer is repaired by retrying.
+         */
+        post: operations["v1_auth_device_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/synapse-lab/auth/device/reset-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Asks an administrator to remove the registered device because the person cannot use it any
+         * @description more. The token of `device_mismatch` is spent. One request waits at a time.
+         */
+        post: operations["v1_auth_device_reset_request"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2187,6 +2331,127 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/synapse-lab/two-factor/challenges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lists the requests waiting for this account's client to approve. The number is never part of
+         * @description the list. A second read within two seconds is `429 too_many_attempts`.
+         */
+        get: operations["v1_two_factor_challenges_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/synapse-lab/two-factor/challenges/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approves a waiting request by the number the person read on the web page. Needs the access
+         * @description token and the registered `deviceId`. Three wrong numbers close the request; five in a row
+         *     lock approving for 15 minutes, even for the right number.
+         */
+        post: operations["v1_two_factor_challenge_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/synapse-lab/two-factor/challenges/{id}/deny": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refuses a waiting request ("I did not ask for this"). Allowed while approving is locked. */
+        post: operations["v1_two_factor_challenge_deny"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/synapse-lab/two-factor/device": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reads the account's second-factor device state. */
+        get: operations["v1_two_factor_device_get"];
+        put?: never;
+        /**
+         * Registers the client's own `deviceId` as the account's one second-factor device. The same
+         * @description `deviceId` sent again answers `200`, so a lost answer is repaired by retrying; another
+         *     `deviceId` is refused with `409` even with the right password (ADR-0049 decision 3).
+         */
+        post: operations["v1_two_factor_device_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/synapse-lab/two-factor/device/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Releases the account's device from the client that holds it. Waiting requests end, a pending
+         * @description reset request is withdrawn and every app session of the account ends (ADR-0050 decision 6).
+         */
+        post: operations["v1_two_factor_device_release"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/synapse-lab/two-factor/device/reset-request/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Withdraws the waiting request to reset this account's device. Only the registered device can:
+         * @description someone who knows the password but does not hold the device cannot (ADR-0050 decision 5).
+         *     The request ends as `WITHDRAWN`, and the person who asked can ask again.
+         */
+        post: operations["v1_two_factor_reset_request_withdraw"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2294,6 +2559,60 @@ export interface components {
             description: string;
             files: components["schemas"]["AdminSkillFileDto"][];
             name: string;
+        };
+        /** @description `기기 등록 필수` and how many accounts it concerns. */
+        AdminDeviceRequirementDto: {
+            /**
+             * Format: int64
+             * @description Active accounts with a registered device.
+             */
+            registeredAccounts: number;
+            /** @description On by default. */
+            required: boolean;
+            /**
+             * Format: int64
+             * @description Active accounts without one: they meet the registration dialog at their next sign-in or
+             *     refresh while the requirement is on.
+             */
+            unregisteredAccounts: number;
+        };
+        AdminDeviceResetDecision: {
+            /** @description Required (1 to 500 characters) to reject; an optional comment to approve. */
+            reason?: string | null;
+            /**
+             * Format: int64
+             * @description The request's `version`.
+             */
+            version: number;
+        };
+        /** @description One pending request to remove an account's registered device. */
+        AdminDeviceResetRequestDto: {
+            department?: string | null;
+            /** @description The registered device's display name when the request was made. */
+            deviceName: string;
+            deviceRegisteredAt: string;
+            id: string;
+            loginId: string;
+            name: string;
+            reason: string;
+            requestedAt: string;
+            /**
+             * @description Whether the requesting account holds an administrator role. Only a `SystemAdmin` decides
+             *     such a request, and nobody decides their own.
+             */
+            requesterIsAdmin: boolean;
+            userId: string;
+            /**
+             * Format: int64
+             * @description Optimistic lock to send back with the decision.
+             */
+            version: number;
+        };
+        AdminDeviceResetRequestListResponse: {
+            items: components["schemas"]["AdminDeviceResetRequestDto"][];
+            nextCursor?: string | null;
+            /** Format: int64 */
+            total: number;
         };
         /** @description Makes a skill or group inactive, or active again. */
         AdminEntityStateRequest: {
@@ -2844,6 +3163,52 @@ export interface components {
             /** Format: int64 */
             uptimeSeconds: number;
         };
+        /** @description What an administrator may see of an account's registered second-factor device. */
+        AdminTwoFactorDeviceDto: {
+            lastUsedAt?: string | null;
+            /** @description Set while approving is locked after repeated wrong numbers. */
+            lockedUntil?: string | null;
+            /** @description The display name the client sent, as plain text. */
+            name: string;
+            registeredAt: string;
+        };
+        /** @description One verification method on `설정 > 2차 인증`. */
+        AdminTwoFactorMethodDto: {
+            /** @description Whether the method can work at all; an unavailable method cannot be switched on. */
+            available: boolean;
+            enabled: boolean;
+            /** @description `app` today; `sms` and `email` are added with issue #93. */
+            method: string;
+            /**
+             * Format: int64
+             * @description For `app`: how many accounts have a registered device.
+             */
+            registeredDevices?: number | null;
+        };
+        AdminTwoFactorMethodUpdate: {
+            enabled: boolean;
+            method: string;
+        };
+        /** @description Removes an account's registered second-factor device (the client was lost or reinstalled). */
+        AdminTwoFactorResetRequest: {
+            reason: string;
+        };
+        AdminTwoFactorSettingsDto: {
+            device: components["schemas"]["AdminDeviceRequirementDto"];
+            methods: components["schemas"]["AdminTwoFactorMethodDto"][];
+            /** Format: int64 */
+            version: number;
+        };
+        AdminTwoFactorSettingsUpdateRequest: {
+            /** @description The new value of `기기 등록 필수`; absent keeps it as it is. */
+            deviceRequired?: boolean | null;
+            /** @description Every known method with its new value. */
+            methods: components["schemas"]["AdminTwoFactorMethodUpdate"][];
+            /** @description Required (1 to 500 characters) when a method or the device requirement is switched off. */
+            reason?: string | null;
+            /** Format: int64 */
+            version: number;
+        };
         AdminUserDeleteRequest: {
             assetDisposition: components["schemas"]["AssetDisposition"];
             reason: string;
@@ -2980,6 +3345,7 @@ export interface components {
              *     account that never signed up, such as the bootstrap administrator.
              */
             termsVersion?: string | null;
+            twoFactorDevice?: components["schemas"]["AdminTwoFactorDeviceDto"] | null;
             /** Format: int64 */
             version: number;
         };
@@ -3020,6 +3386,7 @@ export interface components {
          */
         AdminUserQueueEntryDto: {
             deletionRequest?: components["schemas"]["AdminUserDeletionRequestDto"] | null;
+            deviceResetRequest?: components["schemas"]["AdminDeviceResetRequestDto"] | null;
             groupRequest?: components["schemas"]["GroupRequestDto"] | null;
             kind: components["schemas"]["ApiUserQueueEntryKind"];
             reactivationRequest?: components["schemas"]["AdminReactivationRequestDto"] | null;
@@ -3091,7 +3458,7 @@ export interface components {
          *     item has no actor; the console shows `시스템`).
          * @enum {string}
          */
-        ApiApprovalAction: "REQUESTED" | "RESUBMITTED" | "CREATED" | "APPROVED" | "REJECTED" | "REVOKED" | "REINSTATED" | "DELETED" | "BLOCKED" | "UNBLOCKED" | "WITHDRAWN" | "OWNER_DELETED" | "AUTO_REJECTED" | "DELETE_REQUESTED" | "DELETE_REQUEST_REJECTED" | "DELETE_REQUEST_WITHDRAWN" | "SKILL_ACCESS_REVOKED" | "SKILL_ACCESS_GRANTED" | "AUTO_DEACTIVATED" | "REACTIVATION_REQUESTED" | "REACTIVATION_REJECTED" | "DISABLED" | "ENABLED";
+        ApiApprovalAction: "REQUESTED" | "RESUBMITTED" | "CREATED" | "APPROVED" | "REJECTED" | "REVOKED" | "REINSTATED" | "DELETED" | "BLOCKED" | "UNBLOCKED" | "WITHDRAWN" | "OWNER_DELETED" | "AUTO_REJECTED" | "DELETE_REQUESTED" | "DELETE_REQUEST_REJECTED" | "DELETE_REQUEST_WITHDRAWN" | "SKILL_ACCESS_REVOKED" | "SKILL_ACCESS_GRANTED" | "AUTO_DEACTIVATED" | "REACTIVATION_REQUESTED" | "REACTIVATION_REJECTED" | "DEVICE_RESET_REQUESTED" | "DEVICE_RESET_APPROVED" | "DEVICE_RESET_REJECTED" | "DEVICE_REGISTERED" | "DEVICE_RELEASED" | "DEVICE_RESET_DIRECT" | "DEVICE_RESET_WITHDRAWN" | "DISABLED" | "ENABLED";
         /** @enum {string} */
         ApiApprovalTargetType: "user" | "skill" | "group";
         /**
@@ -3181,7 +3548,7 @@ export interface components {
          * @description What a row of the merged account & group queue holds.
          * @enum {string}
          */
-        ApiUserQueueEntryKind: "SIGNUP" | "DELETION" | "GROUP_CREATE" | "GROUP_DELETE" | "REACTIVATION";
+        ApiUserQueueEntryKind: "SIGNUP" | "DELETION" | "GROUP_CREATE" | "GROUP_DELETE" | "REACTIVATION" | "DEVICE_RESET";
         /** @enum {string} */
         ApiUserStatus: "PENDING" | "ACTIVE" | "REJECTED" | "REVOKED" | "DELETED";
         ApprovalGroupTargetDto: {
@@ -3307,6 +3674,11 @@ export interface components {
          *     that queue.
          */
         ApprovalSummaryResponse: {
+            /**
+             * Format: int64
+             * @description Pending requests to remove an account's registered device, for those who decide users.
+             */
+            pendingDeviceResets?: number | null;
             /**
              * Format: int64
              * @description Pending group creation/deletion requests. Present for `SYSTEM_ADMIN` and `USER_ADMIN`.
@@ -3439,6 +3811,24 @@ export interface components {
         };
         DelegateListResponse: {
             items: components["schemas"]["DelegateDto"][];
+        };
+        /** @description Registers this computer from the dialog a sign-in asked for (ADR-0050 decision 4). */
+        DeviceRegistrationRequest: {
+            deviceId: string;
+            /** @description Display text, 1 to 100 characters after trimming. Identifies nothing. */
+            deviceName: string;
+            /** @description The one-time token from `device_registration_required`. */
+            registrationToken: string;
+        };
+        DeviceResetRequestAccepted: {
+            requestedAt: string;
+        };
+        /** @description Asks an administrator to remove the registered device because it cannot be used any more. */
+        DeviceResetRequestCreate: {
+            /** @description 1 to 500 characters. */
+            reason: string;
+            /** @description The one-time token from `device_mismatch`. */
+            registrationToken: string;
         };
         /** @description Unified error response payload shared across `/v1/synapse-lab/*` and `/admin/api/*`. */
         ErrorBody: {
@@ -3650,6 +4040,12 @@ export interface components {
             version: number;
         };
         LoginRequest: {
+            /**
+             * @description The client's own device ID (32 random bytes, URL-safe base64, 43 characters; ADR-0050).
+             *     Required while the server requires a registered device (`400 validation_error` when
+             *     missing or malformed); ignored while an administrator has switched the requirement off.
+             */
+            deviceId?: string | null;
             loginId: string;
             password: string;
         };
@@ -3662,7 +4058,7 @@ export interface components {
              * @description Event kind. Currently `skill.version_approved`, `skill.version_rejected` (also the
              *     system's automatic rejection), `skill.version_blocked`, `skill.contribution_approved`,
              *     `skill.deletion_approved`, `skill.deletion_rejected`, `skill.deleted_by_admin` and
-             *     `skill.owner_changed`; `admin.message` is reserved. The set grows over time; clients show
+             *     `skill.owner_changed` and `device.reset_requested` (a request to reset the registered device); `admin.message` is reserved. The set grows over time; clients show
              *     unknown kinds with `title` and `body` and never fail on them. Read notifications are
              *     deleted after 30 days and unread ones after 90 days, regardless of the retention settings.
              */
@@ -3682,7 +4078,7 @@ export interface components {
             groupId?: string | null;
             requestId?: string | null;
             skillId?: string | null;
-            /** @description Target kind. Currently `skill` or `group`; clients ignore unknown values. */
+            /** @description Target kind. Currently `skill`, `group` or `device_reset`; clients ignore unknown values. */
             type: string;
             versionId?: string | null;
         };
@@ -3712,6 +4108,11 @@ export interface components {
             status: string;
         };
         RefreshRequest: {
+            /**
+             * @description As in `LoginRequest`. A refresh from another device answers `403 device_mismatch` and
+             *     leaves the session alone.
+             */
+            deviceId?: string | null;
             refreshToken: string;
         };
         RefreshResponse: {
@@ -3860,6 +4261,13 @@ export interface components {
         SessionStatusResponse: {
             /** Format: int32 */
             nextCheckSeconds: number;
+            /**
+             * Format: int32
+             * @description Number of second-factor requests waiting for this account's client to approve
+             *     (`GET /two-factor/challenges`); 0 without a registered device or while the method is
+             *     off (ADR-0049 decision 5).
+             */
+            pendingTwoFactor: number;
             status: components["schemas"]["ApiUserStatus"];
             /**
              * Format: int32
@@ -4313,6 +4721,80 @@ export interface components {
             updatedAt: string;
             /** @description Name typed by the administrator, unique ignoring case. It carries no order; `seq` does. */
             version: string;
+        };
+        TwoFactorApproveRequest: {
+            /** @description The four digits shown on the web page, leading zeros included. */
+            code: string;
+            deviceId: string;
+        };
+        TwoFactorApproveResponse: {
+            /** @description Always `APPROVED`. */
+            status: string;
+        };
+        /** @description One request waiting for approval. The number is never part of it. */
+        TwoFactorChallengeDto: {
+            createdAt: string;
+            expiresAt: string;
+            id: string;
+            /** @description `profile_change`, `password_recovery` or `login_id_recovery`; clients ignore unknown values. */
+            purpose: string;
+            summary: components["schemas"]["TwoFactorChallengeSummary"];
+        };
+        TwoFactorChallengeListResponse: {
+            challenges: components["schemas"]["TwoFactorChallengeDto"][];
+        };
+        /** @description What a waiting request is about, without any value. */
+        TwoFactorChallengeSummary: {
+            /**
+             * @description Names of the fields a `profile_change` would change (`name`, `email`, `phone`,
+             *     `department`); absent for other purposes.
+             */
+            fields?: string[] | null;
+        };
+        TwoFactorDenyRequest: {
+            deviceId: string;
+        };
+        /** @description Registers the client's own `deviceId` as the account's second-factor device. */
+        TwoFactorDeviceRegisterRequest: {
+            currentPassword: string;
+            /** @description 32 random bytes made by the client, URL-safe base64 without padding (43 characters). */
+            deviceId: string;
+            /** @description Display text, 1 to 100 characters after trimming. Identifies nothing. */
+            deviceName: string;
+        };
+        TwoFactorDeviceRegisterResponse: {
+            deviceName: string;
+            registered: boolean;
+            registeredAt: string;
+        };
+        TwoFactorDeviceReleaseRequest: {
+            deviceId: string;
+        };
+        /** @description Whether the method is on and which device, if any, approves. */
+        TwoFactorDeviceStateResponse: {
+            deviceName?: string | null;
+            /** @description `false` while an administrator has switched the number match off. */
+            enabled: boolean;
+            registered: boolean;
+            registeredAt?: string | null;
+            /**
+             * @description `true` while the server requires a registered device to sign in (ADR-0050). While it is
+             *     `false`, registering is a choice made from the client's settings.
+             */
+            required: boolean;
+            resetRequest?: components["schemas"]["TwoFactorResetRequestState"] | null;
+        };
+        /**
+         * @description A waiting request to reset the registered device, as the registered device sees it. The
+         *     reason and the computer that asked are not part of it.
+         */
+        TwoFactorResetRequestState: {
+            id: string;
+            requestedAt: string;
+        };
+        /** @description The registered device withdraws the waiting reset request ("I did not ask for this"). */
+        TwoFactorResetWithdrawRequest: {
+            deviceId: string;
         };
         /** @description Asks an administrator to delete one's own account (ADR-0027). */
         UserDeletionRequestCreate: {
@@ -7054,6 +7536,86 @@ export interface operations {
             };
         };
     };
+    admin_two_factor_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Methods and whether each is on and available */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminTwoFactorSettingsDto"];
+                };
+            };
+            /** @description Requires SystemAdmin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_two_factor_settings_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminTwoFactorSettingsUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminTwoFactorSettingsDto"];
+                };
+            };
+            /** @description Unknown or missing method, or no reason for a switch-off */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin and recent reauth */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Version conflict, or a method that is not available */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     admin_skills_list: {
         parameters: {
             query?: {
@@ -8577,6 +9139,175 @@ export interface operations {
             };
         };
     };
+    admin_device_reset_requests_list: {
+        parameters: {
+            query?: {
+                /** @description Login ID or name contains this text */
+                q?: string | null;
+                /** @description Earliest request time, `YYYY-MM-DDTHH:MM:SSZ` */
+                from?: string | null;
+                /** @description Latest request time, `YYYY-MM-DDTHH:MM:SSZ` */
+                to?: string | null;
+                /** @description `nextCursor` of the previous page */
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pending requests */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminDeviceResetRequestListResponse"];
+                };
+            };
+            /** @description Invalid cursor or time */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin, UserAdmin or a user deputy */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_device_reset_request_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Request ID */
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminDeviceResetDecision"];
+            };
+        };
+        responses: {
+            /** @description Device removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Comment longer than 500 characters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not allowed to decide this account, or no recent reauth */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unknown request */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Already decided or changed meanwhile */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_device_reset_request_reject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Request ID */
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminDeviceResetDecision"];
+            };
+        };
+        responses: {
+            /** @description Request rejected */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Reason required */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not allowed to decide this account */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unknown request */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Already decided or changed meanwhile */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     admin_reactivation_requests_list: {
         parameters: {
             query?: {
@@ -9414,6 +10145,58 @@ export interface operations {
             };
         };
     };
+    admin_user_two_factor_reset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminTwoFactorResetRequest"];
+            };
+        };
+        responses: {
+            /** @description Device removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Reason missing or longer than 500 characters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden (role, own account, protected target, or no recent reauth) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such account, or no device registered */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     admin_user_unlock: {
         parameters: {
             query?: never;
@@ -9781,6 +10564,117 @@ export interface operations {
             };
         };
     };
+    v1_auth_device_register: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceRegistrationRequest"];
+            };
+        };
+        responses: {
+            /** @description The same device was already registered; signed in */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthLoginResponse"];
+                };
+            };
+            /** @description Registered and signed in */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthLoginResponse"];
+                };
+            };
+            /** @description Malformed `deviceId` or `deviceName` (`validation_error`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unknown, expired or used token (`invalid_registration_token`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another device is registered (`two_factor_device_exists`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    v1_auth_device_reset_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceResetRequestCreate"];
+            };
+        };
+        responses: {
+            /** @description Request waiting for a decision */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceResetRequestAccepted"];
+                };
+            };
+            /** @description Reason missing or too long (`validation_error`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unknown, expired or used token (`invalid_registration_token`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No device is registered (`two_factor_device_required`), or a request is already waiting (`device_reset_request_pending`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     v1_auth_login: {
         parameters: {
             query?: never;
@@ -9803,6 +10697,15 @@ export interface operations {
                     "application/json": components["schemas"]["AuthLoginResponse"];
                 };
             };
+            /** @description `deviceId` missing or malformed while a registered device is required (`validation_error`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             /** @description Invalid credentials */
             401: {
                 headers: {
@@ -9812,7 +10715,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Account pending/rejected/revoked or password change required */
+            /** @description Account pending/rejected/revoked, password change required, or no matching device (`device_registration_required`, `device_mismatch`; both carry `details.registrationToken`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -9885,6 +10788,13 @@ export interface operations {
                     "application/json": components["schemas"]["AuthLoginResponse"];
                 };
             };
+            /** @description Password changed with a one-time `changeToken` while a registered device is required: no session is issued, sign in again with `deviceId` (ADR-0050) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Password policy violation */
             400: {
                 headers: {
@@ -9936,8 +10846,26 @@ export interface operations {
                     "application/json": components["schemas"]["RefreshResponse"];
                 };
             };
+            /** @description `deviceId` missing or malformed while a registered device is required (`validation_error`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             /** @description Invalid or reused refresh token */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No matching device (`device_registration_required`, `device_mismatch`); the session and the refresh token are left as they were */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11190,6 +12118,409 @@ export interface operations {
                 };
             };
             /** @description The version is not pending */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    v1_two_factor_challenges_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Waiting requests, oldest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwoFactorChallengeListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Read again within two seconds (`too_many_attempts`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    v1_two_factor_challenge_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Challenge ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TwoFactorApproveRequest"];
+            };
+        };
+        responses: {
+            /** @description Approved (also when it was already approved) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwoFactorApproveResponse"];
+                };
+            };
+            /** @description Malformed value, or a wrong number (`two_factor_code_invalid`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not the registered device (`two_factor_device_mismatch`) or the method is off */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such request of the caller (`two_factor_challenge_not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request is closed (`two_factor_challenge_closed`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Approving is locked (`too_many_attempts`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    v1_two_factor_challenge_deny: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Challenge ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TwoFactorDenyRequest"];
+            };
+        };
+        responses: {
+            /** @description Refused */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not the registered device (`two_factor_device_mismatch`) or the method is off */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such request of the caller (`two_factor_challenge_not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request is closed (`two_factor_challenge_closed`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    v1_two_factor_device_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whether the method is on and whether a device is registered */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwoFactorDeviceStateResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    v1_two_factor_device_register: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TwoFactorDeviceRegisterRequest"];
+            };
+        };
+        responses: {
+            /** @description The same device was already registered */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwoFactorDeviceRegisterResponse"];
+                };
+            };
+            /** @description Registered */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwoFactorDeviceRegisterResponse"];
+                };
+            };
+            /** @description Malformed `deviceId` or `deviceName` (`validation_error`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Wrong current password (`invalid_credentials`) or unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The method is off (`two_factor_disabled`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another device is registered (`two_factor_device_exists`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Sign-in lock (`too_many_attempts`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    v1_two_factor_device_release: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TwoFactorDeviceReleaseRequest"];
+            };
+        };
+        responses: {
+            /** @description Released */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed `deviceId` (`validation_error`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not the registered device (`two_factor_device_mismatch`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No device is registered */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    v1_two_factor_reset_request_withdraw: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TwoFactorResetWithdrawRequest"];
+            };
+        };
+        responses: {
+            /** @description Withdrawn */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed `deviceId` (`validation_error`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not the registered device (`two_factor_device_mismatch`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No request is waiting (`device_reset_request_closed`) */
             409: {
                 headers: {
                     [name: string]: unknown;

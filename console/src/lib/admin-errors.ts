@@ -56,6 +56,7 @@ const KO_ERROR_BY_CODE: Record<string, string> = {
   skill_disabled: "비활성화된 스킬에는 이 작업을 할 수 없습니다. 먼저 활성화해 주세요.",
   reactivation_request_closed: "이미 처리되었거나 취소된 활성화 요청입니다.",
   reactivation_request_pending: "이미 처리를 기다리는 활성화 요청이 있습니다.",
+  device_reset_request_closed: "이미 처리되었거나 취소된 기기 초기화 요청입니다.",
   service_unavailable: "서버 저장소 또는 키 상태를 확인할 수 없습니다. 잠시 후 다시 시도해 주세요.",
   internal_error: "서버 내부 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
   payload_too_large: "요청 데이터 크기가 허용 한도를 초과했습니다.",

@@ -51,6 +51,32 @@ describe("DecisionTimeline", () => {
     }
   });
 
+  it("names the device steps and keeps them out of red", () => {
+    const at = "2026-12-09T01:00:00Z";
+    render(
+      <DecisionTimeline
+        targetType="user"
+        entries={[
+          { id: "d1", action: "DEVICE_REGISTERED", createdAt: at },
+          { id: "d2", action: "DEVICE_RELEASED", createdAt: at },
+          { id: "d3", action: "DEVICE_RESET_DIRECT", reason: "PC 분실", createdAt: at },
+          { id: "d4", action: "DEVICE_RESET_WITHDRAWN", createdAt: at },
+        ]}
+      />,
+    );
+    const words = screen
+      .getAllByRole("listitem")
+      .map((li) => li.querySelector("span.font-semibold") as HTMLElement);
+    expect(words.map((w) => w.textContent)).toEqual([
+      "기기 등록",
+      "기기 해제",
+      "기기 초기화(관리자 직접)",
+      "기기 초기화 요청 철회(등록된 기기)",
+    ]);
+    expect(words.some((w) => w.className.includes("text-[var(--status-danger)]"))).toBe(false);
+    expect(screen.getByText(/PC 분실/)).toBeTruthy();
+  });
+
   it("names who decided as name(loginId) without a label", () => {
     render(
       <DecisionTimeline

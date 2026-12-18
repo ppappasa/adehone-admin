@@ -210,6 +210,38 @@ const USER_HISTORY_SOURCE: &str = r#"
     JOIN users u ON u.id = r.user_id
     LEFT JOIN users a ON a.id = r.decided_by
     WHERE r.status = 'REJECTED'
+    UNION ALL
+    SELECT r.id, 'user' AS target_type, r.user_id AS target_id, NULL AS version_id, r.reason,
+           r.user_id AS actor_id, r.created_at, 'DEVICE_RESET_REQUESTED' AS action,
+           (u.status = 'DELETED') AS target_deleted,
+           CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.login_id END AS target_login_id,
+           CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.name END AS target_name,
+           NULL AS publisher_login_id,
+           NULL AS group_id,
+           NULL AS group_name,
+           CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.login_id END AS actor_login_id,
+           CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.name END AS actor_name,
+           4 AS src, r.rowid AS seq
+    FROM device_reset_requests r
+    JOIN users u ON u.id = r.user_id
+    UNION ALL
+    SELECT r.id || ':closed', 'user' AS target_type, r.user_id AS target_id, NULL AS version_id,
+           r.decision_reason AS reason, r.decided_by AS actor_id, r.closed_at AS created_at,
+           CASE WHEN r.status = 'APPROVED' THEN 'DEVICE_RESET_APPROVED'
+                ELSE 'DEVICE_RESET_REJECTED' END AS action,
+           (u.status = 'DELETED') AS target_deleted,
+           CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.login_id END AS target_login_id,
+           CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.name END AS target_name,
+           NULL AS publisher_login_id,
+           NULL AS group_id,
+           NULL AS group_name,
+           CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.login_id END AS actor_login_id,
+           CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.name END AS actor_name,
+           4 AS src, r.rowid AS seq
+    FROM device_reset_requests r
+    JOIN users u ON u.id = r.user_id
+    LEFT JOIN users a ON a.id = r.decided_by
+    WHERE r.status IN ('APPROVED', 'REJECTED')
 "#;
 
 /// The publisher of a version is whoever asked for it to be shared; steps on the whole skill are
@@ -369,6 +401,13 @@ fn parse_action(raw: &str) -> Option<ApiApprovalAction> {
         "AUTO_DEACTIVATED" => ApiApprovalAction::AutoDeactivated,
         "REACTIVATION_REQUESTED" => ApiApprovalAction::ReactivationRequested,
         "REACTIVATION_REJECTED" => ApiApprovalAction::ReactivationRejected,
+        "DEVICE_RESET_REQUESTED" => ApiApprovalAction::DeviceResetRequested,
+        "DEVICE_RESET_APPROVED" => ApiApprovalAction::DeviceResetApproved,
+        "DEVICE_RESET_REJECTED" => ApiApprovalAction::DeviceResetRejected,
+        "DEVICE_REGISTERED" => ApiApprovalAction::DeviceRegistered,
+        "DEVICE_RELEASED" => ApiApprovalAction::DeviceReleased,
+        "DEVICE_RESET_DIRECT" => ApiApprovalAction::DeviceResetDirect,
+        "DEVICE_RESET_WITHDRAWN" => ApiApprovalAction::DeviceResetWithdrawn,
         "DISABLED" => ApiApprovalAction::Disabled,
         "ENABLED" => ApiApprovalAction::Enabled,
         _ => return None,
@@ -522,6 +561,10 @@ pub async fn admin_approvals_summary(
         let search = QueueSearch::parse(None, None, None, None)?;
         let page = pending_reactivations_page(&state, &admin, &search).await?;
         summary.pending_user_reactivations = Some(page.total);
+    }
+    if crate::handlers::device_reset::decides_device_resets(&admin) {
+        summary.pending_device_resets =
+            Some(crate::handlers::device_reset::pending_device_resets_count(&state).await?);
     }
     // Only a system administrator deletes accounts, so only they see these (ADR-0027).
     if admin.has_any_role(&[AdminRole::SystemAdmin]) {
@@ -803,6 +846,7 @@ pub async fn admin_approvals_user_queue(
         deletion_request: None,
         group_request: None,
         reactivation_request: None,
+        device_reset_request: None,
     })];
     if decides_user_deletions(&admin) {
         let deletions = pending_user_deletions(&state, &search).await?;
@@ -813,6 +857,7 @@ pub async fn admin_approvals_user_queue(
             deletion_request: Some(item),
             group_request: None,
             reactivation_request: None,
+            device_reset_request: None,
         }));
     }
     if admin.can_decide_users() {
@@ -824,6 +869,20 @@ pub async fn admin_approvals_user_queue(
             deletion_request: None,
             group_request: None,
             reactivation_request: Some(item),
+            device_reset_request: None,
+        }));
+    }
+    if crate::handlers::device_reset::decides_device_resets(&admin) {
+        let resets =
+            crate::handlers::device_reset::pending_device_resets_page(&state, &search).await?;
+        pages.push(map_page(resets, |item| AdminUserQueueEntryDto {
+            kind: ApiUserQueueEntryKind::DeviceReset,
+            requested_at: item.requested_at.clone(),
+            user: None,
+            deletion_request: None,
+            group_request: None,
+            reactivation_request: None,
+            device_reset_request: Some(item),
         }));
     }
     if admin.is_group_admin() {
@@ -838,6 +897,7 @@ pub async fn admin_approvals_user_queue(
             deletion_request: None,
             group_request: Some(item),
             reactivation_request: None,
+            device_reset_request: None,
         }));
     }
     let (items, next_cursor, total) = merge_pages(pages);
@@ -1141,7 +1201,8 @@ pub async fn admin_approvals_history(
                 | ApiApprovalAction::OwnerDeleted
                 | ApiApprovalAction::DeleteRequested
                 | ApiApprovalAction::DeleteRequestWithdrawn
-                | ApiApprovalAction::ReactivationRequested,
+                | ApiApprovalAction::ReactivationRequested
+                | ApiApprovalAction::DeviceResetRequested,
             )
             | None => return Err(invalid("action must name an administrator decision")),
             Some(_) => {}
@@ -1190,7 +1251,7 @@ pub async fn admin_approvals_history(
         r#"SELECT * FROM ({source}) AS d
            WHERE d.action NOT IN ('REQUESTED', 'RESUBMITTED', 'WITHDRAWN', 'OWNER_DELETED',
                                 'DELETE_REQUESTED', 'DELETE_REQUEST_WITHDRAWN',
-                                'REACTIVATION_REQUESTED')
+                                'REACTIVATION_REQUESTED', 'DEVICE_RESET_REQUESTED')
              AND {leader_scope_filter}
              AND (?1 IS NULL OR d.action = ?1)
              AND (?2 IS NULL OR LOWER(COALESCE(d.target_login_id, '')) LIKE ?2
@@ -1220,7 +1281,7 @@ pub async fn admin_approvals_history(
         r#"SELECT COUNT(*) FROM ({source}) AS d
            WHERE d.action NOT IN ('REQUESTED', 'RESUBMITTED', 'WITHDRAWN', 'OWNER_DELETED',
                                 'DELETE_REQUESTED', 'DELETE_REQUEST_WITHDRAWN',
-                                'REACTIVATION_REQUESTED')
+                                'REACTIVATION_REQUESTED', 'DEVICE_RESET_REQUESTED')
              AND {leader_scope_filter}
              AND (?1 IS NULL OR d.action = ?1)
              AND (?2 IS NULL OR LOWER(COALESCE(d.target_login_id, '')) LIKE ?2
@@ -1488,6 +1549,13 @@ async fn user_history_detail(
     let deleted = status == "DELETED";
     let mut entries = load_entries(state, Target::User, &target_id).await?;
     attach_applications(state, &target_id, &mut entries).await?;
+    let device_events = load_device_events(state, &target_id).await?;
+    if !device_events.is_empty() {
+        entries.extend(device_events);
+        // A stable sort on the time alone: steps of the same second keep the order they were
+        // written in (the audit rows come in write order), where an ID would shuffle them.
+        entries.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+    }
     let profile_changes = load_profile_changes(state, &target_id).await?;
 
     Ok(ApprovalHistoryDetailResponse {
@@ -1508,6 +1576,82 @@ async fn user_history_detail(
         entries,
         profile_changes,
     })
+}
+
+/// The registered device's own steps, from the audit log (ADR-0050): registered, released by the
+/// account holder, removed directly by an administrator. A reset that went through a request is
+/// already a step of its own (`DEVICE_RESET_APPROVED`), so the audit row of that decision (`via:
+/// request`) is not repeated. The entries hold no device name or ID. `audit_logs` is never
+/// deleted, so these stay when the account's decision history is deleted by hand.
+async fn load_device_events(
+    state: &AppState,
+    user_id: &str,
+) -> Result<Vec<ApprovalHistoryEntryDto>, ApiError> {
+    #[allow(clippy::type_complexity)]
+    let rows = sqlx::query_as::<
+        _,
+        (
+            String,
+            String,
+            String,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        ),
+    >(
+        r#"SELECT l.id, l.action, l.created_at, l.actor_id, l.metadata_json,
+                  CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.login_id END,
+                  CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.name END
+           FROM audit_logs l
+           LEFT JOIN users a ON a.id = l.actor_id
+           WHERE l.target_type = 'user' AND l.target_id = ?
+             AND l.action IN ('two_factor.device_registered', 'two_factor.device_released',
+                              'two_factor.device_reset', 'two_factor.device_reset_withdrawn')
+             AND l.result = 'SUCCESS'
+           ORDER BY l.created_at ASC, l.rowid ASC"#,
+    )
+    .bind(user_id)
+    .fetch_all(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("load device events"))?;
+    let mut out = Vec::new();
+    for (id, action, created_at, actor_id, metadata, actor_login_id, actor_name) in rows {
+        let meta = metadata
+            .as_deref()
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok());
+        let via = meta
+            .as_ref()
+            .and_then(|v| v.get("via"))
+            .and_then(|v| v.as_str())
+            .map(str::to_owned);
+        let (parsed_action, reason) = match action.as_str() {
+            "two_factor.device_registered" => (ApiApprovalAction::DeviceRegistered, None),
+            "two_factor.device_released" => (ApiApprovalAction::DeviceReleased, None),
+            "two_factor.device_reset_withdrawn" => (ApiApprovalAction::DeviceResetWithdrawn, None),
+            "two_factor.device_reset" if via.as_deref() == Some("direct") => (
+                ApiApprovalAction::DeviceResetDirect,
+                meta.as_ref()
+                    .and_then(|v| v.get("reason"))
+                    .and_then(|r| r.as_str())
+                    .map(str::to_owned),
+            ),
+            _ => continue,
+        };
+        out.push(ApprovalHistoryEntryDto {
+            id,
+            action: parsed_action,
+            version_id: None,
+            actor_id,
+            actor_login_id,
+            actor_name,
+            reason,
+            group_name: None,
+            created_at,
+            application: None,
+        });
+    }
+    Ok(out)
 }
 
 /// Changes to an account's own details, from the audit log (ADR-0034): the account holder's
@@ -2075,7 +2219,14 @@ async fn delete_user_history_tx(
     .fetch_one(&mut **tx)
     .await
     .map_err(|_| ApiError::internal("check pending reactivation request"))?;
-    if status == "PENDING" || pending_deletion || pending_reactivation {
+    let (pending_device_reset,): (bool,) = sqlx::query_as(
+        "SELECT EXISTS(SELECT 1 FROM device_reset_requests WHERE user_id = ? AND status = 'PENDING')",
+    )
+    .bind(target_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|_| ApiError::internal("check pending device reset request"))?;
+    if status == "PENDING" || pending_deletion || pending_reactivation || pending_device_reset {
         return Err(pending_review_exists());
     }
     if version != expected_version {
@@ -2088,7 +2239,9 @@ async fn delete_user_history_tx(
                 + (SELECT COUNT(*) + COALESCE(SUM(status IN ('REJECTED', 'WITHDRAWN')), 0)
                    FROM user_deletion_requests WHERE user_id = ?1)
                 + (SELECT COUNT(*) + COALESCE(SUM(status = 'REJECTED'), 0)
-                   FROM user_reactivation_requests WHERE user_id = ?1)"#,
+                   FROM user_reactivation_requests WHERE user_id = ?1)
+                + (SELECT COUNT(*) + COALESCE(SUM(status IN ('APPROVED', 'REJECTED')), 0)
+                   FROM device_reset_requests WHERE user_id = ?1)"#,
     )
     .bind(target_id)
     .fetch_one(&mut **tx)
@@ -2109,6 +2262,7 @@ async fn delete_user_history_tx(
             "DELETE FROM user_skill_access_history WHERE user_id = ?",
             "DELETE FROM user_deletion_requests WHERE user_id = ?",
             "DELETE FROM user_reactivation_requests WHERE user_id = ?",
+            "DELETE FROM device_reset_requests WHERE user_id = ?",
         ] {
             sqlx::query(sql)
                 .bind(target_id)

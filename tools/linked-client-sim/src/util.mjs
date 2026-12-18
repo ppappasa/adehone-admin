@@ -4,6 +4,8 @@ export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const SECRET_KEYS = new Set([
   "password", "currentPassword", "newPassword", "temporaryPassword",
   "accessToken", "refreshToken", "changeToken", "csrfToken", "signatureB64",
+  // 2차 인증(ADR-0049): 기기 ID는 이 PC의 비밀이고, 숫자는 웹에서 방금 본 일회용 값이다.
+  "deviceId", "registrationToken", "code",
 ]);
 
 // 개인정보(ADR-0026): 서버 콘솔과 같은 규칙으로 일부만 남긴다. 요청 로그와 실행 기록에 그대로 남기지 않는다.

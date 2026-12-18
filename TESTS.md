@@ -3343,6 +3343,291 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `cd console && npx vitest run src/StatusLifecycle.test.tsx`
 - Evidence: Exit 0 — 6 passed (2026-12-17)
 
+### TEST-2FA-001 — One Device per Account, Registered Only by the Owner
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #94, [ADR-0049](docs/adr/0049-app-number-matching-second-factor.md)
+- Representative input: Register a client-made `deviceId` (43 characters, 32 bytes) with the right and the wrong current password, and with a malformed, short, long and repeated-byte value; repeat the same registration (a lost answer); register a second `deviceId` with the right password; sign in from another computer;  release with the right and a wrong `deviceId`; an administrator reset with and without a reason and on oneself
+- Observable expectation: A malformed or repeated-byte ID is `400 validation_error`; the first registration stores only the SHA-256 (the ID appears in no column, log, audit record or response); a wrong password is `401` and counts toward the app sign-in lock; the same ID again is `200` and changes nothing; a second ID is `409 two_factor_device_exists` even with the right password and signing in elsewhere never replaces the device; the login request and response are unchanged and no environment field is accepted; a wrong release is `403 two_factor_device_mismatch`; a reset needs a reason and recent re-auth, is refused on oneself and, for `UserAdmin`, on admin-role and deputy accounts (`SystemAdmin` may reset them), is audited and ends waiting challenges and clears the lock without touching sessions or the password
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, SQLite tempdir
+- Test file: `tests/contract/tests/two_factor_device.rs`
+- Test node: `test_2fa_001_device_is_registered_by_the_owner_and_never_overwritten`, `test_2fa_001_fifth_wrong_password_locks_registration_with_the_sign_in_lock`, `test_2fa_001_administrator_resets_a_device_with_a_reason`, `test_2fa_001_administrator_cannot_reset_own_account`
+- Command: `cargo test -p synapse-lab-contract-tests --test two_factor_device`
+- Evidence: Exit 0 — 4 passed (2026-12-18); simulator `S17` repeats the registration, mismatch and reset steps against the built binary with the device requirement switched off (ADR-0050 decision 9; the harness policy has it off). Release and direct reset now also end every app session; that is checked here and in `TEST-2FA-015`
+
+### TEST-2FA-002 — Approval Needs the Token and the Registered Device
+
+- State: covered
+- Purpose: rule protection, critical path
+- Source: issue #94, [ADR-0049](docs/adr/0049-app-number-matching-second-factor.md)
+- Representative input: Approve a waiting challenge from the account's session with the registered `deviceId`, with another `deviceId`, with no registered device, from another user's session, and for an unknown or foreign challenge ID
+- Observable expectation: Only the matching device approves (`200`); a wrong or missing device is `403 two_factor_device_mismatch` and counts no wrong number; another user's or unknown ID is `404 two_factor_challenge_not_found`; the list never carries the number; `session/status` shows `pendingTwoFactor` and a read-only call writes nothing
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server
+- Test file: `tests/contract/tests/two_factor_challenge.rs`
+- Test node: `test_2fa_002_only_the_registered_device_approves_and_the_number_is_never_listed`
+- Command: `cargo test -p synapse-lab-contract-tests --test two_factor_challenge`
+- Evidence: Exit 0 — passed (2026-12-18); the waiting list and approve calls are also sent by the simulator tab `2차 인증`, whose scenario `S17` checks the empty list, `pendingTwoFactor` 0 and the unknown-ID `404`
+
+### TEST-2FA-003 — Challenge Life, Single Use and Action Binding
+
+- State: covered
+- Purpose: rule protection, regression protection
+- Source: issue #94, [ADR-0049](docs/adr/0049-app-number-matching-second-factor.md)
+- Representative input: Approve at 119 s and at 121 s; confirm 59 s and 61 s after approval and after 180 s in all; confirm twice; confirm a `profile_change` with the same and with a changed field value; approve a denied, failed or used challenge (clock moved with `state.clock`)
+- Observable expectation: Approval after 120 s is `409 two_factor_challenge_closed` (`expired`); confirm works until 60 s after approval and never past 180 s; a challenge is used once and the second confirm fails; a changed field is `409 two_factor_action_mismatch` and uses nothing up; denied and failed challenges are never approved
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, SQLite tempdir, controllable clock
+- Test file: `tests/contract/tests/two_factor_challenge.rs`
+- Test node: `test_2fa_003_an_approval_after_120_seconds_is_closed_and_one_before_is_not`, `test_2fa_003_confirm_is_used_once_within_60_seconds_of_the_approval`, `test_2fa_003_a_changed_action_is_refused_and_uses_nothing_up`, `test_2fa_003_denied_and_replaced_challenges_are_never_approved`
+- Command: `cargo test -p synapse-lab-contract-tests --test two_factor_challenge`
+- Evidence: Exit 0 — 5 passed with 002 (2026-12-18)
+
+### TEST-2FA-004 — Three Wrong Numbers Close a Challenge, Five in a Row Lock Approving for 15 Minutes
+
+- State: covered
+- Purpose: rule protection, regression protection
+- Source: issue #94, [ADR-0049](docs/adr/0049-app-number-matching-second-factor.md)
+- Representative input: Enter wrong numbers 3 times on one challenge; request a new one and enter 2 more; enter the right number while locked; deny while locked; wait 15 minutes; succeed once, then fail again; parallel wrong numbers
+- Observable expectation: The third wrong number is `409` (`failed`) and the fifth in a row is `429 too_many_attempts` with `retryAfterSeconds` even if it was also the third; the count carries across re-issued challenges and survives a new session; the right number is `429` while locked, deny still works, no session ends and neither the app sign-in lock nor the console current-password lock moves; the first wrong number after the lock counts as one; a success resets to 0; parallel guesses are all counted
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, SQLite tempdir, controllable clock
+- Test file: `tests/contract/tests/two_factor_lock.rs`
+- Test node: `test_2fa_004_three_wrong_numbers_close_a_challenge_and_five_in_a_row_lock`, `test_2fa_004_parallel_wrong_numbers_are_all_counted`
+- Command: `cargo test -p synapse-lab-contract-tests --test two_factor_lock`
+- Evidence: Exit 0 — passed (2026-12-18)
+
+### TEST-2FA-005 — Re-Issue Limits and the Client's Query Guard
+
+- State: covered
+- Purpose: rule protection
+- Source: issue #94, [ADR-0049](docs/adr/0049-app-number-matching-second-factor.md)
+- Representative input: Issue a challenge for a signed-in account twice within 30 s, six times within 10 minutes, then after the windows; list challenges twice within 2 s
+- Observable expectation: A second issue within 30 s and a sixth within 10 minutes are `429 too_many_attempts` with `Retry-After`; the windows open again on schedule; a second list within 2 s is `429` and writes no row
+- Level: integration, contract
+- Execution group: Provider contract tests
+- Boundary: Controllable clock
+- Test file: `tests/contract/tests/two_factor_lock.rs`
+- Test node: `test_2fa_005_reissue_is_limited_to_one_per_30_seconds_and_five_per_10_minutes`, `test_2fa_005_the_waiting_list_cannot_be_read_twice_within_two_seconds`
+- Command: `cargo test -p synapse-lab-contract-tests --test two_factor_lock`
+- Evidence: Exit 0 — 4 passed with 004 (2026-12-18)
+
+### TEST-2FA-006 — Open Recovery Answers Are the Same for Every Input
+
+- State: missing
+- Purpose: rule protection, specialized protection
+- Source: issue #94, [ADR-0049](docs/adr/0049-app-number-matching-second-factor.md) (ADR-0044 decisions 6 and 7)
+- Representative input: Recover a password and a login ID with: an eligible account, an unknown login ID, a wrong name, an account with no device, a locked device, a revoked account, an admin-role account, an ambiguous name and department; then deny or wrongly answer the real ones
+- Observable expectation: Every first answer is `202` with the same shape, number format and life, and the confirm is `409 two_factor_pending` then `409 two_factor_expired` for all; deny, failure and lock never appear on the open page; decoys store no account and write no audit row; the number, secret and `deviceId` appear in no log or audit record
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server (after issue #97's limits)
+- Test file: `tests/contract/tests/two_factor_recovery.rs`
+- Test node: to be named by the implementation issue
+- Command: to be set by the implementation issue
+- Evidence: None yet (design only, 2026-12-18)
+
+### TEST-2FA-007 — An Approved Recovery Gives a Temporary Password or the Login ID Once
+
+- State: missing
+- Purpose: critical path, rule protection
+- Source: issue #94, [ADR-0049](docs/adr/0049-app-number-matching-second-factor.md)
+- Representative input: Recover a password and a login ID for an eligible account, approve in the simulator, confirm; confirm again; sign in with the temporary password
+- Observable expectation: The first confirm returns `{temporaryPassword, expiresAt}` (24 hours) or `{loginId}` with `Cache-Control: no-store`; every app session ends; the next sign-in is `403 password_change_required` and a change works; a second confirm is `409 two_factor_expired`; `user.password_recovery` and `user.login_id_recovery` are audited in the same transaction without the values
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, linked-client simulator
+- Test file: `tests/contract/tests/two_factor_recovery.rs`, `tools/linked-client-sim/`
+- Test node: to be named by the implementation issue
+- Command: to be set by the implementation issue
+- Evidence: None yet (design only, 2026-12-18)
+
+### TEST-2FA-008 — Admin-Role and Unregistered Accounts Never Use the Number Match
+
+- State: in progress
+- Purpose: rule protection
+- Source: issue #94, [ADR-0049](docs/adr/0049-app-number-matching-second-factor.md)
+- Representative input: Start a `profile_change` or a recovery for an account with an admin role, for a revoked account and for an account that released its device
+- Observable expectation: No real challenge is made; the console keeps its password re-check (ADR-0024, ADR-0033); the open page's answer is the decoy shape; the administrator request of ADR-0044 stays available
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server
+- Test file: `tests/contract/tests/two_factor_settings.rs`
+- Test node: `test_2fa_008_admin_role_revoked_and_unregistered_accounts_get_no_challenge`
+- Command: `cargo test -p synapse-lab-contract-tests --test two_factor_settings`
+- Evidence: Exit 0 — passed (2026-12-18) for the issue side: no challenge for an account without a device (`409 two_factor_device_required`), with an admin role or revoked (`403 two_factor_not_available`). Still missing: the open recovery page answering with the decoy shape, which needs issue #97
+
+### TEST-2FA-009 — Challenge Storage Holds No Plain Number and Is Swept
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #94, [ADR-0049](docs/adr/0049-app-number-matching-second-factor.md)
+- Representative input: Make and approve challenges, read `two_factor_challenges`, logs and `audit_logs`; let rows expire and make a new challenge
+- Observable expectation: Only the HMAC of the number and the hash of the web secret are stored; no number, secret, `deviceId` or temporary password in any column, log or audit record; expired rows are never accepted and are removed ten minutes after expiry; challenges are not in `notifications`; deleting the user removes the device
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, SQLite tempdir, controllable clock
+- Test file: `tests/contract/tests/two_factor_settings.rs`
+- Test node: `test_2fa_009_challenges_hold_only_hashes_and_expired_rows_are_swept`
+- Command: `cargo test -p synapse-lab-contract-tests --test two_factor_settings`
+- Evidence: Exit 0 — passed (2026-12-18): no number or secret in any column, decoy rows have no account, rows are removed ten minutes after expiry, deleting the account removes its device and challenges. Logs and audit rows are not asserted here; the audit actions carry no value by construction
+
+### TEST-2FA-010 — The Simulator Drives the Whole Flow Without the Real Client
+
+- State: in progress
+- Purpose: critical path
+- Source: issue #94, [ADR-0049](docs/adr/0049-app-number-matching-second-factor.md), [ADR-0050](docs/adr/0050-device-required-for-app-sign-in.md)
+- Representative input: `tools/linked-client-sim` signs in with a `deviceId`, registers through the sign-in dialog, is refused from another PC, asks for a reset, and registers on its own (switch off); the dummy-data seeder registers its accounts the same way; the recovery scenario runs end to end (issue #97)
+- Observable expectation: Each scenario ends with the expected status codes and no value from 1–9 printed in its output; `registrationToken` and `deviceId` are masked in the trace
+- Level: E2E
+- Execution group: Linked-client simulator
+- Boundary: Node 22+, built `target/debug/synapse-lab-console`
+- Test file: `tools/linked-client-sim/`
+- Test node: `S17`, `S18`, `S19` (and the whole suite, 28 scenarios); `test/mask.test.mjs`
+- Command: `node tools/linked-client-sim/bin/sim.mjs scenarios --only S17,S18,S19`
+- Evidence: Whole suite passed against the built binary (2026-12-18): 28 passed, 0 failed (`S17` the optional registration from settings with the requirement off, `S18` required device and its reset request, `S19` temporary password and the switch). Still missing: the recovery scenario (issue #97) and a waiting challenge to approve (needs a web page that issues one: issues #82 and #97)
+
+### TEST-2FA-011 — The Method Switch Is Controlled by the System Administrator and Keeps Registered Devices
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #94, [ADR-0049](docs/adr/0049-app-number-matching-second-factor.md) decision 11
+- Representative input: Read and change `/settings/two-factor` as `SYSTEM_ADMIN`, as `UserAdmin`, as a deputy and as an app user; turn `app` off with and without a reason, with a stale `version`, without recent re-auth; send an unknown or missing method; with a challenge waiting and a device registered, turn off and on again
+- Observable expectation: Only `SYSTEM_ADMIN` changes it (others `403`); the default is on; turning off needs a reason (1 to 500 characters), turning on does not; both need recent re-auth and write `settings.two_factor_update` with the method, before and after and the reason in the same transaction; a stale `version` is `409`; an unknown, duplicated or missing method is `400 validation_error` (an unavailable method gets `409 two_factor_method_unavailable` once one exists with issue #93); off ends waiting challenges, makes no new one, answers `enabled:false` on `GET /two-factor/device`, `403 two_factor_disabled` on registration (removing `app` from `recoveryChannels` comes with issue #97); the registered device is still there after turning it on again and the number limits are not in the settings
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, SQLite tempdir
+- Test file: `tests/contract/tests/two_factor_settings.rs`
+- Test node: `test_2fa_011_only_system_administrators_change_the_switch`, `test_2fa_011_switching_off_needs_a_reason_and_keeps_registered_devices`, `test_2fa_011_user_detail_shows_the_registered_device_without_its_identifier`
+- Command: `cargo test -p synapse-lab-contract-tests --test two_factor_settings`
+- Evidence: Exit 0 — 5 passed with 008 and 009 (2026-12-18)
+
+### TEST-2FA-012 — The Two-Factor Settings Screen Draws One Row Per Method With Reason-Gated Off
+
+- State: covered
+- Purpose: rule protection, regression protection
+- Source: issue #94, [ADR-0049](docs/adr/0049-app-number-matching-second-factor.md) decision 11
+- Representative input: Open `설정 > 인증` as `SYSTEM_ADMIN` and as other roles; turn the switch off and cancel, off with an empty and a valid reason, and on; a failed save; an unavailable method row
+- Observable expectation: The menu shows only to `SYSTEM_ADMIN`; one row (`앱 숫자 매칭`) with its explanation under the name and no explanation button; off asks for a reason and shows the effect text, and the switch changes only after the server confirms; a failure keeps the switch and shows the top failure notice; the user detail shows the device name and date as plain text and offers a reset (reason and password) only when a device exists and it is not one's own account; no field for digits, seconds or tries exists
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: jsdom
+- Test file: `console/src/TwoFactorSettings.test.tsx`
+- Test node: `설정 > 인증`, `2차 인증 기기 in the user detail`
+- Command: `cd console && npx vitest run src/TwoFactorSettings.test.tsx`
+- Evidence: Exit 0 — 7 passed (2026-12-18)
+
+### TEST-2FA-013 — Sign-In and Refresh Need the Registered Device, and a Temporary Password Never Registers One
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #94, [ADR-0050](docs/adr/0050-device-required-for-app-sign-in.md) decisions 1–4
+- Representative input: With the requirement on, sign in with no `deviceId`, with a malformed one, from an account with no device, with the registered ID and from another computer; register through `POST /auth/device` with a wrong, an expired and a right `registrationToken`, and again with the same ID; refresh with a copied refresh token from another computer; an administrator's temporary password followed by the change with its `changeToken`
+- Observable expectation: Order of checks is password, status, `password_change_required`, device; a missing or malformed ID is `400 validation_error`; no device is `403 device_registration_required` and another device `403 device_mismatch` (with the device name and date and the state of a request), both carrying a one-time hashed `registrationToken` that lasts 10 minutes; registration is `201` with a session (the same ID again `200`), writes `two_factor.device_registered` (`via: sign_in`) and a wrong token is `401 invalid_registration_token`; refresh from another computer is `403` without rotating the token, revoking the family or giving a token, and the owner's session still refreshes; the temporary-password change is `204` with no session and the next sign-in meets the registration dialog; no stored value or response holds the ID
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, SQLite tempdir
+- Test file: `tests/contract/tests/two_factor_required.rs`
+- Test node: `test_2fa_013_sign_in_needs_the_registered_device`, `test_2fa_013_refresh_from_another_computer_is_refused_and_changes_nothing`, `test_2fa_013_a_temporary_password_never_registers_a_device`
+- Command: `cargo test -p synapse-lab-contract-tests --test two_factor_required`
+- Evidence: Exit 0 — 8 passed with 014–016 (2026-12-18); simulator `S18`, `S19` repeat the flow against the built binary
+
+### TEST-2FA-014 — The Device Requirement Is a System-Administrator Switch, On by Default
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #94, [ADR-0050](docs/adr/0050-device-required-for-app-sign-in.md) decision 9
+- Representative input: Read and change `deviceRequired` in `/settings/two-factor` as `SYSTEM_ADMIN`, `UserAdmin`, a deputy; switch off with and without a reason, without recent re-auth, with a stale `version`; sign in and refresh with and without an ID while off and on; a fresh server with no stored policy
+- Observable expectation: Only `SYSTEM_ADMIN` changes it; switching off needs a reason (1 to 500) and recent re-auth, switching on needs no reason; both write `settings.two_factor_update` with `deviceRequired` and `previousDeviceRequired` in the same transaction; the counts of registered and unregistered active accounts are returned; while off sign-in and refresh ignore the ID (even a malformed one) and registered devices stay; switching on does not end open sessions; the default with no stored policy is on
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, SQLite tempdir
+- Test file: `tests/contract/tests/two_factor_required.rs`
+- Test node: `test_2fa_014_the_requirement_switch_is_guarded_and_audited`, `test_2fa_014_the_requirement_is_on_until_an_administrator_switches_it_off`
+- Command: `cargo test -p synapse-lab-contract-tests --test two_factor_required`
+- Evidence: Exit 0 — 8 passed with 013, 015, 016 (2026-12-18); simulator `S19` switches it off with a reason and on again
+
+### TEST-2FA-015 — A Device Reset Is Asked by the Person and Decided by an Administrator; Release and Direct Reset End the Sessions
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #94, [ADR-0050](docs/adr/0050-device-required-for-app-sign-in.md) decisions 5 and 6
+- Representative input: From another computer ask for a reset with no, a blank and a valid reason, and again while one waits; list the request as `SYSTEM_ADMIN`; reject without and with a reason; ask again and approve with and without recent re-auth; sign in again; read the history; release the device and reset it directly while a request waits
+- Observable expectation: One pending request per account (`409 device_reset_request_pending`), none without a device (`409 two_factor_device_required`); the request shows in `사용자 결재` as `DEVICE_RESET` with the reason and the device, and in the summary count; reject needs a reason, shows on the next sign-in as `details.resetRequest` with the reason, and approve needs recent re-auth, removes the device, ends waiting challenges and every app session and writes `two_factor.device_reset` (`via: request`); a closed request is `409 device_reset_request_closed`; request, decision and history rows exist in the same transaction; release and direct reset (`via: direct`) end all app sessions and withdraw the waiting request; the user's flow shows registered, released and directly reset steps (read from the audit log, in write order, with the actor and the reason, no device name or ID) and the decision-history list does not
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, SQLite tempdir
+- Test file: `tests/contract/tests/two_factor_required.rs`
+, `test_2fa_015_the_flow_shows_registration_release_and_direct_reset`
+- Command: `cargo test -p synapse-lab-contract-tests --test two_factor_required`
+- Evidence: Exit 0 — 9 passed with 013, 014, 016 (2026-12-18); simulator `S18` repeats request, reject, approve and the session end
+
+### TEST-2FA-016 — User Deputies Decide Reset Requests and Other Deputies Do Not
+
+- State: covered
+- Purpose: rule protection
+- Source: issue #94, [ADR-0050](docs/adr/0050-device-required-for-app-sign-in.md) decision 5, [ADR-0009](docs/adr/0009-deputy-approvers.md)
+- Representative input: List, approve and reject a device-reset request as a user-kind deputy, a skill-kind deputy and an app user; the deputy's other endpoints
+- Observable expectation: A user-kind deputy lists and decides reset requests (approve after re-auth, reject with a reason) and the decisions are audited with the deputy as actor; a skill-kind deputy and an app user are refused (`403`); every other `/admin/api/*` endpoint still refuses the deputy (`delegate_approval.rs` lists the three new operations in its user-deputy table)
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, SQLite tempdir
+- Test file: `tests/contract/tests/two_factor_required.rs`, `tests/contract/tests/delegate_approval.rs`
+- Test node: `test_2fa_016_user_deputies_decide_reset_requests_and_other_deputies_do_not`, `TEST-DEL-002` table
+- Command: `cargo test -p synapse-lab-contract-tests --test two_factor_required --test delegate_approval`
+- Evidence: Exit 0 (2026-12-18)
+
+### TEST-2FA-017 — The Console Decides Device Resets and Switches the Requirement With a Reason
+
+- State: covered
+- Purpose: rule protection, regression protection
+- Source: issue #94, [ADR-0050](docs/adr/0050-device-required-for-app-sign-in.md) decisions 5 and 9
+- Representative input: Open `사용자 결재` with a `기기 초기화` request; approve with the password and reject with no and with a reason; a request closed by someone else; open `설정 > 인증` and turn `기기 등록 필수` off (cancel, empty and valid reason) and on
+- Observable expectation: The row and the detail show the kind, reason and device name as plain text, with the "verify the person elsewhere" notice; approve sends the password re-check first and the version it read; reject needs a reason; a stale request refreshes the list; the requirement row shows the counts, asks for a reason and the password when switching off and confirms (without a reason) when switching on, and keeps saying it is off; the switch changes only after the server confirms
+- Level: unit
+- Execution group: Consumer contract tests
+- Boundary: jsdom
+- Test file: `console/src/DeviceReset.test.tsx`, `console/src/TwoFactorSettings.test.tsx`
+- Test node: `기기 초기화 requests`, `설정 > 인증 > 기기 등록 필수`, `DecisionTimeline` device steps (`console/src/components/DecisionTimeline.test.tsx`)
+- Command: `cd console && npx vitest run src/DeviceReset.test.tsx src/TwoFactorSettings.test.tsx`
+- Evidence: Exit 0 (2026-12-18); the whole console suite passed (34 files, 343 tests)
+
+### TEST-2FA-018 — The Registered Device Is Told of a Reset Request and Only It Can Withdraw It
+
+- State: covered
+- Purpose: rule protection, security invariant
+- Source: issue #94, [ADR-0050](docs/adr/0050-device-required-for-app-sign-in.md) decision 10
+- Representative input: Register a device, ask for a reset from another computer with a reason, read the registered device's inbox and `GET /two-factor/device`, withdraw with another computer's ID, with a malformed ID and with the right ID, withdraw again, decide the withdrawn request, ask again from the other computer
+- Observable expectation: The inbox holds `device.reset_requested` (reference type `device_reset`, the request's ID) whose text never contains the reason; the device state shows `resetRequest` with the same ID; a wrong ID is `403 two_factor_device_mismatch`, a malformed one `400`, the right one `204` and the device and session stay; the request is `WITHDRAWN`, gone from the queue, `409 device_reset_request_closed` for a decision or a second withdrawal; `two_factor.device_reset_withdrawn` is audited and shows in the user's flow as `DEVICE_RESET_WITHDRAWN` (account holder as actor, no reason, not in the decision history; `test_2fa_015_the_flow_shows_registration_release_and_direct_reset`, `DecisionTimeline` device steps); the other computer's sign-in shows no `resetRequest` and may ask again (`202`). The simulator's `S18` repeats the notification and withdrawal against the built binary
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: HTTP, SQLite
+- Test file: `tests/contract/tests/two_factor_required.rs`, `tools/linked-client-sim/src/scenarios.mjs` (`S18`)
+- Test node: `test_2fa_018_the_registered_device_is_told_of_a_reset_request_and_can_withdraw_it`
+- Command: `cargo test -p synapse-lab-contract-tests --test two_factor_required`
+- Evidence: Exit 0 — 11 passed (2026-12-18); `node tools/linked-client-sim/bin/sim.mjs scenarios` 28 passed
+
+### TEST-2FA-019 — Nobody Decides Their Own Reset, and an Administrator Account Needs a System Administrator
+
+- State: covered
+- Purpose: rule protection, security invariant
+- Source: issue #94, [ADR-0050](docs/adr/0050-device-required-for-app-sign-in.md) decision 11, CLAUDE.md admin-role invariant
+- Representative input: Give Alice and Bob the `UserAdmin` role; Alice registers a device and asks for a reset from another computer; Alice approves and rejects her own request, Bob (user administrator) approves it, then the system administrator approves it
+- Observable expectation: The list marks `requesterIsAdmin`; Alice's own approve and reject are `403 self_action_forbidden`; Bob's approval is `403 privilege_escalation_forbidden`; the device is still registered after both; the system administrator's approval is `204` and removes the device. The console disables both buttons with the matching sentence for the own request and for a user administrator on an administrator account's request, and keeps them enabled for a system administrator (`TEST-2FA-017`)
+- Level: contract, unit
+- Execution group: Provider contract tests, Consumer contract tests
+- Boundary: HTTP, SQLite, jsdom
+- Test file: `tests/contract/tests/two_factor_required.rs`, `console/src/DeviceReset.test.tsx`
+- Test node: `test_2fa_019_nobody_decides_their_own_reset_and_an_administrator_account_needs_a_system_admin`, `기기 초기화 in 사용자 결재`
+- Command: `cargo test -p synapse-lab-contract-tests --test two_factor_required`; `cd console && npx vitest run src/DeviceReset.test.tsx`
+- Evidence: Exit 0 (2026-12-18)
+
 ## 5. Manual Verification Exits
 
 Use only when automation is genuinely unavailable.
@@ -3359,6 +3644,7 @@ Use only when automation is genuinely unavailable.
 |---|---|---|---|---|
 | P1 | Request body rejections | Malformed JSON returns the `axum` plain-text rejection instead of `{code, message}` | Add a shared JSON extractor mapped to `ApiError` | missing |
 | P1 | Master key rotation | The key file format holds several `kid`s, but no command re-wraps stored keys or registers a new active key | Add a rotation command before first key change | missing |
+| P1 | App number-match second factor (issue #94, ADR-0049) | Device, challenge core, client API, administrator switch and reset, device required for sign-in with its reset request and switch (ADR-0050), console screens and simulator are done (`TEST-2FA-001`–`005`, `009`, `011`–`017` covered; `008` and `010` in progress). Open recovery (`TEST-2FA-006`, `007`) waits for issue #97, `profile_change` for issue #82, and the real client is separate | Implement the open recovery endpoints with issue #97 and the `profile_change` issue with issue #82, writing each test first | in progress |
 | P2 | Deleted skill ciphertext | Skill deletion (owner, admin, user disposal) marks rows deleted but keeps ciphertext until the background cleanup in `docs/architecture.md` §5 exists | Implement the cleanup job, or remove blobs on skill deletion as artifacts do | missing |
 | P2 | Admin console artifact management | `docs/architecture.md` §8 defers artifact list/delete/retention screens to a later release | Plan with the console roadmap | missing |
 | P1 | `packaging/install.sh`, `synapse-lab-console.service`, `packaging/Dockerfile` | Written and syntax-checked only; never executed (no Linux/systemd or Docker on the development machine) | Run the clean-host rehearsal in §5 and record the log | missing |

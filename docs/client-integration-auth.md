@@ -57,8 +57,10 @@
                      반려                                    승인
         login → 403 account_rejected(reason)                   │
         POST signups/resubmit → 202 PENDING                    ▼
-[로그인]  POST auth/login ─▶ 200 {session}
-              └ 403 password_change_required ─▶ POST auth/password ─▶ 200 (같은 형식)
+[로그인]  POST auth/login {loginId, password, deviceId} ─▶ 200 {session}
+              ├ 403 password_change_required ─▶ POST auth/password ─▶ 204(세션 없음) ─▶ 다시 로그인
+              ├ 403 device_registration_required ─▶ "이 PC 등록" 창 ─▶ POST auth/device ─▶ 201 {session}
+              └ 403 device_mismatch ─▶ "등록된 PC가 아님" ─▶ POST auth/device/reset-request ─▶ 202 (관리자 결재)
 [사용 중] POST session/status (약 60초마다) ─▶ 계정 상태 확인
           POST auth/refresh (액세스 토큰 만료 전)
 [종료]    POST auth/logout
@@ -93,13 +95,15 @@
   "links": {
     "signup": "https://admin.example.internal/signup",
     "resubmit": "https://admin.example.internal/signup/resubmit"
-  }
+  },
+  "recoveryChannels": ["app"]
 }
 ```
 
 - `signupEnabled`가 `false`면 가입 폼을 열지 않고 접수 중지를 안내한다.
 - `links`는 서버의 열린 화면 주소다. `signup`은 새 가입, `resubmit`은 반려 뒤 다시 신청하는 화면이다. 클라이언트는 로그인 화면 아래에 `signup`을 "가입하기"로 보여 주고, 반려 안내(`account_rejected`)에는 `resubmit`을 "다시 신청하기"로 보여 준다. 값이 `null`(설치 때 `SYNAPSE_LAB_PUBLIC_URL`을 정하지 않음)이면 링크를 보여 주지 않는다. `signupEnabled`가 `false`여도 `resubmit`은 쓸 수 있다.
 - 링크에는 주소와 경로만 있고 아이디·비밀번호·반려 사유·`returnTo`는 담지 않는다. 클라이언트는 **설정된 서버와 origin이 같은** 링크만 **시스템 브라우저**로 열고(내장 웹뷰로 열지 않는다), 다른 origin이면 열지 않는다. 비밀번호 찾기·아이디 찾기 링크는 그 화면이 생길 때 `links`에 추가된다([ADR-0044](adr/0044-open-account-pages-and-recovery.md)).
+- `recoveryChannels`는 서버의 비밀번호·아이디 찾기 화면이 쓸 수 있는 본인 확인 방법이다. 지금은 `["app"]`(앱 숫자 매칭, 7.7)이며, 메일·문자 연동이 생기면 `email`·`sms`가 더해진다. 관리자에게 요청하는 방법은 항상 있고 이 목록에 없다([ADR-0049](adr/0049-app-number-matching-second-factor.md), [ADR-0044](adr/0044-open-account-pages-and-recovery.md)).
 - `termsText`를 보여 주고 동의를 받은 뒤, 표시한 `termsVersion`을 그대로 보낸다. 동의 여부 자체는 보내지 않는다. 두 값은 관리자가 배포한 약관의 이름과 본문이며, 관리자가 새 약관을 배포하면 바뀐다([ADR-0029](adr/0029-terms-versions.md)). 이미 동의한 사용자에게 다시 동의를 받는 절차는 없다.
 - 입력 칸: 아이디, 비밀번호, 비밀번호 확인, 이름, 부서(선택), 이메일(선택), 전화번호(선택), 사용 목적, 약관 동의. 필수 칸을 채우고 약관에 동의하기 전에는 신청 버튼이 꺼져 있다. 규칙은 5.2의 표를 따른다. **비밀번호 확인은 화면에서만 비교하고 보내지 않는다.**
 - 부서는 사용자가 직접 적는다. 서버는 부서 목록을 내려 주지 않으며, 사용자를 묶는 그룹은 관리자가 서버에서 정한다.
@@ -165,8 +169,10 @@
 ### 6.1 `POST /v1/synapse-lab/auth/login`
 
 ```json
-{ "loginId": "jane.doe", "password": "…" }
+{ "loginId": "jane.doe", "password": "…", "deviceId": "…" }
 ```
+
+`deviceId`는 7.7의 규칙으로 만든 이 PC의 기기 ID다. 관리자가 `기기 등록 필수`를 켜 둔 동안(기본) 반드시 보내며, 없거나 형식이 틀리면 `400 validation_error`다. 꺼 둔 동안에는 서버가 보낸 값을 무시한다. 서버가 꺼 두었는지는 로그인 전에 알 수 없으므로 클라이언트는 항상 보낸다([ADR-0050](adr/0050-device-required-for-app-sign-in.md)).
 
 ```json
 { "session": { "accessToken": "…", "refreshToken": "…", "expiresAt": 1796376244000 } }
@@ -180,9 +186,12 @@
 | 403 | `account_revoked` | | 비활성화 안내 |
 | 403 | `account_dormant` | `requestPending`, `rejectionReason` | 오래 사용하지 않아 비활성화되었다고 알리고, 활성화를 요청할 서버 콘솔 로그인 화면(`/console/`)을 연다. 요청 폼은 서버 웹 화면에 있다([ADR-0047](adr/0047-active-inactive-discarded-states.md)) |
 | 403 | `password_change_required` | `changeToken` | 6.2로 이동 |
+| 403 | `device_registration_required` | `registrationToken` | 이 계정에 등록된 기기가 없다. 7.7의 "이 PC 등록" 창을 보여 준다 |
+| 403 | `device_mismatch` | `registrationToken`, `deviceName`, `registeredAt`, `resetRequest?` | 다른 PC가 등록되어 있다. 7.7의 "등록된 PC가 아님" 화면을 보여 준다 |
 | 429 | `too_many_attempts` | `retryAfterSeconds` | 남은 시간 안내 |
 
 - 연속 5회 실패하면 15분 잠긴다. 잠긴 동안에는 맞는 비밀번호도 `429`다. 잠금이 끝난 뒤에도 성공하기 전에는 **한 번만 더 틀리면 다시 잠긴다.** 자동 재시도를 하지 않는다.
+- 서버는 비밀번호 → 계정 상태 → `password_change_required` → 기기 순으로 확인한다. 비밀번호가 맞기 전에는 계정에 대한 어떤 것도 알려 주지 않는다.
 - 비밀번호는 요청에만 쓰고 저장하거나 기록하지 않는다.
 
 ### 6.2 `POST /v1/synapse-lab/auth/password`
@@ -200,7 +209,8 @@
 
 - `changeToken`은 10분 동안 한 번만 쓸 수 있다. 다른 API에는 쓸 수 없다.
 - 임시 비밀번호는 관리자가 따로 전달하며 24시간 유효하다. 강제 변경의 `currentPassword`는 임시 비밀번호다.
-- 성공하면 **기존 세션이 모두 폐기**된다. 응답의 새 세션으로 바꾼다.
+- 성공하면 **기존 세션이 모두 폐기**된다. 로그인한 상태에서 바꾸면 응답의 새 세션으로 바꾼다.
+- **`changeToken`으로 바꾸고 기기 등록이 필수이면 `204 No Content`이고 세션을 주지 않는다.** 새 비밀번호로 다시 로그인해 기기 확인(7.7)을 거친다. 관리자의 임시 비밀번호만으로는 기기가 등록되지 않는다. 기기 등록이 필수가 아닌 동안에는 `200`과 세션이다.
 
 | 응답 | `code` | 처리 |
 |---|---|---|
@@ -225,7 +235,7 @@
 
 ### 7.2 `POST /v1/synapse-lab/auth/refresh` (인증 헤더 없음)
 
-요청 `{"refreshToken":"…"}`, 응답 `{"session":{...}}`. 실패는 `401 session_revoked`.
+요청 `{"refreshToken":"…","deviceId":"…"}`, 응답 `{"session":{...}}`. 실패는 `401 session_revoked`. 기기 등록이 필수인 동안 `deviceId`가 필요하고, 등록 기기가 없으면 `403 device_registration_required`, 다른 기기면 `403 device_mismatch`다. **이 두 `403`은 토큰을 돌리지 않고 세션 계열도 폐기하지 않으며 `registrationToken`도 주지 않는다.** 다른 PC로 복사된 refresh 토큰은 거기서 쓸 수 없고, 주인의 클라이언트는 로그아웃되지 않는다. 클라이언트는 이 `403`을 받으면 세션을 지우고 비밀번호로 다시 로그인하게 한다(그러면 로그인 응답이 같은 안내와 `registrationToken`을 준다).
 
 **클라이언트 필수 규칙**
 
@@ -241,11 +251,12 @@
 요청 본문은 없다.
 
 ```json
-{ "status": "ACTIVE", "nextCheckSeconds": 60, "unreadNotifications": 2 }
+{ "status": "ACTIVE", "nextCheckSeconds": 60, "unreadNotifications": 2, "pendingTwoFactor": 1 }
 ```
 
 - 시작할 때와 `nextCheckSeconds`(현재 60초)마다 호출한다. 철회·삭제된 계정은 오류로 알려 준다.
 - `unreadNotifications`는 읽지 않은 알림 수다. 배지에 쓰고, 늘었을 때와 알림 화면을 열 때만 `GET /v1/synapse-lab/notifications`를 부른다. 알림 API는 스킬 사용 권한과 무관하다([skill-registry-design.md](skill-registry-design.md) 5.10, 7장).
+- `pendingTwoFactor`는 이 계정이 앱에서 승인해야 하는 2차 인증 요청의 수다(기기를 등록하지 않았으면 항상 0). 0보다 크면 7.7의 목록을 한 번 부른다. 푸시가 없으므로 이 값과 앱 창을 다시 열 때, 2차 인증 화면의 새로고침 버튼으로만 알게 된다.
 - 사용자 정보와 스킬 사용 권한은 응답에 없다. 필요하면 7.4의 `GET /me`를 쓴다. 관리자가 스킬 사용을 끄면 스킬 API(`/v1/synapse-lab/skills*`)가 `403 skill_access_denied`이며, 로그아웃하지 않는다. 로그인, 갱신, 아티팩트, 알림은 영향이 없다. 이때 스킬 화면을 닫고 캐시한 스킬 내용을 지운다. 스킬 내려받기와 설치는 [skill-registry-design.md](skill-registry-design.md) 4.4, 10.5장을 본다.
 - 철회된 계정은 `403 account_revoked`다(폐기 후 30일 동안). 이 사유를 알려 주는 경로는 로그인과 이 API다.
 
@@ -276,6 +287,146 @@
 - 액세스 토큰이 만료되었으면 `401`이므로, 갱신한 뒤 로그아웃한다.
 - **서버 호출이 실패해도** 로컬의 토큰과 캐시한 스킬·아티팩트 내용은 지운다.
 
+### 7.7 앱 숫자 매칭 2차 인증 (`/v1/synapse-lab/two-factor/*`)
+
+이 절은 두 가지를 다룬다. ① **기기 등록**: 서버를 쓰려면 등록된 PC가 있어야 한다(`기기 등록 필수`가 켜진 동안, 기본). 로그인할 때 등록 창을 거치고, 다른 PC는 거절되며, PC를 바꾸는 일은 관리자가 결재한다([ADR-0050](adr/0050-device-required-for-app-sign-in.md)). ② **앱 숫자 매칭**: 사용자가 서버 웹 화면에서 본인 정보를 바꾸거나 비밀번호·아이디를 찾을 때, 웹에 보이는 4자리 숫자를 이 앱에서 입력해 본인임을 확인한다. 관리자 역할 계정은 숫자 매칭의 대상이 아니다([ADR-0049](adr/0049-app-number-matching-second-factor.md)). 기기 등록의 로그인 쪽 호출(`/auth/device*`)은 `registrationToken` 인증이고, 나머지는 액세스 토큰 인증이다.
+
+**로그인에서 기기 등록 (`기기 등록 필수`가 켜진 동안)**
+
+| 요청 | 응답 |
+|---|---|
+| `POST /auth/device` `{"registrationToken","deviceId","deviceName"}` | `201`과 로그인과 같은 `{"session":{...}}`. 같은 `deviceId`를 다시 보내면 `200`(응답을 잃고 다시 보낸 경우). 비밀번호는 다시 묻지 않는다 |
+| `POST /auth/device/reset-request` `{"registrationToken","reason"}` | `202`. 사유는 앞뒤 공백 제외 1~500자. 계정당 한 건만 대기한다 |
+
+- `registrationToken`은 `device_registration_required`·`device_mismatch` 응답이 주는 일회용 토큰이다(10분, 이 두 요청에만 쓴다). 로그·진단 정보에 남기지 않는다.
+- **`device_registration_required`**: "이 PC를 등록합니다" 창을 보여 준다. 기기 이름 기본값(예: "JANE-PC (Windows)")을 채워 주고, 사용자가 확인하면 `deviceId`를 만들어(없으면) 보안 저장소에 "대기"로 먼저 저장한 뒤 `POST /auth/device`를 보낸다. `201`·`200`이면 "대기"를 "등록됨"으로 바꾸고 곧바로 로그인된 상태가 된다. 응답을 잃으면 **같은 `deviceId`로 다시 보낸다.** 이미 쓴 토큰으로도 같은 ID의 재전송은 `200`이다. 사용자가 취소하면 "대기"를 지우고 로그인 화면으로 돌아간다.
+- **`device_mismatch`**: "등록된 PC가 아닙니다"를 보여 준다. `deviceName`·`registeredAt`으로 어느 PC가 등록되어 있는지 알려 주고, `resetRequest`가 있으면 상태를 함께 보여 준다(`PENDING`: 관리자가 결재 중, `REJECTED`: 반려 사유 `reason`). 두 길을 제공한다. ① 등록된 PC에서 "이 기기 해제"를 누른 뒤 이 PC에서 다시 로그인한다. ② 등록된 PC를 쓸 수 없으면 "기존 PC를 쓸 수 없음"에서 사유를 적어 `reset-request`를 보낸다. 대기 중에 또 보내면 `409 device_reset_request_pending`이다. 승인 여부는 푸시가 없으므로 사용자가 다시 로그인해 보면 안다. 승인되면 등록 기기와 모든 세션이 지워지고 이 PC에서 로그인하면 등록 창이 나온다.
+- 같은 PC에서 쓴 `deviceId`는 지우지 않는다(아래 규칙). 다른 PC에서 로그인하면 그 PC가 만든 새 `deviceId`로 보낸다.
+
+| 응답 | `code` | 처리 |
+|---|---|---|
+| 401 | `invalid_registration_token` | 토큰이 틀렸거나 만료·사용됨. 로그인부터 다시 한다 |
+| 400 | `validation_error` (`details.field`: `deviceId`·`deviceName`·`reason`) | 형식 오류 |
+| 409 | `device_reset_request_pending` | 이미 대기 중인 요청이 있다. 결재를 기다린다 |
+| 409 | `two_factor_device_required` | (reset-request) 이 계정에 등록 기기가 없다. 등록 창으로 간다 |
+
+**`기기 등록 필수`가 꺼져 있는 동안**: 로그인·갱신은 `deviceId`를 보아도 무시하고 위 `403`을 주지 않는다. 등록은 선택이며 아래 "설정에서 등록"으로 한다. `GET /two-factor/device`의 `required`가 `false`이면 이 상태다. 서버를 클라이언트보다 먼저 올렸거나 클라이언트에 문제가 있을 때 관리자가 끈다.
+
+**기기 해제와 초기화는 세션을 끝낸다**: `POST /two-factor/device/release`가 `204`이면 이 계정의 앱 세션이 **모두**(이 세션 포함) 끝난다. 저장된 `deviceId`를 지우고 로그인 화면으로 돌아간다. 관리자의 직접 초기화와 결재 승인도 같다. 다음 로그인에서 등록 창이 나온다. 쓰던 PC가 살아 있는 사람은 "거기서 해제 → 새 PC에서 로그인·등록"으로 관리자 없이 옮긴다.
+
+**설정에서 등록 (`기기 등록 필수`가 꺼져 있는 동안의 선택 기능)**
+
+**기기 등록 (계정당 1대, 기기 ID는 클라이언트가 만든다)**
+
+| 요청 | 응답 |
+|---|---|
+| `GET /two-factor/device` | `200 {"enabled": bool, "required": bool, "registered": bool, "deviceName"?, "registeredAt"?, "resetRequest"?: {"id","requestedAt"}}`. `enabled`는 관리자가 숫자 매칭을 켜 두었는지, `required`는 기기 등록이 필수인지, `resetRequest`는 이 계정의 기기 초기화 요청이 관리자 결재를 기다리는 동안만 있다(요청 사유와 요청한 PC는 주지 않는다). 어느 설치인지는 알려 주지 않는다. "이 기기가 그 기기인가"는 앱이 저장한 `deviceId`가 있는지로 안다 |
+| `POST /two-factor/device` `{"deviceId","deviceName","currentPassword"}` | `201 {"registered": true, "deviceName", "registeredAt"}`. 같은 `deviceId`를 다시 보내면 `200`(멱등) |
+| `POST /two-factor/device/release` `{"deviceId"}` | `204` |
+
+| 등록·해제 응답 | `code` | 처리 |
+|---|---|---|
+| 400 | `validation_error` (`details.field`: `deviceId`·`deviceName`) | 형식 오류. 아래 `deviceId` 규칙을 다시 확인한다 |
+| 401 | `invalid_credentials` | 현재 비밀번호 오류. 앱 로그인 잠금 횟수에 센다(6.2와 같다). 자동 재시도하지 않는다 |
+| 403 | `two_factor_disabled` | 관리자가 앱 숫자 매칭을 꺼 두었다. 등록·승인 화면을 막고 "관리자가 2차 인증을 사용하지 않도록 설정했습니다"를 보여 준다. 이미 등록된 `deviceId`는 지우지 않는다(다시 켜지면 그대로 쓴다) |
+| 409 | `two_factor_device_exists` | 이미 다른 기기가 등록되어 있다. **비밀번호가 맞아도 덮어쓰지 않는다.** 이전 설치의 "등록 해제" 또는 관리자 초기화 안내를 보여 준다 |
+| 403 | `two_factor_device_mismatch` | 해제할 때 보낸 `deviceId`가 등록된 것과 다르다 |
+| 429 | `too_many_attempts` | 로그인 잠금. `retryAfterSeconds`를 보여 준다 |
+
+**`deviceId` 규칙 (클라이언트 구현 기준)**
+
+- **만드는 쪽은 클라이언트다.** 서버는 만들어 주지 않으며, 응답에도 담지 않는다.
+- 시스템 난수(CSPRNG, 예: Node `crypto.randomBytes(32)`)로 32바이트를 만들어 **URL-safe base64, 패딩 없음**(43자, `A-Za-z0-9_-`)으로 쓴다. 같은 바이트의 반복(예: 모두 0)은 서버가 거절한다(`400 validation_error`).
+- `deviceName`은 사용자에게 보일 표시용 글자(앞뒤 공백 제외 1~100자, 예: "JANE-PC (Windows)")다. 식별에 쓰지 않는다. MAC 주소, 일련번호, 하드웨어 정보 등 **환경 정보는 보내지도 모으지도 않는다.**
+- **저장**: OS 보안 저장소에 `서버 origin + 로그인 아이디` 단위로 둔다. Electron이면 `safeStorage`(macOS 키체인, Windows DPAPI)이며, 암호화가 실제로 되는 경우(`isEncryptionAvailable()`이 참, 봉인 종류가 `os-keychain`)에만 저장한다. **다른 비밀이 쓰는 평문 대체 저장으로 내려가지 않는다**: 평문 파일은 복사만으로 이 PC를 사칭할 수 있고, DPAPI·키체인으로 봉인한 값은 다른 PC나 다른 사용자 계정에서 열리지 않는다. 쓸 수 없으면(키체인이 잠겼거나 접근이 막힌 경우 포함) 로그인 화면에서 서버 로그인을 막고 이유("이 PC의 보안 저장소를 쓸 수 없어 서버에 연결할 수 없습니다")를 알려 준다. 메모리에만 두면 시작할 때마다 새 ID가 생겨 초기화 요청이 반복되므로 허용하지 않는다. 로그·진단 정보·화면·클립보드에 남기지 않는다.
+- **로그아웃, 비밀번호 변경·초기화, 사용자 전환으로 지우지 않는다.** 기기는 세션이 아니라 사람의 설치에 붙는다. 지우는 때는 ① 등록 해제에 성공했을 때 ② 계정이 삭제되어 `401 session_revoked`로 로컬 데이터를 모두 지울 때(7.5)다.
+
+**설정에서 등록하는 절차 (`required: false`일 때)**
+
+1. 설정의 "2차 인증 기기" 화면에서 `GET /two-factor/device`로 상태를 본다. `required: true`이면 등록은 로그인 때 이미 끝나 있으므로 "등록됨(이 기기)"과 "등록 해제"만 보여 준다.
+   - `enabled: false` → 등록·승인 기능을 보여 주지 않고 꺼져 있다는 안내만 보여 준다. 대기 요청도 오지 않는다(`pendingTwoFactor`는 0).
+   - `registered: false` → "이 기기를 등록" 버튼을 보여 준다.
+   - `registered: true`이고 앱에 저장된 `deviceId`가 있다 → "등록됨(이 기기)"과 "등록 해제"를 보여 준다.
+   - `registered: true`인데 앱에 `deviceId`가 없다 → "다른 기기가 등록되어 있습니다. 이전 기기에서 해제하거나 관리자에게 초기화를 요청하세요."를 보여 주고 등록 버튼은 막는다.
+2. 사용자가 비밀번호를 입력하고 등록을 누르면 `deviceId`를 새로 만들어 보안 저장소에 **"대기" 상태로 먼저 저장**한 뒤 `POST /two-factor/device`를 보낸다.
+3. `201` 또는 `200`이면 "대기"를 "등록됨"으로 바꾼다.
+4. 응답을 받지 못했거나 네트워크가 끊겼으면 **같은 `deviceId`로 다시 보낸다**(`200`이면 이미 등록된 것이다). 새 값을 만들지 않는다. 사용자가 취소하면 "대기"를 지운다.
+5. `409 two_factor_device_exists`로 거절되면 "대기"를 지운다.
+
+**해제 절차**: 설정에서 "등록 해제"를 누르고 "모든 세션이 끝나고 다음 로그인에서 이 PC 또는 다른 PC를 등록한다"는 설명을 확인한 뒤 `POST /two-factor/device/release`에 저장된 `deviceId`를 보낸다. `204`이면 저장된 값을 지우고 로그인 화면으로 돌아간다. 이 앱에서 해제할 수 없는 경우(`deviceId`를 잃음)는 로그인 화면의 기기 초기화 요청(`device_mismatch`)이나 관리자의 직접 초기화로 푼다.
+
+**기기를 바꿀 때**: 새 설치는 새 `deviceId`가 되므로 이전 설치가 등록되어 있는 동안 등록할 수 없다. ① 이전 설치에서 해제하거나 ② 이전 설치를 잃었다면 로그인 화면에서 기기 초기화를 요청한다. 관리자(또는 사용자 결재 대리자)가 결재하며, 승인되면 등록 기기와 모든 세션이 지워진다. 이전 기기의 승인으로 새 기기를 옮기는 방법은 아직 없다([ADR-0050](adr/0050-device-required-for-app-sign-in.md) 결정 8).
+
+**화면 흐름: 앱과 콘솔을 구분한다 (기기 등록·교체·초기화)**
+
+사용자는 **앱(클라이언트)** 에서만, 관리자는 **콘솔(웹)** 에서만 진행한다. 일반 사용자가 서버 웹에 로그인해서 기기를 등록·해제·초기화 요청하는 화면은 없다(일반 사용자의 콘솔 로그인은 아직 설계 전이다). 푸시가 없으므로 결과는 앱에서 다시 로그인해 보아야 안다.
+
+| 앱 화면 | 언제 | 사용자가 하는 일 |
+|---|---|---|
+| 이 PC를 등록합니다 | 로그인했는데 등록된 기기가 없을 때 | 기기 이름을 확인하고 "등록하고 로그인", 또는 취소 |
+| 등록된 PC가 아닙니다 | 다른 PC가 등록되어 있을 때 | 등록 PC 이름·등록일 확인, 요청 상태(대기·반려 사유) 확인, "기존 PC를 쓸 수 없음"(사유 입력 후 요청) |
+| 설정 > 2차 인증 기기 | 로그인한 뒤 | 등록 상태 확인, "기기 해제", 접수된 초기화 요청 철회 |
+
+| 콘솔 화면 | 하는 사람 | 하는 일 |
+|---|---|---|
+| 사용자 결재 > 기기 초기화 | `SystemAdmin`·`UserAdmin`·사용자 결재 대리자 | 요청 확인 → 시스템 밖에서 본인 확인 → 승인(재인증) 또는 반려(사유). 본인 요청은 결정할 수 없고, 관리자 역할 계정의 요청은 시스템 관리자만 결정한다(버튼이 막히고 이유가 보인다) |
+| 사용자 상세 > 2차 인증 기기 초기화 | 위와 같음 | 요청 없이 사유·비밀번호로 직접 초기화(이미 본인 확인을 마친 경우) |
+| 설정 > 인증 > 기기 | 시스템 관리자 | `기기 등록 필수` 스위치 |
+
+| 상황 | 앱(사용자) | 콘솔(관리자) |
+|---|---|---|
+| **PC를 바꾼다(기존 PC가 살아 있음)** | 기존 PC 설정에서 "기기 해제"(세션이 모두 끝남) → 새 PC에서 로그인 → "이 PC를 등록합니다" | 관여하지 않는다 |
+| **새 PC에서 먼저 로그인했다** | "등록된 PC가 아닙니다"에 등록 PC 이름이 보인다. 그 PC에서 해제한 뒤 다시 로그인한다 | 관여하지 않는다 |
+| **PC를 잃었다·고장났다·재설치로 기기 ID를 잃었다** | 새 PC 로그인 → "등록된 PC가 아닙니다" → "기존 PC를 쓸 수 없음" + 사유 → 요청. 대기 중에는 클라이언트를 쓸 수 없고, 다시 로그인해 승인 여부를 본다(승인: 등록 창, 반려: 사유가 보이고 고쳐서 다시 요청) | 사용자 결재 > 기기 초기화에서 본인 확인 후 승인·반려 |
+| **누군가 내 계정으로 초기화를 요청했다** | 등록된 PC의 알림과 설정에 접수 안내 → "내가 요청하지 않았다"로 철회 | 철회되면 결재함에서 사라진다 |
+| **관리자가 직접 초기화했다** | 사용 중이던 앱은 다음 요청에서 세션이 끝나 로그인 화면으로 돌아간다 → 로그인 → "이 PC를 등록합니다". 알림은 없으므로 관리자가 미리 알리는 것이 운영 절차다 | 사용자 상세에서 사유·비밀번호로 실행 |
+| **관리자 계정의 PC 교체** | 계획된 교체는 "기기 해제". 분실이면 위와 같이 요청한다 | **다른** 시스템 관리자가 결정한다. 본인은 자기 요청을 결정할 수 없으므로 운영 시 시스템 관리자를 2명 이상 두는 것을 권장한다 |
+| **임시 비밀번호를 받았다** | 로그인 → 비밀번호 변경 → 로그인 화면으로 돌아가 다시 로그인 → 기기 등록(변경만으로는 등록되지 않는다) | 임시 비밀번호 발급 |
+| **`기기 등록 필수`가 꺼져 있다** | 등록 창이 나오지 않는다. 설정에서 비밀번호로 선택 등록한다 | 시스템 관리자가 스위치를 켜고 끈다 |
+| **첫 로그인(가입 승인 직후)** | 로그인하면 바로 "이 PC를 등록합니다" | 가입 승인 |
+
+**등록하지 않은 계정**: `기기 등록 필수`가 꺼져 있는 동안에만 있을 수 있다. 숫자 매칭을 쓰지 않으며, 서버 웹 화면은 관리자에게 요청하는 방법으로 안내한다. 앱은 승인할 요청이 없으므로 `pendingTwoFactor`가 항상 0이다.
+
+**내 계정의 기기 초기화 요청을 알림으로 받고 철회한다**
+
+| 요청 | 응답 |
+|---|---|
+| `GET /notifications` | 초기화 요청이 접수되면 `kind: "device.reset_requested"`, `ref: {"type":"device_reset","requestId"}`인 알림이 온다. 본문은 접수 시각만 말하고 사유·요청한 PC는 없다. 알림은 세션이 있어야 읽으므로 **등록된 PC에만** 간다 |
+| `POST /two-factor/device/reset-request/withdraw` `{"deviceId"}` | `204`. "내가 요청하지 않았다". 요청은 `WITHDRAWN`으로 끝나고 결재함에서 사라진다. 등록 기기와 세션은 그대로다 |
+
+| 철회 응답 | `code` | 처리 |
+|---|---|---|
+| 400 | `validation_error` (`deviceId`) | 형식 오류 |
+| 403 | `two_factor_device_mismatch` | 등록된 PC가 아니다. 비밀번호만으로는 철회할 수 없다 |
+| 409 | `device_reset_request_closed` | 대기 중인 요청이 없다(이미 결정되었거나 철회됨). 알림을 읽음으로 하고 안내만 한다 |
+
+- 알림이 오면(또는 `GET /two-factor/device`의 `resetRequest`가 있으면) 설정의 "2차 인증 기기" 화면 맨 위에 "기기 초기화 요청이 접수되었습니다(시각)"와 **"내가 요청하지 않았다"** 버튼을 보여 준다. 누르면 철회를 보내고 `204`이면 안내를 닫는다. 내가 낸 요청(분실로 다른 PC에서 낸 것)은 이 PC가 없거나 쓸 수 없으니 이 화면을 보지 못하는 것이 정상이다.
+- 철회해도 요청한 쪽은 다시 요청할 수 있다. 계속 오면 관리자에게 알리도록 안내한다.
+- 이 알림은 숫자 매칭을 꺼 두어도 온다. 기기 초기화는 기기 등록의 일이다.
+
+**대기 중인 요청과 승인**
+
+| 요청 | 응답 |
+|---|---|
+| `GET /two-factor/challenges` | `200 {"challenges":[{id, purpose, summary:{fields?}, createdAt, expiresAt}]}`. 승인 대기 중이고 만료되지 않은 것만. **숫자는 없다.** `purpose`는 `profile_change`·`password_recovery`·`login_id_recovery`. `fields`는 바뀔 항목 이름(`name`·`email`·`phone`·`department`)이며 값은 없다. 마지막 조회 후 2초 안에 다시 부르면 `429 too_many_attempts`(`Retry-After`) |
+| `POST /two-factor/challenges/{id}/approve` `{"deviceId","code"}` | `200 {"status":"APPROVED"}` |
+| `POST /two-factor/challenges/{id}/deny` `{"deviceId"}` | `204`. "내가 요청하지 않았다". 잠겨 있어도 된다 |
+
+| `approve` 응답 | `code` | `details` | 처리 |
+|---|---|---|---|
+| 403 | `two_factor_device_mismatch` | | 등록된 기기가 아니다. 횟수에 세지 않는다. 등록 화면으로 안내 |
+| 400 | `two_factor_code_invalid` | `failedAttempts`, `maxAttempts` | 숫자가 틀렸다. 그 요청에서 3번째 오답이면 `409`(`failed`), 연속 5번째 오답이면 `429`가 된다 |
+| 409 | `two_factor_challenge_closed` | `reason` (`expired`·`failed`·`denied`·`used`) | 요청이 끝났다. 웹에서 새 번호를 받는다 |
+| 404 | `two_factor_challenge_not_found` | | 없는 ID이거나 남의 요청 |
+| 429 | `too_many_attempts` | `retryAfterSeconds` | 틀린 숫자가 연속 5번이라 15분 잠겼다. 이때는 맞는 숫자도 거절한다. 로그아웃하지 않는다 |
+
+- 숫자는 4자리(`0000`~`9999`)이고 앞의 `0`도 입력한다. 요청 하나에서 3번 틀리면 그 요청은 끝나고, 새로 받아도 연속 틀린 횟수는 이어진다. 승인에 성공하면 0으로 돌아간다.
+- 요청은 만들어진 뒤 120초 안에 승인해야 한다.
+- **보여 줄 것**: 무슨 일인지 문장(`profile_change`는 "내 정보 변경: 이름, 전화번호", 복구는 "비밀번호 찾기"·"아이디 찾기"), 바뀔 항목 이름, 요청 시각, 숫자 입력 칸, "승인"과 "내가 요청하지 않았다" 버튼. 내가 방금 웹에서 받은 숫자일 때만 입력하라는 문구를 반드시 둔다. 서버는 숫자를 앱에 내려 주지 않으므로 앱 화면에는 숫자가 나올 수 없다.
+- **언제 조회하는가**: `session/status`의 `pendingTwoFactor`가 0보다 클 때, 앱 창이 포커스를 얻을 때, 2차 인증 화면의 새로고침 버튼을 눌렀을 때. 어느 경우든 **3초 안에 다시 부르지 않는다**(포커스 연타·버튼 연타 방지). 짧은 주기로 조회하지 않는다.
+- 승인 뒤에는 사용자가 웹 화면에서 [인증 완료 확인]을 누를 때 서버가 일을 처리한다. 앱은 결과를 기다리지 않는다. 비밀번호 찾기에서 임시 비밀번호가 발급되면 이 앱의 세션도 끝나므로 로그인 화면으로 돌아가고, 다음 로그인에서 `password_change_required`(6.1)로 이어진다.
+- 숫자, `deviceId`는 로그와 진단 정보에 남기지 않는다.
+
 ## 8. `401`과 `403` 처리 절차
 
 `401 session_revoked`는 **액세스 토큰이 만료된 경우에도** 온다. 이 코드만 보고 로그아웃하지 않는다.
@@ -284,6 +435,7 @@
 보호된 요청 ─▶ 401 session_revoked
    └▶ 이 토큰으로 아직 갱신하지 않았으면 auth/refresh (직렬화)
          ├ 200 ─▶ 새 토큰으로 원래 요청을 한 번 더
+         ├ 403 device_registration_required·device_mismatch ─▶ 세션 삭제, 로그인 화면(7.7). 토큰은 돌지 않았다
          ├ 401 ─▶ 갖고 있던 액세스 토큰으로 session/status 한 번
          │          ├ 403 account_revoked ─▶ 철회 처리
          │          └ 그 밖의 401         ─▶ 세션 삭제, 로그인 화면
@@ -291,6 +443,7 @@
 ```
 
 - `401 invalid_credentials`, `401 invalid_change_token`은 세션 종료가 아니다.
+- `403 device_registration_required`·`device_mismatch`: 갱신에서 받으면 로컬 세션만 지우고 로그인 화면으로 간다(`registrationToken`은 주지 않으므로 비밀번호로 다시 로그인하면 7.7의 창이 나온다). 캐시한 스킬·아티팩트는 지우지 않는다.
 - `403 skill_access_denied`도 세션 종료가 아니다. 스킬 기능만 닫는다(7.3).
 - `403 account_revoked`: 세션을 지우고, 서버에서 내려받아 캐시한 스킬·아티팩트 내용을 삭제한다. 새 에이전트·터미널·자동화를 막고 실행 중인 작업에는 정상 종료를 요청한다. 사용자의 로컬 소스와 파일은 지우지 않는다.
 - `5xx`와 연결 실패로는 로그아웃하지 않는다.
@@ -366,3 +519,5 @@
 9. CLI, 화면 없는 실행, 자동화, 모바일 등 모든 진입점에서 미승인 사용자는 실행할 수 없다.
 10. 관리자가 스킬 사용 권한을 끄면 스킬 API만 `403 skill_access_denied`를 받고 로그아웃 없이 로그인, 갱신, 아티팩트는 계속 쓸 수 있으며, `/me`의 `skillAccess`가 `false`로 바뀐다. 켜면 곧바로 복구된다.
 11. 계정 폐기를 신청해도 승인 전까지 계속 쓰고 취소할 수 있다. 반려되면 사유를 보여 주고, 승인되면 로그인 화면으로 돌아가 캐시를 지운다.
+12. 기기 등록이 필수인 동안 로그인은 `deviceId`를 보내고, 기기가 없으면 등록 창(`device_registration_required`)을 거쳐 `POST /auth/device`로 등록·로그인한다(자동 등록은 없다). 계정당 1대이며 같은 `deviceId`를 다시 보내면 `200`이다. 응답이 유실된 뒤 같은 `deviceId`로 재시도해 등록이 끝난다. 다른 PC는 비밀번호가 맞아도 `device_mismatch`이고 등록 PC 이름이 보이며, 복사한 refresh 토큰은 다른 PC에서 `403 device_mismatch`이되 주인의 세션은 그대로다. 관리자의 임시 비밀번호는 기기를 등록하지 못한다(변경은 `204`, 다시 로그인). 기기 초기화를 사유와 함께 요청하고 `PENDING`·`REJECTED`(사유)를 로그인 때 보여 주며, 승인되면 모든 세션이 끝나고 새 PC를 등록한다. 해제도 모든 세션을 끝낸다. `기기 등록 필수`가 꺼진 동안에는 `deviceId` 없이도 로그인된다. 숫자 매칭은 등록 기기가 있는 계정·`deviceId`가 같은 세션만 승인할 수 있다. 로그아웃·비밀번호 변경·사용자 전환 뒤에도 `deviceId`가 남아 있다. 초기화 요청이 접수되면 등록된 PC의 알림함에 `device.reset_requested`가 오고(사유·요청 PC 없음), 그 PC만 "내가 요청하지 않았다"로 철회할 수 있다(다른 PC는 `403`). `deviceId`는 OS 보안 저장소가 실제로 봉인할 때만 저장하고, 쓸 수 없으면 평문으로 내려가지 않고 서버 로그인을 막고 이유를 보여 준다.
+13. 웹에서 만든 요청이 `session/status`의 `pendingTwoFactor`, 앱 포커스, 새로고침 버튼으로 보이고, 숫자를 입력하면 승인되며, 3초 안의 반복 조회는 하지 않는다. 숫자를 3번 틀리면 그 요청이 끝나고 연속 5번이면 15분 잠긴다.
