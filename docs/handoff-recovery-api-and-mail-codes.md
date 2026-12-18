@@ -2,7 +2,7 @@
 
 > 작성: 2026-12-18, `develop` `86051b2`(PR #115 병합) 기준. 새 세션이 별도 설명 없이 바로 이어 갈 수 있게 쓴 자료다. 기준 설계는 [ADR-0052](adr/0052-open-entrance-limits.md), [ADR-0049](adr/0049-app-number-matching-second-factor.md), [ADR-0044](adr/0044-open-account-pages-and-recovery.md), [ADR-0051](adr/0051-mail-smtp-connection.md)이고, 다르면 ADR·`CLAUDE.md`가 우선한다. 메일·문자 쪽 이전 인수인계는 [handoff-mail-sms-integration.md](handoff-mail-sms-integration.md)(SMTP 구현 현황, 함정 목록)다.
 
-> **2026-12-18 갱신**: 아래 §5 ②(찾기 열린 API, 앱 숫자 매칭 경로, 이슈 #83)는 브랜치 `ppappasa/issue-83-recovery-api-app-number-matching`에서 구현·검증을 끝냈다(커밋·PR 전). §4·§5의 "없는 것"과 "다음에 할 일" 중 ②는 이미 된 것이고, 남은 것은 **② 보조(관리자 중개 요청)**, ③, ④다. 구현 위치와 시험은 §3 마지막 줄을 본다.
+> **2026-12-18 갱신**: 아래 §5 ②(찾기 열린 API, 앱 숫자 매칭 경로, 이슈 #83)는 PR #118로 `develop`에 병합됐다. **② 보조(관리자 중개 요청)도 브랜치 `ppappasa/admin-mediated-recovery-request`에서 구현·검증을 끝냈다(커밋·PR 전)**: [ADR-0053](adr/0053-admin-mediated-recovery-request.md)(proposed), `TEST-RCV-001`~`006`, 시뮬레이터 `S22`. §4의 "없는 것" 중 관리자 중개 요청은 이미 된 것이다. 남은 것은 **③, ④**다. 구현 위치는 §3의 마지막 줄을 본다.
 
 ## 1. 한 줄 요약
 
@@ -30,6 +30,7 @@
 | 2차 인증 기반(#94, 이전 작업) | 기기 등록, 챌린지 발급(`issue_challenge`), **가짜 챌린지**(`issue_decoy`), 확인(`confirm_challenge`), 앱 승인·거부 API | `server/crates/api/src/two_factor.rs`, `handlers/two_factor.rs` |
 | 메일(#93, 이전 작업) | SMTP 연결 등록·시험 발송(`설정 > 연동`), `available` = 저장됨 **그리고** 마지막 시험 성공 | `server/crates/api/src/mail.rs`, `handlers/mail_settings.rs` |
 
+| 관리자 중개 요청(#83, ADR-0053) | `POST /v1/synapse-lab/recovery/{password,login-id}/admin-request`(항상 열림, 같은 202, 응답 뒤 접수), 관리자 결재함 `RECOVERY` 종류·요약 `pendingRecoveryRequests`, `GET·POST /admin/api/users/recovery-requests…`(시스템·사용자 관리자만), 승인 = 관리자 초기화와 같은 효과를 한 트랜잭션에, 처리 이력 `PASSWORD_RECOVERY_*`·`LOGIN_ID_RECOVERY_*`, 보존·폐기·이력 삭제 연결, 열린 화면의 "관리자에게 요청" | `server/crates/api/src/handlers/recovery_request.rs`, `handlers/recovery.rs`, `migrations/0035_recovery_requests.sql`, `console/src/components/RecoveryRequestDetail.tsx`, `console/src/signup/RecoveryPage.tsx`, `tests/contract/tests/recovery_request.rs`(`TEST-RCV-001`~`005`), `console/src/RecoveryRequest.test.tsx`(`TEST-RCV-006`), 시뮬레이터 `S22` |
 | 찾기 열린 API(#83, 이 갱신) | `POST /recovery/password`·`/login-id`와 `.../confirm`, 진짜·가짜 챌린지(계정 사유 거절도 가짜), 만료 전에는 `pending`만, 접수 제한(`Entry::PasswordRecovery`·`LoginIdRecovery`), `signup-settings`의 `recoveryChannels`·`links.recoveryPassword`·`recoveryLoginId`, 열린 찾기 화면(숫자·대기·결과·만료), `confirm_challenge`에 용도 인자 | `server/crates/api/src/handlers/recovery.rs`, `entry_limit.rs`, `two_factor.rs`, `console/src/signup/RecoveryPage.tsx`, `tests/contract/tests/two_factor_recovery.rs`(`TEST-2FA-006`·`007`, `TEST-ENTRY-008`), 시뮬레이터 `S21` |
 
 ## 4. 아직 없는 것 (확인한 사실)
@@ -37,7 +38,7 @@
 > 아래 첫 세 줄 중 `recovery` 열린 API, `recoveryChannels`, `links`의 찾기 주소는 이번 갱신으로 생겼다. 관리자 중개 요청과 그 뒤는 그대로 없다.
 
 - `/v1/synapse-lab/recovery/*` 열린 API **전부**. 코드에 `recovery` 라우트는 안내 페이지(`/recovery/password`, `/recovery/login-id`)뿐이고, `RecoveryPage.tsx`는 "관리자에게 문의" 안내만 보여 준다.
-- 관리자 중개 찾기 요청(ADR-0044 결정 6): 사용자 결재함의 새 종류, 접수·승인·임시 비밀번호 발급. 없다.
+- ~~관리자 중개 찾기 요청(ADR-0044 결정 6)~~: 2026-12-18에 구현했다(§3 마지막 줄).
 - `signup-settings`의 `recoveryChannels`와 `links`의 찾기 주소. 없다(`grep recoveryChannels`가 비어 있다).
 - 발송 대기열(`mail_outbox`)·작업자, 연락처 인증 표식, 아이디 찾기용 봉인 주소 검색 색인(HMAC), 메일 코드 단계. 없다.
 - 문자(SMS) 연동 전부(ADR 포함).
@@ -57,9 +58,9 @@
 - 콘솔 열린 페이지: `RecoveryPage.tsx`에 요청 양식, 숫자·대기·만료 화면, 결과(임시 비밀번호는 한 번만, 아이디는 한 번만) 표시. 관리자 중개 요청은 모든 단계에서 계속 제안한다.
 - 시험: 계약(진짜와 가짜가 같은 모양·시각인지, 한도, 확인 1회성, 감사에 값 없음), 시뮬레이터 시나리오(요청 → 앱에서 숫자 승인 → 확인). 챌린지를 승인하는 앱 쪽 호출은 시뮬레이터에 이미 있다(S17~S19가 기기·챌린지를 쓴다).
 
-### ② 보조 — 관리자 중개 요청 (ADR-0044 결정 6)
+### ② 보조 — 관리자 중개 요청 (ADR-0044 결정 6) — **구현 완료(2026-12-18, 커밋 전)**
 
-기본 경로이자 모든 단계의 대체 경로라, 앱 경로와 같은 PR로 하든 바로 뒤에 하든 빠뜨리면 안 된다. 사용자 결재함에 새 종류를 더하고(사유·승인·반려·처리 이력·감사), 승인하면 기존 관리자 초기화(비밀번호) 또는 아이디 전달(결과를 사람이 따로 전한다). 같은 계정에 열린 요청은 하나.
+구현하면서 정한 것은 [ADR-0053](adr/0053-admin-mediated-recovery-request.md)에 있다. 요점: ①열린 입구 `POST /v1/synapse-lab/recovery/password/admin-request`·`/login-id/admin-request`는 앱 방법 스위치와 무관하게 항상 열려 있고 접수 제한은 숫자 확인과 따로 센다(`Entry::PasswordRecoveryAdmin`·`LoginIdRecoveryAdmin`). ②맞는 계정이 있든 없든 같은 `202 {received:true}`이고 요청은 응답 뒤 별도 작업에서 만든다(응답 시간이 일치 여부를 드러내지 않게). 테스트는 `AppState::wait_recovery_requests_filed`로 기다린다. ③계정이 활성·관리자 역할 없음·열린 요청 없음일 때만 만들고, 아이디 찾기는 일치 계정이 정확히 하나여야 하며, 입력한 값은 저장하지 않는다. ④**시스템·사용자 관리자만 결정한다(대리 승인자 제외: 임시 비밀번호는 계정에 들어가는 열쇠다)**. ⑤승인은 `admin::apply_password_reset_tx`(직접 초기화와 공유)로 같은 트랜잭션에서 하고 결과(임시 비밀번호·아이디)는 **승인자에게만 한 번** 준다. 서버는 신청자에게 보내지 않는다. ⑥열린 화면(`RecoveryPage.tsx`)은 숫자 확인 옆에 "관리자에게 요청"을 늘 보여 주고 "접수했습니다"만 말한다. 위치: `handlers/recovery_request.rs`(관리자), `handlers/recovery.rs`(열린 입구), 마이그레이션 `0035_recovery_requests.sql`, 콘솔 `components/RecoveryRequestDetail.tsx`. 안 한 것: 신청자에게 결과 알림(메일 단계가 생기면 함께), 한 이름을 둘이 쓰는 경우의 아이디 찾기(관리자에게 직접 문의).
 
 ### ③ 발송 대기열·메일 코드 단계 (이슈 #93 후속)
 

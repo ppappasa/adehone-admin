@@ -476,14 +476,87 @@ describe("Recovery pages (ADR-0044, ADR-0049)", () => {
     render(<RecoveryPage kind="password" language="ko" client={api} />);
     expect(screen.getByText("Synapse Lab 비밀번호 찾기")).toBeTruthy();
     expect(screen.getByText("지금은 관리자에게 요청해 주세요")).toBeTruthy();
-    expect(screen.getByText(/임시 비밀번호를 따로 전달/)).toBeTruthy();
+    expect(screen.getAllByText(/임시 비밀번호를 따로 전달/).length).toBeGreaterThan(0);
     await waitFor(() => expect(calls.length).toBe(1));
-    expect(screen.queryByRole("textbox")).toBeNull();
+    // The administrator request is there without any other method (ADR-0053).
+    expect(screen.getByLabelText("아이디")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "관리자에게 요청" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "확인 요청" })).toBeNull();
     expect(screen.getByRole("link", { name: "로그인으로 돌아가기" }).getAttribute("href")).toBe("/console/");
     cleanup();
     render(<RecoveryPage kind="loginId" language="en" client={api} />);
     expect(screen.getByText("Synapse Lab ID help")).toBeTruthy();
     expect(screen.getByText(/name and department/)).toBeTruthy();
+  });
+
+  it("asks an administrator without any other method and says only that it was received", async () => {
+    const { api, calls } = recoveryApi(
+      {
+        "POST /v1/synapse-lab/recovery/password/admin-request": () =>
+          json({ received: true }, 202),
+      },
+      []
+    );
+    render(<RecoveryPage kind="password" language="ko" client={api} />);
+    const ask = await screen.findByRole("button", { name: "관리자에게 요청" });
+    // Nothing is sent until both boxes are filled.
+    expect((ask as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("아이디"), { target: { value: "jane.doe" } });
+    fireEvent.change(screen.getByLabelText("이름"), { target: { value: "제인" } });
+    fireEvent.click(ask);
+    expect(await screen.findByText("요청을 접수했습니다")).toBeTruthy();
+    expect(calls.find((c) => c.url.endsWith("/password/admin-request"))?.body).toEqual({
+      loginId: "jane.doe",
+      name: "제인",
+    });
+    // It never starts the number match, and the page gives no sign of whether anything matched.
+    expect(calls.some((c) => c.url.endsWith("/recovery/password"))).toBe(false);
+    expect(screen.getByText(/입력한 내용이 맞는 계정이면/)).toBeTruthy();
+    expect(screen.queryByLabelText("아이디")).toBeNull();
+  });
+
+  it("keeps the administrator request beside the number match and asks for a login ID by name", async () => {
+    const { api, calls } = recoveryApi(
+      {
+        "POST /v1/synapse-lab/recovery/login-id/admin-request": () =>
+          json({ received: true }, 202),
+      },
+      ["app"]
+    );
+    render(<RecoveryPage kind="loginId" language="en" client={api} />);
+    const ask = await screen.findByRole("button", { name: "Ask an administrator" });
+    expect(screen.getByRole("button", { name: "Ask for approval" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Jane" } });
+    fireEvent.change(screen.getByLabelText("Department (optional)"), {
+      target: { value: "Platform" },
+    });
+    fireEvent.click(ask);
+    expect(await screen.findByText("Your request was received")).toBeTruthy();
+    expect(calls.find((c) => c.url.endsWith("/login-id/admin-request"))?.body).toEqual({
+      name: "Jane",
+      department: "Platform",
+    });
+    expect(calls.some((c) => c.url.endsWith("/recovery/login-id"))).toBe(false);
+  });
+
+  it("shows a refusal for too many requests and stays on the form", async () => {
+    const { api } = recoveryApi(
+      {
+        "POST /v1/synapse-lab/recovery/password/admin-request": () =>
+          new Response(JSON.stringify({ code: "too_many_attempts", message: "slow" }), {
+            status: 429,
+            headers: { "content-type": "application/json", "retry-after": "600" },
+          }),
+      },
+      []
+    );
+    render(<RecoveryPage kind="password" language="ko" client={api} />);
+    fireEvent.change(await screen.findByLabelText("아이디"), { target: { value: "jane.doe" } });
+    fireEvent.change(screen.getByLabelText("이름"), { target: { value: "제인" } });
+    fireEvent.click(screen.getByRole("button", { name: "관리자에게 요청" }));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toContain("10분 뒤에 다시 시도하세요");
+    expect(screen.queryByText("요청을 접수했습니다")).toBeNull();
   });
 
   it("offers English and remembers the choice like the signup page", () => {

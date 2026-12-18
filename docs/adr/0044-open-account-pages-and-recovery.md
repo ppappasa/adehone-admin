@@ -6,6 +6,8 @@
 
 Amended by [ADR-0049](0049-app-number-matching-second-factor.md): a person whose linked client is signed in and has a registered device can finish recovery at once by matching a number; the administrator request stays at every step (decisions 6 and 7), and `signup-settings` gains `recoveryChannels`.
 
+Decision 6's build details (matching, who decides, the one answer filed afterwards) are in [ADR-0053](0053-admin-mediated-recovery-request.md).
+
 Amends decisions 1 and 3 of [ADR-0042](0042-signup-page-and-link.md) (`signupUrl` becomes `links`; the two forms get their own paths instead of a toggle) and builds on [ADR-0035](0035-signup-on-a-server-web-form.md). The signup fields, rules and approval flow do not change.
 
 ## Context

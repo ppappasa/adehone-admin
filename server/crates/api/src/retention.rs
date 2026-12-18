@@ -55,6 +55,7 @@ pub struct RetentionReport {
     pub reactivation_requests_deleted: usize,
     /// Rejected or withdrawn requests to remove a registered device (ADR-0050).
     pub device_reset_requests_deleted: usize,
+    pub recovery_requests_deleted: usize,
     pub notifications_deleted: usize,
 }
 
@@ -80,6 +81,7 @@ pub fn spawn(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
                     user_deletion_requests_deleted = report.user_deletion_requests_deleted,
                     reactivation_requests_deleted = report.reactivation_requests_deleted,
                     device_reset_requests_deleted = report.device_reset_requests_deleted,
+                    recovery_requests_deleted = report.recovery_requests_deleted,
                     notifications_deleted = report.notifications_deleted,
                     "retention pass deleted expired records"
                 ),
@@ -197,6 +199,15 @@ pub async fn run_once(state: &AppState) -> Result<RetentionReport, ApiError> {
         user_days,
         "device_reset_requests",
         "device_reset_request",
+    )
+    .await?;
+    report.recovery_requests_deleted = delete_expired_user_requests(
+        state,
+        now_unix,
+        &cutoff,
+        user_days,
+        "recovery_requests",
+        "recovery_request",
     )
     .await?;
     Ok(report)

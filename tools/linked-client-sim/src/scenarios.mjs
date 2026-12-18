@@ -621,6 +621,51 @@ export const scenarios = [
   },
 
   {
+    id: "S22", spec: "7.7", title: "로그인 없이 관리자에게 찾기를 요청하면 맞든 아니든 같은 답이고, 승인하면 임시 비밀번호·아이디가 승인자에게 한 번 보인다 (ADR-0044 결정 6)",
+    async run(ctx) {
+      const user = ctx.newClient("사용자");
+      const values = await ctx.signupValues({ name: `중개${randomSuffix()}` });
+      expect(await user.signup(values), 202, null, "가입");
+      expect(await ctx.adminApi.act(values.loginId, "approve"), 200, null, "승인");
+      const { loginId, name, department } = values;
+      const page = ctx.newClient("찾기 페이지"); // 로그인 없는 웹 페이지(다른 PC 주소)
+
+      // 맞는 요청과 모르는 요청은 모양까지 같은 202다. 접수는 응답 뒤에 이뤄지고, 모르는 쪽은 아무것도 만들지 않는다.
+      const ghost = await page.adminRequestPassword(`ghost${randomSuffix()}.sim`, "없는 사람");
+      const real = await page.adminRequestPassword(loginId, name);
+      expect(ghost, 202, null, "없는 아이디");
+      expect(real, 202, null, "있는 계정");
+      ok(JSON.stringify(ghost.json) === JSON.stringify(real.json) && real.json?.received === true, "진짜와 가짜의 답이 다름");
+      const asked = await ctx.adminApi.recoveryRequest(loginId);
+      ok(asked?.kind === "PASSWORD" && asked.loginId === loginId, "승인 대기열에 비밀번호 찾기 요청이 없음");
+
+      // 같은 계정에 요청은 하나다: 아이디 찾기를 또 보내도 대기열은 그대로다.
+      expect(await ctx.newClient("찾기 페이지 2").adminRequestLoginId(name), 202, null, "열린 요청이 있는 계정의 아이디 요청");
+      const queue = (await ctx.adminApi.request("GET", "/users/recovery-requests")).json;
+      ok(queue.items.filter((i) => i.loginId === loginId).length === 1 && queue.items[0].kind === "PASSWORD", "한 계정에 요청이 둘 이상이거나 종류가 바뀜");
+
+      // 승인: 임시 비밀번호가 승인자에게 한 번 보이고, 옛 비밀번호는 안 되며 임시 비밀번호는 변경을 요구한다.
+      const approved = await ctx.adminApi.decideRecovery(loginId, "approve");
+      expect(approved, 200, null, "승인(비밀번호)");
+      ok(typeof approved.json.temporaryPassword === "string" && approved.json.temporaryPassword.length > 0, "임시 비밀번호가 없음");
+      const temp = ctx.newClient("임시 비밀번호");
+      temp.autoRegisterDevice = false;
+      expect(await temp.login(loginId, approved.json.temporaryPassword), 403, "password_change_required", "임시 비밀번호 로그인");
+      expect(await ctx.newClient("옛 비밀번호").login(loginId, PASSWORD), 401, "invalid_credentials", "옛 비밀번호");
+      ok((await ctx.adminApi.recoveryRequest(loginId, { wait: false })) === null, "처리한 요청이 대기열에 남음");
+
+      // 아이디 찾기: 승인자에게 아이디가 보이고 계정은 바뀌지 않는다. 반려는 사유가 필요하다.
+      expect(await ctx.newClient("찾기 페이지 3").adminRequestLoginId(name, department), 202, null, "아이디 요청");
+      const rejectedNoReason = await ctx.adminApi.decideRecovery(loginId, "reject");
+      ok(rejectedNoReason.status === 400 && rejectedNoReason.json?.code === "validation_error", `사유 없는 반려: 400 기대, 실제 ${rejectedNoReason.status}`);
+      const idDone = await ctx.adminApi.decideRecovery(loginId, "approve");
+      expect(idDone, 200, null, "승인(아이디)");
+      ok(idDone.json.kind === "LOGIN_ID" && idDone.json.loginId === loginId && !("temporaryPassword" in idDone.json), "아이디 승인 응답이 다름");
+      return "모르는 입력과 맞는 입력이 같은 202 → 대기열에 하나 → 승인: 임시 비밀번호 한 번·변경 강제·옛 비밀번호 거부 → 아이디 승인(반려는 사유 필수)";
+    },
+  },
+
+  {
     id: "T01", spec: "도구", title: "더미 데이터는 메뉴(8개)마다 생성한 내용 그대로 실제 API로 한 건씩 들어가고, 앞선 데이터가 없으면 생성을 거절한다",
     async run(ctx) {
       const seeder = new DummySeeder({ origin: ctx.admin.origin, adminApi: ctx.adminApi });

@@ -34,6 +34,12 @@ pub enum Entry {
     PasswordRecovery,
     /// Finding a forgotten login ID. Counted per name.
     LoginIdRecovery,
+    /// Asking an administrator for a new password (ADR-0044 decision 6). Counted apart from
+    /// [`Entry::PasswordRecovery`] so a person who used up the app route can still reach the
+    /// fallback.
+    PasswordRecoveryAdmin,
+    /// Asking an administrator for a forgotten login ID. Counted per name.
+    LoginIdRecoveryAdmin,
 }
 
 impl Entry {
@@ -45,6 +51,8 @@ impl Entry {
             Entry::ConsoleLogin => "console_login",
             Entry::PasswordRecovery => "password_recovery",
             Entry::LoginIdRecovery => "login_id_recovery",
+            Entry::PasswordRecoveryAdmin => "password_recovery_admin",
+            Entry::LoginIdRecoveryAdmin => "login_id_recovery_admin",
         }
     }
 }
@@ -89,9 +97,27 @@ pub fn default_rule(entry: Entry, scope: Scope) -> Option<Rule> {
         (Entry::Resubmit, Scope::LoginId) => rule(10, HOUR),
         (Entry::Resubmit, Scope::All) => rule(600, HOUR),
         (Entry::AppLogin | Entry::ConsoleLogin, Scope::Ip) => rule(50, 10 * MINUTE),
-        (Entry::PasswordRecovery | Entry::LoginIdRecovery, Scope::Ip) => rule(5, HOUR),
-        (Entry::PasswordRecovery | Entry::LoginIdRecovery, Scope::LoginId) => rule(3, DAY),
-        (Entry::PasswordRecovery | Entry::LoginIdRecovery, Scope::All) => rule(200, DAY),
+        (
+            Entry::PasswordRecovery
+            | Entry::LoginIdRecovery
+            | Entry::PasswordRecoveryAdmin
+            | Entry::LoginIdRecoveryAdmin,
+            Scope::Ip,
+        ) => rule(5, HOUR),
+        (
+            Entry::PasswordRecovery
+            | Entry::LoginIdRecovery
+            | Entry::PasswordRecoveryAdmin
+            | Entry::LoginIdRecoveryAdmin,
+            Scope::LoginId,
+        ) => rule(3, DAY),
+        (
+            Entry::PasswordRecovery
+            | Entry::LoginIdRecovery
+            | Entry::PasswordRecoveryAdmin
+            | Entry::LoginIdRecoveryAdmin,
+            Scope::All,
+        ) => rule(200, DAY),
         _ => None,
     }
 }

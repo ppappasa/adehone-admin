@@ -23,6 +23,7 @@ import {
   type AdminPasswordResetResponse,
   type AdminReactivationRequestDto,
   type AdminDeviceResetRequestDto,
+  type AdminRecoveryRequestDto,
   type AdminUserDeletionRequestDto,
   type AdminUserDetailResponse,
   type AdminUserListItemDto,
@@ -91,6 +92,7 @@ import { IntegrationSettings } from "./components/IntegrationSettings";
 import { TwoFactorSettings } from "./components/TwoFactorSettings";
 import { ReactivationDetail } from "./components/ReactivationDetail";
 import { DeviceResetDetail } from "./components/DeviceResetDetail";
+import { RecoveryRequestDetail } from "./components/RecoveryRequestDetail";
 import { SessionSettings } from "./components/SessionSettings";
 import { AccountSettings } from "./components/AccountSettings";
 import { Avatar } from "./components/Avatar";
@@ -145,6 +147,7 @@ type PendingKind =
   | "resubmit"
   | "reactivation"
   | "device_reset"
+  | "recovery"
   | "deletion"
   | "group_create"
   | "group_delete";
@@ -155,6 +158,7 @@ const PENDING_KIND_CHIP: Record<Exclude<PendingKind, "">, string> = {
   resubmit: WARN_CHIP,
   reactivation: WARN_CHIP,
   device_reset: WARN_CHIP,
+  recovery: WARN_CHIP,
   deletion: DANGER_CHIP,
   group_create: OK_CHIP,
   group_delete: DANGER_CHIP,
@@ -169,7 +173,8 @@ type PendingRow =
   | { kind: "deletion"; key: string; request: AdminUserDeletionRequestDto }
   | { kind: "group"; key: string; request: GroupRequestDto }
   | { kind: "reactivation"; key: string; request: AdminReactivationRequestDto }
-  | { kind: "device_reset"; key: string; request: AdminDeviceResetRequestDto };
+  | { kind: "device_reset"; key: string; request: AdminDeviceResetRequestDto }
+  | { kind: "recovery"; key: string; request: AdminRecoveryRequestDto };
 
 // Menu visibility only (docs/group-management-design.md §2, §6); the server enforces every permission.
 const NAV_ITEMS = [
@@ -259,6 +264,8 @@ function Console({
         ? t.pending.kindReactivation
         : kind === "device_reset"
         ? t.pending.kindDeviceReset
+        : kind === "recovery"
+        ? t.pending.kindRecovery
         : kind === "deletion"
           ? t.pending.kindDeletion
           : kind === "group_create"
@@ -349,6 +356,8 @@ function Console({
   const [pendingDeviceResetCount, setPendingDeviceResetCount] = useState<number | null>(null);
   const [selectedDeviceReset, setSelectedDeviceReset] =
     useState<AdminDeviceResetRequestDto | null>(null);
+  const [pendingRecoveryCount, setPendingRecoveryCount] = useState<number | null>(null);
+  const [selectedRecovery, setSelectedRecovery] = useState<AdminRecoveryRequestDto | null>(null);
   const [pendingKind, setPendingKind] = useState<PendingKind>("");
   // The skill or group to show when another screen links to its list.
   const [linkedSkillId, setLinkedSkillId] = useState<string | undefined>(undefined);
@@ -524,6 +533,7 @@ function Console({
       setPendingGroupCount(null);
       setPendingReactivationCount(null);
       setPendingDeviceResetCount(null);
+      setPendingRecoveryCount(null);
       return;
     }
     try {
@@ -541,6 +551,7 @@ function Console({
         setPendingGroupCount(res.pendingGroupRequests ?? null);
         setPendingReactivationCount(res.pendingUserReactivations ?? null);
         setPendingDeviceResetCount(res.pendingDeviceResets ?? null);
+        setPendingRecoveryCount(res.pendingRecoveryRequests ?? null);
         // An appointment can lapse or be added while the console is open; the counts show it.
         if (
           isDeputy &&
@@ -633,6 +644,14 @@ function Console({
                   request: entry.deviceResetRequest,
                 },
               ];
+            if (entry.kind === "RECOVERY" && entry.recoveryRequest)
+              return [
+                {
+                  kind: "recovery",
+                  key: entry.recoveryRequest.id,
+                  request: entry.recoveryRequest,
+                },
+              ];
             return [];
           });
           return { ...res, items: rows };
@@ -652,6 +671,15 @@ function Console({
             ...res,
             items: res.items.map(
               (request): PendingRow => ({ kind: "device_reset", key: request.id, request })
+            ),
+          };
+        }
+        if (pendingKind === "recovery") {
+          const res = await api.listRecoveryRequests({ ...bounds, cursor });
+          return {
+            ...res,
+            items: res.items.map(
+              (request): PendingRow => ({ kind: "recovery", key: request.id, request })
             ),
           };
         }
@@ -712,6 +740,11 @@ function Console({
           ? prev
           : null
       );
+      setSelectedRecovery((prev) =>
+        prev && res.items.some((row) => row.kind === "recovery" && row.key === prev.id)
+          ? prev
+          : null
+      );
     },
     [api, refreshSummary, pendingFilters, pendingKind, pendingPager.cursorUpTo, pendingPager.loaded]
   );
@@ -722,13 +755,15 @@ function Console({
     pendingUserDeletionCount === null &&
     pendingGroupCount === null &&
     pendingReactivationCount === null &&
-    pendingDeviceResetCount === null
+    pendingDeviceResetCount === null &&
+    pendingRecoveryCount === null
       ? null
       : (pendingCount ?? 0) +
         (pendingUserDeletionCount ?? 0) +
         (pendingGroupCount ?? 0) +
         (pendingReactivationCount ?? 0) +
-        (pendingDeviceResetCount ?? 0);
+        (pendingDeviceResetCount ?? 0) +
+        (pendingRecoveryCount ?? 0);
   const lastPendingCount = useRef<number | null>(null);
   useEffect(() => {
     const previous = lastPendingCount.current;
@@ -815,6 +850,7 @@ function Console({
     setSelectedPendingGroupRequest(null);
     setSelectedReactivation(null);
     setSelectedDeviceReset(null);
+    setSelectedRecovery(null);
     await refreshCurrentPage();
   }
 
@@ -1424,7 +1460,8 @@ function Console({
                           (pendingUserDeletionCount ?? 0) +
                           (pendingGroupCount ?? 0) +
                           (pendingReactivationCount ?? 0) +
-                          (pendingDeviceResetCount ?? 0)
+                          (pendingDeviceResetCount ?? 0) +
+                          (pendingRecoveryCount ?? 0)
                         : id === "reviews"
                           ? (pendingSkillCount ?? 0)
                           : 0;
@@ -1598,6 +1635,7 @@ function Console({
                       "resubmit",
                       "reactivation",
                       "device_reset",
+                      ...(pendingRecoveryCount != null ? (["recovery"] as const) : []),
                       ...(pendingUserDeletionCount != null ? (["deletion"] as const) : []),
                       ...(canManageUsers ? (["group_create", "group_delete"] as const) : []),
                     ] as const
@@ -1617,6 +1655,7 @@ function Console({
                     setSelectedPendingGroupRequest(null);
                     setSelectedReactivation(null);
                     setSelectedDeviceReset(null);
+                    setSelectedRecovery(null);
                     setPendingKind(value);
                   }}
                 />
@@ -1664,7 +1703,8 @@ function Console({
                   selectedPendingDeletion !== null ||
                   selectedPendingGroupRequest !== null ||
                   selectedReactivation !== null ||
-                  selectedDeviceReset !== null
+                  selectedDeviceReset !== null ||
+                  selectedRecovery !== null
                 }
                 onClose={() => {
                   setSelectedPendingDetail(null);
@@ -1672,6 +1712,7 @@ function Console({
                   setSelectedPendingGroupRequest(null);
                   setSelectedReactivation(null);
                   setSelectedDeviceReset(null);
+                  setSelectedRecovery(null);
                 }}
                 closeLabel={t.common.closeDetail}
                 storageKey="console:inspector-width"
@@ -1719,6 +1760,7 @@ function Console({
                                   setSelectedPendingGroupRequest(gr);
                                   setSelectedReactivation(null);
                                   setSelectedDeviceReset(null);
+                                  setSelectedRecovery(null);
                                 };
                                 return (
                                   <tr
@@ -1762,6 +1804,7 @@ function Console({
                                   setSelectedPendingDeletion(null);
                                   setSelectedPendingGroupRequest(null);
                                   setSelectedDeviceReset(null);
+                                  setSelectedRecovery(null);
                                   setSelectedReactivation(r);
                                 };
                                 return (
@@ -1804,6 +1847,7 @@ function Console({
                                   setSelectedPendingDeletion(null);
                                   setSelectedPendingGroupRequest(null);
                                   setSelectedReactivation(null);
+                                  setSelectedRecovery(null);
                                   setSelectedDeviceReset(r);
                                 };
                                 return (
@@ -1838,6 +1882,54 @@ function Console({
                                   </tr>
                                 );
                               }
+                              if (row.kind === "recovery") {
+                                const r = row.request;
+                                const open = selectedRecovery?.id === r.id;
+                                const choose = () => {
+                                  setSelectedPendingDetail(null);
+                                  setSelectedPendingDeletion(null);
+                                  setSelectedPendingGroupRequest(null);
+                                  setSelectedReactivation(null);
+                                  setSelectedDeviceReset(null);
+                                  setSelectedRecovery(r);
+                                };
+                                return (
+                                  <tr
+                                    key={`recovery:${r.id}`}
+                                    onClick={choose}
+                                    aria-selected={open}
+                                    className={`h-[44px] cursor-pointer border-b border-[var(--border-soft)] ${
+                                      open ? "ledger-row-selected" : "hover:bg-[var(--surface-hover)]"
+                                    }`}
+                                  >
+                                    <td className="ledger-keep px-4 py-2.5 text-[var(--text-muted)]">
+                                      -
+                                    </td>
+                                    <td className="ledger-keep whitespace-nowrap px-4 py-2.5">
+                                      <span className={WARN_CHIP}>{pendingKindLabel("recovery")}</span>{" "}
+                                      <span className="text-[12px] text-[var(--text-muted)]">
+                                        {r.kind === "PASSWORD"
+                                          ? t.pending.recoveryKindPassword
+                                          : t.pending.recoveryKindLoginId}
+                                      </span>
+                                    </td>
+                                    <td className="px-4 py-2.5">
+                                      <span className="font-medium text-[var(--text-primary)]">
+                                        {r.name || "-"}
+                                      </span>{" "}
+                                      <span className="font-mono text-[12px] text-[var(--text-muted)]">
+                                        (<span>{r.loginId}</span>)
+                                      </span>
+                                    </td>
+                                    <td className="px-4 py-2.5 text-[var(--text-secondary)]">
+                                      {r.department ?? "-"}
+                                    </td>
+                                    <td className="tabular-nums whitespace-nowrap px-4 py-2.5 text-[12px] text-[var(--text-muted)]">
+                                      <Timestamp value={r.requestedAt} />
+                                    </td>
+                                  </tr>
+                                );
+                              }
                               if (row.kind === "deletion") {
                                 const r = row.request;
                                 const open = selectedPendingDeletion?.id === r.id;
@@ -1846,6 +1938,7 @@ function Console({
                                   setSelectedPendingGroupRequest(null);
                                   setSelectedReactivation(null);
                                   setSelectedDeviceReset(null);
+                                  setSelectedRecovery(null);
                                   setSelectedPendingDeletion(r);
                                 };
                                 return (
@@ -1903,6 +1996,7 @@ function Console({
                                     setSelectedPendingGroupRequest(null);
                                     setSelectedReactivation(null);
                                     setSelectedDeviceReset(null);
+                                    setSelectedRecovery(null);
                                     setSelectedPendingResubmitted(Boolean(u.resubmitted));
                                     openUserDetail(u.id, t.common.detailLoadFailed(u.loginId), setSelectedPendingDetail);
                                   }}
@@ -1966,7 +2060,21 @@ function Console({
                   </div>
                 }
                 right={
-                  selectedDeviceReset ? (
+                  selectedRecovery ? (
+                    <RecoveryRequestDetail
+                      key={selectedRecovery.id}
+                      api={api}
+                      lang={language}
+                      item={selectedRecovery}
+                      adminId={admin.id}
+                      isSystemAdmin={isSystemAdmin}
+                      onClosed={async () => {
+                        setSelectedRecovery(null);
+                        await loadPending(false, pendingPager.page);
+                      }}
+                      onError={setFailure}
+                    />
+                  ) : selectedDeviceReset ? (
                     <DeviceResetDetail
                       key={selectedDeviceReset.id}
                       api={api}
@@ -1976,6 +2084,7 @@ function Console({
                       isSystemAdmin={isSystemAdmin}
                       onClosed={async () => {
                         setSelectedDeviceReset(null);
+                        setSelectedRecovery(null);
                         await loadPending(false, pendingPager.page);
                       }}
                       onError={setFailure}
@@ -1989,6 +2098,7 @@ function Console({
                       onClosed={async () => {
                         setSelectedReactivation(null);
                         setSelectedDeviceReset(null);
+                        setSelectedRecovery(null);
                         await loadPending(false, pendingPager.page);
                       }}
                       onError={setFailure}
@@ -2003,6 +2113,7 @@ function Console({
                         setSelectedPendingGroupRequest(null);
                         setSelectedReactivation(null);
                         setSelectedDeviceReset(null);
+                        setSelectedRecovery(null);
                         await loadPending(false, pendingPager.page);
                       }}
                       onError={setFailure}

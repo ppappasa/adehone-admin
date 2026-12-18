@@ -12,6 +12,7 @@ pub mod mail_settings;
 pub mod notifications;
 pub mod reactivation;
 pub mod recovery;
+pub mod recovery_request;
 pub mod secret_scan_rules;
 pub mod skill_contribution;
 pub mod skill_deletion;

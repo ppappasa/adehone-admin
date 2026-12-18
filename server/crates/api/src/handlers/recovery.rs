@@ -14,7 +14,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::Json;
 use serde_json::json;
-use synapse_lab_crypto::{generate_temporary_password, hash_password};
+use synapse_lab_crypto::{generate_prefixed_id, generate_temporary_password, hash_password};
 use synapse_lab_domain::format_unix_utc;
 
 use super::admin::TEMP_PASSWORD_TTL_SECONDS;
@@ -360,4 +360,173 @@ pub async fn v1_recovery_login_id_confirm(
         .await
         .map_err(|_| ApiError::internal("commit login id recovery"))?;
     Ok(Json(RecoveryLoginIdResult { login_id }))
+}
+
+/// The one answer to a request for an administrator's help.
+fn received() -> (StatusCode, Json<RecoveryAdminRequestAccepted>) {
+    (
+        StatusCode::ACCEPTED,
+        Json(RecoveryAdminRequestAccepted { received: true }),
+    )
+}
+
+/// Files one request for an administrator's help, when one may be filed (ADR-0053 decision 2): the
+/// account is active, holds no administrator role and has no request waiting. Nothing is told to
+/// the caller either way; the only trace of a refusal is none.
+async fn file_admin_request(
+    state: &AppState,
+    kind: &'static str,
+    candidate: Option<String>,
+) -> Result<(), ApiError> {
+    let Some(user_id) = candidate else {
+        return Ok(());
+    };
+    let now = state.clock.now_unix();
+    let now_iso = format_unix_utc(now);
+    let request_id = generate_prefixed_id("rcv");
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("begin recovery request tx"))?;
+    // The unique index on pending requests keeps one per account; the insert ignores a second.
+    let inserted = sqlx::query(
+        r#"INSERT OR IGNORE INTO recovery_requests (id, user_id, kind, status, created_at)
+           SELECT ?, u.id, ?, 'PENDING', ?
+           FROM users u
+           WHERE u.id = ? AND u.status = 'ACTIVE'
+             AND NOT EXISTS (SELECT 1 FROM admin_roles ar WHERE ar.user_id = u.id)"#,
+    )
+    .bind(&request_id)
+    .bind(kind)
+    .bind(&now_iso)
+    .bind(&user_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("insert recovery request"))?;
+    if inserted.rows_affected() == 0 {
+        return Ok(());
+    }
+    record_audit_tx(
+        &mut tx,
+        now,
+        // Nobody signed in: whoever typed the name may be someone else.
+        None,
+        "user.recovery_requested",
+        "user",
+        Some(&user_id),
+        None,
+        "SUCCESS",
+        Some(&json!({ "kind": kind, "requestId": request_id })),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("commit recovery request"))
+}
+
+/// Files the request after the answer has been sent, so the time the answer takes does not depend
+/// on whether anything matched.
+fn file_in_background(state: &Arc<AppState>, kind: &'static str, candidate: Option<String>) {
+    let guard = state.begin_recovery_request();
+    let state = Arc::clone(state);
+    tokio::spawn(async move {
+        let _guard = guard;
+        if let Err(err) = file_admin_request(&state, kind, candidate).await {
+            // The caller was told "received"; the log is the only place this shows.
+            tracing::warn!(code = %err.body.code, "recovery request could not be filed");
+        }
+    });
+}
+
+/// Asks an administrator for a new password. Works whatever mail or app methods are set up.
+#[utoipa::path(
+    post,
+    path = "/v1/synapse-lab/recovery/password/admin-request",
+    tag = "synapse-lab-recovery",
+    request_body = RecoveryPasswordRequest,
+    responses(
+        (status = 202, description = "Received; the same answer whether or not an account matched", body = RecoveryAdminRequestAccepted),
+        (status = 400, description = "Malformed input", body = ErrorBody),
+        (status = 429, description = "Too many attempts from this address, for this ID or overall", body = ErrorBody)
+    )
+)]
+pub async fn v1_recovery_password_admin_request(
+    State(state): State<Arc<AppState>>,
+    client: ClientIp,
+    ApiJson(req): ApiJson<RecoveryPasswordRequest>,
+) -> Result<(StatusCode, Json<RecoveryAdminRequestAccepted>), ApiError> {
+    let now = state.clock.now_unix();
+    if let Err(blocked) = state.entry_limiter.admit(
+        now,
+        Entry::PasswordRecoveryAdmin,
+        &client.key(),
+        Some(&req.login_id),
+    ) {
+        return Err(refuse(&state, Entry::PasswordRecoveryAdmin, &client, blocked).await);
+    }
+    let login_id =
+        required_text(&req.login_id, "loginId", MAX_LOGIN_ID_CHARS)?.to_ascii_lowercase();
+    let name = required_text(&req.name, "name", MAX_TEXT_CHARS)?;
+    let candidate: Option<String> = sqlx::query_scalar(
+        r#"SELECT id FROM users
+           WHERE login_id = ? AND name = ? AND status = 'ACTIVE'
+             AND NOT EXISTS (SELECT 1 FROM admin_roles ar WHERE ar.user_id = users.id)"#,
+    )
+    .bind(&login_id)
+    .bind(&name)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("recovery request lookup"))?;
+    file_in_background(&state, "PASSWORD", candidate);
+    Ok(received())
+}
+
+/// Asks an administrator for a forgotten login ID. The administrator hands it over; the server
+/// never shows it.
+#[utoipa::path(
+    post,
+    path = "/v1/synapse-lab/recovery/login-id/admin-request",
+    tag = "synapse-lab-recovery",
+    request_body = RecoveryLoginIdRequest,
+    responses(
+        (status = 202, description = "Received; the same answer whether or not an account matched", body = RecoveryAdminRequestAccepted),
+        (status = 400, description = "Malformed input", body = ErrorBody),
+        (status = 429, description = "Too many attempts from this address, for this name or overall", body = ErrorBody)
+    )
+)]
+pub async fn v1_recovery_login_id_admin_request(
+    State(state): State<Arc<AppState>>,
+    client: ClientIp,
+    ApiJson(req): ApiJson<RecoveryLoginIdRequest>,
+) -> Result<(StatusCode, Json<RecoveryAdminRequestAccepted>), ApiError> {
+    let now = state.clock.now_unix();
+    if let Err(blocked) = state.entry_limiter.admit(
+        now,
+        Entry::LoginIdRecoveryAdmin,
+        &client.key(),
+        Some(&req.name),
+    ) {
+        return Err(refuse(&state, Entry::LoginIdRecoveryAdmin, &client, blocked).await);
+    }
+    let name = required_text(&req.name, "name", MAX_TEXT_CHARS)?;
+    let department = match req.department.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(d) => Some(required_text(d, "department", MAX_TEXT_CHARS)?),
+    };
+    // Only a single match is usable: with two, nobody can tell which person is asking.
+    let matches: Vec<String> = sqlx::query_scalar(
+        r#"SELECT id FROM users
+           WHERE name = ?1 AND status = 'ACTIVE' AND (?2 IS NULL OR department = ?2)
+             AND NOT EXISTS (SELECT 1 FROM admin_roles ar WHERE ar.user_id = users.id)
+           LIMIT 2"#,
+    )
+    .bind(&name)
+    .bind(&department)
+    .fetch_all(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("recovery request name lookup"))?;
+    let candidate = (matches.len() == 1).then(|| matches[0].clone());
+    file_in_background(&state, "LOGIN_ID", candidate);
+    Ok(received())
 }

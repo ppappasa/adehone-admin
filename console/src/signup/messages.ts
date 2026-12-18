@@ -262,6 +262,16 @@ export interface RecoveryMessages {
   heading: string;
   body: Record<"password" | "loginId", string>;
   toLogin: string;
+  /** The request to an administrator (ADR-0044 decision 6, ADR-0053); shown on every installation. */
+  admin: {
+    heading: string;
+    intro: Record<"password" | "loginId", string>;
+    submit: string;
+    submitting: string;
+    sentHeading: string;
+    sentBody: Record<"password" | "loginId", string>;
+    sentNote: string;
+  };
   /** The way through the linked client (ADR-0049); shown only when the server offers it. */
   app: {
     heading: string;
@@ -300,6 +310,26 @@ const recoveryKo: RecoveryMessages = {
     loginId: "관리자에게 이름과 부서를 알려 주세요. 본인을 확인한 뒤 아이디를 따로 알려 드립니다.",
   },
   toLogin: "로그인으로 돌아가기",
+  admin: {
+    heading: "관리자에게 요청",
+    intro: {
+      password:
+        "아이디와 이름을 입력하면 관리자에게 요청이 전달됩니다. 관리자가 본인을 확인한 뒤 임시 비밀번호를 따로 전달합니다.",
+      loginId:
+        "이름을 입력하면 관리자에게 요청이 전달됩니다. 관리자가 본인을 확인한 뒤 아이디를 따로 알려 드립니다. 같은 이름이 둘 이상이면 부서까지 같아야 합니다.",
+    },
+    submit: "관리자에게 요청",
+    submitting: "요청하는 중",
+    sentHeading: "요청을 접수했습니다",
+    sentBody: {
+      password:
+        "입력한 내용이 맞는 계정이면 관리자 결재함에 요청이 올라갑니다. 관리자가 본인을 확인한 뒤 임시 비밀번호를 직접 전달합니다.",
+      loginId:
+        "입력한 내용이 맞는 계정이면 관리자 결재함에 요청이 올라갑니다. 관리자가 본인을 확인한 뒤 아이디를 직접 알려 드립니다.",
+    },
+    sentNote:
+      "처리 결과는 이 화면에 나타나지 않습니다. 오래 연락이 없으면 관리자에게 직접 문의하세요.",
+  },
   app: {
     heading: "연계 클라이언트로 바로 확인",
     intro: {
@@ -353,6 +383,26 @@ const recoveryEn: RecoveryMessages = {
       "Tell an administrator your name and department. Once they know it is you, they tell you your ID separately.",
   },
   toLogin: "Back to sign in",
+  admin: {
+    heading: "Ask an administrator",
+    intro: {
+      password:
+        "Enter your ID and name and the request goes to an administrator. Once they know it is you, they hand you a temporary password separately.",
+      loginId:
+        "Enter your name and the request goes to an administrator. Once they know it is you, they tell you your ID separately. If two people share a name, the department must match too.",
+    },
+    submit: "Ask an administrator",
+    submitting: "Sending",
+    sentHeading: "Your request was received",
+    sentBody: {
+      password:
+        "If what you typed matches an account, the request waits in the administrators' queue. Once they know it is you, they hand you a temporary password themselves.",
+      loginId:
+        "If what you typed matches an account, the request waits in the administrators' queue. Once they know it is you, they tell you your ID themselves.",
+    },
+    sentNote:
+      "The result does not appear on this page. If you hear nothing for a long time, contact an administrator directly.",
+  },
   app: {
     heading: "Check with the linked client",
     intro: {

@@ -63,6 +63,8 @@ const KO_ERROR_BY_CODE: Record<string, string> = {
   reactivation_request_closed: "이미 처리되었거나 취소된 활성화 요청입니다.",
   reactivation_request_pending: "이미 처리를 기다리는 활성화 요청이 있습니다.",
   device_reset_request_closed: "이미 처리되었거나 취소된 기기 초기화 요청입니다.",
+  recovery_request_closed:
+    "이미 처리된 찾기 요청이거나, 계정이 더 이상 요청을 받을 수 없는 상태입니다.",
   service_unavailable: "서버 저장소 또는 키 상태를 확인할 수 없습니다. 잠시 후 다시 시도해 주세요.",
   internal_error: "서버 내부 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
   payload_too_large: "요청 데이터 크기가 허용 한도를 초과했습니다.",
@@ -108,6 +110,8 @@ const EN_ERROR_BY_CODE: Record<string, string> = {
   mail_not_configured: "The mail connection is not saved. Save the connection first.",
   skill_disabled: "The skill is inactive. Activate it first.",
   reactivation_request_closed: "The activation request was already decided or withdrawn.",
+  recovery_request_closed:
+    "The recovery request was already decided, or the account can no longer receive it.",
   reactivation_request_pending: "An activation request is already waiting for a decision.",
   service_unavailable: "Service temporarily unavailable; please retry later.",
   internal_error: "An internal server error occurred.",

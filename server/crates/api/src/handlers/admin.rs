@@ -2673,6 +2673,16 @@ pub(crate) async fn delete_user_tx(
     .await
     .map_err(|_| ApiError::internal("close reactivation request on delete"))?;
     crate::two_factor::withdraw_pending_reset_tx(tx, &user_id, now_unix).await?;
+    sqlx::query(
+        r#"UPDATE recovery_requests
+           SET status = 'WITHDRAWN', closed_at = ?, version = version + 1
+           WHERE user_id = ? AND status = 'PENDING'"#,
+    )
+    .bind(&now_iso)
+    .bind(&user_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|_| ApiError::internal("close recovery request on delete"))?;
 
     // A deletion fulfils whatever deletion request the account holder had waiting (ADR-0027).
     sqlx::query(
@@ -2691,6 +2701,56 @@ pub(crate) async fn delete_user_tx(
     .map_err(|_| ApiError::internal("close deletion request on delete"))?;
 
     Ok(disposed_blobs)
+}
+
+/// What an administrator's password reset does to the account: the temporary password, the forced
+/// change, cleared lockouts, and every session ended. Shared by the direct reset and the approval
+/// of a recovery request (ADR-0053); the caller audits it in the same transaction.
+pub(crate) async fn apply_password_reset_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    user_id: &str,
+    pw_hash: &str,
+    expires_unix: i64,
+    now_unix: i64,
+) -> Result<(), ApiError> {
+    let updated = sqlx::query(
+        r#"UPDATE users
+           SET password_hash = ?,
+               must_change_password = 1,
+               temp_password_expires_at = ?,
+               failed_count = 0,
+               locked_until = NULL,
+               reauth_failed_count = 0,
+               reauth_locked_until = NULL,
+               version = version + 1
+           WHERE id = ? AND status != 'DELETED'"#,
+    )
+    .bind(pw_hash)
+    .bind(expires_unix.to_string())
+    .bind(user_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|_| ApiError::internal("update temp password"))?;
+
+    if updated.rows_affected() == 0 {
+        return Err(ApiError::not_found());
+    }
+
+    sqlx::query(
+        "UPDATE app_sessions SET revoked_at = ?, revoke_reason = 'password_reset', grace_response_enc = NULL WHERE user_id = ? AND revoked_at IS NULL",
+    )
+    .bind(now_unix.to_string())
+    .bind(user_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|_| ApiError::internal("revoke app sessions on pw reset"))?;
+
+    sqlx::query("DELETE FROM admin_sessions WHERE user_id = ?")
+        .bind(user_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| ApiError::internal("revoke admin sessions on pw reset"))?;
+    Ok(())
 }
 
 /// Resets a user's password to a 24h temporary password (displayed once), forces password change,
@@ -2734,43 +2794,7 @@ pub async fn admin_user_password_reset(
     )?;
     require_may_modify_tx(&mut tx, &admin, &user_id, &target_roles, now_unix).await?;
 
-    let updated = sqlx::query(
-        r#"UPDATE users
-           SET password_hash = ?,
-               must_change_password = 1,
-               temp_password_expires_at = ?,
-               failed_count = 0,
-               locked_until = NULL,
-               reauth_failed_count = 0,
-               reauth_locked_until = NULL,
-               version = version + 1
-           WHERE id = ? AND status != 'DELETED'"#,
-    )
-    .bind(&pw_hash)
-    .bind(expires_unix.to_string())
-    .bind(&user_id)
-    .execute(&mut *tx)
-    .await
-    .map_err(|_| ApiError::internal("update temp password"))?;
-
-    if updated.rows_affected() == 0 {
-        return Err(ApiError::not_found());
-    }
-
-    sqlx::query(
-        "UPDATE app_sessions SET revoked_at = ?, revoke_reason = 'password_reset', grace_response_enc = NULL WHERE user_id = ? AND revoked_at IS NULL",
-    )
-    .bind(now_unix.to_string())
-    .bind(&user_id)
-    .execute(&mut *tx)
-    .await
-    .map_err(|_| ApiError::internal("revoke app sessions on pw reset"))?;
-
-    sqlx::query("DELETE FROM admin_sessions WHERE user_id = ?")
-        .bind(&user_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(|_| ApiError::internal("revoke admin sessions on pw reset"))?;
+    apply_password_reset_tx(&mut tx, &user_id, &pw_hash, expires_unix, now_unix).await?;
 
     record_audit_tx(
         &mut tx,

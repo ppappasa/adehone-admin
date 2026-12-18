@@ -169,6 +169,28 @@ export class AdminApi {
     return this.request("POST", `/users/device-reset-requests/${item.id}/${what}`, { version: item.version, ...(reason !== undefined ? { reason } : {}) });
   }
 
+  /** 대기 중인 찾기 요청(관리자 중개) 중 이 계정의 것. 접수는 응답 뒤에 이뤄지므로 잠깐 기다린다. */
+  async recoveryRequest(loginId, { wait = true } = {}) {
+    for (let i = 0; i < (wait ? 40 : 1); i += 1) {
+      const res = await this.request("GET", `/users/recovery-requests?q=${encodeURIComponent(loginId)}`);
+      const item = res.json?.items?.find((x) => x.loginId === loginId) ?? null;
+      if (item) return item;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return null;
+  }
+
+  /** approve(최근 재인증, 임시 비밀번호나 아이디가 응답에 한 번 담긴다) 또는 reject(사유 필수). */
+  async decideRecovery(loginId, what, reason) {
+    const item = await this.recoveryRequest(loginId);
+    if (!item) throw new Error(`대기 중인 찾기 요청 없음: ${loginId}`);
+    if (what === "approve") {
+      const re = await this.reauth();
+      if (re.status !== 204) return re;
+    }
+    return this.request("POST", `/users/recovery-requests/${item.id}/${what}`, { version: item.version, ...(reason !== undefined ? { reason } : {}) });
+  }
+
   /** 계정의 등록 기기를 지운다(사유 필수, 최근 재인증). */
   async resetTwoFactorDevice(loginId, reason) {
     const user = await this.findUser(loginId);

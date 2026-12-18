@@ -55,6 +55,10 @@ export type ApprovalSummaryResponse = components["schemas"]["ApprovalSummaryResp
 export type ApiApprovalAction = components["schemas"]["ApiApprovalAction"];
 export type AdminReactivationRequestDto = components["schemas"]["AdminReactivationRequestDto"];
 export type AdminDeviceResetRequestDto = components["schemas"]["AdminDeviceResetRequestDto"];
+export type AdminRecoveryRequestDto = components["schemas"]["AdminRecoveryRequestDto"];
+export type AdminRecoveryRequestListResponse =
+  components["schemas"]["AdminRecoveryRequestListResponse"];
+export type AdminRecoveryApproveResponse = components["schemas"]["AdminRecoveryApproveResponse"];
 export type AdminDeviceResetRequestListResponse =
   components["schemas"]["AdminDeviceResetRequestListResponse"];
 export type AdminReactivationRequestListResponse =
@@ -495,6 +499,41 @@ export class AdminApiClient {
     await this.request<void>(
       "POST",
       `/admin/api/users/device-reset-requests/${encodeURIComponent(requestId)}/reject`,
+      { version, reason }
+    );
+  }
+
+  async listRecoveryRequests(params: {
+    q?: string;
+    from?: string;
+    to?: string;
+    cursor?: string;
+  } = {}): Promise<AdminRecoveryRequestListResponse> {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set("q", params.q);
+    if (params.from) qs.set("from", params.from);
+    if (params.to) qs.set("to", params.to);
+    if (params.cursor) qs.set("cursor", params.cursor);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return this.request<AdminRecoveryRequestListResponse>(
+      "GET",
+      `/admin/api/users/recovery-requests${suffix}`
+    );
+  }
+
+  /** Approving hands the approver the temporary password or the login ID, once. */
+  async approveRecovery(requestId: string, version: number): Promise<AdminRecoveryApproveResponse> {
+    return this.request<AdminRecoveryApproveResponse>(
+      "POST",
+      `/admin/api/users/recovery-requests/${encodeURIComponent(requestId)}/approve`,
+      { version }
+    );
+  }
+
+  async rejectRecovery(requestId: string, version: number, reason: string): Promise<void> {
+    await this.request<void>(
+      "POST",
+      `/admin/api/users/recovery-requests/${encodeURIComponent(requestId)}/reject`,
       { version, reason }
     );
   }

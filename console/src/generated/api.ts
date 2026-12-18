@@ -1411,6 +1411,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/api/users/recovery-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Pending requests for help with a forgotten password or login ID, newest first. */
+        get: operations["admin_recovery_requests_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/users/recovery-requests/{request_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approves a request after the approver is satisfied that the person asking is the account
+         * @description holder. A password request resets the password as the direct reset does and returns the
+         *     temporary password once; a login ID request returns the ID once. Both are handed over outside
+         *     the server. Needs a recent password re-authentication; `reason` is an optional comment.
+         */
+        post: operations["admin_recovery_request_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/api/users/recovery-requests/{request_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rejects a request with a reason. Nothing about the account changes, and the person is not
+         * @description told by the server.
+         */
+        post: operations["admin_recovery_request_reject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/api/users/summary": {
         parameters: {
             query?: never;
@@ -2060,6 +2119,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/synapse-lab/recovery/login-id/admin-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Asks an administrator for a forgotten login ID. The administrator hands it over; the server
+         * @description never shows it.
+         */
+        post: operations["v1_recovery_login_id_admin_request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/synapse-lab/recovery/login-id/confirm": {
         parameters: {
             query?: never;
@@ -2088,6 +2167,23 @@ export interface paths {
         put?: never;
         /** Starts a password recovery: the page shows the number the person types in the linked client. */
         post: operations["v1_recovery_password"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/synapse-lab/recovery/password/admin-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Asks an administrator for a new password. Works whatever mail or app methods are set up. */
+        post: operations["v1_recovery_password_admin_request"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2904,6 +3000,50 @@ export interface components {
         AdminReauthRequest: {
             password: string;
         };
+        /** @description What approving a request hands the administrator, once. */
+        AdminRecoveryApproveResponse: {
+            expiresAt?: string | null;
+            kind: components["schemas"]["ApiRecoveryKind"];
+            /** @description The login ID, for a login ID request. */
+            loginId?: string | null;
+            /** @description A 24-hour temporary password, for a password request. The next sign-in must change it. */
+            temporaryPassword?: string | null;
+        };
+        AdminRecoveryDecision: {
+            /** @description Required (1 to 500 characters) to reject; an optional comment to approve. */
+            reason?: string | null;
+            /**
+             * Format: int64
+             * @description The request's `version`.
+             */
+            version: number;
+        };
+        /** @description One pending request for help with a forgotten password or login ID. */
+        AdminRecoveryRequestDto: {
+            /**
+             * @description Whether the account holds a group leadership or a deputy appointment. Only a system
+             *     administrator decides such a request, as for a direct password reset.
+             */
+            accountIsProtected: boolean;
+            department?: string | null;
+            id: string;
+            kind: components["schemas"]["ApiRecoveryKind"];
+            loginId: string;
+            name: string;
+            requestedAt: string;
+            userId: string;
+            /**
+             * Format: int64
+             * @description Optimistic lock to send back with the decision.
+             */
+            version: number;
+        };
+        AdminRecoveryRequestListResponse: {
+            items: components["schemas"]["AdminRecoveryRequestDto"][];
+            nextCursor?: string | null;
+            /** Format: int64 */
+            total: number;
+        };
         AdminRoleUpdateRequest: {
             roles: components["schemas"]["ApiAdminRole"][];
             /** Format: int64 */
@@ -3593,6 +3733,7 @@ export interface components {
             groupRequest?: components["schemas"]["GroupRequestDto"] | null;
             kind: components["schemas"]["ApiUserQueueEntryKind"];
             reactivationRequest?: components["schemas"]["AdminReactivationRequestDto"] | null;
+            recoveryRequest?: components["schemas"]["AdminRecoveryRequestDto"] | null;
             /** @description The row's request time, which orders the queue. */
             requestedAt: string;
             user?: components["schemas"]["AdminUserListItemDto"] | null;
@@ -3661,7 +3802,7 @@ export interface components {
          *     item has no actor; the console shows `시스템`).
          * @enum {string}
          */
-        ApiApprovalAction: "REQUESTED" | "RESUBMITTED" | "CREATED" | "APPROVED" | "REJECTED" | "REVOKED" | "REINSTATED" | "DELETED" | "BLOCKED" | "UNBLOCKED" | "WITHDRAWN" | "OWNER_DELETED" | "AUTO_REJECTED" | "DELETE_REQUESTED" | "DELETE_REQUEST_REJECTED" | "DELETE_REQUEST_WITHDRAWN" | "SKILL_ACCESS_REVOKED" | "SKILL_ACCESS_GRANTED" | "AUTO_DEACTIVATED" | "REACTIVATION_REQUESTED" | "REACTIVATION_REJECTED" | "DEVICE_RESET_REQUESTED" | "DEVICE_RESET_APPROVED" | "DEVICE_RESET_REJECTED" | "DEVICE_REGISTERED" | "DEVICE_RELEASED" | "DEVICE_RESET_DIRECT" | "DEVICE_RESET_WITHDRAWN" | "DISABLED" | "ENABLED";
+        ApiApprovalAction: "REQUESTED" | "RESUBMITTED" | "CREATED" | "APPROVED" | "REJECTED" | "REVOKED" | "REINSTATED" | "DELETED" | "BLOCKED" | "UNBLOCKED" | "WITHDRAWN" | "OWNER_DELETED" | "AUTO_REJECTED" | "DELETE_REQUESTED" | "DELETE_REQUEST_REJECTED" | "DELETE_REQUEST_WITHDRAWN" | "SKILL_ACCESS_REVOKED" | "SKILL_ACCESS_GRANTED" | "AUTO_DEACTIVATED" | "REACTIVATION_REQUESTED" | "REACTIVATION_REJECTED" | "DEVICE_RESET_REQUESTED" | "DEVICE_RESET_APPROVED" | "DEVICE_RESET_REJECTED" | "DEVICE_REGISTERED" | "DEVICE_RELEASED" | "DEVICE_RESET_DIRECT" | "DEVICE_RESET_WITHDRAWN" | "PASSWORD_RECOVERY_REQUESTED" | "PASSWORD_RECOVERY_APPROVED" | "PASSWORD_RECOVERY_REJECTED" | "LOGIN_ID_RECOVERY_REQUESTED" | "LOGIN_ID_RECOVERY_APPROVED" | "LOGIN_ID_RECOVERY_REJECTED" | "DISABLED" | "ENABLED";
         /** @enum {string} */
         ApiApprovalTargetType: "user" | "skill" | "group";
         /**
@@ -3688,6 +3829,11 @@ export interface components {
          * @enum {string}
          */
         ApiProfileField: "name" | "email" | "phone" | "department" | "groupName" | "groupDescription" | "groupLeader";
+        /**
+         * @description What a person asked an administrator for.
+         * @enum {string}
+         */
+        ApiRecoveryKind: "PASSWORD" | "LOGIN_ID";
         /**
          * @description Who rejected a version.
          * @enum {string}
@@ -3751,7 +3897,7 @@ export interface components {
          * @description What a row of the merged account & group queue holds.
          * @enum {string}
          */
-        ApiUserQueueEntryKind: "SIGNUP" | "DELETION" | "GROUP_CREATE" | "GROUP_DELETE" | "REACTIVATION" | "DEVICE_RESET";
+        ApiUserQueueEntryKind: "SIGNUP" | "DELETION" | "GROUP_CREATE" | "GROUP_DELETE" | "REACTIVATION" | "DEVICE_RESET" | "RECOVERY";
         /** @enum {string} */
         ApiUserStatus: "PENDING" | "ACTIVE" | "REJECTED" | "REVOKED" | "DELETED";
         ApprovalGroupTargetDto: {
@@ -3887,6 +4033,12 @@ export interface components {
              * @description Pending group creation/deletion requests. Present for `SYSTEM_ADMIN` and `USER_ADMIN`.
              */
             pendingGroupRequests?: number | null;
+            /**
+             * Format: int64
+             * @description Pending requests for help with a forgotten password or login ID. Present for system and
+             *     user administrators only; deputies do not decide them (ADR-0053).
+             */
+            pendingRecoveryRequests?: number | null;
             /**
              * Format: int64
              * @description Pending skill deletion requests. Absent for deputy approvers, who cannot decide them
@@ -4309,6 +4461,14 @@ export interface components {
             db: string;
             masterKeyKid: string;
             status: string;
+        };
+        /**
+         * @description The one answer to a request for an administrator's help, whether or not an account matched
+         *     (ADR-0044 decision 6). It carries nothing the page could use to tell the cases apart.
+         */
+        RecoveryAdminRequestAccepted: {
+            /** @description Always `true`. */
+            received: boolean;
         };
         /**
          * @description What the recovery page receives once. A request that matched no usable account gets one of the
@@ -9920,6 +10080,177 @@ export interface operations {
             };
         };
     };
+    admin_recovery_requests_list: {
+        parameters: {
+            query?: {
+                /** @description Login ID or name contains this text */
+                q?: string | null;
+                /** @description Earliest request time, `YYYY-MM-DDTHH:MM:SSZ` */
+                from?: string | null;
+                /** @description Latest request time, `YYYY-MM-DDTHH:MM:SSZ` */
+                to?: string | null;
+                /** @description `nextCursor` of the previous page */
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pending requests */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminRecoveryRequestListResponse"];
+                };
+            };
+            /** @description Invalid cursor or time */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Requires SystemAdmin or UserAdmin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_recovery_request_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Request ID */
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminRecoveryDecision"];
+            };
+        };
+        responses: {
+            /** @description What to hand over, shown once */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminRecoveryApproveResponse"];
+                };
+            };
+            /** @description Comment longer than 500 characters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not allowed to decide this account, or no recent reauth */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unknown request */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Already decided, changed meanwhile, or the account can no longer receive it */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_recovery_request_reject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Request ID */
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminRecoveryDecision"];
+            };
+        };
+        responses: {
+            /** @description Request rejected */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Reason required */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not allowed to decide this account */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unknown request */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Already decided or changed meanwhile */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     admin_users_summary: {
         parameters: {
             query?: never;
@@ -11678,6 +12009,48 @@ export interface operations {
             };
         };
     };
+    v1_recovery_login_id_admin_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecoveryLoginIdRequest"];
+            };
+        };
+        responses: {
+            /** @description Received; the same answer whether or not an account matched */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryAdminRequestAccepted"];
+                };
+            };
+            /** @description Malformed input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too many attempts from this address, for this name or overall */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     v1_recovery_login_id_confirm: {
         parameters: {
             query?: never;
@@ -11744,6 +12117,48 @@ export interface operations {
             };
             /** @description The method is switched off (`two_factor_disabled`) */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too many attempts from this address, for this ID or overall */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    v1_recovery_password_admin_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecoveryPasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description Received; the same answer whether or not an account matched */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryAdminRequestAccepted"];
+                };
+            };
+            /** @description Malformed input */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
