@@ -24,6 +24,7 @@
       <button role="tab" data-tab="login">로그인</button>
       <button role="tab" data-tab="session">세션</button>
       <button role="tab" data-tab="skills">스킬</button>
+      <button role="tab" data-tab="twofactor">2차 인증</button>
       <button role="tab" data-tab="faults">장애·시계</button>
       <button role="tab" data-tab="raw">원시 요청</button>
       <button role="tab" data-tab="dummy">더미 데이터</button>
@@ -65,6 +66,19 @@
         <label>현재(임시) 비밀번호 <input name="currentPassword" type="password" required></label>
         <label>새 비밀번호 <input name="newPassword" type="password" required></label>
         <div class="row"><button type="submit" class="primary">변경하고 로그인</button></div>
+      </form>
+      <form id="register-form" autocomplete="off" hidden>
+        <h3>이 PC를 등록합니다</h3>
+        <p class="hint">이 계정에는 등록된 기기가 없습니다. 비밀번호는 맞았고, 이 PC를 등록하면 곧바로 로그인됩니다. 등록은 계정당 한 대입니다(ADR-0050).</p>
+        <label>기기 이름 <input name="deviceName" maxlength="100" value="시험 PC" required></label>
+        <div class="row wrap"><button type="submit" class="primary">등록하고 로그인</button><button type="button" id="register-cancel">취소</button></div>
+      </form>
+      <form id="mismatch-form" autocomplete="off" hidden>
+        <h3>등록된 PC가 아닙니다</h3>
+        <p class="hint" id="mismatch-info"></p>
+        <label>기존 PC를 쓸 수 없는 사유 <textarea name="reason" rows="3" maxlength="500" required></textarea></label>
+        <div class="row wrap"><button type="submit" class="primary">기기 초기화 요청</button><button type="button" id="mismatch-cancel">닫기</button></div>
+        <p class="hint">관리자가 승인하면 등록된 기기와 모든 세션이 지워지고, 이 PC에서 다시 로그인하면 등록 창이 나옵니다.</p>
       </form>
       <form id="resubmit-form" autocomplete="off" hidden>
         <h3>반려된 신청 다시 내기</h3>
@@ -128,6 +142,33 @@
           <button type="button" id="skill-deletion-withdraw" class="danger">요청 취소</button>
         </div>
         <p class="hint">요청은 콘솔 <strong>스킬 결재</strong>의 <code>구분: 폐기</code>에 나타납니다. 소유자가 아닌 스킬의 <code>403 not_skill_owner</code>는 원시 요청 탭에서 <code>POST /v1/synapse-lab/skills/{id}/deletion-requests</code>로 확인합니다.</p>
+      </form>
+    </div>
+
+    <div class="tabpane" data-pane="twofactor" hidden>
+      <h3>2차 인증 기기</h3>
+      <p class="hint" id="twofactor-required"></p>
+      <p class="hint">웹에 보이는 4자리 숫자를 이 클라이언트에서 입력해 본인임을 확인하는 방식입니다(ADR-0049). 기기 ID는 이 시뮬레이터가 만든 무작위 값이고 화면과 요청 로그에 나오지 않습니다. 계정당 한 대만 등록되며, <strong>클라이언트 초기화</strong>(세션 탭)는 PC를 다시 설치한 것처럼 ID를 잃습니다. 숫자를 보여 주는 웹 화면(본인 정보 변경, 찾기)은 아직 없어서 기다리는 요청은 만들 수 없습니다. 목록과 승인은 서버 계약 시험으로 확인합니다.</p>
+      <div class="row wrap">
+        <button type="button" data-act="2fa-device">등록 상태 조회</button>
+        <button type="button" data-act="2fa-release" class="danger">이 기기 해제</button>
+        <button type="button" data-act="2fa-reset-withdraw" class="danger">초기화 요청 철회(내가 요청하지 않았다)</button>
+        <button type="button" data-act="2fa-challenges">기다리는 요청 목록</button>
+      </div>
+      <form id="twofactor-register-form" autocomplete="off" class="inline">
+        <h3>기기 등록</h3>
+        <label>기기 이름 <input name="deviceName" maxlength="100" value="시험 PC" required></label>
+        <label>현재 비밀번호 <input name="currentPassword" type="password" required></label>
+        <div class="row"><button type="submit">등록</button></div>
+      </form>
+      <form id="twofactor-approve-form" autocomplete="off" class="inline">
+        <h3>요청 승인·거절</h3>
+        <label>요청 ID <input name="challengeId" required></label>
+        <label>숫자 4자리 <input name="code" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" class="narrow"></label>
+        <div class="row wrap">
+          <button type="submit">숫자 입력해 승인</button>
+          <button type="button" id="twofactor-deny" class="danger">거절</button>
+        </div>
       </form>
     </div>
 

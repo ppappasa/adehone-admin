@@ -65,7 +65,7 @@ async function run(label, name, body, button) {
 }
 
 // ---- 상태 그리기 ------------------------------------------------------------
-const PHASE = { loggedOut: ["로그아웃", ""], passwordChange: ["비밀번호 변경 필요", "warn"], active: ["로그인됨", "ok"], revoked: ["승인 철회됨", "bad"] };
+const PHASE = { loggedOut: ["로그아웃", ""], passwordChange: ["비밀번호 변경 필요", "warn"], registerDevice: ["이 PC 등록 필요", "warn"], deviceMismatch: ["등록된 PC가 아님", "bad"], active: ["로그인됨", "ok"], revoked: ["승인 철회됨", "bad"] };
 
 function fmtTime(ms) { return ms ? new Date(ms).toLocaleString("ko-KR", { hour12: false }) : "-"; }
 
@@ -84,7 +84,16 @@ function render() {
   clearOwnedSkillsIfUserChanged();
 
   $("#change-form").hidden = c.phase !== "passwordChange";
-  $("#login-form").hidden = c.phase === "passwordChange";
+  $("#register-form").hidden = c.phase !== "registerDevice";
+  $("#mismatch-form").hidden = c.phase !== "deviceMismatch";
+  $("#login-form").hidden = ["passwordChange", "registerDevice", "deviceMismatch"].includes(c.phase);
+  if (c.phase === "deviceMismatch" && c.mismatch) {
+    const m = c.mismatch, rr = m.resetRequest;
+    const lines = [`등록된 PC: ${m.deviceName ?? "-"}${m.registeredAt ? ` (${m.registeredAt})` : ""}.`];
+    if (rr?.status === "PENDING") lines.push("기기 초기화 요청이 관리자 결재를 기다리고 있습니다.");
+    if (rr?.status === "REJECTED") lines.push(`지난 요청이 반려되었습니다: ${rr.reason ?? "-"}`);
+    $("#mismatch-info").textContent = lines.join(" ");
+  }
 
   const facts = $("#facts"); facts.replaceChildren();
   const fact = (k, v) => { facts.append(text("dt", k), text("dd", v)); };
@@ -92,6 +101,7 @@ function render() {
   fact("액세스 토큰", c.session ? `${c.session.accessTokenLength}자 · 만료 ${fmtTime(c.session.expiresAt)}` : "-");
   fact("서버 연결", c.online ? "정상" : "끊김");
   fact("PC 시계", `${fmtTime(Date.now() + current.clockOffsetSec * 1000)} (${current.clockOffsetSec >= 0 ? "+" : ""}${current.clockOffsetSec}초)`);
+  fact("2차 인증 기기 ID", c.hasDeviceId ? "이 PC에 있음(화면에 보이지 않음)" : "없음");
   if (c.notice) fact("안내", c.notice);
 
   const ev = $("#events"); ev.replaceChildren();
@@ -203,6 +213,21 @@ $("#change-form").addEventListener("submit", async (e) => {
   if (r?.status === 200) { e.target.reset(); selectTab("session"); }
 });
 
+$("#register-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const r = await run("POST auth/device", "register-pc", { deviceName: f.get("deviceName") }, e.submitter);
+  if (r?.status === 200 || r?.status === 201) selectTab("session");
+});
+$("#register-cancel").addEventListener("click", (e) => run("취소", "reset-login", {}, e.currentTarget));
+$("#mismatch-cancel").addEventListener("click", (e) => run("닫기", "reset-login", {}, e.currentTarget));
+$("#mismatch-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const r = await run("POST auth/device/reset-request", "device-reset-request", { reason: f.get("reason") }, e.submitter);
+  if (r?.status === 202) e.target.reset();
+});
+
 $("#resubmit-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = new FormData(e.target);
@@ -279,14 +304,41 @@ $("#dummy-outcome").addEventListener("change", renderDummy);
 const LABELS = {
   status: "POST session/status", me: "GET me", refresh: "POST auth/refresh", logout: "POST auth/logout", reset: "초기화",
   "deletion-get": "GET me/deletion-request", "deletion-withdraw": "DELETE me/deletion-request",
+  "2fa-device": "GET two-factor/device", "2fa-release": "POST two-factor/device/release", "2fa-reset-withdraw": "POST two-factor/device/reset-request/withdraw", "2fa-challenges": "GET two-factor/challenges",
 };
-for (const b of $$("button[data-act]")) b.addEventListener("click", () => run(LABELS[b.dataset.act], b.dataset.act, {}, b));
+for (const b of $$("button[data-act]")) {
+  b.addEventListener("click", async () => {
+    const r = await run(LABELS[b.dataset.act], b.dataset.act, {}, b);
+    if (b.dataset.act === "2fa-device" && r?.status === 200 && typeof r.body?.required === "boolean") {
+      $("#twofactor-required").textContent = r.body.required
+        ? "기기 등록 필수: 켜짐. 로그인할 때 등록된 PC가 아니면 거절됩니다(등록 창은 로그인 탭)."
+        : "기기 등록 필수: 꺼짐. 기기 없이도 로그인하고, 등록은 아래 양식으로 합니다.";
+    }
+  });
+}
 
 $("#deletion-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = new FormData(e.target);
   const r = await run("POST me/deletion-request", "deletion-request", { reason: f.get("reason") }, e.submitter);
   if (r?.status === 201) e.target.reset();
+});
+
+// ---- 2차 인증 기기(ADR-0049) ---------------------------------------------------
+$("#twofactor-register-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const r = await run("POST two-factor/device", "2fa-register", { deviceName: f.get("deviceName"), currentPassword: f.get("currentPassword") }, e.submitter);
+  if (r?.status === 201 || r?.status === 200) e.target.elements.currentPassword.value = "";
+});
+$("#twofactor-approve-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  run("POST two-factor/challenges/{id}/approve", "2fa-approve", { challengeId: f.get("challengeId"), code: f.get("code") }, e.submitter);
+});
+$("#twofactor-deny").addEventListener("click", (e) => {
+  const id = $("#twofactor-approve-form").elements.challengeId.value.trim();
+  if (id) run("POST two-factor/challenges/{id}/deny", "2fa-deny", { challengeId: id }, e.currentTarget);
 });
 
 // ---- 스킬 폐기 요청(ADR-0018) -------------------------------------------------

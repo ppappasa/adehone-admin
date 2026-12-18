@@ -640,6 +640,7 @@ async fn test_ret_003_manual_history_deletion_guards_and_effects() {
             &LoginRequest {
                 login_id: "real.user".into(),
                 password: USER_PASSWORD.into(),
+                device_id: None,
             },
         )
         .await;

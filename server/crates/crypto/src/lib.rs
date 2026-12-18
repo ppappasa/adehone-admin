@@ -275,6 +275,45 @@ pub fn hmac_login_id(secret: &[u8], normalized_login_id: &str) -> Result<String,
     Ok(hex::encode(mac.finalize().into_bytes()))
 }
 
+/// HMAC-SHA256 hex digest of `message` under `secret`, for short-lived values that must not be
+/// stored in the clear (the second-factor number, ADR-0049). Callers put a domain prefix in
+/// `message` so one secret can serve unrelated uses.
+pub fn hmac_sha256_hex(secret: &[u8], message: &str) -> Result<String, CryptoError> {
+    type HmacSha256 = Hmac<Sha256>;
+    let mut mac = <HmacSha256 as Mac>::new_from_slice(secret)
+        .map_err(|_| CryptoError::InvalidKeyMaterial("HMAC secret".into()))?;
+    mac.update(message.as_bytes());
+    Ok(hex::encode(mac.finalize().into_bytes()))
+}
+
+/// Checks `expected_hex` against the HMAC of `message` in constant time.
+pub fn verify_hmac_sha256_hex(secret: &[u8], message: &str, expected_hex: &str) -> bool {
+    type HmacSha256 = Hmac<Sha256>;
+    let Ok(expected) = hex::decode(expected_hex) else {
+        return false;
+    };
+    let Ok(mut mac) = <HmacSha256 as Mac>::new_from_slice(secret) else {
+        return false;
+    };
+    mac.update(message.as_bytes());
+    mac.verify_slice(&expected).is_ok()
+}
+
+/// Random four-digit decimal number (`0000`–`9999`) from the system random source, without
+/// modulo bias (ADR-0049 decision 2).
+pub fn generate_four_digit_code() -> Zeroizing<String> {
+    let mut rng = OsRng;
+    loop {
+        let mut b = [0u8; 2];
+        rng.fill_bytes(&mut b);
+        let n = u16::from_le_bytes(b);
+        // 65_536 = 6 * 10_000 + 5_536: values at or above 60_000 would favour small numbers.
+        if n < 60_000 {
+            return Zeroizing::new(format!("{:04}", n % 10_000));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -336,5 +375,32 @@ mod tests {
     fn stored_content_labels_keep_their_bytes() {
         assert_eq!(skill_aad("pkg_1", "ver_1"), b"adehone:v1:skill:pkg_1:ver_1");
         assert_eq!(artifact_aad("art_1", 2), b"adehone:v1:artifact:art_1:2");
+    }
+
+    #[test]
+    fn hmac_helpers_round_trip_and_reject_other_input() {
+        let secret = [7u8; 32];
+        let digest = hmac_sha256_hex(&secret, "domain:id:1234").unwrap();
+        assert!(verify_hmac_sha256_hex(&secret, "domain:id:1234", &digest));
+        assert!(!verify_hmac_sha256_hex(&secret, "domain:id:1235", &digest));
+        assert!(!verify_hmac_sha256_hex(
+            &[8u8; 32],
+            "domain:id:1234",
+            &digest
+        ));
+        assert!(!verify_hmac_sha256_hex(
+            &secret,
+            "domain:id:1234",
+            "not-hex"
+        ));
+    }
+
+    #[test]
+    fn four_digit_code_is_always_four_digits() {
+        for _ in 0..500 {
+            let code = generate_four_digit_code();
+            assert_eq!(code.len(), 4);
+            assert!(code.bytes().all(|b| b.is_ascii_digit()));
+        }
     }
 }

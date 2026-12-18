@@ -71,6 +71,7 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
             &LoginRequest {
                 login_id: "nobody.here".into(),
                 password: "SomePassword!2026".into(),
+                device_id: None,
             },
         )
         .await;
@@ -133,6 +134,7 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
             &LoginRequest {
                 login_id: "alice.kim".into(),
                 password: "WrongPassword!999".into(),
+                device_id: None,
             },
         )
         .await;
@@ -147,6 +149,7 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
             &LoginRequest {
                 login_id: "alice.kim".into(),
                 password: "AliceStrongPass!99".into(),
+                device_id: None,
             },
         )
         .await;
@@ -185,6 +188,7 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
             &LoginRequest {
                 login_id: "alice.kim".into(),
                 password: "AliceStrongPass!99".into(),
+                device_id: None,
             },
         )
         .await;
@@ -236,6 +240,7 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
             &LoginRequest {
                 login_id: "alice.kim".into(),
                 password: "AliceStrongPass!99".into(),
+                device_id: None,
             },
         )
         .await;
@@ -258,6 +263,7 @@ async fn test_auth_001_unapproved_accounts_never_receive_tokens() {
             &LoginRequest {
                 login_id: "alice.kim".into(),
                 password: "AliceStrongPass!99".into(),
+                device_id: None,
             },
         )
         .await;
@@ -329,6 +335,7 @@ async fn test_auth_002_immediate_revocation_and_refresh_family_protection() {
             &LoginRequest {
                 login_id: "bob.lee".into(),
                 password: "BobStrongPass!2026".into(),
+                device_id: None,
             },
         )
         .await;
@@ -343,6 +350,7 @@ async fn test_auth_002_immediate_revocation_and_refresh_family_protection() {
             "/v1/synapse-lab/auth/refresh",
             &RefreshRequest {
                 refresh_token: r1.clone(),
+                device_id: None,
             },
         )
         .await;
@@ -358,6 +366,7 @@ async fn test_auth_002_immediate_revocation_and_refresh_family_protection() {
             "/v1/synapse-lab/auth/refresh",
             &RefreshRequest {
                 refresh_token: r1.clone(),
+                device_id: None,
             },
         )
         .await;
@@ -378,7 +387,10 @@ async fn test_auth_002_immediate_revocation_and_refresh_family_protection() {
         .client()
         .post_json(
             "/v1/synapse-lab/auth/refresh",
-            &RefreshRequest { refresh_token: r1 },
+            &RefreshRequest {
+                refresh_token: r1,
+                device_id: None,
+            },
         )
         .await;
     assert_eq!(reuse_after_grace.status, StatusCode::UNAUTHORIZED);
@@ -399,6 +411,7 @@ async fn test_auth_002_immediate_revocation_and_refresh_family_protection() {
             &LoginRequest {
                 login_id: "bob.lee".into(),
                 password: "BobStrongPass!2026".into(),
+                device_id: None,
             },
         )
         .await
@@ -516,6 +529,7 @@ async fn test_auth_003_and_004_profile_update_and_user_deletion() {
             &LoginRequest {
                 login_id: "carol.park".into(),
                 password: "CarolStrongPass!99".into(),
+                device_id: None,
             },
         )
         .await
@@ -629,6 +643,7 @@ async fn test_auth_005_006_007_concurrency_rbac_and_isolation() {
             &LoginRequest {
                 login_id: "sysadmin1".into(),
                 password: "SysAdminPass1!26".into(),
+                device_id: None,
             },
         )
         .await
@@ -882,6 +897,7 @@ async fn test_auth_008_forced_password_change_temp_expiry_and_lockout() {
             &LoginRequest {
                 login_id: "erin.han".into(),
                 password: "ErinInitialPass!9".into(),
+                device_id: None,
             },
         )
         .await
@@ -896,6 +912,7 @@ async fn test_auth_008_forced_password_change_temp_expiry_and_lockout() {
                 &LoginRequest {
                     login_id: "erin.han".into(),
                     password: "WrongPassword!000".into(),
+                    device_id: None,
                 },
             )
             .await;
@@ -908,6 +925,7 @@ async fn test_auth_008_forced_password_change_temp_expiry_and_lockout() {
             &LoginRequest {
                 login_id: "erin.han".into(),
                 password: "ErinInitialPass!9".into(),
+                device_id: None,
             },
         )
         .await;
@@ -959,6 +977,7 @@ async fn test_auth_008_forced_password_change_temp_expiry_and_lockout() {
             &LoginRequest {
                 login_id: "erin.han".into(),
                 password: reset1.temporary_password,
+                device_id: None,
             },
         )
         .await;
@@ -982,6 +1001,7 @@ async fn test_auth_008_forced_password_change_temp_expiry_and_lockout() {
             &LoginRequest {
                 login_id: "erin.han".into(),
                 password: reset2.temporary_password.clone(),
+                device_id: None,
             },
         )
         .await;

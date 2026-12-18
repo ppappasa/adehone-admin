@@ -3568,6 +3568,97 @@
         }
       }
     },
+    "/admin/api/settings/two-factor": {
+      "get": {
+        "tags": [
+          "admin-system"
+        ],
+        "summary": "Reads which second-factor methods are on (`설정 > 2차 인증`).",
+        "operationId": "admin_two_factor_settings_get",
+        "responses": {
+          "200": {
+            "description": "Methods and whether each is on and available",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminTwoFactorSettingsDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "admin-system"
+        ],
+        "summary": "Switches methods and the device requirement on or off. Needs a recent password",
+        "description": "re-authentication, and a reason (1 to 500 characters) when either is switched off. Switching a\nmethod off ends the waiting requests; neither switch removes registered devices (ADR-0049\ndecision 11, ADR-0050 decision 9).",
+        "operationId": "admin_two_factor_settings_update",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminTwoFactorSettingsUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminTwoFactorSettingsDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unknown or missing method, or no reason for a switch-off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin and recent reauth",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict, or a method that is not available",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/api/skills": {
       "get": {
         "tags": [
@@ -5585,6 +5676,241 @@
         }
       }
     },
+    "/admin/api/users/device-reset-requests": {
+      "get": {
+        "tags": [
+          "admin-users"
+        ],
+        "summary": "Pending requests to remove a registered device, newest first.",
+        "operationId": "admin_device_reset_requests_list",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Login ID or name contains this text",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Earliest request time, `YYYY-MM-DDTHH:MM:SSZ`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Latest request time, `YYYY-MM-DDTHH:MM:SSZ`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`nextCursor` of the previous page",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Pending requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminDeviceResetRequestListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid cursor or time",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin, UserAdmin or a user deputy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/users/device-reset-requests/{request_id}/approve": {
+      "post": {
+        "tags": [
+          "admin-users"
+        ],
+        "summary": "Approves a request: the device is removed, waiting requests end, the lock clears and every app",
+        "description": "session of the account ends. The person then signs in again and registers. Needs a recent\npassword re-authentication; `reason` is an optional comment.",
+        "operationId": "admin_device_reset_request_approve",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "description": "Request ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminDeviceResetDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Device removed"
+          },
+          "400": {
+            "description": "Comment longer than 500 characters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed to decide this account, or no recent reauth",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already decided or changed meanwhile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/users/device-reset-requests/{request_id}/reject": {
+      "post": {
+        "tags": [
+          "admin-users"
+        ],
+        "summary": "Rejects a request with a reason, which the person reads at the next sign-in from another",
+        "description": "computer.",
+        "operationId": "admin_device_reset_request_reject",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "description": "Request ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminDeviceResetDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Request rejected"
+          },
+          "400": {
+            "description": "Reason required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed to decide this account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already decided or changed meanwhile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/api/users/reactivation-requests": {
       "get": {
         "tags": [
@@ -6676,6 +7002,72 @@
         }
       }
     },
+    "/admin/api/users/{id}/two-factor/reset": {
+      "post": {
+        "tags": [
+          "admin-users"
+        ],
+        "summary": "Removes an account's registered second-factor device after a loss or a reinstall. Waiting",
+        "description": "requests end, the wrong-number lock clears, a pending reset request is withdrawn and every app\nsession of the account ends, so the person signs in again and registers (ADR-0050); the\npassword is not touched.",
+        "operationId": "admin_user_two_factor_reset",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminTwoFactorResetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Device removed"
+          },
+          "400": {
+            "description": "Reason missing or longer than 500 characters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (role, own account, protected target, or no recent reauth)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such account, or no device registered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/api/users/{id}/unlock": {
       "post": {
         "tags": [
@@ -7135,6 +7527,140 @@
         }
       }
     },
+    "/v1/synapse-lab/auth/device": {
+      "post": {
+        "tags": [
+          "synapse-lab-auth"
+        ],
+        "summary": "Registers this computer from the dialog a refused sign-in asked for, and signs in. The",
+        "description": "password was checked when the token was made, so it is not asked again. The same `deviceId`\nsent again answers `200` with a new session, so a lost answer is repaired by retrying.",
+        "operationId": "v1_auth_device_register",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceRegistrationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The same device was already registered; signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthLoginResponse"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Registered and signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthLoginResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed `deviceId` or `deviceName` (`validation_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unknown, expired or used token (`invalid_registration_token`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another device is registered (`two_factor_device_exists`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/synapse-lab/auth/device/reset-request": {
+      "post": {
+        "tags": [
+          "synapse-lab-auth"
+        ],
+        "summary": "Asks an administrator to remove the registered device because the person cannot use it any",
+        "description": "more. The token of `device_mismatch` is spent. One request waits at a time.",
+        "operationId": "v1_auth_device_reset_request",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceResetRequestCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Request waiting for a decision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceResetRequestAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Reason missing or too long (`validation_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unknown, expired or used token (`invalid_registration_token`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No device is registered (`two_factor_device_required`), or a request is already waiting (`device_reset_request_pending`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/synapse-lab/auth/login": {
       "post": {
         "tags": [
@@ -7163,6 +7689,16 @@
               }
             }
           },
+          "400": {
+            "description": "`deviceId` missing or malformed while a registered device is required (`validation_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Invalid credentials",
             "content": {
@@ -7174,7 +7710,7 @@
             }
           },
           "403": {
-            "description": "Account pending/rejected/revoked or password change required",
+            "description": "Account pending/rejected/revoked, password change required, or no matching device (`device_registration_required`, `device_mismatch`; both carry `details.registrationToken`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -7259,6 +7795,9 @@
               }
             }
           },
+          "204": {
+            "description": "Password changed with a one-time `changeToken` while a registered device is required: no session is issued, sign in again with `deviceId` (ADR-0050)"
+          },
           "400": {
             "description": "Password policy violation",
             "content": {
@@ -7321,8 +7860,28 @@
               }
             }
           },
+          "400": {
+            "description": "`deviceId` missing or malformed while a registered device is required (`validation_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Invalid or reused refresh token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No matching device (`device_registration_required`, `device_mismatch`); the session and the refresh token are left as they were",
             "content": {
               "application/json": {
                 "schema": {
@@ -8931,6 +9490,477 @@
           }
         }
       }
+    },
+    "/v1/synapse-lab/two-factor/challenges": {
+      "get": {
+        "tags": [
+          "synapse-lab-two-factor"
+        ],
+        "summary": "Lists the requests waiting for this account's client to approve. The number is never part of",
+        "description": "the list. A second read within two seconds is `429 too_many_attempts`.",
+        "operationId": "v1_two_factor_challenges_list",
+        "responses": {
+          "200": {
+            "description": "Waiting requests, oldest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoFactorChallengeListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Read again within two seconds (`too_many_attempts`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/synapse-lab/two-factor/challenges/{id}/approve": {
+      "post": {
+        "tags": [
+          "synapse-lab-two-factor"
+        ],
+        "summary": "Approves a waiting request by the number the person read on the web page. Needs the access",
+        "description": "token and the registered `deviceId`. Three wrong numbers close the request; five in a row\nlock approving for 15 minutes, even for the right number.",
+        "operationId": "v1_two_factor_challenge_approve",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Challenge ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorApproveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Approved (also when it was already approved)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoFactorApproveResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed value, or a wrong number (`two_factor_code_invalid`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the registered device (`two_factor_device_mismatch`) or the method is off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such request of the caller (`two_factor_challenge_not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is closed (`two_factor_challenge_closed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Approving is locked (`too_many_attempts`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/synapse-lab/two-factor/challenges/{id}/deny": {
+      "post": {
+        "tags": [
+          "synapse-lab-two-factor"
+        ],
+        "summary": "Refuses a waiting request (\"I did not ask for this\"). Allowed while approving is locked.",
+        "operationId": "v1_two_factor_challenge_deny",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Challenge ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorDenyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Refused"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the registered device (`two_factor_device_mismatch`) or the method is off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such request of the caller (`two_factor_challenge_not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is closed (`two_factor_challenge_closed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/synapse-lab/two-factor/device": {
+      "get": {
+        "tags": [
+          "synapse-lab-two-factor"
+        ],
+        "summary": "Reads the account's second-factor device state.",
+        "operationId": "v1_two_factor_device_get",
+        "responses": {
+          "200": {
+            "description": "Whether the method is on and whether a device is registered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoFactorDeviceStateResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "synapse-lab-two-factor"
+        ],
+        "summary": "Registers the client's own `deviceId` as the account's one second-factor device. The same",
+        "description": "`deviceId` sent again answers `200`, so a lost answer is repaired by retrying; another\n`deviceId` is refused with `409` even with the right password (ADR-0049 decision 3).",
+        "operationId": "v1_two_factor_device_register",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorDeviceRegisterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The same device was already registered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoFactorDeviceRegisterResponse"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Registered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoFactorDeviceRegisterResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed `deviceId` or `deviceName` (`validation_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Wrong current password (`invalid_credentials`) or unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The method is off (`two_factor_disabled`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another device is registered (`two_factor_device_exists`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Sign-in lock (`too_many_attempts`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/synapse-lab/two-factor/device/release": {
+      "post": {
+        "tags": [
+          "synapse-lab-two-factor"
+        ],
+        "summary": "Releases the account's device from the client that holds it. Waiting requests end, a pending",
+        "description": "reset request is withdrawn and every app session of the account ends (ADR-0050 decision 6).",
+        "operationId": "v1_two_factor_device_release",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorDeviceReleaseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Released"
+          },
+          "400": {
+            "description": "Malformed `deviceId` (`validation_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the registered device (`two_factor_device_mismatch`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No device is registered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/synapse-lab/two-factor/device/reset-request/withdraw": {
+      "post": {
+        "tags": [
+          "synapse-lab-two-factor"
+        ],
+        "summary": "Withdraws the waiting request to reset this account's device. Only the registered device can:",
+        "description": "someone who knows the password but does not hold the device cannot (ADR-0050 decision 5).\nThe request ends as `WITHDRAWN`, and the person who asked can ask again.",
+        "operationId": "v1_two_factor_reset_request_withdraw",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorResetWithdrawRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Withdrawn"
+          },
+          "400": {
+            "description": "Malformed `deviceId` (`validation_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the registered device (`two_factor_device_mismatch`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No request is waiting (`device_reset_request_closed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -9164,6 +10194,129 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "AdminDeviceRequirementDto": {
+        "type": "object",
+        "description": "`기기 등록 필수` and how many accounts it concerns.",
+        "required": [
+          "required",
+          "registeredAccounts",
+          "unregisteredAccounts"
+        ],
+        "properties": {
+          "registeredAccounts": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Active accounts with a registered device."
+          },
+          "required": {
+            "type": "boolean",
+            "description": "On by default."
+          },
+          "unregisteredAccounts": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Active accounts without one: they meet the registration dialog at their next sign-in or\nrefresh while the requirement is on."
+          }
+        }
+      },
+      "AdminDeviceResetDecision": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Required (1 to 500 characters) to reject; an optional comment to approve.",
+            "nullable": true
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The request's `version`."
+          }
+        }
+      },
+      "AdminDeviceResetRequestDto": {
+        "type": "object",
+        "description": "One pending request to remove an account's registered device.",
+        "required": [
+          "id",
+          "userId",
+          "version",
+          "loginId",
+          "name",
+          "reason",
+          "deviceName",
+          "deviceRegisteredAt",
+          "requestedAt",
+          "requesterIsAdmin"
+        ],
+        "properties": {
+          "department": {
+            "type": "string",
+            "nullable": true
+          },
+          "deviceName": {
+            "type": "string",
+            "description": "The registered device's display name when the request was made."
+          },
+          "deviceRegisteredAt": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "loginId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requestedAt": {
+            "type": "string"
+          },
+          "requesterIsAdmin": {
+            "type": "boolean",
+            "description": "Whether the requesting account holds an administrator role. Only a `SystemAdmin` decides\nsuch a request, and nobody decides their own."
+          },
+          "userId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Optimistic lock to send back with the decision."
+          }
+        }
+      },
+      "AdminDeviceResetRequestListResponse": {
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminDeviceResetRequestDto"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           }
         }
       },
@@ -10585,6 +11738,140 @@
           }
         }
       },
+      "AdminTwoFactorDeviceDto": {
+        "type": "object",
+        "description": "What an administrator may see of an account's registered second-factor device.",
+        "required": [
+          "name",
+          "registeredAt"
+        ],
+        "properties": {
+          "lastUsedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "lockedUntil": {
+            "type": "string",
+            "description": "Set while approving is locked after repeated wrong numbers.",
+            "nullable": true
+          },
+          "name": {
+            "type": "string",
+            "description": "The display name the client sent, as plain text."
+          },
+          "registeredAt": {
+            "type": "string"
+          }
+        }
+      },
+      "AdminTwoFactorMethodDto": {
+        "type": "object",
+        "description": "One verification method on `설정 > 2차 인증`.",
+        "required": [
+          "method",
+          "enabled",
+          "available"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "Whether the method can work at all; an unavailable method cannot be switched on."
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "method": {
+            "type": "string",
+            "description": "`app` today; `sms` and `email` are added with issue #93."
+          },
+          "registeredDevices": {
+            "type": "integer",
+            "format": "int64",
+            "description": "For `app`: how many accounts have a registered device.",
+            "nullable": true
+          }
+        }
+      },
+      "AdminTwoFactorMethodUpdate": {
+        "type": "object",
+        "required": [
+          "method",
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "method": {
+            "type": "string"
+          }
+        }
+      },
+      "AdminTwoFactorResetRequest": {
+        "type": "object",
+        "description": "Removes an account's registered second-factor device (the client was lost or reinstalled).",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "AdminTwoFactorSettingsDto": {
+        "type": "object",
+        "required": [
+          "version",
+          "methods",
+          "device"
+        ],
+        "properties": {
+          "device": {
+            "$ref": "#/components/schemas/AdminDeviceRequirementDto"
+          },
+          "methods": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminTwoFactorMethodDto"
+            }
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AdminTwoFactorSettingsUpdateRequest": {
+        "type": "object",
+        "required": [
+          "version",
+          "methods"
+        ],
+        "properties": {
+          "deviceRequired": {
+            "type": "boolean",
+            "description": "The new value of `기기 등록 필수`; absent keeps it as it is.",
+            "nullable": true
+          },
+          "methods": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminTwoFactorMethodUpdate"
+            },
+            "description": "Every known method with its new value."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Required (1 to 500 characters) when a method or the device requirement is switched off.",
+            "nullable": true
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "AdminUserDeleteRequest": {
         "type": "object",
         "required": [
@@ -10952,6 +12239,14 @@
             "description": "Terms version the user agreed to with the latest signup or resubmission. Absent for an\naccount that never signed up, such as the bootstrap administrator.",
             "nullable": true
           },
+          "twoFactorDevice": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminTwoFactorDeviceDto"
+              }
+            ],
+            "nullable": true
+          },
           "version": {
             "type": "integer",
             "format": "int64"
@@ -11071,6 +12366,14 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/AdminUserDeletionRequestDto"
+              }
+            ],
+            "nullable": true
+          },
+          "deviceResetRequest": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminDeviceResetRequestDto"
               }
             ],
             "nullable": true
@@ -11240,6 +12543,13 @@
           "AUTO_DEACTIVATED",
           "REACTIVATION_REQUESTED",
           "REACTIVATION_REJECTED",
+          "DEVICE_RESET_REQUESTED",
+          "DEVICE_RESET_APPROVED",
+          "DEVICE_RESET_REJECTED",
+          "DEVICE_REGISTERED",
+          "DEVICE_RELEASED",
+          "DEVICE_RESET_DIRECT",
+          "DEVICE_RESET_WITHDRAWN",
           "DISABLED",
           "ENABLED"
         ]
@@ -11441,7 +12751,8 @@
           "DELETION",
           "GROUP_CREATE",
           "GROUP_DELETE",
-          "REACTIVATION"
+          "REACTIVATION",
+          "DEVICE_RESET"
         ]
       },
       "ApiUserStatus": {
@@ -11795,6 +13106,13 @@
         "type": "object",
         "description": "Requests waiting for a decision. A field is absent when the caller's roles do not allow\nthat queue.",
         "properties": {
+          "pendingDeviceResets": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Pending requests to remove an account's registered device, for those who decide users.",
+            "nullable": true,
+            "minimum": 0
+          },
           "pendingGroupRequests": {
             "type": "integer",
             "format": "int64",
@@ -12204,6 +13522,57 @@
             "items": {
               "$ref": "#/components/schemas/DelegateDto"
             }
+          }
+        }
+      },
+      "DeviceRegistrationRequest": {
+        "type": "object",
+        "description": "Registers this computer from the dialog a sign-in asked for (ADR-0050 decision 4).",
+        "required": [
+          "registrationToken",
+          "deviceId",
+          "deviceName"
+        ],
+        "properties": {
+          "deviceId": {
+            "type": "string"
+          },
+          "deviceName": {
+            "type": "string",
+            "description": "Display text, 1 to 100 characters after trimming. Identifies nothing."
+          },
+          "registrationToken": {
+            "type": "string",
+            "description": "The one-time token from `device_registration_required`."
+          }
+        }
+      },
+      "DeviceResetRequestAccepted": {
+        "type": "object",
+        "required": [
+          "requestedAt"
+        ],
+        "properties": {
+          "requestedAt": {
+            "type": "string"
+          }
+        }
+      },
+      "DeviceResetRequestCreate": {
+        "type": "object",
+        "description": "Asks an administrator to remove the registered device because it cannot be used any more.",
+        "required": [
+          "registrationToken",
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "1 to 500 characters."
+          },
+          "registrationToken": {
+            "type": "string",
+            "description": "The one-time token from `device_mismatch`."
           }
         }
       },
@@ -12877,6 +14246,11 @@
           "password"
         ],
         "properties": {
+          "deviceId": {
+            "type": "string",
+            "description": "The client's own device ID (32 random bytes, URL-safe base64, 43 characters; ADR-0050).\nRequired while the server requires a registered device (`400 validation_error` when\nmissing or malformed); ignored while an administrator has switched the requirement off.",
+            "nullable": true
+          },
           "loginId": {
             "type": "string"
           },
@@ -12907,7 +14281,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "Event kind. Currently `skill.version_approved`, `skill.version_rejected` (also the\nsystem's automatic rejection), `skill.version_blocked`, `skill.contribution_approved`,\n`skill.deletion_approved`, `skill.deletion_rejected`, `skill.deleted_by_admin` and\n`skill.owner_changed`; `admin.message` is reserved. The set grows over time; clients show\nunknown kinds with `title` and `body` and never fail on them. Read notifications are\ndeleted after 30 days and unread ones after 90 days, regardless of the retention settings."
+            "description": "Event kind. Currently `skill.version_approved`, `skill.version_rejected` (also the\nsystem's automatic rejection), `skill.version_blocked`, `skill.contribution_approved`,\n`skill.deletion_approved`, `skill.deletion_rejected`, `skill.deleted_by_admin` and\n`skill.owner_changed` and `device.reset_requested` (a request to reset the registered device); `admin.message` is reserved. The set grows over time; clients show\nunknown kinds with `title` and `body` and never fail on them. Read notifications are\ndeleted after 30 days and unread ones after 90 days, regardless of the retention settings."
           },
           "readAt": {
             "type": "string",
@@ -12967,7 +14341,7 @@
           },
           "type": {
             "type": "string",
-            "description": "Target kind. Currently `skill` or `group`; clients ignore unknown values."
+            "description": "Target kind. Currently `skill`, `group` or `device_reset`; clients ignore unknown values."
           },
           "versionId": {
             "type": "string",
@@ -13068,6 +14442,11 @@
           "refreshToken"
         ],
         "properties": {
+          "deviceId": {
+            "type": "string",
+            "description": "As in `LoginRequest`. A refresh from another device answers `403 device_mismatch` and\nleaves the session alone.",
+            "nullable": true
+          },
           "refreshToken": {
             "type": "string"
           }
@@ -13452,12 +14831,19 @@
         "required": [
           "status",
           "nextCheckSeconds",
-          "unreadNotifications"
+          "unreadNotifications",
+          "pendingTwoFactor"
         ],
         "properties": {
           "nextCheckSeconds": {
             "type": "integer",
             "format": "int32",
+            "minimum": 0
+          },
+          "pendingTwoFactor": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of second-factor requests waiting for this account's client to approve\n(`GET /two-factor/challenges`); 0 without a registered device or while the method is\noff (ADR-0049 decision 5).",
             "minimum": 0
           },
           "status": {
@@ -14627,6 +16013,220 @@
           }
         }
       },
+      "TwoFactorApproveRequest": {
+        "type": "object",
+        "required": [
+          "deviceId",
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The four digits shown on the web page, leading zeros included."
+          },
+          "deviceId": {
+            "type": "string"
+          }
+        }
+      },
+      "TwoFactorApproveResponse": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "Always `APPROVED`."
+          }
+        }
+      },
+      "TwoFactorChallengeDto": {
+        "type": "object",
+        "description": "One request waiting for approval. The number is never part of it.",
+        "required": [
+          "id",
+          "purpose",
+          "summary",
+          "createdAt",
+          "expiresAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string",
+            "description": "`profile_change`, `password_recovery` or `login_id_recovery`; clients ignore unknown values."
+          },
+          "summary": {
+            "$ref": "#/components/schemas/TwoFactorChallengeSummary"
+          }
+        }
+      },
+      "TwoFactorChallengeListResponse": {
+        "type": "object",
+        "required": [
+          "challenges"
+        ],
+        "properties": {
+          "challenges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TwoFactorChallengeDto"
+            }
+          }
+        }
+      },
+      "TwoFactorChallengeSummary": {
+        "type": "object",
+        "description": "What a waiting request is about, without any value.",
+        "properties": {
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Names of the fields a `profile_change` would change (`name`, `email`, `phone`,\n`department`); absent for other purposes.",
+            "nullable": true
+          }
+        }
+      },
+      "TwoFactorDenyRequest": {
+        "type": "object",
+        "required": [
+          "deviceId"
+        ],
+        "properties": {
+          "deviceId": {
+            "type": "string"
+          }
+        }
+      },
+      "TwoFactorDeviceRegisterRequest": {
+        "type": "object",
+        "description": "Registers the client's own `deviceId` as the account's second-factor device.",
+        "required": [
+          "deviceId",
+          "deviceName",
+          "currentPassword"
+        ],
+        "properties": {
+          "currentPassword": {
+            "type": "string"
+          },
+          "deviceId": {
+            "type": "string",
+            "description": "32 random bytes made by the client, URL-safe base64 without padding (43 characters)."
+          },
+          "deviceName": {
+            "type": "string",
+            "description": "Display text, 1 to 100 characters after trimming. Identifies nothing."
+          }
+        }
+      },
+      "TwoFactorDeviceRegisterResponse": {
+        "type": "object",
+        "required": [
+          "registered",
+          "deviceName",
+          "registeredAt"
+        ],
+        "properties": {
+          "deviceName": {
+            "type": "string"
+          },
+          "registered": {
+            "type": "boolean"
+          },
+          "registeredAt": {
+            "type": "string"
+          }
+        }
+      },
+      "TwoFactorDeviceReleaseRequest": {
+        "type": "object",
+        "required": [
+          "deviceId"
+        ],
+        "properties": {
+          "deviceId": {
+            "type": "string"
+          }
+        }
+      },
+      "TwoFactorDeviceStateResponse": {
+        "type": "object",
+        "description": "Whether the method is on and which device, if any, approves.",
+        "required": [
+          "enabled",
+          "required",
+          "registered"
+        ],
+        "properties": {
+          "deviceName": {
+            "type": "string",
+            "nullable": true
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "`false` while an administrator has switched the number match off."
+          },
+          "registered": {
+            "type": "boolean"
+          },
+          "registeredAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "required": {
+            "type": "boolean",
+            "description": "`true` while the server requires a registered device to sign in (ADR-0050). While it is\n`false`, registering is a choice made from the client's settings."
+          },
+          "resetRequest": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TwoFactorResetRequestState"
+              }
+            ],
+            "nullable": true
+          }
+        }
+      },
+      "TwoFactorResetRequestState": {
+        "type": "object",
+        "description": "A waiting request to reset the registered device, as the registered device sees it. The\nreason and the computer that asked are not part of it.",
+        "required": [
+          "id",
+          "requestedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "requestedAt": {
+            "type": "string"
+          }
+        }
+      },
+      "TwoFactorResetWithdrawRequest": {
+        "type": "object",
+        "description": "The registered device withdraws the waiting reset request (\"I did not ask for this\").",
+        "required": [
+          "deviceId"
+        ],
+        "properties": {
+          "deviceId": {
+            "type": "string"
+          }
+        }
+      },
       "UserDeletionRequestCreate": {
         "type": "object",
         "description": "Asks an administrator to delete one's own account (ADR-0027).",
@@ -14793,6 +16393,10 @@
     {
       "name": "synapse-lab-auth",
       "description": "Linked-edition signup, login, and session API"
+    },
+    {
+      "name": "synapse-lab-two-factor",
+      "description": "Linked-edition app number-matching second factor (ADR-0049)"
     },
     {
       "name": "synapse-lab-notifications",

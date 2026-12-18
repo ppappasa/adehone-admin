@@ -61,9 +61,15 @@ export type ApiApprovalAction = components["schemas"]["ApiApprovalAction"];
 export type ApiRevokedReason = components["schemas"]["ApiRevokedReason"];
 export type ApiGroupStatus = components["schemas"]["ApiGroupStatus"];
 export type AdminReactivationRequestDto = components["schemas"]["AdminReactivationRequestDto"];
+export type AdminDeviceResetRequestDto = components["schemas"]["AdminDeviceResetRequestDto"];
+export type AdminDeviceResetRequestListResponse =
+  components["schemas"]["AdminDeviceResetRequestListResponse"];
 export type AdminReactivationRequestListResponse =
   components["schemas"]["AdminReactivationRequestListResponse"];
 export type InactivitySettingsDto = components["schemas"]["InactivitySettingsDto"];
+export type AdminTwoFactorSettingsDto = components["schemas"]["AdminTwoFactorSettingsDto"];
+export type AdminTwoFactorMethodDto = components["schemas"]["AdminTwoFactorMethodDto"];
+export type AdminTwoFactorDeviceDto = components["schemas"]["AdminTwoFactorDeviceDto"];
 export type ApiApprovalTargetType = components["schemas"]["ApiApprovalTargetType"];
 export type ApprovalHistoryItemDto = components["schemas"]["ApprovalHistoryItemDto"];
 export type ApprovalHistoryListResponse = components["schemas"]["ApprovalHistoryListResponse"];
@@ -482,6 +488,40 @@ export class AdminApiClient {
     );
   }
 
+  async listDeviceResetRequests(params: {
+    q?: string;
+    from?: string;
+    to?: string;
+    cursor?: string;
+  } = {}): Promise<AdminDeviceResetRequestListResponse> {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set("q", params.q);
+    if (params.from) qs.set("from", params.from);
+    if (params.to) qs.set("to", params.to);
+    if (params.cursor) qs.set("cursor", params.cursor);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return this.request<AdminDeviceResetRequestListResponse>(
+      "GET",
+      `/admin/api/users/device-reset-requests${suffix}`
+    );
+  }
+
+  async approveDeviceReset(requestId: string, version: number): Promise<void> {
+    await this.request<void>(
+      "POST",
+      `/admin/api/users/device-reset-requests/${encodeURIComponent(requestId)}/approve`,
+      { version }
+    );
+  }
+
+  async rejectDeviceReset(requestId: string, version: number, reason: string): Promise<void> {
+    await this.request<void>(
+      "POST",
+      `/admin/api/users/device-reset-requests/${encodeURIComponent(requestId)}/reject`,
+      { version, reason }
+    );
+  }
+
   async getInactivitySettings(): Promise<InactivitySettingsDto> {
     return this.request<InactivitySettingsDto>("GET", "/admin/api/settings/inactivity");
   }
@@ -496,6 +536,37 @@ export class AdminApiClient {
       days,
       reason,
     });
+  }
+
+  async getTwoFactorSettings(): Promise<AdminTwoFactorSettingsDto> {
+    return this.request<AdminTwoFactorSettingsDto>("GET", "/admin/api/settings/two-factor");
+  }
+
+  /**
+   * Sets every method, and `기기 등록 필수` when `deviceRequired` is given, on or off; a reason is
+   * required when anything is switched off (ADR-0049, ADR-0050).
+   */
+  async updateTwoFactorSettings(
+    version: number,
+    methods: { method: string; enabled: boolean }[],
+    reason?: string,
+    deviceRequired?: boolean
+  ): Promise<AdminTwoFactorSettingsDto> {
+    return this.request<AdminTwoFactorSettingsDto>("PUT", "/admin/api/settings/two-factor", {
+      version,
+      methods,
+      ...(deviceRequired === undefined ? {} : { deviceRequired }),
+      ...(reason ? { reason } : {}),
+    });
+  }
+
+  /** Removes an account's registered second-factor device so the user can register a new one. */
+  async resetTwoFactorDevice(userId: string, reason: string): Promise<void> {
+    await this.request<void>(
+      "POST",
+      `/admin/api/users/${encodeURIComponent(userId)}/two-factor/reset`,
+      { reason }
+    );
   }
 
   /** Makes a skill inactive or active again. */

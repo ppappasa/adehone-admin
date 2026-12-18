@@ -14,7 +14,7 @@
 | [0010](0010-console-failure-notices-and-busy-buttons.md) | Announce only failures in the console, and show a running request on its button | accepted | 2026-12-04 |
 | [0011](0011-plaintext-delivery-and-skill-access-permission.md) | Deliver content to approved users as plaintext over TLS, keep encryption at rest, and let administrators switch off a user's skill access | accepted (decision 4 corrected, amended by 0022) | 2026-12-07 |
 | [0012](0012-device-identity-without-public-key.md) | Identify devices by user, name and OS, and remove `device.publicKey` and the HPKE code | superseded by [0013](0013-remove-offline-lease-and-device.md) | 2026-12-07 |
-| [0013](0013-remove-offline-lease-and-device.md) | Remove the offline lease, the device concept and the login `user` object | accepted (amended by [0049](0049-app-number-matching-second-factor.md)) | 2026-12-07 |
+| [0013](0013-remove-offline-lease-and-device.md) | Remove the offline lease, the device concept and the login `user` object | accepted (amended by [0049](0049-app-number-matching-second-factor.md), [0050](0050-device-required-for-app-sign-in.md)) | 2026-12-07 |
 | [0014](0014-skill-access-in-decision-history.md) | Record skill access switches as decision history in their own table | accepted | 2026-12-07 |
 | [0015](0015-signup-department-free-text.md) | Fix the signup form in the client, take the department as free text, and remove managed departments and `extra` | accepted | 2026-12-08 |
 | [0016](0016-signup-submissions-in-decision-history.md) | Keep every signup submission and show it in the decision history, and move the decision flow to the user and skill detail panels | accepted | 2026-12-08 |
@@ -50,4 +50,5 @@
 | [0046](0046-product-rename-to-synapse-lab.md) | Rename the product to Synapse Lab and keep the old prefix only in stored-data labels | accepted | 2026-12-17 |
 | [0047](0047-active-inactive-discarded-states.md) | Show users, skills and groups as active, inactive or discarded, and deactivate unused accounts | accepted | 2026-12-17 |
 | [0048](0048-default-terms.md) | Ship default terms as version `2026-12-17-v1`, replacing only the untouched built-in terms | accepted | 2026-12-17 |
-| [0049](0049-app-number-matching-second-factor.md) | Approve sensitive web actions and account recovery by matching a number in the linked client | accepted | 2026-12-18 |
+| [0049](0049-app-number-matching-second-factor.md) | Approve sensitive web actions and account recovery by matching a number in the linked client | accepted (amended by [0050](0050-device-required-for-app-sign-in.md)) | 2026-12-18 |
+| [0050](0050-device-required-for-app-sign-in.md) | The linked client must have a registered device to sign in, and a replaced device is reset by an administrator's decision | accepted | 2026-12-18 |

@@ -27,3 +27,8 @@ test("긴 문자열은 줄이고 Authorization은 앞 4자만 남긴다", () => 
   assert.equal(maskBearer("Bearer abcdefghijkl"), "Bearer abcd…(12 chars)");
   assert.equal(maskBearer(undefined), null);
 });
+
+test("2차 인증의 기기 ID와 숫자는 로그에 남지 않는다", () => {
+  const body = { deviceId: "a".repeat(43), registrationToken: "t".repeat(40), code: "0427", deviceName: "시험 PC", currentPassword: "pw" };
+  assert.deepEqual(maskDeep(body), { deviceId: "***", registrationToken: "***", code: "***", deviceName: "시험 PC", currentPassword: "***" });
+});

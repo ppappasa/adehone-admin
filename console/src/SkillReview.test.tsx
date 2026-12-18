@@ -607,6 +607,8 @@ describe("Skill decision history", () => {
       "스킬 사용 허용",
       "자동 비활성화",
       "활성화 요청 반려",
+      "기기 초기화",
+      "기기 초기화 요청 반려",
     ]);
     // A block filter cannot survive switching to users.
     await waitFor(() => {

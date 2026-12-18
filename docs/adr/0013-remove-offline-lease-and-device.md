@@ -6,6 +6,8 @@
 
 Amended by [ADR-0049](0049-app-number-matching-second-factor.md): a device record returns for second-factor approvals only. Sessions, the login body and any lease stay without devices.
 
+Further amended by [ADR-0050](0050-device-required-for-app-sign-in.md) (accepted): the login and refresh requests carry the device's ID again and a registered device becomes a condition of signing in. The lease and the per-request device checks stay removed.
+
 Supersedes the offline lease of [ADR-0003](0003-opaque-sessions-and-ed25519-lease.md) and all of [ADR-0012](0012-device-identity-without-public-key.md).
 
 ## Context

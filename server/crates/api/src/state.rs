@@ -31,6 +31,8 @@ pub struct AppState {
     /// Origin users reach this server at (`SYNAPSE_LAB_PUBLIC_URL`), set once at start. The server
     /// cannot learn it from a request behind a TLS proxy, so it stays empty until configured.
     public_origin: OnceLock<String>,
+    /// Reads of the second-factor waiting list, per account (ADR-0049 decision 5).
+    pub two_factor_list_guard: crate::two_factor::ListGuard,
 }
 
 impl AppState {
@@ -74,6 +76,7 @@ impl AppState {
             started_at: Instant::now(),
             secret_scan_budget_ms: AtomicU64::new(crate::secret_scan::SCAN_BUDGET_MS),
             public_origin: OnceLock::new(),
+            two_factor_list_guard: crate::two_factor::ListGuard::default(),
         })
     }
 

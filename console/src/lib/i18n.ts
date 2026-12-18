@@ -108,6 +108,13 @@ export function approvalActionLabel(
     AUTO_DEACTIVATED: "자동 비활성화",
     REACTIVATION_REQUESTED: "활성화 요청",
     REACTIVATION_REJECTED: "활성화 요청 반려",
+    DEVICE_RESET_REQUESTED: "기기 초기화 요청",
+    DEVICE_RESET_APPROVED: "기기 초기화",
+    DEVICE_RESET_REJECTED: "기기 초기화 요청 반려",
+    DEVICE_REGISTERED: "기기 등록",
+    DEVICE_RELEASED: "기기 해제",
+    DEVICE_RESET_DIRECT: "기기 초기화(관리자 직접)",
+    DEVICE_RESET_WITHDRAWN: "기기 초기화 요청 철회(등록된 기기)",
     DELETED: "삭제",
     BLOCKED: "차단",
     UNBLOCKED: "차단 해제",
@@ -149,6 +156,13 @@ export function approvalActionLabel(
     AUTO_DEACTIVATED: "Deactivated automatically",
     REACTIVATION_REQUESTED: "Activation requested",
     REACTIVATION_REJECTED: "Activation request rejected",
+    DEVICE_RESET_REQUESTED: "Device reset requested",
+    DEVICE_RESET_APPROVED: "Device reset",
+    DEVICE_RESET_REJECTED: "Device reset request rejected",
+    DEVICE_REGISTERED: "Device registered",
+    DEVICE_RELEASED: "Device released",
+    DEVICE_RESET_DIRECT: "Device reset (by an administrator)",
+    DEVICE_RESET_WITHDRAWN: "Device reset request withdrawn (by the registered device)",
     DELETED: "Deleted",
     BLOCKED: "Blocked",
     UNBLOCKED: "Unblocked",
@@ -775,6 +789,22 @@ export interface ConsoleMessages {
     reactivationRejectConfirm: string;
     reactivationApproveFailed: (loginId: string) => string;
     reactivationRejectFailed: (loginId: string) => string;
+    kindDeviceReset: string;
+    deviceResetReasonLabel: string;
+    deviceResetDeviceLabel: string;
+    deviceResetNotice: string;
+    deviceResetOwnRequest: string;
+    deviceResetNeedsSystemAdmin: string;
+    deviceResetApprove: string;
+    deviceResetApproveTitle: string;
+    deviceResetApproveDesc: (loginId: string) => string;
+    deviceResetApproveConfirm: string;
+    deviceResetReject: string;
+    deviceResetRejectTitle: string;
+    deviceResetRejectDesc: (loginId: string) => string;
+    deviceResetRejectConfirm: string;
+    deviceResetApproveFailed: (loginId: string) => string;
+    deviceResetRejectFailed: (loginId: string) => string;
     colKind: string;
     colTarget: string;
     colInfo: string;
@@ -856,6 +886,14 @@ export interface ConsoleMessages {
     empty: string;
     deptLabel: string;
     groupsLabel: string;
+    twoFactorDeviceLabel: string;
+    twoFactorDeviceNone: string;
+    twoFactorDeviceLocked: string;
+    twoFactorReset: string;
+    twoFactorResetFailed: (loginId: string) => string;
+    twoFactorResetModalTitle: string;
+    twoFactorResetModalDesc: (loginId: string) => string;
+    twoFactorResetModalConfirm: string;
     requestedGroupLabel: string;
     leaderBadge: string;
     sessionsLabel: string;
@@ -1175,7 +1213,8 @@ export interface ConsoleMessages {
       | "terms"
       | "filterRules"
       | "server"
-      | "inactivity",
+      | "inactivity"
+      | "twoFactor",
       { title: string }
     >;
     languageLabel: string;
@@ -1212,6 +1251,29 @@ export interface ConsoleMessages {
     inactivityModalConfirm: string;
     inactivityLoadFailed: string;
     inactivitySaveFailed: string;
+    twoFactorAppLabel: string;
+    twoFactorAppHelp: string;
+    twoFactorAria: string;
+    twoFactorUnavailable: string;
+    twoFactorOffTitle: string;
+    twoFactorOffDesc: string;
+    twoFactorOffConfirm: string;
+    twoFactorOnTitle: string;
+    twoFactorOnDesc: string;
+    twoFactorOnConfirm: string;
+    twoFactorDeviceSection: string;
+    twoFactorMethodSection: string;
+    deviceRequiredLabel: string;
+    deviceRequiredHelp: (registered: number, unregistered: number) => string;
+    deviceRequiredOffNote: string;
+    deviceRequiredOffTitle: string;
+    deviceRequiredOffDesc: string;
+    deviceRequiredOffConfirm: string;
+    deviceRequiredOnTitle: string;
+    deviceRequiredOnDesc: (unregistered: number) => string;
+    deviceRequiredOnConfirm: string;
+    twoFactorLoadFailed: string;
+    twoFactorSaveFailed: string;
     passwordCurrentLabel: string;
     passwordNewLabel: string;
     passwordConfirmLabel: string;
@@ -1916,6 +1978,27 @@ const KO_MESSAGES: ConsoleMessages = {
     reactivationRejectConfirm: "반려 확정",
     reactivationApproveFailed: (loginId) => `${loginId} 활성화 요청을 승인하지 못했습니다.`,
     reactivationRejectFailed: (loginId) => `${loginId} 활성화 요청을 반려하지 못했습니다.`,
+    kindDeviceReset: "기기 초기화",
+    deviceResetReasonLabel: "요청 사유",
+    deviceResetDeviceLabel: "등록된 기기",
+    deviceResetNotice:
+      "승인하기 전에 전화나 대면 등 이 시스템 밖에서 신청자 본인이 맞는지 확인하세요. 승인하면 등록된 기기가 지워지고 이 계정의 앱 로그인이 모두 끝납니다. 신청자는 새 PC에서 다시 로그인해 기기를 등록합니다.",
+    deviceResetOwnRequest:
+      "본인의 요청은 직접 결정할 수 없습니다. 다른 시스템 관리자가 결정합니다.",
+    deviceResetNeedsSystemAdmin:
+      "관리자 역할이 있는 계정의 요청은 시스템 관리자만 결정할 수 있습니다.",
+    deviceResetApprove: "초기화 승인",
+    deviceResetApproveTitle: "기기 초기화 승인",
+    deviceResetApproveDesc: (loginId) =>
+      `${loginId}의 등록된 기기를 지우고 앱 로그인을 모두 끝냅니다. 신청자가 본인인지 이미 확인했는지 다시 확인하세요.`,
+    deviceResetApproveConfirm: "초기화 승인",
+    deviceResetReject: "반려 (사유 입력)",
+    deviceResetRejectTitle: "기기 초기화 요청 반려",
+    deviceResetRejectDesc: (loginId) =>
+      `${loginId}의 기기 초기화 요청을 반려합니다. 사유는 신청자가 다른 PC에서 로그인할 때 확인합니다.`,
+    deviceResetRejectConfirm: "반려 확정",
+    deviceResetApproveFailed: (loginId) => `${loginId} 기기 초기화 요청을 승인하지 못했습니다.`,
+    deviceResetRejectFailed: (loginId) => `${loginId} 기기 초기화 요청을 반려하지 못했습니다.`,
     colKind: "구분",
     colTarget: "대상",
     colInfo: "요청 정보",
@@ -2004,6 +2087,15 @@ const KO_MESSAGES: ConsoleMessages = {
     empty: "조건에 맞는 사용자가 없습니다.",
     deptLabel: "부서",
     groupsLabel: "소속 그룹",
+    twoFactorDeviceLabel: "2차 인증 기기",
+    twoFactorDeviceNone: "등록 안 됨",
+    twoFactorDeviceLocked: "승인 잠금 중",
+    twoFactorReset: "2차 인증 기기 초기화",
+    twoFactorResetFailed: (loginId) => `${loginId} 계정의 2차 인증 기기를 초기화하지 못했습니다.`,
+    twoFactorResetModalTitle: "2차 인증 기기 초기화",
+    twoFactorResetModalDesc: (loginId) =>
+      `${loginId}의 등록된 기기를 지우고 대기 중인 인증 요청을 끝냅니다. 기기를 잃어버렸거나 클라이언트를 다시 설치한 경우에 쓰며, 사용자는 설정에서 새 기기를 등록해야 합니다. 본인이 맞는지 확인한 뒤에 진행하세요.`,
+    twoFactorResetModalConfirm: "초기화",
     requestedGroupLabel: "희망 그룹",
     leaderBadge: "리더",
     sessionsLabel: "활성 세션",
@@ -2338,6 +2430,7 @@ const KO_MESSAGES: ConsoleMessages = {
       filterRules: { title: "필터 규칙" },
       server: { title: "서버 정보" },
       inactivity: { title: "계정 비활성화" },
+      twoFactor: { title: "인증" },
     },
     languageLabel: "언어 설정",
     languageHelp: "관리 콘솔 화면과 오류 메시지 표시 언어를 선택합니다. (기본값: 한국어)",
@@ -2375,6 +2468,35 @@ const KO_MESSAGES: ConsoleMessages = {
     inactivityModalConfirm: "변경 확정",
     inactivityLoadFailed: "비활성화 기간을 불러오지 못했습니다.",
     inactivitySaveFailed: "비활성화 기간을 바꾸지 못했습니다.",
+    twoFactorAppLabel: "앱 숫자 매칭",
+    twoFactorAppHelp:
+      "웹에 보이는 4자리 숫자를 연계 클라이언트에서 입력해 본인임을 확인합니다. 본인 정보 변경과 비밀번호·아이디 찾기에 쓰며 로그인에는 쓰지 않습니다. 관리자 계정은 대상이 아닙니다. 숫자는 2분 안에 입력해야 하고, 3번 틀리면 그 요청이 닫히며, 5번 연속 틀리면 15분간 승인할 수 없습니다. (기본값: 켜짐)",
+    twoFactorAria: "앱 숫자 매칭 사용",
+    twoFactorUnavailable: "먼저 연동 설정이 필요합니다.",
+    twoFactorOffTitle: "앱 숫자 매칭 끄기",
+    twoFactorOffDesc:
+      "끄면 새 인증 요청이 만들어지지 않고 대기 중인 요청이 끝납니다. 등록된 기기는 그대로 남아 다시 켜면 바로 쓸 수 있습니다. 찾기 화면은 관리자 요청만 보여 줍니다.",
+    twoFactorOffConfirm: "끄기",
+    twoFactorOnTitle: "앱 숫자 매칭 켜기",
+    twoFactorOnDesc: "다시 켜면 등록된 기기로 바로 본인 확인을 받을 수 있습니다.",
+    twoFactorOnConfirm: "켜기",
+    twoFactorDeviceSection: "기기",
+    twoFactorMethodSection: "인증 방법",
+    deviceRequiredLabel: "기기 등록 필수",
+    deviceRequiredHelp: (registered, unregistered) =>
+      `연계 클라이언트는 등록된 기기에서만 로그인하고 토큰을 갱신합니다. 기기는 계정마다 1대이고, 처음 로그인할 때 등록 창이 나옵니다. 등록 ${registered}명 / 미등록 ${unregistered}명. (기본값: 켜짐)`,
+    deviceRequiredOffNote:
+      "기기 등록 필수가 꺼져 있어 비밀번호만으로 어느 PC에서나 로그인할 수 있습니다.",
+    deviceRequiredOffTitle: "기기 등록 필수 끄기",
+    deviceRequiredOffDesc:
+      "끄면 앱 로그인과 토큰 갱신이 기기를 확인하지 않아 비밀번호만으로 어느 PC에서나 로그인됩니다. 등록된 기기는 지워지지 않고, 등록은 클라이언트 설정에서 선택으로 할 수 있습니다.",
+    deviceRequiredOffConfirm: "끄기",
+    deviceRequiredOnTitle: "기기 등록 필수 켜기",
+    deviceRequiredOnDesc: (unregistered) =>
+      `켜면 기기를 등록하지 않은 ${unregistered}개 계정이 다음 로그인이나 토큰 갱신 때 기기 등록 창을 거칩니다. 이미 로그인된 앱은 다음 갱신 때 멈춥니다.`,
+    deviceRequiredOnConfirm: "켜기",
+    twoFactorLoadFailed: "2차 인증 설정을 불러오지 못했습니다.",
+    twoFactorSaveFailed: "2차 인증 설정을 바꾸지 못했습니다.",
     passwordCurrentLabel: "현재 비밀번호",
     passwordNewLabel: "새 비밀번호",
     passwordConfirmLabel: "새 비밀번호 확인",
@@ -2515,6 +2637,18 @@ const KO_MESSAGES: ConsoleMessages = {
         "skill.policy_change": "스킬 정책 변경",
         "settings.update": "운영 설정 변경",
         "settings.inactivity_update": "비활성화 기간 변경",
+        "settings.two_factor_update": "2차 인증 설정 변경",
+        "two_factor.device_registered": "2차 인증 기기 등록",
+        "two_factor.device_released": "2차 인증 기기 해제",
+        "two_factor.device_reset": "2차 인증 기기 초기화",
+        "two_factor.device_reset_requested": "기기 초기화 요청",
+        "two_factor.device_reset_rejected": "기기 초기화 요청 반려",
+        "two_factor.device_reset_withdrawn": "기기 초기화 요청 철회",
+        "two_factor.challenge_issued": "2차 인증 요청 발급",
+        "two_factor.challenge_approved": "2차 인증 승인",
+        "two_factor.challenge_denied": "2차 인증 거절",
+        "two_factor.challenge_failed": "2차 인증 숫자 오류로 닫힘",
+        "two_factor.locked": "2차 인증 승인 잠금",
         "scan_rule.create": "필터 규칙 추가",
         "scan_rule.update": "필터 규칙 수정",
         "scan_rule.delete": "필터 규칙 삭제",
@@ -3156,6 +3290,27 @@ const EN_MESSAGES: ConsoleMessages = {
     reactivationRejectConfirm: "Confirm Rejection",
     reactivationApproveFailed: (loginId) => `Could not approve the activation of ${loginId}.`,
     reactivationRejectFailed: (loginId) => `Could not reject the activation of ${loginId}.`,
+    kindDeviceReset: "Device reset",
+    deviceResetReasonLabel: "Reason",
+    deviceResetDeviceLabel: "Registered device",
+    deviceResetNotice:
+      "Before approving, confirm outside this system (a phone call, in person) that the applicant is who they say. Approving removes the registered device and ends every app sign-in of the account. The applicant signs in again on the new PC and registers it.",
+    deviceResetOwnRequest:
+      "You cannot decide your own request. Another system administrator decides it.",
+    deviceResetNeedsSystemAdmin:
+      "Only a system administrator can decide the request of an account with an administrator role.",
+    deviceResetApprove: "Approve Reset",
+    deviceResetApproveTitle: "Approve Device Reset",
+    deviceResetApproveDesc: (loginId) =>
+      `Removes the registered device of ${loginId} and ends all of its app sign-ins. Make sure the applicant's identity has been verified.`,
+    deviceResetApproveConfirm: "Approve Reset",
+    deviceResetReject: "Reject (with reason)",
+    deviceResetRejectTitle: "Reject Device Reset Request",
+    deviceResetRejectDesc: (loginId) =>
+      `Rejects the device reset request of ${loginId}. The reason is shown when they sign in from another PC.`,
+    deviceResetRejectConfirm: "Confirm Rejection",
+    deviceResetApproveFailed: (loginId) => `Could not approve the device reset of ${loginId}.`,
+    deviceResetRejectFailed: (loginId) => `Could not reject the device reset of ${loginId}.`,
     colKind: "Kind",
     colTarget: "Target",
     colInfo: "Details",
@@ -3246,6 +3401,15 @@ const EN_MESSAGES: ConsoleMessages = {
     empty: "No matching users found.",
     deptLabel: "Department",
     groupsLabel: "Groups",
+    twoFactorDeviceLabel: "Second-factor device",
+    twoFactorDeviceNone: "Not registered",
+    twoFactorDeviceLocked: "Approving locked",
+    twoFactorReset: "Reset Second-Factor Device",
+    twoFactorResetFailed: (loginId) => `Could not reset the second-factor device of ${loginId}.`,
+    twoFactorResetModalTitle: "Reset Second-Factor Device",
+    twoFactorResetModalDesc: (loginId) =>
+      `Removes the registered device of ${loginId} and ends the verification requests waiting. Use it when the device was lost or the client was reinstalled; the user then registers a new device in the client settings. Confirm it is really them first.`,
+    twoFactorResetModalConfirm: "Reset",
     requestedGroupLabel: "Requested Group",
     leaderBadge: "Leader",
     sessionsLabel: "Active Sessions",
@@ -3580,6 +3744,7 @@ const EN_MESSAGES: ConsoleMessages = {
       filterRules: { title: "Filter Rules" },
       server: { title: "Server Information" },
       inactivity: { title: "Account Inactivity" },
+      twoFactor: { title: "Authentication" },
     },
     languageLabel: "Language",
     languageHelp: "Select the display language for console UI and error messages. (Default: Korean)",
@@ -3617,6 +3782,35 @@ const EN_MESSAGES: ConsoleMessages = {
     inactivityModalConfirm: "Confirm Change",
     inactivityLoadFailed: "Could not load the inactivity period.",
     inactivitySaveFailed: "Could not change the inactivity period.",
+    twoFactorAppLabel: "App number matching",
+    twoFactorAppHelp:
+      "The person types the 4-digit number shown on the web page into the linked client to prove who they are. It is used for changing one's own details and for finding a forgotten password or ID, not for signing in. Administrator accounts are not covered. The number must be entered within 2 minutes, 3 wrong numbers close that request, and 5 wrong in a row block approving for 15 minutes. (Default: on)",
+    twoFactorAria: "Use app number matching",
+    twoFactorUnavailable: "Set up the integration first.",
+    twoFactorOffTitle: "Turn Off App Number Matching",
+    twoFactorOffDesc:
+      "No new verification requests are made and the ones waiting end. Registered devices stay, so turning it back on works at once. The find screens show only the administrator route.",
+    twoFactorOffConfirm: "Turn Off",
+    twoFactorOnTitle: "Turn On App Number Matching",
+    twoFactorOnDesc: "Turning it on again lets people with a registered device verify at once.",
+    twoFactorOnConfirm: "Turn On",
+    twoFactorDeviceSection: "Device",
+    twoFactorMethodSection: "Verification methods",
+    deviceRequiredLabel: "Require a registered device",
+    deviceRequiredHelp: (registered, unregistered) =>
+      `The linked client signs in and refreshes its token only from a registered device. One device per account; the registration dialog appears at the first sign-in. ${registered} registered / ${unregistered} not registered. (Default: on)`,
+    deviceRequiredOffNote:
+      "Requiring a registered device is off, so the password alone signs in from any PC.",
+    deviceRequiredOffTitle: "Turn Off the Device Requirement",
+    deviceRequiredOffDesc:
+      "App sign-in and token refresh stop checking the device, so the password alone signs in from any PC. Registered devices are kept, and registering becomes a choice in the client's settings.",
+    deviceRequiredOffConfirm: "Turn Off",
+    deviceRequiredOnTitle: "Turn On the Device Requirement",
+    deviceRequiredOnDesc: (unregistered) =>
+      `${unregistered} account(s) without a device meet the registration dialog at their next sign-in or token refresh. Apps already signed in stop at their next refresh.`,
+    deviceRequiredOnConfirm: "Turn On",
+    twoFactorLoadFailed: "Could not load the second-factor settings.",
+    twoFactorSaveFailed: "Could not change the second-factor settings.",
     passwordCurrentLabel: "Current password",
     passwordNewLabel: "New password",
     passwordConfirmLabel: "Confirm new password",
@@ -3758,6 +3952,18 @@ const EN_MESSAGES: ConsoleMessages = {
         "skill.policy_change": "Changed a skill policy",
         "settings.update": "Changed operating settings",
         "settings.inactivity_update": "Changed the inactivity period",
+        "settings.two_factor_update": "Changed the second-factor settings",
+        "two_factor.device_registered": "Registered a second-factor device",
+        "two_factor.device_released": "Released a second-factor device",
+        "two_factor.device_reset": "Reset a second-factor device",
+        "two_factor.device_reset_requested": "Requested a device reset",
+        "two_factor.device_reset_rejected": "Rejected a device reset request",
+        "two_factor.device_reset_withdrawn": "Withdrew a device reset request",
+        "two_factor.challenge_issued": "Issued a second-factor request",
+        "two_factor.challenge_approved": "Approved a second-factor request",
+        "two_factor.challenge_denied": "Denied a second-factor request",
+        "two_factor.challenge_failed": "Closed a second-factor request after wrong numbers",
+        "two_factor.locked": "Locked second-factor approving",
         "scan_rule.create": "Added a filter rule",
         "scan_rule.update": "Edited a filter rule",
         "scan_rule.delete": "Deleted a filter rule",

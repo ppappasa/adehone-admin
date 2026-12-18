@@ -2,6 +2,7 @@
 // 메뉴마다 먼저 무작위 내용을 "생성"해 보여 주고, 사람이 확인한 뒤 "전송"하면 그 내용 그대로 넣는다.
 // 사람이 하는 것과 같은 API(가입, 관리자 승인·반려, 스킬 업로드·기여, 폐기 요청, 계정 폐기 신청)를 쓰므로 암호화·감사 로그·처리 이력이 실제와 같다.
 // 시뮬레이터가 띄운 임시 서버에서만 쓴다(sim-server가 확인한다). 더미 사용자는 아이디가 dummy. 으로 시작하고 비밀번호가 모두 같다.
+import { randomBytes } from "node:crypto";
 import { buildBundle, sha256Hex } from "./bundle.mjs";
 
 export const DUMMY_PREFIX = "dummy.";
@@ -48,6 +49,9 @@ export const MENUS = [
 const pick = (list, random) => list[Math.floor(random() * list.length)];
 const digits = (random, n) => Array.from({ length: n }, () => Math.floor(random() * 10)).join("");
 const suffix = (random, n = 4) => Array.from({ length: n }, () => "abcdefghjkmnpqrstuvwxyz23456789"[Math.floor(random() * 31)]).join("");
+
+// 더미 계정마다 기기 ID 하나: 시더를 새로 만들어도(메뉴마다) 같은 PC로 보여야 기기 확인을 통과한다.
+const DUMMY_DEVICES = new Map();
 
 export class DummySeeder {
   /**
@@ -234,8 +238,22 @@ export class DummySeeder {
     await this.#expect(this.#app("POST", "/v1/synapse-lab/signups", { body }), 202, "가입 신청");
   }
 
+  /** 더미 계정의 기기 ID. 시험이 같은 PC로 로그인해야 할 때 쓴다. */
+  deviceIdFor(loginId) {
+    const key = `${this.origin}|${loginId}`;
+    if (!DUMMY_DEVICES.has(key)) DUMMY_DEVICES.set(key, randomBytes(32).toString("base64url"));
+    return DUMMY_DEVICES.get(key);
+  }
+
   async #login(loginId) {
-    const r = await this.#expect(this.#app("POST", "/v1/synapse-lab/auth/login", { body: { loginId, password: DUMMY_PASSWORD } }), 200, `${loginId} 로그인`);
+    // 기기 등록이 필수이므로 처음 로그인에서 등록 창을 거친다(ADR-0050). 계정마다 기기 ID를 하나 쓴다.
+    const deviceId = this.deviceIdFor(loginId);
+    const r = await this.#app("POST", "/v1/synapse-lab/auth/login", { body: { loginId, password: DUMMY_PASSWORD, deviceId } });
+    if (r.status === 403 && r.json?.code === "device_registration_required") {
+      const reg = await this.#expect(this.#app("POST", "/v1/synapse-lab/auth/device", { body: { registrationToken: r.json.details?.registrationToken, deviceId, deviceName: "더미 PC" } }), 201, `${loginId} 기기 등록`);
+      return reg.json.session.accessToken;
+    }
+    if (r.status !== 200) throw new Error(`${loginId} 로그인 실패: ${r.status}${r.json?.code ? " " + r.json.code : ""}`);
     return r.json.session.accessToken;
   }
 

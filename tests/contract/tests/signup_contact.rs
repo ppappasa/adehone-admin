@@ -283,6 +283,7 @@ async fn test_auth_021_given_email_and_phone_are_checked_and_kept() {
             &LoginRequest {
                 login_id: "contact.user".into(),
                 password: USER_PASSWORD.into(),
+                device_id: None,
             },
         )
         .await

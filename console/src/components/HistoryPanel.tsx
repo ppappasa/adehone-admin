@@ -57,6 +57,8 @@ const DECISIONS: Record<ApiApprovalTargetType, ApiApprovalAction[]> = {
     "SKILL_ACCESS_GRANTED",
     "AUTO_DEACTIVATED",
     "REACTIVATION_REJECTED",
+    "DEVICE_RESET_APPROVED",
+    "DEVICE_RESET_REJECTED",
   ],
   skill: [
     "APPROVED",
@@ -90,9 +92,19 @@ const ALL_DECISIONS: ApiApprovalAction[] = [
   "SKILL_ACCESS_GRANTED",
   "AUTO_DEACTIVATED",
   "REACTIVATION_REJECTED",
+  "DEVICE_RESET_APPROVED",
+  "DEVICE_RESET_REJECTED",
   "DISABLED",
   "ENABLED",
 ];
+
+/** Steps read from the audit log: shown in a flow, but not part of the decision history. */
+const AUDIT_ONLY: ReadonlySet<ApiApprovalAction> = new Set<ApiApprovalAction>([
+  "DEVICE_REGISTERED",
+  "DEVICE_RELEASED",
+  "DEVICE_RESET_DIRECT",
+  "DEVICE_RESET_WITHDRAWN",
+]);
 
 /** The screen opens on the last 30 days, so a long history does not load all at once. */
 const DEFAULT_PERIOD: Period = { kind: "30d" };
@@ -196,7 +208,9 @@ export function HistoryPanel({
     t.history.deletedAccount;
 
   function deleteDescription(target: ApprovalHistoryDetailResponse) {
-    return `${deleteScope(target)} ${t.history.deleteCount(target.entries.length)}`;
+    // The device steps come from the audit log, which is never deleted, so they are not counted.
+    const deletable = target.entries.filter((e) => !AUDIT_ONLY.has(e.action));
+    return `${deleteScope(target)} ${t.history.deleteCount(deletable.length)}`;
   }
 
   function deleteScope(target: ApprovalHistoryDetailResponse) {

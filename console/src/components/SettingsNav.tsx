@@ -5,6 +5,7 @@ import {
   Monitor,
   ScrollText,
   Server,
+  Smartphone,
   ShieldCheck,
   Timer,
   UserCog,
@@ -24,7 +25,8 @@ export type SettingsSection =
   | "delegates"
   | "filterRules"
   | "server"
-  | "inactivity";
+  | "inactivity"
+  | "twoFactor";
 
 export const SETTINGS_SECTION_ICONS: Record<SettingsSection, LucideIcon> = {
   account: UserRound,
@@ -37,6 +39,7 @@ export const SETTINGS_SECTION_ICONS: Record<SettingsSection, LucideIcon> = {
   filterRules: ShieldCheck,
   server: Server,
   inactivity: UserX,
+  twoFactor: Smartphone,
 };
 
 export interface SettingsNavProps {

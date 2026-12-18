@@ -179,6 +179,11 @@ pub struct SignupAcceptedResponse {
 pub struct LoginRequest {
     pub login_id: String,
     pub password: String,
+    /// The client's own device ID (32 random bytes, URL-safe base64, 43 characters; ADR-0050).
+    /// Required while the server requires a registered device (`400 validation_error` when
+    /// missing or malformed); ignored while an administrator has switched the requirement off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -233,13 +238,17 @@ pub struct SessionStatusResponse {
     pub next_check_seconds: u32,
     /// Number of the caller's unread notifications (`GET /notifications`). Added in S0.
     pub unread_notifications: u32,
+    /// Number of second-factor requests waiting for this account's client to approve
+    /// (`GET /two-factor/challenges`); 0 without a registered device or while the method is
+    /// off (ADR-0049 decision 5).
+    pub pending_two_factor: u32,
 }
 
 /// What a notification points at, so the client can open the matching screen.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct NotificationRefDto {
-    /// Target kind. Currently `skill` or `group`; clients ignore unknown values.
+    /// Target kind. Currently `skill`, `group` or `device_reset`; clients ignore unknown values.
     #[serde(rename = "type")]
     pub ref_type: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -259,7 +268,7 @@ pub struct NotificationDto {
     /// Event kind. Currently `skill.version_approved`, `skill.version_rejected` (also the
     /// system's automatic rejection), `skill.version_blocked`, `skill.contribution_approved`,
     /// `skill.deletion_approved`, `skill.deletion_rejected`, `skill.deleted_by_admin` and
-    /// `skill.owner_changed`; `admin.message` is reserved. The set grows over time; clients show
+    /// `skill.owner_changed` and `device.reset_requested` (a request to reset the registered device); `admin.message` is reserved. The set grows over time; clients show
     /// unknown kinds with `title` and `body` and never fail on them. Read notifications are
     /// deleted after 30 days and unread ones after 90 days, regardless of the retention settings.
     pub kind: String,
@@ -297,6 +306,10 @@ pub struct NotificationsReadRequest {
 #[serde(rename_all = "camelCase")]
 pub struct RefreshRequest {
     pub refresh_token: String,
+    /// As in `LoginRequest`. A refresh from another device answers `403 device_mismatch` and
+    /// leaves the session alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -1220,6 +1233,24 @@ pub struct AdminUserDetailResponse {
     pub groups: Vec<AdminAccountGroupDto>,
     pub status_history: Vec<UserStatusHistoryItemDto>,
     pub active_sessions: Vec<SessionSummaryDto>,
+    /// The registered second-factor device (ADR-0049). Absent when none is registered. The device
+    /// identifier itself is never stored or shown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub two_factor_device: Option<AdminTwoFactorDeviceDto>,
+}
+
+/// What an administrator may see of an account's registered second-factor device.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminTwoFactorDeviceDto {
+    /// The display name the client sent, as plain text.
+    pub name: String,
+    pub registered_at: String,
+    #[serde(default)]
+    pub last_used_at: Option<String>,
+    /// Set while approving is locked after repeated wrong numbers.
+    #[serde(default)]
+    pub locked_until: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -2312,6 +2343,8 @@ pub enum ApiUserQueueEntryKind {
     GroupDelete,
     /// A request to activate an account again; `reactivationRequest` is set.
     Reactivation,
+    /// A request to remove an account's registered device (ADR-0050); `deviceResetRequest` is set.
+    DeviceReset,
 }
 
 /// One row of the merged account & group queue: a pending sign-up, account deletion request, or
@@ -2330,6 +2363,8 @@ pub struct AdminUserQueueEntryDto {
     pub group_request: Option<GroupRequestDto>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reactivation_request: Option<AdminReactivationRequestDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_reset_request: Option<AdminDeviceResetRequestDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -2440,6 +2475,9 @@ pub struct ApprovalSummaryResponse {
     /// Pending requests to activate an account, for those who may decide them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_user_reactivations: Option<u64>,
+    /// Pending requests to remove an account's registered device, for those who decide users.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_device_resets: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -2491,6 +2529,22 @@ pub enum ApiApprovalAction {
     ReactivationRequested,
     /// The request to activate was rejected; an approval is `REINSTATED`.
     ReactivationRejected,
+    /// The holder asked an administrator to remove the registered device. Timeline only.
+    DeviceResetRequested,
+    /// The request was approved: the device was removed.
+    DeviceResetApproved,
+    /// The request was rejected; the device stays.
+    DeviceResetRejected,
+    /// The account's device was registered, at sign-in or from the client's settings
+    /// (ADR-0050). Timeline only, read from the audit log.
+    DeviceRegistered,
+    /// The account holder released the device from the client. Timeline only.
+    DeviceReleased,
+    /// An administrator removed the device directly, with no request. Timeline only.
+    DeviceResetDirect,
+    /// The registered device withdrew a waiting reset request ("I did not ask for this",
+    /// ADR-0050 decision 10). Timeline only, read from the audit log.
+    DeviceResetWithdrawn,
     /// A skill or group was made inactive.
     Disabled,
     /// A skill or group was made active again.
@@ -2960,5 +3014,265 @@ pub struct GroupRequestApproveRequest {
 #[serde(rename_all = "camelCase")]
 pub struct GroupRequestRejectRequest {
     pub version: i64,
+    pub reason: String,
+}
+
+// ---- App number-matching second factor (issue #94, ADR-0049) ----
+
+/// Whether the method is on and which device, if any, approves.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TwoFactorDeviceStateResponse {
+    /// `false` while an administrator has switched the number match off.
+    pub enabled: bool,
+    /// `true` while the server requires a registered device to sign in (ADR-0050). While it is
+    /// `false`, registering is a choice made from the client's settings.
+    pub required: bool,
+    pub registered: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub device_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub registered_at: Option<String>,
+    /// Present while a request to reset this device waits for an administrator (ADR-0050
+    /// decision 5). The registered device can withdraw it with
+    /// `POST /two-factor/device/reset-request/withdraw`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reset_request: Option<TwoFactorResetRequestState>,
+}
+
+/// A waiting request to reset the registered device, as the registered device sees it. The
+/// reason and the computer that asked are not part of it.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TwoFactorResetRequestState {
+    pub id: String,
+    pub requested_at: String,
+}
+
+/// Registers the client's own `deviceId` as the account's second-factor device.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TwoFactorDeviceRegisterRequest {
+    /// 32 random bytes made by the client, URL-safe base64 without padding (43 characters).
+    pub device_id: String,
+    /// Display text, 1 to 100 characters after trimming. Identifies nothing.
+    pub device_name: String,
+    pub current_password: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TwoFactorDeviceRegisterResponse {
+    pub registered: bool,
+    pub device_name: String,
+    pub registered_at: String,
+}
+
+/// Registers this computer from the dialog a sign-in asked for (ADR-0050 decision 4).
+#[derive(Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceRegistrationRequest {
+    /// The one-time token from `device_registration_required`.
+    pub registration_token: String,
+    pub device_id: String,
+    /// Display text, 1 to 100 characters after trimming. Identifies nothing.
+    pub device_name: String,
+}
+
+impl std::fmt::Debug for DeviceRegistrationRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DeviceRegistrationRequest")
+            .field("device_name", &self.device_name)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Asks an administrator to remove the registered device because it cannot be used any more.
+#[derive(Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceResetRequestCreate {
+    /// The one-time token from `device_mismatch`.
+    pub registration_token: String,
+    /// 1 to 500 characters.
+    pub reason: String,
+}
+
+impl std::fmt::Debug for DeviceResetRequestCreate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DeviceResetRequestCreate")
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceResetRequestAccepted {
+    pub requested_at: String,
+}
+
+/// One pending request to remove an account's registered device.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminDeviceResetRequestDto {
+    pub id: String,
+    pub user_id: String,
+    /// Optimistic lock to send back with the decision.
+    pub version: i64,
+    pub login_id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub department: Option<String>,
+    pub reason: String,
+    /// The registered device's display name when the request was made.
+    pub device_name: String,
+    pub device_registered_at: String,
+    pub requested_at: String,
+    /// Whether the requesting account holds an administrator role. Only a `SystemAdmin` decides
+    /// such a request, and nobody decides their own.
+    pub requester_is_admin: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminDeviceResetRequestListResponse {
+    pub items: Vec<AdminDeviceResetRequestDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+    pub total: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminDeviceResetDecision {
+    /// The request's `version`.
+    pub version: i64,
+    /// Required (1 to 500 characters) to reject; an optional comment to approve.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TwoFactorDeviceReleaseRequest {
+    pub device_id: String,
+}
+
+/// The registered device withdraws the waiting reset request ("I did not ask for this").
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TwoFactorResetWithdrawRequest {
+    pub device_id: String,
+}
+
+/// What a waiting request is about, without any value.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TwoFactorChallengeSummary {
+    /// Names of the fields a `profile_change` would change (`name`, `email`, `phone`,
+    /// `department`); absent for other purposes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fields: Option<Vec<String>>,
+}
+
+/// One request waiting for approval. The number is never part of it.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TwoFactorChallengeDto {
+    pub id: String,
+    /// `profile_change`, `password_recovery` or `login_id_recovery`; clients ignore unknown values.
+    pub purpose: String,
+    pub summary: TwoFactorChallengeSummary,
+    pub created_at: String,
+    pub expires_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TwoFactorChallengeListResponse {
+    pub challenges: Vec<TwoFactorChallengeDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TwoFactorApproveRequest {
+    pub device_id: String,
+    /// The four digits shown on the web page, leading zeros included.
+    pub code: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TwoFactorApproveResponse {
+    /// Always `APPROVED`.
+    pub status: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TwoFactorDenyRequest {
+    pub device_id: String,
+}
+
+/// One verification method on `설정 > 2차 인증`.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminTwoFactorMethodDto {
+    /// `app` today; `sms` and `email` are added with issue #93.
+    pub method: String,
+    pub enabled: bool,
+    /// Whether the method can work at all; an unavailable method cannot be switched on.
+    pub available: bool,
+    /// For `app`: how many accounts have a registered device.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub registered_devices: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminTwoFactorSettingsDto {
+    pub version: i64,
+    pub methods: Vec<AdminTwoFactorMethodDto>,
+    /// The device requirement of ADR-0050.
+    pub device: AdminDeviceRequirementDto,
+}
+
+/// `기기 등록 필수` and how many accounts it concerns.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminDeviceRequirementDto {
+    /// On by default.
+    pub required: bool,
+    /// Active accounts with a registered device.
+    pub registered_accounts: i64,
+    /// Active accounts without one: they meet the registration dialog at their next sign-in or
+    /// refresh while the requirement is on.
+    pub unregistered_accounts: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminTwoFactorMethodUpdate {
+    pub method: String,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminTwoFactorSettingsUpdateRequest {
+    pub version: i64,
+    /// Every known method with its new value.
+    pub methods: Vec<AdminTwoFactorMethodUpdate>,
+    /// The new value of `기기 등록 필수`; absent keeps it as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_required: Option<bool>,
+    /// Required (1 to 500 characters) when a method or the device requirement is switched off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+/// Removes an account's registered second-factor device (the client was lost or reinstalled).
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminTwoFactorResetRequest {
     pub reason: String,
 }

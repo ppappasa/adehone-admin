@@ -220,6 +220,7 @@ pub async fn setup_admin_and_users(server: &TestServer) -> (TestClient, ActiveUs
                     &LoginRequest {
                         login_id: login_id.into(),
                         password: pw.into(),
+                        device_id: None,
                     },
                 )
                 .await

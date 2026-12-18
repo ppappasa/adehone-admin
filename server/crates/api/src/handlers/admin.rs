@@ -1694,6 +1694,23 @@ async fn load_user_detail(
         None => (None, None, None),
     };
 
+    let two_factor_device = sqlx::query_as::<_, (String, i64, Option<i64>, Option<i64>)>(
+        "SELECT name, registered_at, last_used_at, locked_until FROM two_factor_devices WHERE user_id = ?",
+    )
+    .bind(&id)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(|_| ApiError::internal("load two-factor device"))?
+    .map(|(name, registered_at, last_used_at, locked_until)| {
+        let now = state.clock.now_unix();
+        AdminTwoFactorDeviceDto {
+            name,
+            registered_at: format_unix_utc(registered_at),
+            last_used_at: last_used_at.map(format_unix_utc),
+            locked_until: locked_until.filter(|until| *until > now).map(format_unix_utc),
+        }
+    });
+
     Ok(AdminUserDetailResponse {
         id,
         login_id,
@@ -1726,6 +1743,7 @@ async fn load_user_detail(
         groups,
         status_history,
         active_sessions,
+        two_factor_device,
     })
 }
 
@@ -2557,6 +2575,19 @@ pub(crate) async fn delete_user_tx(
         .execute(&mut **tx)
         .await
         .map_err(|_| ApiError::internal("delete admin_roles"))?;
+    // The account row stays as a tombstone, so the second-factor device and its challenges
+    // (ADR-0049) are removed here instead of by the foreign key's cascade.
+    for sql in [
+        "DELETE FROM two_factor_challenges WHERE user_id = ?",
+        "DELETE FROM two_factor_devices WHERE user_id = ?",
+        "DELETE FROM device_registration_tokens WHERE user_id = ?",
+    ] {
+        sqlx::query(sql)
+            .bind(&user_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| ApiError::internal("delete two-factor data"))?;
+    }
     sqlx::query("DELETE FROM group_members WHERE user_id = ?")
         .bind(&user_id)
         .execute(&mut **tx)
@@ -2611,6 +2642,7 @@ pub(crate) async fn delete_user_tx(
     .execute(&mut **tx)
     .await
     .map_err(|_| ApiError::internal("close reactivation request on delete"))?;
+    crate::two_factor::withdraw_pending_reset_tx(tx, &user_id, now_unix).await?;
 
     // A deletion fulfils whatever deletion request the account holder had waiting (ADR-0027).
     sqlx::query(

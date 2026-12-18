@@ -63,13 +63,30 @@ export async function startSimServer({ origin, port = 18090, statusIntervalSec, 
     "signup-settings": () => client.signupSettings(),
     signup: (b) => client.signup(b),
     resubmit: (b) => client.resubmit(b),
-    login: (b) => client.login(String(b.loginId ?? ""), String(b.password ?? "")),
+    login: (b) => {
+      const loginId = String(b.loginId ?? "");
+      // 더미 계정은 시더가 이미 이 PC로 기기를 등록해 두었다. 화면에서는 같은 PC로 로그인하게 한다.
+      if (seeder && loginId.startsWith(DUMMY_PREFIX)) client.deviceId = seeder.deviceIdFor(loginId);
+      return client.login(loginId, String(b.password ?? ""));
+    },
+    // 기기 등록 필수(ADR-0050): 로그인이 등록 창이나 "등록된 PC가 아님" 화면으로 이어졌을 때 쓴다.
+    "register-pc": (b) => client.registerThisPc(String(b.deviceName ?? "")),
+    "device-reset-request": (b) => client.requestDeviceReset(String(b.reason ?? "")),
+    "reset-login": async () => { client.cancelSignIn(); return { status: 200, code: "cancelled", json: null, text: "로그인 화면으로 돌아갔습니다" }; },
     password: (b) => client.changePassword(String(b.currentPassword ?? ""), String(b.newPassword ?? "")),
     status: () => client.sessionStatus(),
     me: () => client.me(),
     "deletion-get": () => client.deletionRequest(),
     "deletion-request": (b) => client.requestDeletion(String(b.reason ?? "")),
     "deletion-withdraw": () => client.withdrawDeletion(),
+    // 2차 인증 기기(ADR-0049). 기기 ID는 이 서버의 메모리에만 있고 응답·로그에 나오지 않는다.
+    "2fa-device": () => client.twoFactorDevice(),
+    "2fa-register": (b) => client.registerTwoFactorDevice(String(b.deviceName ?? ""), String(b.currentPassword ?? "")),
+    "2fa-release": () => client.releaseTwoFactorDevice(),
+    "2fa-reset-withdraw": () => client.withdrawDeviceReset(),
+    "2fa-challenges": () => client.twoFactorChallenges(),
+    "2fa-approve": (b) => client.approveTwoFactor(String(b.challengeId ?? ""), String(b.code ?? "")),
+    "2fa-deny": (b) => client.denyTwoFactor(String(b.challengeId ?? "")),
     // 스킬 폐기 요청(ADR-0018): 화면은 로그인한 사용자가 소유한 스킬만 고르게 한다. 남의 스킬은 원시 요청으로 403을 확인한다.
     "skills-owned": async () => {
       const { res, owned, contributed } = await skills.ownedSkills(client.state.loginId);

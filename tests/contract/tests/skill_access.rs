@@ -256,6 +256,7 @@ async fn test_skill_006_permission_gates_every_skill_route_and_is_audited() {
             &LoginRequest {
                 login_id: "bob.dev".into(),
                 password: "BobSkillPass!2026".into(),
+                device_id: None,
             },
         )
         .await

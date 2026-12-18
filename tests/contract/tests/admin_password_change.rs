@@ -61,6 +61,7 @@ async fn app_login(server: &TestServer, login_id: &str, password: &str) -> TestR
             &LoginRequest {
                 login_id: login_id.into(),
                 password: password.into(),
+                device_id: None,
             },
         )
         .await
@@ -370,6 +371,7 @@ async fn test_auth_030_console_password_change_makes_the_app_sign_in_again() {
             "/v1/synapse-lab/auth/refresh",
             &RefreshRequest {
                 refresh_token: old.refresh_token.clone(),
+                device_id: None,
             },
         )
         .await;
@@ -403,6 +405,7 @@ async fn test_auth_030_console_password_change_makes_the_app_sign_in_again() {
             "/v1/synapse-lab/auth/refresh",
             &RefreshRequest {
                 refresh_token: other.session.refresh_token,
+                device_id: None,
             },
         )
         .await;

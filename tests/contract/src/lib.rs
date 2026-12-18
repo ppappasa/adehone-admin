@@ -2,6 +2,7 @@
 //! and admin console during standalone server verification.
 
 pub mod skill_fixtures;
+pub mod two_factor_fixtures;
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -59,6 +60,16 @@ async fn start(
     let keys = keystore::load(&db, &key_file, &blob_dir)
         .await
         .expect("load keys");
+    // Most tests sign in without a device, so the device requirement (ADR-0050) starts switched
+    // off here; the tests of the requirement switch it on through the console API.
+    sqlx::query(
+        r#"INSERT OR IGNORE INTO policies (key, value_json, version, updated_at)
+           VALUES ('two_factor_methods', '{"app":true,"device_required":false}', 1,
+                   '2026-12-01T00:00:00Z')"#,
+    )
+    .execute(&db)
+    .await
+    .expect("switch the device requirement off for tests");
     let state = AppState::with_clock(db.clone(), blobs, keys, clock, 2);
 
     let listener = TcpListener::bind("127.0.0.1:0")
@@ -168,6 +179,52 @@ impl TestServer {
         )
         .await
         .expect("bootstrap system admin")
+    }
+
+    /// Makes a real second-factor challenge, as a web feature (recovery, own-details change) does.
+    pub async fn issue_two_factor_challenge(
+        &self,
+        user_id: &str,
+        purpose: synapse_lab_api::two_factor::Purpose,
+        summary_fields: &[&str],
+        action_digest: Option<&str>,
+    ) -> Result<synapse_lab_api::two_factor::IssuedChallenge, synapse_lab_api::error::ApiError>
+    {
+        synapse_lab_api::two_factor::issue_challenge(
+            &self.state,
+            user_id,
+            Some(user_id),
+            purpose,
+            summary_fields,
+            action_digest,
+        )
+        .await
+    }
+
+    /// Makes a decoy challenge, as an open recovery page does for input without a usable account.
+    pub async fn issue_two_factor_decoy(
+        &self,
+        purpose: synapse_lab_api::two_factor::Purpose,
+    ) -> synapse_lab_api::two_factor::IssuedChallenge {
+        synapse_lab_api::two_factor::issue_decoy(&self.state, purpose)
+            .await
+            .expect("decoy challenge")
+    }
+
+    /// The web page's confirm of a challenge.
+    pub async fn confirm_two_factor(
+        &self,
+        challenge_id: &str,
+        secret: &str,
+        action_digest: Option<&str>,
+    ) -> Result<synapse_lab_api::two_factor::ConfirmOutcome, synapse_lab_api::error::ApiError> {
+        synapse_lab_api::two_factor::confirm_challenge(
+            &self.state,
+            challenge_id,
+            secret,
+            action_digest,
+        )
+        .await
     }
 
     /// Sets how long one bundle's secret scan may take; `0` makes every finalization time out.
@@ -364,4 +421,11 @@ impl TestClient {
             body: bytes,
         }
     }
+}
+
+/// A well-formed client-made `deviceId`: 32 distinct bytes from `seed`, URL-safe base64 (43 chars).
+pub fn device_id(seed: u8) -> String {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use base64::Engine;
+    URL_SAFE_NO_PAD.encode((0u8..32).map(|i| seed.wrapping_add(i)).collect::<Vec<_>>())
 }

@@ -112,7 +112,7 @@ async fn insert_signup_application_tx(
     Ok(())
 }
 
-async fn issue_app_session_tx(
+pub(crate) async fn issue_app_session_tx(
     tx: &mut Transaction<'_, Sqlite>,
     user_id: &str,
     now_unix: i64,
@@ -694,7 +694,8 @@ pub async fn v1_signups_resubmit(
     responses(
         (status = 200, description = "Authenticated session", body = AuthLoginResponse),
         (status = 401, description = "Invalid credentials", body = ErrorBody),
-        (status = 403, description = "Account pending/rejected/revoked or password change required", body = ErrorBody),
+        (status = 400, description = "`deviceId` missing or malformed while a registered device is required (`validation_error`)", body = ErrorBody),
+        (status = 403, description = "Account pending/rejected/revoked, password change required, or no matching device (`device_registration_required`, `device_mismatch`; both carry `details.registrationToken`)", body = ErrorBody),
         (status = 429, description = "Temporarily locked due to repeated failures", body = ErrorBody)
     )
 )]
@@ -853,6 +854,11 @@ pub async fn v1_auth_login(
         .with_details(json!({ "changeToken": change_token })));
     }
 
+    // The device is the last condition, after the password, the status and a pending password
+    // change, so nothing about the account is shown to someone who does not know the password
+    // (ADR-0050 decision 3).
+    crate::two_factor::check_device_at_login(&state, &user_id, req.device_id.as_deref()).await?;
+
     let now_iso = format_unix_utc(now_unix);
 
     let mut tx = state
@@ -905,6 +911,7 @@ pub async fn v1_auth_login(
     request_body = PasswordChangeRequest,
     responses(
         (status = 200, description = "Password changed and fresh session issued", body = AuthLoginResponse),
+        (status = 204, description = "Password changed with a one-time `changeToken` while a registered device is required: no session is issued, sign in again with `deviceId` (ADR-0050)"),
         (status = 400, description = "Password policy violation", body = ErrorBody),
         (status = 401, description = "Invalid token or current password", body = ErrorBody),
         (status = 429, description = "Locked after five wrong passwords (`too_many_attempts`, `Retry-After`)", body = ErrorBody)
@@ -914,7 +921,7 @@ pub async fn v1_auth_password(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
     ApiJson(req): ApiJson<PasswordChangeRequest>,
-) -> Result<Json<AuthLoginResponse>, ApiError> {
+) -> Result<axum::response::Response, ApiError> {
     let token = extract_bearer_token(&headers)
         .ok_or_else(|| ApiError::unauthorized("unauthorized", "Missing Bearer token"))?;
     let token_hash = hash_token(token);
@@ -1040,6 +1047,12 @@ pub async fn v1_auth_password(
 
     let now_iso = format_unix_utc(now_unix);
     let now_str = now_unix.to_string();
+    // A temporary password never registers a device, nor opens a session without one: after the
+    // change the client signs in again and meets the device check (ADR-0050 decision 3).
+    let sign_in_again = matches!(source, AuthSource::ChangeToken { .. })
+        && crate::two_factor::load_methods(&state.db)
+            .await?
+            .device_required;
 
     let mut tx = state
         .db
@@ -1090,7 +1103,11 @@ pub async fn v1_auth_password(
     .await
     .map_err(|_| ApiError::internal("revoke old sessions"))?;
 
-    let session = issue_app_session_tx(&mut tx, &user_id, now_unix).await?;
+    let session = if sign_in_again {
+        None
+    } else {
+        Some(issue_app_session_tx(&mut tx, &user_id, now_unix).await?)
+    };
 
     record_audit_tx(
         &mut tx,
@@ -1109,7 +1126,10 @@ pub async fn v1_auth_password(
         .await
         .map_err(|_| ApiError::internal("commit password change"))?;
 
-    Ok(Json(AuthLoginResponse { session }))
+    Ok(match session {
+        Some(session) => Json(AuthLoginResponse { session }).into_response(),
+        None => StatusCode::NO_CONTENT.into_response(),
+    })
 }
 
 /// Checks session & approval status (~1 min interval).
@@ -1178,6 +1198,7 @@ pub async fn v1_session_status(
         status: ApiUserStatus::Active,
         next_check_seconds: 60,
         unread_notifications: super::notifications::unread_count(&state, &user_id).await?,
+        pending_two_factor: crate::two_factor::pending_count(&state, &user_id).await?,
     }))
 }
 
@@ -1233,7 +1254,9 @@ pub async fn v1_me(
     request_body = RefreshRequest,
     responses(
         (status = 200, description = "Rotated session tokens (the stored successor pair, also for concurrent and retried requests)", body = RefreshResponse),
-        (status = 401, description = "Invalid or reused refresh token", body = ErrorBody)
+        (status = 400, description = "`deviceId` missing or malformed while a registered device is required (`validation_error`)", body = ErrorBody),
+        (status = 401, description = "Invalid or reused refresh token", body = ErrorBody),
+        (status = 403, description = "No matching device (`device_registration_required`, `device_mismatch`); the session and the refresh token are left as they were", body = ErrorBody)
     )
 )]
 pub async fn v1_auth_refresh(
@@ -1301,6 +1324,11 @@ pub async fn v1_auth_refresh(
             "Session has been revoked",
         ));
     }
+
+    // The device is checked before anything is rotated or revoked, so a refresh token copied to
+    // another computer is refused there and the owner's own client is not signed out by it
+    // (ADR-0050 decision 3).
+    crate::two_factor::check_device_at_refresh(&state, &user_id, req.device_id.as_deref()).await?;
 
     let aad = format!("adehone:v1:refresh-grace:{session_id}").into_bytes();
 

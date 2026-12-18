@@ -20,6 +20,7 @@ mod secret_scan;
 mod skill_catalog;
 mod skill_review;
 pub mod state;
+pub mod two_factor;
 
 use std::sync::Arc;
 
@@ -35,8 +36,9 @@ use crate::dto::{HealthResponse, ReadyzResponse};
 use crate::error::ApiError;
 use crate::handlers::{
     admin, admin_skill_deletions, admin_skills, admin_terms, admin_user_deletions, approvals,
-    artifacts, delegates, groups, notifications, reactivation, secret_scan_rules,
-    skill_contribution, skill_deletion, skill_files, skills, user_auth, user_deletion,
+    artifacts, delegates, device_reset, groups, notifications, reactivation, secret_scan_rules,
+    skill_contribution, skill_deletion, skill_files, skills, two_factor as two_factor_routes,
+    user_auth, user_deletion,
 };
 pub use crate::state::{bootstrap_system_admin, AppState};
 
@@ -85,6 +87,32 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route(
             "/v1/synapse-lab/me/deletion-request/:request_id",
             delete(user_deletion::v1_me_deletion_request_withdraw),
+        )
+        // App number-matching second factor (ADR-0049)
+        .route(
+            "/v1/synapse-lab/two-factor/device",
+            get(two_factor_routes::v1_two_factor_device_get)
+                .post(two_factor_routes::v1_two_factor_device_register),
+        )
+        .route(
+            "/v1/synapse-lab/two-factor/device/release",
+            post(two_factor_routes::v1_two_factor_device_release),
+        )
+        .route(
+            "/v1/synapse-lab/two-factor/device/reset-request/withdraw",
+            post(two_factor_routes::v1_two_factor_reset_request_withdraw),
+        )
+        .route(
+            "/v1/synapse-lab/two-factor/challenges",
+            get(two_factor_routes::v1_two_factor_challenges_list),
+        )
+        .route(
+            "/v1/synapse-lab/two-factor/challenges/:id/approve",
+            post(two_factor_routes::v1_two_factor_challenge_approve),
+        )
+        .route(
+            "/v1/synapse-lab/two-factor/challenges/:id/deny",
+            post(two_factor_routes::v1_two_factor_challenge_deny),
         )
         .route(
             "/v1/synapse-lab/notifications",
@@ -298,6 +326,35 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route(
             "/admin/api/users/reactivation-requests/:request_id/reject",
             post(reactivation::admin_reactivation_request_reject),
+        )
+        .route(
+            "/v1/synapse-lab/auth/device",
+            post(two_factor_routes::v1_auth_device_register),
+        )
+        .route(
+            "/v1/synapse-lab/auth/device/reset-request",
+            post(two_factor_routes::v1_auth_device_reset_request),
+        )
+        .route(
+            "/admin/api/users/device-reset-requests",
+            get(device_reset::admin_device_reset_requests_list),
+        )
+        .route(
+            "/admin/api/users/device-reset-requests/:request_id/approve",
+            post(device_reset::admin_device_reset_request_approve),
+        )
+        .route(
+            "/admin/api/users/device-reset-requests/:request_id/reject",
+            post(device_reset::admin_device_reset_request_reject),
+        )
+        .route(
+            "/admin/api/settings/two-factor",
+            get(two_factor_routes::admin_two_factor_settings_get)
+                .put(two_factor_routes::admin_two_factor_settings_update),
+        )
+        .route(
+            "/admin/api/users/:id/two-factor/reset",
+            post(two_factor_routes::admin_user_two_factor_reset),
         )
         .route(
             "/admin/api/settings/inactivity",

@@ -575,6 +575,7 @@ async fn test_dlr_004_an_administrator_may_approve_their_own_request() {
                 &LoginRequest {
                     login_id: "sysadmin".into(),
                     password: ADMIN_PASSWORD.into(),
+                    device_id: None,
                 },
             )
             .await,
