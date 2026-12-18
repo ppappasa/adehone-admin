@@ -29,6 +29,11 @@ pub enum Entry {
     AppLogin,
     /// The console's sign-in. Only failures count.
     ConsoleLogin,
+    /// Finding a forgotten password (ADR-0049 decision 7). Every call counts, whether or not the
+    /// account exists.
+    PasswordRecovery,
+    /// Finding a forgotten login ID. Counted per name.
+    LoginIdRecovery,
 }
 
 impl Entry {
@@ -38,6 +43,8 @@ impl Entry {
             Entry::Resubmit => "resubmit",
             Entry::AppLogin => "app_login",
             Entry::ConsoleLogin => "console_login",
+            Entry::PasswordRecovery => "password_recovery",
+            Entry::LoginIdRecovery => "login_id_recovery",
         }
     }
 }
@@ -69,6 +76,7 @@ pub struct Rule {
 
 const MINUTE: i64 = 60;
 const HOUR: i64 = 60 * MINUTE;
+const DAY: i64 = 24 * HOUR;
 
 /// The limits of ADR-0052 decision 3.
 pub fn default_rule(entry: Entry, scope: Scope) -> Option<Rule> {
@@ -81,6 +89,9 @@ pub fn default_rule(entry: Entry, scope: Scope) -> Option<Rule> {
         (Entry::Resubmit, Scope::LoginId) => rule(10, HOUR),
         (Entry::Resubmit, Scope::All) => rule(600, HOUR),
         (Entry::AppLogin | Entry::ConsoleLogin, Scope::Ip) => rule(50, 10 * MINUTE),
+        (Entry::PasswordRecovery | Entry::LoginIdRecovery, Scope::Ip) => rule(5, HOUR),
+        (Entry::PasswordRecovery | Entry::LoginIdRecovery, Scope::LoginId) => rule(3, DAY),
+        (Entry::PasswordRecovery | Entry::LoginIdRecovery, Scope::All) => rule(200, DAY),
         _ => None,
     }
 }

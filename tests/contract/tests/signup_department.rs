@@ -90,6 +90,7 @@ async fn test_auth_010_signup_settings_carry_only_runtime_values() {
         [
             "groups",
             "links",
+            "recoveryChannels",
             "signupEnabled",
             "termsText",
             "termsVersion"
@@ -141,6 +142,8 @@ async fn test_auth_032_links_are_the_public_origin_plus_the_page_paths() {
         serde_json::json!({
             "signup": "https://admin.corp.example/signup",
             "resubmit": "https://admin.corp.example/signup/resubmit",
+            "recoveryPassword": "https://admin.corp.example/recovery/password",
+            "recoveryLoginId": "https://admin.corp.example/recovery/login-id",
         })
     );
     // The old single link is gone.

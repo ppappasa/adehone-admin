@@ -229,12 +229,14 @@ impl TestServer {
         &self,
         challenge_id: &str,
         secret: &str,
+        purpose: synapse_lab_api::two_factor::Purpose,
         action_digest: Option<&str>,
     ) -> Result<synapse_lab_api::two_factor::ConfirmOutcome, synapse_lab_api::error::ApiError> {
         synapse_lab_api::two_factor::confirm_challenge(
             &self.state,
             challenge_id,
             secret,
+            purpose,
             action_digest,
         )
         .await

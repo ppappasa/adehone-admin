@@ -8484,6 +8484,210 @@
         }
       }
     },
+    "/v1/synapse-lab/recovery/login-id": {
+      "post": {
+        "tags": [
+          "synapse-lab-recovery"
+        ],
+        "summary": "Starts a login ID recovery.",
+        "operationId": "v1_recovery_login_id",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryLoginIdRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "A challenge, real or decoy; the page cannot tell which",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryChallengeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The method is switched off (`two_factor_disabled`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts from this address, for this name or overall",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/synapse-lab/recovery/login-id/confirm": {
+      "post": {
+        "tags": [
+          "synapse-lab-recovery"
+        ],
+        "summary": "Shows the login ID once, after the linked client approved the request.",
+        "operationId": "v1_recovery_login_id_confirm",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryConfirmRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The login ID, shown once",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryLoginIdResult"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not approved yet (`two_factor_pending`) or over (`two_factor_expired`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/synapse-lab/recovery/password": {
+      "post": {
+        "tags": [
+          "synapse-lab-recovery"
+        ],
+        "summary": "Starts a password recovery: the page shows the number the person types in the linked client.",
+        "operationId": "v1_recovery_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryPasswordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "A challenge, real or decoy; the page cannot tell which",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryChallengeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The method is switched off (`two_factor_disabled`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts from this address, for this ID or overall",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/synapse-lab/recovery/password/confirm": {
+      "post": {
+        "tags": [
+          "synapse-lab-recovery"
+        ],
+        "summary": "Shows the temporary password once, after the linked client approved the request.",
+        "operationId": "v1_recovery_password_confirm",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryConfirmRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "A 24-hour temporary password, shown once; the next sign-in must change it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryPasswordResult"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not approved yet (`two_factor_pending`) or over (`two_factor_expired`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/synapse-lab/session/status": {
       "post": {
         "tags": [
@@ -14863,6 +15067,119 @@
           }
         }
       },
+      "RecoveryChallenge": {
+        "type": "object",
+        "description": "What the recovery page receives once. A request that matched no usable account gets one of the\nsame shape (ADR-0049 decision 7), so the page cannot tell the two apart.",
+        "required": [
+          "id",
+          "code",
+          "secret",
+          "expiresAt"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The four digits to show; the person types them in the linked client."
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "secret": {
+            "type": "string",
+            "description": "Proves the page is the one that asked; sent back with the confirm."
+          }
+        }
+      },
+      "RecoveryChallengeResponse": {
+        "type": "object",
+        "required": [
+          "challenge"
+        ],
+        "properties": {
+          "challenge": {
+            "$ref": "#/components/schemas/RecoveryChallenge"
+          }
+        }
+      },
+      "RecoveryConfirmRequest": {
+        "type": "object",
+        "required": [
+          "challengeId",
+          "secret"
+        ],
+        "properties": {
+          "challengeId": {
+            "type": "string"
+          },
+          "secret": {
+            "type": "string"
+          }
+        }
+      },
+      "RecoveryLoginIdRequest": {
+        "type": "object",
+        "description": "Asks to find a forgotten login ID with the number-matching second factor.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "department": {
+            "type": "string",
+            "description": "The department as written at signup. Narrows the match when given.",
+            "nullable": true
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "RecoveryLoginIdResult": {
+        "type": "object",
+        "description": "The login ID, shown once.",
+        "required": [
+          "loginId"
+        ],
+        "properties": {
+          "loginId": {
+            "type": "string"
+          }
+        }
+      },
+      "RecoveryPasswordRequest": {
+        "type": "object",
+        "description": "Asks to recover a forgotten password with the number-matching second factor.",
+        "required": [
+          "loginId",
+          "name"
+        ],
+        "properties": {
+          "loginId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "RecoveryPasswordResult": {
+        "type": "object",
+        "description": "The temporary password, shown once (24 hours, must be changed at the next sign-in).",
+        "required": [
+          "temporaryPassword",
+          "expiresAt"
+        ],
+        "properties": {
+          "expiresAt": {
+            "type": "string"
+          },
+          "temporaryPassword": {
+            "type": "string"
+          }
+        }
+      },
       "RefreshRequest": {
         "type": "object",
         "required": [
@@ -15358,9 +15675,19 @@
         "description": "Links to the open account pages. Independent of `signupEnabled`.",
         "required": [
           "signup",
-          "resubmit"
+          "resubmit",
+          "recoveryPassword",
+          "recoveryLoginId"
         ],
         "properties": {
+          "recoveryLoginId": {
+            "type": "string",
+            "description": "Help with a forgotten login ID."
+          },
+          "recoveryPassword": {
+            "type": "string",
+            "description": "Help with a forgotten password."
+          },
           "resubmit": {
             "type": "string",
             "description": "The page where a rejected applicant sends the request again."
@@ -15494,6 +15821,13 @@
               }
             ],
             "nullable": true
+          },
+          "recoveryChannels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ways the recovery pages can confirm who is asking, in the order `app`, `sms`, `email`:\nonly methods that an administrator has on and that can work. `app` is the number\nmatching of ADR-0049. The administrator request is always possible and is not listed."
           },
           "signupEnabled": {
             "type": "boolean",
@@ -16820,6 +17154,10 @@
     {
       "name": "synapse-lab-auth",
       "description": "Linked-edition signup, login, and session API"
+    },
+    {
+      "name": "synapse-lab-recovery",
+      "description": "Forgotten password and login ID by number matching (ADR-0049 decision 7)"
     },
     {
       "name": "synapse-lab-two-factor",

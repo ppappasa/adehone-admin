@@ -3,6 +3,9 @@ import type { components } from "../generated/api";
 export type SignupSettings = components["schemas"]["SignupSettingsResponse"];
 export type SignupRequest = components["schemas"]["SignupRequest"];
 export type SignupResubmitRequest = components["schemas"]["SignupResubmitRequest"];
+export type RecoveryChallenge = components["schemas"]["RecoveryChallenge"];
+export type RecoveryPasswordResult = components["schemas"]["RecoveryPasswordResult"];
+export type RecoveryLoginIdResult = components["schemas"]["RecoveryLoginIdResult"];
 export type SignupErrorBody = components["schemas"]["ErrorBody"];
 
 /** A refusal from the signup endpoints, with the server's `code` and the field it names. */
@@ -73,5 +76,32 @@ export class SignupApi {
 
   resubmit(body: SignupResubmitRequest): Promise<{ status: string }> {
     return this.send("POST", "/v1/synapse-lab/signups/resubmit", body);
+  }
+
+  /** Starts a password recovery. The answer has one shape whether or not the account exists. */
+  recoverPassword(loginId: string, name: string): Promise<{ challenge: RecoveryChallenge }> {
+    return this.send("POST", "/v1/synapse-lab/recovery/password", { loginId, name });
+  }
+
+  recoverLoginId(name: string, department: string): Promise<{ challenge: RecoveryChallenge }> {
+    return this.send("POST", "/v1/synapse-lab/recovery/login-id", {
+      name,
+      department: department.trim() === "" ? null : department,
+    });
+  }
+
+  /** `409 two_factor_pending` until the linked client approves, then the result once. */
+  confirmPasswordRecovery(challenge: RecoveryChallenge): Promise<RecoveryPasswordResult> {
+    return this.send("POST", "/v1/synapse-lab/recovery/password/confirm", {
+      challengeId: challenge.id,
+      secret: challenge.secret,
+    });
+  }
+
+  confirmLoginIdRecovery(challenge: RecoveryChallenge): Promise<RecoveryLoginIdResult> {
+    return this.send("POST", "/v1/synapse-lab/recovery/login-id/confirm", {
+      challengeId: challenge.id,
+      secret: challenge.secret,
+    });
   }
 }

@@ -57,6 +57,14 @@ export class LinkedClient {
 
   signupSettings() { return this.call("GET", "/v1/synapse-lab/signup-settings"); }
 
+  // ---- 비밀번호·아이디 찾기(웹 페이지가 하는 일; 앱 숫자 확인, 이슈 #83) -----------------
+
+  recoveryPassword(loginId, name) { return this.call("POST", "/v1/synapse-lab/recovery/password", { body: { loginId, name } }); }
+  recoveryLoginId(name, department = null) { return this.call("POST", "/v1/synapse-lab/recovery/login-id", { body: department ? { name, department } : { name } }); }
+  /** `challenge`는 위 두 호출 응답의 `json.challenge`다. */
+  confirmRecoveryPassword(challenge) { return this.call("POST", "/v1/synapse-lab/recovery/password/confirm", { body: { challengeId: challenge.id, secret: challenge.secret } }); }
+  confirmRecoveryLoginId(challenge) { return this.call("POST", "/v1/synapse-lab/recovery/login-id/confirm", { body: { challengeId: challenge.id, secret: challenge.secret } }); }
+
   /** 같은 본문을 다시 제출하면(응답 유실 등) 같은 Idempotency-Key를 쓴다(5.2). */
   async signup(values) {
     const bodyJson = JSON.stringify(values);

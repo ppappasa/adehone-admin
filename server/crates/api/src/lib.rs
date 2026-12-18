@@ -41,7 +41,7 @@ use crate::error::ApiError;
 use crate::handlers::{
     admin, admin_skill_deletions, admin_skills, admin_terms, admin_user_deletions, approvals,
     artifacts, delegates, device_reset, groups, mail_settings, notifications, reactivation,
-    secret_scan_rules, skill_contribution, skill_deletion, skill_files, skills,
+    recovery, secret_scan_rules, skill_contribution, skill_deletion, skill_files, skills,
     two_factor as two_factor_routes, user_auth, user_deletion,
 };
 pub use crate::state::{bootstrap_system_admin, AppState};
@@ -91,6 +91,23 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route(
             "/v1/synapse-lab/me/deletion-request/:request_id",
             delete(user_deletion::v1_me_deletion_request_withdraw),
+        )
+        // Forgotten password / login ID by number matching (ADR-0049 decision 7, issue #83)
+        .route(
+            "/v1/synapse-lab/recovery/password",
+            post(recovery::v1_recovery_password),
+        )
+        .route(
+            "/v1/synapse-lab/recovery/password/confirm",
+            post(recovery::v1_recovery_password_confirm),
+        )
+        .route(
+            "/v1/synapse-lab/recovery/login-id",
+            post(recovery::v1_recovery_login_id),
+        )
+        .route(
+            "/v1/synapse-lab/recovery/login-id/confirm",
+            post(recovery::v1_recovery_login_id_confirm),
         )
         // App number-matching second factor (ADR-0049)
         .route(

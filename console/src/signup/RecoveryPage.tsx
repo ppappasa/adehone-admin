@@ -1,9 +1,24 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Info } from "lucide-react";
+import { BusyButton } from "../components/BusyButton";
+import { isImeComposing } from "../lib/ime";
 import { readStoredTheme } from "../lib/preferences";
 import { PageShell } from "./PageShell";
 import { initialLanguage, SIGNUP_LANGUAGE_KEY } from "./SignupPage";
+import { SignupApi, SignupApiError, type RecoveryChallenge } from "./api";
 import { recoveryMessages, type SignupLanguage } from "./messages";
+
+const INPUT_CLASS =
+  "mt-1.5 w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3 py-2 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none";
+/** How often the page asks whether the linked client approved. */
+const POLL_MS = 3000;
+
+/** What the page shows: the form, the number to type in the client, the result, or the end. */
+type Step =
+  | { name: "form" }
+  | { name: "waiting"; challenge: RecoveryChallenge }
+  | { name: "done"; value: string; expiresAt: string | null }
+  | { name: "expired" };
 
 export type RecoveryKind = "password" | "loginId";
 
@@ -14,13 +29,32 @@ export const RECOVERY_PATHS: Record<string, RecoveryKind> = {
 };
 
 /**
- * Help with a forgotten password or login ID. Until the request form exists (ADR-0044 decision 6)
- * it says that an administrator helps. It sends nothing, so it cannot tell anyone whether an
- * account exists.
+ * Help with a forgotten password or login ID. When the server offers the linked client's number
+ * match (`recoveryChannels` has `app`, ADR-0049) the page asks for it; the administrator route is
+ * shown in every state. The page never learns whether an account exists: every request is
+ * answered with a number, and a wrong one only ever ends as "expired".
  */
-export function RecoveryPage({ kind, language: initial }: { kind: RecoveryKind; language?: SignupLanguage }) {
+export function RecoveryPage({
+  kind,
+  language: initial,
+  client,
+}: {
+  kind: RecoveryKind;
+  language?: SignupLanguage;
+  client?: SignupApi;
+}) {
   const [language, setLanguage] = useState<SignupLanguage>(initial ?? initialLanguage());
   const t = recoveryMessages(language);
+  const api = useMemo(() => client ?? new SignupApi(), [client]);
+  const [offersApp, setOffersApp] = useState(false);
+  const [step, setStep] = useState<Step>({ name: "form" });
+  const [loginId, setLoginId] = useState("");
+  const [name, setName] = useState("");
+  const [department, setDepartment] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const polling = useRef(false);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", readStoredTheme() === "dark");
@@ -29,6 +63,59 @@ export function RecoveryPage({ kind, language: initial }: { kind: RecoveryKind; 
     document.documentElement.lang = language;
     document.title = t.title[kind];
   }, [language, kind, t.title]);
+  useEffect(() => {
+    let live = true;
+    api
+      .getSettings()
+      .then((settings) => {
+        if (live) setOffersApp((settings.recoveryChannels ?? []).includes("app"));
+      })
+      .catch(() => {
+        // Without the settings the page shows the administrator route only.
+      });
+    return () => {
+      live = false;
+    };
+  }, [api]);
+
+  // While the number is shown: count down, and ask every few seconds whether it was approved.
+  const waitingFor = step.name === "waiting" ? step.challenge : null;
+  useEffect(() => {
+    if (!waitingFor) return;
+    const tick = window.setInterval(() => setNow(Date.now()), 1000);
+    const poll = window.setInterval(() => {
+      if (polling.current) return;
+      polling.current = true;
+      const ask =
+        kind === "password"
+          ? api.confirmPasswordRecovery(waitingFor).then((r) => ({
+              value: r.temporaryPassword,
+              expiresAt: r.expiresAt as string | null,
+            }))
+          : api.confirmLoginIdRecovery(waitingFor).then((r) => ({
+              value: r.loginId,
+              expiresAt: null as string | null,
+            }));
+      ask
+        .then((done) => setStep({ name: "done", ...done }))
+        .catch((e: unknown) => {
+          if (e instanceof SignupApiError && e.code === "two_factor_expired") {
+            setStep({ name: "expired" });
+          } else if (e instanceof SignupApiError && e.code === "two_factor_disabled") {
+            setStep({ name: "form" });
+            setOffersApp(false);
+          }
+          // "Waiting" and network trouble keep asking.
+        })
+        .finally(() => {
+          polling.current = false;
+        });
+    }, POLL_MS);
+    return () => {
+      window.clearInterval(tick);
+      window.clearInterval(poll);
+    };
+  }, [waitingFor, api, kind]);
 
   function chooseLanguage(next: SignupLanguage) {
     setLanguage(next);
@@ -39,6 +126,78 @@ export function RecoveryPage({ kind, language: initial }: { kind: RecoveryKind; 
     }
   }
 
+  const filled =
+    kind === "password"
+      ? loginId.trim() !== "" && name.trim() !== ""
+      : name.trim() !== "";
+
+  async function submit(e?: FormEvent) {
+    e?.preventDefault();
+    if (busy) return;
+    if (!filled) {
+      setError(t.app.required);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const { challenge } =
+        kind === "password"
+          ? await api.recoverPassword(loginId, name)
+          : await api.recoverLoginId(name, department);
+      setNow(Date.now());
+      setStep({ name: "waiting", challenge });
+    } catch (err) {
+      if (err instanceof SignupApiError) {
+        const base = t.app.errors[err.code] ?? t.app.fallbackError;
+        setError(
+          err.status === 429 && err.retryAfterSeconds
+            ? `${base} ${t.app.retryAfter(err.retryAfterSeconds)}`
+            : base
+        );
+        if (err.code === "two_factor_disabled") setOffersApp(false);
+      } else {
+        setError(t.app.fallbackError);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function restart() {
+    setStep({ name: "form" });
+    setError(null);
+  }
+
+  function field(id: string, label: string, value: string, set: (v: string) => void, autoComplete = "off") {
+    return (
+      <div>
+        <label htmlFor={id} className="block text-[12px] font-semibold text-[var(--text-primary)]">
+          {label}
+        </label>
+        <input
+          id={id}
+          type="text"
+          autoComplete={autoComplete}
+          value={value}
+          onChange={(e) => {
+            set(e.target.value);
+            setError(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && isImeComposing(e)) e.preventDefault();
+          }}
+          className={INPUT_CLASS}
+        />
+      </div>
+    );
+  }
+
+  const secondsLeft =
+    step.name === "waiting"
+      ? Math.max(0, Math.ceil((Date.parse(step.challenge.expiresAt) - now) / 1000))
+      : 0;
+
   return (
     <PageShell
       title={t.title[kind]}
@@ -47,13 +206,86 @@ export function RecoveryPage({ kind, language: initial }: { kind: RecoveryKind; 
       languageLabel={t.language}
       onLanguage={chooseLanguage}
     >
-      <div role="status" className="flex items-start gap-3">
-        <Info className="mt-0.5 h-5 w-5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
-        <div>
-          <h2 className="text-[14px] font-bold text-[var(--text-primary)]">{t.heading}</h2>
-          <p className="mt-1.5 text-[13px] text-[var(--text-secondary)]">{t.body[kind]}</p>
+      {offersApp && step.name === "form" && (
+        <form onSubmit={(e) => void submit(e)} className="mb-6 space-y-3" noValidate>
+          <h2 className="text-[14px] font-bold text-[var(--text-primary)]">{t.app.heading}</h2>
+          <p className="text-[13px] text-[var(--text-secondary)]">{t.app.intro[kind]}</p>
+          {kind === "password" && field("recovery-login-id", t.app.loginId, loginId, setLoginId, "username")}
+          {field("recovery-name", t.app.name, name, setName, "name")}
+          {kind === "loginId" && field("recovery-department", t.app.department, department, setDepartment)}
+          {error && (
+            <p
+              role="alert"
+              className="rounded-[var(--radius-sm)] border border-[var(--status-danger)] bg-[var(--status-danger-soft)] px-3 py-2 text-[12px] text-[var(--status-danger)]"
+            >
+              {error}
+            </p>
+          )}
+          <BusyButton
+            type="submit"
+            busy={busy}
+            busyText={t.app.submitting}
+            disabled={busy || !filled}
+            className="btn-outline w-full rounded-[var(--radius-md)] px-4 py-2 text-[13px] font-semibold disabled:opacity-40"
+          >
+            {t.app.submit}
+          </BusyButton>
+        </form>
+      )}
+
+      {step.name === "waiting" && (
+        <section className="mb-6 space-y-3" aria-live="polite">
+          <h2 className="text-[14px] font-bold text-[var(--text-primary)]">{t.app.waitingHeading}</h2>
+          <p className="text-[13px] text-[var(--text-secondary)]">{t.app.waitingBody}</p>
+          <p
+            data-testid="recovery-code"
+            className="select-all text-center font-mono text-[40px] font-bold tracking-[0.3em] text-[var(--text-primary)]"
+          >
+            {step.challenge.code}
+          </p>
+          <p className="text-center text-[12px] text-[var(--text-muted)]">{t.app.remaining(secondsLeft)}</p>
+          <p className="text-[12px] text-[var(--text-muted)]">{t.app.refuseNote}</p>
+        </section>
+      )}
+
+      {step.name === "done" && (
+        <section className="mb-6 space-y-3" role="status">
+          <h2 className="text-[14px] font-bold text-[var(--text-primary)]">{t.app.doneHeading[kind]}</h2>
+          <p
+            data-testid="recovery-result"
+            className="select-all break-all rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-sheet)] px-3 py-2 text-center font-mono text-[16px] font-semibold text-[var(--text-primary)]"
+          >
+            {step.value}
+          </p>
+          <p className="text-[13px] text-[var(--text-secondary)]">{t.app.doneBody[kind]}</p>
+          <p className="text-[12px] text-[var(--status-danger)]">{t.app.once}</p>
+        </section>
+      )}
+
+      {step.name === "expired" && (
+        <section className="mb-6 space-y-3" role="status">
+          <h2 className="text-[14px] font-bold text-[var(--text-primary)]">{t.app.expiredHeading}</h2>
+          <p className="text-[13px] text-[var(--text-secondary)]">{t.app.expiredBody}</p>
+          <button
+            type="button"
+            onClick={restart}
+            className="btn-outline w-full rounded-[var(--radius-md)] px-4 py-2 text-[13px] font-semibold"
+          >
+            {t.app.again}
+          </button>
+        </section>
+      )}
+
+      {step.name !== "done" && (
+        <div role="status" className="flex items-start gap-3">
+          <Info className="mt-0.5 h-5 w-5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+          <div>
+            <h2 className="text-[14px] font-bold text-[var(--text-primary)]">{t.heading}</h2>
+            {offersApp && <p className="mt-1.5 text-[12px] text-[var(--text-muted)]">{t.app.adminAlso}</p>}
+            <p className="mt-1.5 text-[13px] text-[var(--text-secondary)]">{t.body[kind]}</p>
+          </div>
         </div>
-      </div>
+      )}
       <p className="mt-5 text-center text-[12px]">
         <a
           href="/console/"

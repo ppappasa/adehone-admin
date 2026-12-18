@@ -94,7 +94,9 @@
   "termsText": "Synapse Lab 이용 안내 및 개인정보 수집·이용 동의\n\n1. 이용 수칙\n…",
   "links": {
     "signup": "https://admin.example.internal/signup",
-    "resubmit": "https://admin.example.internal/signup/resubmit"
+    "resubmit": "https://admin.example.internal/signup/resubmit",
+    "recoveryPassword": "https://admin.example.internal/recovery/password",
+    "recoveryLoginId": "https://admin.example.internal/recovery/login-id"
   },
   "recoveryChannels": ["app"]
 }
@@ -102,7 +104,7 @@
 
 - `signupEnabled`가 `false`면 가입 폼을 열지 않고 접수 중지를 안내한다.
 - `links`는 서버의 열린 화면 주소다. `signup`은 새 가입, `resubmit`은 반려 뒤 다시 신청하는 화면이다. 클라이언트는 로그인 화면 아래에 `signup`을 "가입하기"로 보여 주고, 반려 안내(`account_rejected`)에는 `resubmit`을 "다시 신청하기"로 보여 준다. 값이 `null`(설치 때 `SYNAPSE_LAB_PUBLIC_URL`을 정하지 않음)이면 링크를 보여 주지 않는다. `signupEnabled`가 `false`여도 `resubmit`은 쓸 수 있다.
-- 링크에는 주소와 경로만 있고 아이디·비밀번호·반려 사유·`returnTo`는 담지 않는다. 클라이언트는 **설정된 서버와 origin이 같은** 링크만 **시스템 브라우저**로 열고(내장 웹뷰로 열지 않는다), 다른 origin이면 열지 않는다. 비밀번호 찾기·아이디 찾기 링크는 그 화면이 생길 때 `links`에 추가된다([ADR-0044](adr/0044-open-account-pages-and-recovery.md)).
+- 링크에는 주소와 경로만 있고 아이디·비밀번호·반려 사유·`returnTo`는 담지 않는다. 클라이언트는 **설정된 서버와 origin이 같은** 링크만 **시스템 브라우저**로 열고(내장 웹뷰로 열지 않는다), 다른 origin이면 열지 않는다. `recoveryPassword`·`recoveryLoginId`는 비밀번호 찾기·아이디 찾기 화면이며, 클라이언트는 로그인 화면 아래에 "비밀번호 찾기"·"아이디 찾기"로 보여 준다([ADR-0044](adr/0044-open-account-pages-and-recovery.md)). 찾기 화면은 숫자 네 자리를 보여 주고, 사용자가 클라이언트의 승인 요청 화면에 그 숫자를 입력해 승인한다(7.7).
 - `recoveryChannels`는 서버의 비밀번호·아이디 찾기 화면이 쓸 수 있는 본인 확인 방법이다. 지금은 `["app"]`(앱 숫자 매칭, 7.7)이며, 메일·문자 연동이 생기면 `email`·`sms`가 더해진다. 관리자에게 요청하는 방법은 항상 있고 이 목록에 없다([ADR-0049](adr/0049-app-number-matching-second-factor.md), [ADR-0044](adr/0044-open-account-pages-and-recovery.md)).
 - `termsText`를 보여 주고 동의를 받은 뒤, 표시한 `termsVersion`을 그대로 보낸다. 동의 여부 자체는 보내지 않는다. 두 값은 관리자가 배포한 약관의 이름과 본문이며, 관리자가 새 약관을 배포하면 바뀐다([ADR-0029](adr/0029-terms-versions.md)). 이미 동의한 사용자에게 다시 동의를 받는 절차는 없다.
 - 입력 칸: 아이디, 비밀번호, 비밀번호 확인, 이름, 부서(선택), 이메일(선택), 전화번호(선택), 사용 목적, 약관 동의. 필수 칸을 채우고 약관에 동의하기 전에는 신청 버튼이 꺼져 있다. 규칙은 5.2의 표를 따른다. **비밀번호 확인은 화면에서만 비교하고 보내지 않는다.**
