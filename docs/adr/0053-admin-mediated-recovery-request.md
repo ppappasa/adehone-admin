@@ -1,7 +1,7 @@
 # ADR-0053: A forgotten password or login ID is asked of an administrator from the open page, filed after the answer, and decided only by those who may reset passwords
 
 **Date**: 2026-12-18
-**Status**: proposed
+**Status**: accepted
 **Deciders**: Synapse Lab Console project owner (issue #83, follow-up of [ADR-0044](0044-open-account-pages-and-recovery.md) decision 6)
 
 Fills in the parts of [ADR-0044](0044-open-account-pages-and-recovery.md) decision 6 that it left to the build: who matches, who decides, what the person is told, and how the answer is kept from showing whether an account exists. It does not change that decision's shape (one "received" answer, a request only for a matching approved account, one open request per account, an administrator hands the result over).

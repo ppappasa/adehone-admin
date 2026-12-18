@@ -54,4 +54,4 @@
 | [0050](0050-device-required-for-app-sign-in.md) | The linked client must have a registered device to sign in, and a replaced device is reset by an administrator's decision | accepted | 2026-12-18 |
 | [0051](0051-mail-smtp-connection.md) | Mail is one SMTP connection set up in `설정 > 연동`, sealed, tested before use, and optional | accepted | 2026-12-18 |
 | [0052](0052-open-entrance-limits.md) | Limit open entrances per address, login ID and overall, counted in memory | accepted | 2026-12-18 |
-| [0053](0053-admin-mediated-recovery-request.md) | A forgotten password or login ID is asked of an administrator from the open page, filed after the answer, and decided only by those who may reset passwords | proposed | 2026-12-18 |
+| [0053](0053-admin-mediated-recovery-request.md) | A forgotten password or login ID is asked of an administrator from the open page, filed after the answer, and decided only by those who may reset passwords | accepted | 2026-12-18 |

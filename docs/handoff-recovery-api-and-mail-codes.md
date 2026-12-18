@@ -2,7 +2,7 @@
 
 > 작성: 2026-12-18, `develop` `86051b2`(PR #115 병합) 기준. 새 세션이 별도 설명 없이 바로 이어 갈 수 있게 쓴 자료다. 기준 설계는 [ADR-0052](adr/0052-open-entrance-limits.md), [ADR-0049](adr/0049-app-number-matching-second-factor.md), [ADR-0044](adr/0044-open-account-pages-and-recovery.md), [ADR-0051](adr/0051-mail-smtp-connection.md)이고, 다르면 ADR·`CLAUDE.md`가 우선한다. 메일·문자 쪽 이전 인수인계는 [handoff-mail-sms-integration.md](handoff-mail-sms-integration.md)(SMTP 구현 현황, 함정 목록)다.
 
-> **2026-12-18 갱신**: 아래 §5 ②(찾기 열린 API, 앱 숫자 매칭 경로, 이슈 #83)는 PR #118로 `develop`에 병합됐다. **② 보조(관리자 중개 요청)도 브랜치 `ppappasa/admin-mediated-recovery-request`에서 구현·검증을 끝냈다(커밋·PR 전)**: [ADR-0053](adr/0053-admin-mediated-recovery-request.md)(proposed), `TEST-RCV-001`~`006`, 시뮬레이터 `S22`. §4의 "없는 것" 중 관리자 중개 요청은 이미 된 것이다. 남은 것은 **③, ④**다. 구현 위치는 §3의 마지막 줄을 본다.
+> **2026-12-18 갱신**: 아래 §5 ②(찾기 열린 API, 앱 숫자 매칭 경로, 이슈 #83)는 PR #118로 `develop`에 병합됐다. **② 보조(관리자 중개 요청)도 브랜치 `ppappasa/admin-mediated-recovery-request`에서 구현·검증을 끝냈다(커밋·PR 전)**: [ADR-0053](adr/0053-admin-mediated-recovery-request.md)(accepted), `TEST-RCV-001`~`006`, 시뮬레이터 `S22`. §4의 "없는 것" 중 관리자 중개 요청은 이미 된 것이다. 남은 것은 **③, ④**다. 구현 위치는 §3의 마지막 줄을 본다.
 
 ## 1. 한 줄 요약
 
