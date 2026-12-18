@@ -18,7 +18,8 @@ type Step =
   | { name: "form" }
   | { name: "waiting"; challenge: RecoveryChallenge }
   | { name: "done"; value: string; expiresAt: string | null }
-  | { name: "expired" };
+  | { name: "expired" }
+  | { name: "sent" };
 
 export type RecoveryKind = "password" | "loginId";
 
@@ -30,9 +31,10 @@ export const RECOVERY_PATHS: Record<string, RecoveryKind> = {
 
 /**
  * Help with a forgotten password or login ID. When the server offers the linked client's number
- * match (`recoveryChannels` has `app`, ADR-0049) the page asks for it; the administrator route is
- * shown in every state. The page never learns whether an account exists: every request is
- * answered with a number, and a wrong one only ever ends as "expired".
+ * match (`recoveryChannels` has `app`, ADR-0049) the page asks for it; the request to an
+ * administrator is offered on every installation, beside it (ADR-0044 decision 6, ADR-0053). The
+ * page never learns whether an account exists: the number match answers with a number, a wrong
+ * one only ever ends as "expired", and the administrator request always reads "received".
  */
 export function RecoveryPage({
   kind,
@@ -164,6 +166,34 @@ export function RecoveryPage({
     }
   }
 
+  async function askAdmin() {
+    if (busy) return;
+    if (!filled) {
+      setError(t.app.required);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      if (kind === "password") await api.requestAdminPassword(loginId, name);
+      else await api.requestAdminLoginId(name, department);
+      setStep({ name: "sent" });
+    } catch (err) {
+      if (err instanceof SignupApiError) {
+        const base = t.app.errors[err.code] ?? t.app.fallbackError;
+        setError(
+          err.status === 429 && err.retryAfterSeconds
+            ? `${base} ${t.app.retryAfter(err.retryAfterSeconds)}`
+            : base
+        );
+      } else {
+        setError(t.app.fallbackError);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function restart() {
     setStep({ name: "form" });
     setError(null);
@@ -206,10 +236,22 @@ export function RecoveryPage({
       languageLabel={t.language}
       onLanguage={chooseLanguage}
     >
-      {offersApp && step.name === "form" && (
-        <form onSubmit={(e) => void submit(e)} className="mb-6 space-y-3" noValidate>
-          <h2 className="text-[14px] font-bold text-[var(--text-primary)]">{t.app.heading}</h2>
-          <p className="text-[13px] text-[var(--text-secondary)]">{t.app.intro[kind]}</p>
+      {step.name === "form" && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            // Without the linked client's number match, the form's one way on is the administrator.
+            void (offersApp ? submit() : askAdmin());
+          }}
+          className="mb-6 space-y-3"
+          noValidate
+        >
+          <h2 className="text-[14px] font-bold text-[var(--text-primary)]">
+            {offersApp ? t.app.heading : t.admin.heading}
+          </h2>
+          <p className="text-[13px] text-[var(--text-secondary)]">
+            {offersApp ? t.app.intro[kind] : t.admin.intro[kind]}
+          </p>
           {kind === "password" && field("recovery-login-id", t.app.loginId, loginId, setLoginId, "username")}
           {field("recovery-name", t.app.name, name, setName, "name")}
           {kind === "loginId" && field("recovery-department", t.app.department, department, setDepartment)}
@@ -221,16 +263,39 @@ export function RecoveryPage({
               {error}
             </p>
           )}
+          {offersApp && (
+            <BusyButton
+              type="submit"
+              busy={busy}
+              busyText={t.app.submitting}
+              disabled={busy || !filled}
+              className="btn-outline w-full rounded-[var(--radius-md)] px-4 py-2 text-[13px] font-semibold disabled:opacity-40"
+            >
+              {t.app.submit}
+            </BusyButton>
+          )}
+          {offersApp && (
+            <p className="pt-1 text-[12px] text-[var(--text-muted)]">{t.admin.intro[kind]}</p>
+          )}
           <BusyButton
-            type="submit"
+            type={offersApp ? "button" : "submit"}
             busy={busy}
-            busyText={t.app.submitting}
+            busyText={t.admin.submitting}
             disabled={busy || !filled}
+            onClick={offersApp ? () => void askAdmin() : undefined}
             className="btn-outline w-full rounded-[var(--radius-md)] px-4 py-2 text-[13px] font-semibold disabled:opacity-40"
           >
-            {t.app.submit}
+            {t.admin.submit}
           </BusyButton>
         </form>
+      )}
+
+      {step.name === "sent" && (
+        <section className="mb-6 space-y-3" role="status">
+          <h2 className="text-[14px] font-bold text-[var(--text-primary)]">{t.admin.sentHeading}</h2>
+          <p className="text-[13px] text-[var(--text-secondary)]">{t.admin.sentBody[kind]}</p>
+          <p className="text-[12px] text-[var(--text-muted)]">{t.admin.sentNote}</p>
+        </section>
       )}
 
       {step.name === "waiting" && (
@@ -276,7 +341,7 @@ export function RecoveryPage({
         </section>
       )}
 
-      {step.name !== "done" && (
+      {step.name !== "done" && step.name !== "sent" && (
         <div role="status" className="flex items-start gap-3">
           <Info className="mt-0.5 h-5 w-5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
           <div>

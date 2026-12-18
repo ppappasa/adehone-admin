@@ -41,8 +41,8 @@ use crate::error::ApiError;
 use crate::handlers::{
     admin, admin_skill_deletions, admin_skills, admin_terms, admin_user_deletions, approvals,
     artifacts, delegates, device_reset, groups, mail_settings, notifications, reactivation,
-    recovery, secret_scan_rules, skill_contribution, skill_deletion, skill_files, skills,
-    two_factor as two_factor_routes, user_auth, user_deletion,
+    recovery, recovery_request, secret_scan_rules, skill_contribution, skill_deletion, skill_files,
+    skills, two_factor as two_factor_routes, user_auth, user_deletion,
 };
 pub use crate::state::{bootstrap_system_admin, AppState};
 
@@ -108,6 +108,28 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route(
             "/v1/synapse-lab/recovery/login-id/confirm",
             post(recovery::v1_recovery_login_id_confirm),
+        )
+        // The administrator route, always open: the fallback of every other step (ADR-0044
+        // decision 6, ADR-0053)
+        .route(
+            "/v1/synapse-lab/recovery/password/admin-request",
+            post(recovery::v1_recovery_password_admin_request),
+        )
+        .route(
+            "/v1/synapse-lab/recovery/login-id/admin-request",
+            post(recovery::v1_recovery_login_id_admin_request),
+        )
+        .route(
+            "/admin/api/users/recovery-requests",
+            get(recovery_request::admin_recovery_requests_list),
+        )
+        .route(
+            "/admin/api/users/recovery-requests/:request_id/approve",
+            post(recovery_request::admin_recovery_request_approve),
+        )
+        .route(
+            "/admin/api/users/recovery-requests/:request_id/reject",
+            post(recovery_request::admin_recovery_request_reject),
         )
         // App number-matching second factor (ADR-0049)
         .route(

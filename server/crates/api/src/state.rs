@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
 use std::time::Instant;
 
@@ -41,6 +41,20 @@ pub struct AppState {
     trusted_proxies: RwLock<crate::client_ip::TrustedProxies>,
     /// When a header from an untrusted sender was last reported, to log it once in a while.
     forwarded_warned_at: AtomicI64,
+    /// Requests for an administrator's help that are still being filed. They are filed after the
+    /// answer is sent, so the answer's timing cannot tell whether an account matched (ADR-0053).
+    recovery_requests_in_flight: AtomicUsize,
+}
+
+/// Ends the count of one recovery request being filed.
+pub(crate) struct RecoveryRequestGuard(Arc<AppState>);
+
+impl Drop for RecoveryRequestGuard {
+    fn drop(&mut self) {
+        self.0
+            .recovery_requests_in_flight
+            .fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 impl AppState {
@@ -89,6 +103,7 @@ impl AppState {
             entry_limiter: crate::entry_limit::EntryLimiter::default(),
             trusted_proxies: RwLock::new(crate::client_ip::TrustedProxies::loopback()),
             forwarded_warned_at: AtomicI64::new(i64::MIN),
+            recovery_requests_in_flight: AtomicUsize::new(0),
         })
     }
 
@@ -99,6 +114,21 @@ impl AppState {
         self.public_origin
             .set(origin)
             .map_err(|_| PublicUrlError::AlreadySet)
+    }
+
+    /// Counts a recovery request that is being filed; the guard ends the count when dropped.
+    pub(crate) fn begin_recovery_request(self: &Arc<Self>) -> RecoveryRequestGuard {
+        self.recovery_requests_in_flight
+            .fetch_add(1, Ordering::SeqCst);
+        RecoveryRequestGuard(Arc::clone(self))
+    }
+
+    /// Waits until every recovery request answered so far has been filed. Tests use it to read
+    /// the queue right after the answer.
+    pub async fn wait_recovery_requests_filed(&self) {
+        while self.recovery_requests_in_flight.load(Ordering::SeqCst) > 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
     }
 
     /// Replaces the list of trusted proxies (default: loopback only).

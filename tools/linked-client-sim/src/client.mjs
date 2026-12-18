@@ -61,6 +61,9 @@ export class LinkedClient {
 
   recoveryPassword(loginId, name) { return this.call("POST", "/v1/synapse-lab/recovery/password", { body: { loginId, name } }); }
   recoveryLoginId(name, department = null) { return this.call("POST", "/v1/synapse-lab/recovery/login-id", { body: department ? { name, department } : { name } }); }
+  /** 관리자에게 도움을 요청한다(ADR-0044 결정 6). 맞는 계정이 있든 없든 같은 202다. */
+  adminRequestPassword(loginId, name) { return this.call("POST", "/v1/synapse-lab/recovery/password/admin-request", { body: { loginId, name } }); }
+  adminRequestLoginId(name, department = null) { return this.call("POST", "/v1/synapse-lab/recovery/login-id/admin-request", { body: department ? { name, department } : { name } }); }
   /** `challenge`는 위 두 호출 응답의 `json.challenge`다. */
   confirmRecoveryPassword(challenge) { return this.call("POST", "/v1/synapse-lab/recovery/password/confirm", { body: { challengeId: challenge.id, secret: challenge.secret } }); }
   confirmRecoveryLoginId(challenge) { return this.call("POST", "/v1/synapse-lab/recovery/login-id/confirm", { body: { challengeId: challenge.id, secret: challenge.secret } }); }

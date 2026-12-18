@@ -90,6 +90,19 @@ export class SignupApi {
     });
   }
 
+  /** Asks an administrator for a new password. The answer is the same whatever matched. */
+  requestAdminPassword(loginId: string, name: string): Promise<{ received: boolean }> {
+    return this.send("POST", "/v1/synapse-lab/recovery/password/admin-request", { loginId, name });
+  }
+
+  /** Asks an administrator for a forgotten login ID. The answer is the same whatever matched. */
+  requestAdminLoginId(name: string, department: string): Promise<{ received: boolean }> {
+    return this.send("POST", "/v1/synapse-lab/recovery/login-id/admin-request", {
+      name,
+      department: department.trim() === "" ? null : department,
+    });
+  }
+
   /** `409 two_factor_pending` until the linked client approves, then the result once. */
   confirmPasswordRecovery(challenge: RecoveryChallenge): Promise<RecoveryPasswordResult> {
     return this.send("POST", "/v1/synapse-lab/recovery/password/confirm", {

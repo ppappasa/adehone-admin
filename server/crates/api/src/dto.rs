@@ -2360,6 +2360,9 @@ pub enum ApiUserQueueEntryKind {
     Reactivation,
     /// A request to remove an account's registered device (ADR-0050); `deviceResetRequest` is set.
     DeviceReset,
+    /// A forgotten password or login ID asked of an administrator (ADR-0044 decision 6,
+    /// ADR-0053); `recoveryRequest` is set.
+    Recovery,
 }
 
 /// One row of the merged account & group queue: a pending sign-up, account deletion request, or
@@ -2380,6 +2383,8 @@ pub struct AdminUserQueueEntryDto {
     pub reactivation_request: Option<AdminReactivationRequestDto>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device_reset_request: Option<AdminDeviceResetRequestDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery_request: Option<AdminRecoveryRequestDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -2493,6 +2498,10 @@ pub struct ApprovalSummaryResponse {
     /// Pending requests to remove an account's registered device, for those who decide users.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_device_resets: Option<u64>,
+    /// Pending requests for help with a forgotten password or login ID. Present for system and
+    /// user administrators only; deputies do not decide them (ADR-0053).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_recovery_requests: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -2560,6 +2569,19 @@ pub enum ApiApprovalAction {
     /// The registered device withdrew a waiting reset request ("I did not ask for this",
     /// ADR-0050 decision 10). Timeline only, read from the audit log.
     DeviceResetWithdrawn,
+    /// A person asked an administrator for a new password from the open page (ADR-0053).
+    /// Timeline only.
+    PasswordRecoveryRequested,
+    /// The request was approved: a temporary password was issued.
+    PasswordRecoveryApproved,
+    /// The request was rejected; the password stays.
+    PasswordRecoveryRejected,
+    /// A person asked an administrator for a forgotten login ID. Timeline only.
+    LoginIdRecoveryRequested,
+    /// The request was approved: the administrator hands the login ID over.
+    LoginIdRecoveryApproved,
+    /// The request was rejected.
+    LoginIdRecoveryRejected,
     /// A skill or group was made inactive.
     Disabled,
     /// A skill or group was made active again.
@@ -3441,4 +3463,84 @@ pub struct RecoveryPasswordResult {
 #[serde(rename_all = "camelCase")]
 pub struct RecoveryLoginIdResult {
     pub login_id: String,
+}
+
+/// The one answer to a request for an administrator's help, whether or not an account matched
+/// (ADR-0044 decision 6). It carries nothing the page could use to tell the cases apart.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RecoveryAdminRequestAccepted {
+    /// Always `true`.
+    pub received: bool,
+}
+
+/// What a person asked an administrator for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ApiRecoveryKind {
+    /// A new temporary password.
+    Password,
+    /// The forgotten login ID, which the administrator hands over.
+    LoginId,
+}
+
+/// One pending request for help with a forgotten password or login ID.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminRecoveryRequestDto {
+    pub id: String,
+    pub user_id: String,
+    /// Optimistic lock to send back with the decision.
+    pub version: i64,
+    pub kind: ApiRecoveryKind,
+    pub login_id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub department: Option<String>,
+    pub requested_at: String,
+    /// Whether the account holds a group leadership or a deputy appointment. Only a system
+    /// administrator decides such a request, as for a direct password reset.
+    pub account_is_protected: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminRecoveryRequestListResponse {
+    pub items: Vec<AdminRecoveryRequestDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+    pub total: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminRecoveryDecision {
+    /// The request's `version`.
+    pub version: i64,
+    /// Required (1 to 500 characters) to reject; an optional comment to approve.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+/// What approving a request hands the administrator, once.
+#[derive(Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminRecoveryApproveResponse {
+    pub kind: ApiRecoveryKind,
+    /// A 24-hour temporary password, for a password request. The next sign-in must change it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temporary_password: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<String>,
+    /// The login ID, for a login ID request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login_id: Option<String>,
+}
+
+impl std::fmt::Debug for AdminRecoveryApproveResponse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AdminRecoveryApproveResponse")
+            .field("kind", &self.kind)
+            .finish_non_exhaustive()
+    }
 }

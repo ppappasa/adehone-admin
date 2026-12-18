@@ -75,6 +75,7 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Mail (SMTP) connection: who changes it, validation, sealed password, test send, delete, console screen (ADR-0051) | contract, unit | rule protection, specialized protection | Provider contract tests, Default server tests, Consumer contract tests | SQLite tempdir, local fake SMTP server, jsdom | `tests/contract/tests/mail_settings.rs`, `server/crates/api/src/mail.rs`, `console/src/IntegrationSettings.test.tsx` | required |
 | Open entrances limited per address, login ID and overall: signup, resubmission, app and console sign-in; address from trusted proxies only; in-memory counts; audit once; server information (issue #97, ADR-0052) | unit, contract, e2e | rule protection, specialized protection | Default server tests, Provider contract tests, Consumer contract tests, Linked-client simulator | SQLite tempdir, manual clock, jsdom, built binary | `server/crates/api/src/client_ip.rs`, `server/crates/api/src/entry_limit.rs`, `tests/contract/tests/entry_limits.rs`, `console/src/ServerInfo.test.tsx`, `tools/linked-client-sim/src/scenarios.mjs` (`S20`) | required |
 | Forgotten password and login ID by app number matching: same-shape real and decoy answers, waiting then expired, one-time result, limits, console recovery pages (issue #83, ADR-0049) | contract, e2e, unit | rule protection, specialized protection, critical path | Provider contract tests, Consumer contract tests, Linked-client simulator | SQLite tempdir, manual clock, jsdom, built binary | `tests/contract/tests/two_factor_recovery.rs`, `console/src/Signup.test.tsx`, `tools/linked-client-sim/src/scenarios.mjs` (`S21`) | required |
+| Forgotten password and login ID asked of an administrator from the open pages: one answer, one request per usable account, approval resets or shows the ID once to the approver, deputies refused, own limits, console queue and open page (issue #83, ADR-0053) | contract, e2e, unit | rule protection, critical path, specialized protection | Provider contract tests, Consumer contract tests, Linked-client simulator | SQLite tempdir, jsdom, built binary | `tests/contract/tests/recovery_request.rs`, `console/src/RecoveryRequest.test.tsx`, `console/src/Signup.test.tsx`, `tools/linked-client-sim/src/scenarios.mjs` (`S22`) | required |
 | Stage 5: `install.sh`, systemd unit, `Dockerfile` | smoke | critical path | none automated | Linux host with systemd; Docker | `TODO: clean-host rehearsal` | missing |
 
 ## 3. Cross-Boundary Contract Evidence
@@ -3900,6 +3901,81 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Test node: `test_entry_008_recovery_is_counted_per_address_and_per_id_whether_or_not_it_exists`, `test_entry_008_the_login_id_entrance_counts_names_and_audits_the_overall_limit_once`
 - Command: `cargo test -p synapse-lab-contract-tests --test two_factor_recovery test_entry_008`
 - Evidence: Exit 0 — 2 passed (2026-12-18). The confirm endpoints have no limit of their own (the secret is 256 bits and a challenge lives two minutes); the first answer is not given an `Idempotency-Key`, so a retried request is counted again
+
+### TEST-RCV-001 — A Request to an Administrator Gets One Answer and Is Filed Only for a Usable Account
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #83, [ADR-0044](docs/adr/0044-open-account-pages-and-recovery.md) decision 6, [ADR-0053](docs/adr/0053-admin-mediated-recovery-request.md) decisions 2–4 and 7
+- Representative input: Ask for a password with a real account, an unknown login ID, a wrong name, a different case of the name and an administrator's account; ask again for the same account, and for the login ID of it; ask for a login ID by a name two people share, with and without a department, with a wrong department; send an empty login ID and an unreadable body
+- Observable expectation: Every well-formed request is `202 {"received": true}` and nothing else; only the real account gets one request, and a second request or one of the other kind files nothing; a login ID request needs exactly one match, and the department narrows it; the login ID matches whatever its case; malformed input is `400` with the field and an unreadable body is not echoed; the audit row `user.recovery_requested` has no actor, names the account as target and holds no typed value
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, SQLite tempdir
+- Test file: `tests/contract/tests/recovery_request.rs`
+- Test node: `test_rcv_001_every_input_gets_the_same_answer_and_only_a_match_files_a_request`, `test_rcv_001_one_request_waits_per_account_and_the_audit_row_holds_no_value`, `test_rcv_002_a_login_id_request_needs_exactly_one_match_and_the_department_narrows_it`
+- Command: `cargo test -p synapse-lab-contract-tests --test recovery_request`
+- Evidence: Exit 0 — 9 passed with the rest of this file (2026-12-18). The request is filed after the answer, so the tests wait for it; that the answer's time does not depend on a match is by construction (the lookup result is handed to a separate task) and is not measured
+
+### TEST-RCV-003 — Approving Resets the Password or Shows the Login ID Once, to the Approver
+
+- State: covered
+- Purpose: critical path, rule protection
+- Source: issue #83, [ADR-0053](docs/adr/0053-admin-mediated-recovery-request.md) decisions 6 and 7
+- Representative input: Approve a password request without and with a recent re-authentication, then sign in with the old and the temporary password and read the account's own session; approve again; approve a login ID request; read the audit log
+- Observable expectation: Approval needs a recent re-authentication (`403 reauth_required`); it answers `200 {kind, temporaryPassword, expiresAt}` with `Cache-Control: no-store`; the old password is `401`, the temporary one `403 password_change_required` and the account's app session ends; the request leaves the queue and a second approval is `409 recovery_request_closed`; a new request can then be filed; a login ID approval returns the ID and changes nothing; the temporary password and the login ID are in no audit row, which hold only `{kind, requestId, reason}` and `via: recovery_request` on the ordinary `user.password_reset`
+- Level: contract, e2e
+- Execution group: Provider contract tests, Linked-client simulator
+- Boundary: Real HTTP server, linked-client simulator against the built binary
+- Test file: `tests/contract/tests/recovery_request.rs`, `tools/linked-client-sim/src/scenarios.mjs` (`S22`)
+- Test node: `test_rcv_003_*`, `S22`
+- Command: `cargo test -p synapse-lab-contract-tests --test recovery_request`, `node tools/linked-client-sim/bin/sim.mjs scenarios --only S22`
+- Evidence: Exit 0 — 2 contract tests passed and `S22` passed against the built binary (2026-12-18)
+
+### TEST-RCV-004 — Rejecting Needs a Reason, and Only System and User Administrators Decide
+
+- State: covered
+- Purpose: rule protection
+- Source: issue #83, [ADR-0053](docs/adr/0053-admin-mediated-recovery-request.md) decisions 5 and 6, [ADR-0009](docs/adr/0009-deputy-approvers.md)
+- Representative input: Reject without a reason, with a stale version and with a reason; read the account's flow and the history list; read the queue, the summary and the list as an ordinary account and with an app token; make the account an administrator after it asked and approve; run the deputy probe over every administrator endpoint
+- Observable expectation: No reason is `400 validation_error`; a stale version is `409 version_conflict`; a rejection changes nothing about the account; the flow shows the request (no actor) and its rejection, the history list only the rejection with its reason; the queue holds a `RECOVERY` entry and the summary `pendingRecoveryRequests` for an administrator; an ordinary account gets `403`, an app token `401`, and a user deputy is refused every recovery endpoint by the sweep of `TEST-DEL-002`; a request of an account that became an administrator leaves the queue and cannot be approved (`409 recovery_request_closed`)
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server
+- Test file: `tests/contract/tests/recovery_request.rs`, `tests/contract/tests/delegate_approval.rs`
+- Test node: `test_rcv_004_*`, the sweep over `admin_operations()` (`TEST-DEL-002`)
+- Command: `cargo test -p synapse-lab-contract-tests --test recovery_request --test delegate_approval`
+- Evidence: Exit 0 (2026-12-18). Not covered by a test: a group leader's or deputy approver's request (`accountIsProtected`) decided by a user administrator (the rule is the direct reset's `require_may_modify_tx`)
+
+### TEST-RCV-005 — The Fallback Has Limits of Its Own and Counts Unknown IDs Too
+
+- State: covered
+- Purpose: rule protection
+- Source: issue #83, issue #97, [ADR-0052](docs/adr/0052-open-entrance-limits.md), [ADR-0053](docs/adr/0053-admin-mediated-recovery-request.md) decision 1
+- Representative input: Ask for a password from one address for an unknown and a real login ID until the limit, then from another address
+- Observable expectation: The third request is `429 too_many_attempts` with the same message for an unknown and a real login ID, another address is unaffected, and the limit is independent of the number-match entrance's counts
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: Real HTTP server, `X-Forwarded-For` from a trusted loopback peer
+- Test file: `tests/contract/tests/recovery_request.rs`
+- Test node: `test_rcv_005_the_fallback_has_its_own_limits_and_counts_unknown_ids_too`
+- Command: `cargo test -p synapse-lab-contract-tests --test recovery_request test_rcv_005`
+- Evidence: Exit 0 — passed (2026-12-18). The per-ID and overall scopes use the same code as `TEST-ENTRY-008` and are not repeated
+
+### TEST-RCV-006 — The Console Shows the Request, Hands the Result Over Once, and the Open Page Only Says Received
+
+- State: covered
+- Purpose: rule protection, critical path
+- Source: issue #83, [ADR-0053](docs/adr/0053-admin-mediated-recovery-request.md), [ADR-0044](docs/adr/0044-open-account-pages-and-recovery.md) decision 6
+- Representative input: Open the approval queue with a password and a login ID request; approve after the password, reject with and without a reason; open the request of one's own account and of a group leader as a user administrator; on the recovery pages ask an administrator with and without the app method, and hit the limit
+- Observable expectation: The row reads `찾기 요청` with what was asked for, a name with markup is plain text, the detail tells the decider to confirm the person outside the system, and the rail counts it; approving needs the password again and the temporary password or login ID appears in a dialog once, the list refreshing when it is closed; rejecting needs a reason; one's own request and a protected account's request for a user administrator are disabled with the reason; the open page sends the request, never starts the number match for it, shows only "received" without any hint of a match and offers the request beside the number match; a `429` shows the wait and stays on the form
+- Level: unit (console)
+- Execution group: Consumer contract tests
+- Boundary: jsdom
+- Test file: `console/src/RecoveryRequest.test.tsx`, `console/src/Signup.test.tsx`
+- Test node: `찾기 요청 in 사용자 결재`, `Recovery pages (ADR-0044, ADR-0049)`
+- Command: `npm --prefix console test -- --run RecoveryRequest Signup`
+- Evidence: Exit 0 — 5 and 29 tests passed (2026-12-18); the whole console suite (364) passed, and `npm run build` and `check:csp` passed
 
 ### TEST-MIG-020 — Upgrade Replaces Only the Untouched Built-In Terms With the Default Terms
 

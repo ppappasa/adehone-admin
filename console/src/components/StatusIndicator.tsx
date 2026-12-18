@@ -304,6 +304,12 @@ const APPROVAL_ACTION_STYLE: Record<
   DEVICE_RELEASED: { Icon: Smartphone, ...MUTED_TONE },
   DEVICE_RESET_DIRECT: { Icon: RotateCcw, ...OK_TONE },
   DEVICE_RESET_WITHDRAWN: { Icon: Undo2, ...MUTED_TONE },
+  PASSWORD_RECOVERY_REQUESTED: { Icon: Clock, ...WARN_TONE },
+  PASSWORD_RECOVERY_APPROVED: { Icon: RotateCcw, ...OK_TONE },
+  PASSWORD_RECOVERY_REJECTED: { Icon: Ban, ...DANGER_TONE },
+  LOGIN_ID_RECOVERY_REQUESTED: { Icon: Clock, ...WARN_TONE },
+  LOGIN_ID_RECOVERY_APPROVED: { Icon: RotateCcw, ...OK_TONE },
+  LOGIN_ID_RECOVERY_REJECTED: { Icon: Ban, ...DANGER_TONE },
 };
 
 const SKILL_VERSION_STYLE: Record<ApiSkillVersionStatus, { Icon: typeof Ban; tone: string }> = {

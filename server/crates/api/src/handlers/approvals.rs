@@ -242,6 +242,47 @@ const USER_HISTORY_SOURCE: &str = r#"
     JOIN users u ON u.id = r.user_id
     LEFT JOIN users a ON a.id = r.decided_by
     WHERE r.status IN ('APPROVED', 'REJECTED')
+    UNION ALL
+    -- The person asking is not signed in, so the opening step has no actor (ADR-0053).
+    SELECT r.id, 'user' AS target_type, r.user_id AS target_id, NULL AS version_id,
+           NULL AS reason, NULL AS actor_id, r.created_at,
+           CASE r.kind WHEN 'PASSWORD' THEN 'PASSWORD_RECOVERY_REQUESTED'
+                       ELSE 'LOGIN_ID_RECOVERY_REQUESTED' END AS action,
+           (u.status = 'DELETED') AS target_deleted,
+           CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.login_id END AS target_login_id,
+           CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.name END AS target_name,
+           NULL AS publisher_login_id,
+           NULL AS group_id,
+           NULL AS group_name,
+           NULL AS actor_login_id,
+           NULL AS actor_name,
+           5 AS src, r.rowid AS seq
+    FROM recovery_requests r
+    JOIN users u ON u.id = r.user_id
+    UNION ALL
+    SELECT r.id || ':closed', 'user' AS target_type, r.user_id AS target_id, NULL AS version_id,
+           r.decision_reason AS reason, r.decided_by AS actor_id, r.closed_at AS created_at,
+           CASE r.kind
+                WHEN 'PASSWORD' THEN
+                    CASE r.status WHEN 'APPROVED' THEN 'PASSWORD_RECOVERY_APPROVED'
+                                  ELSE 'PASSWORD_RECOVERY_REJECTED' END
+                ELSE
+                    CASE r.status WHEN 'APPROVED' THEN 'LOGIN_ID_RECOVERY_APPROVED'
+                                  ELSE 'LOGIN_ID_RECOVERY_REJECTED' END
+           END AS action,
+           (u.status = 'DELETED') AS target_deleted,
+           CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.login_id END AS target_login_id,
+           CASE WHEN u.status = 'DELETED' THEN NULL ELSE u.name END AS target_name,
+           NULL AS publisher_login_id,
+           NULL AS group_id,
+           NULL AS group_name,
+           CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.login_id END AS actor_login_id,
+           CASE WHEN a.status = 'DELETED' THEN NULL ELSE a.name END AS actor_name,
+           5 AS src, r.rowid AS seq
+    FROM recovery_requests r
+    JOIN users u ON u.id = r.user_id
+    LEFT JOIN users a ON a.id = r.decided_by
+    WHERE r.status IN ('APPROVED', 'REJECTED')
 "#;
 
 /// The publisher of a version is whoever asked for it to be shared; steps on the whole skill are
@@ -406,6 +447,12 @@ fn parse_action(raw: &str) -> Option<ApiApprovalAction> {
         "DEVICE_RELEASED" => ApiApprovalAction::DeviceReleased,
         "DEVICE_RESET_DIRECT" => ApiApprovalAction::DeviceResetDirect,
         "DEVICE_RESET_WITHDRAWN" => ApiApprovalAction::DeviceResetWithdrawn,
+        "PASSWORD_RECOVERY_REQUESTED" => ApiApprovalAction::PasswordRecoveryRequested,
+        "PASSWORD_RECOVERY_APPROVED" => ApiApprovalAction::PasswordRecoveryApproved,
+        "PASSWORD_RECOVERY_REJECTED" => ApiApprovalAction::PasswordRecoveryRejected,
+        "LOGIN_ID_RECOVERY_REQUESTED" => ApiApprovalAction::LoginIdRecoveryRequested,
+        "LOGIN_ID_RECOVERY_APPROVED" => ApiApprovalAction::LoginIdRecoveryApproved,
+        "LOGIN_ID_RECOVERY_REJECTED" => ApiApprovalAction::LoginIdRecoveryRejected,
         "DISABLED" => ApiApprovalAction::Disabled,
         "ENABLED" => ApiApprovalAction::Enabled,
         _ => return None,
@@ -563,6 +610,10 @@ pub async fn admin_approvals_summary(
     if crate::handlers::device_reset::decides_device_resets(&admin) {
         summary.pending_device_resets =
             Some(crate::handlers::device_reset::pending_device_resets_count(&state).await?);
+    }
+    if crate::handlers::recovery_request::decides_recovery_requests(&admin) {
+        summary.pending_recovery_requests =
+            Some(crate::handlers::recovery_request::pending_recovery_requests_count(&state).await?);
     }
     // Only a system administrator deletes accounts, so only they see these (ADR-0027).
     if admin.has_any_role(&[AdminRole::SystemAdmin]) {
@@ -845,6 +896,7 @@ pub async fn admin_approvals_user_queue(
         group_request: None,
         reactivation_request: None,
         device_reset_request: None,
+        recovery_request: None,
     })];
     if decides_user_deletions(&admin) {
         let deletions = pending_user_deletions(&state, &search).await?;
@@ -856,6 +908,7 @@ pub async fn admin_approvals_user_queue(
             group_request: None,
             reactivation_request: None,
             device_reset_request: None,
+            recovery_request: None,
         }));
     }
     if admin.can_decide_users() {
@@ -868,6 +921,7 @@ pub async fn admin_approvals_user_queue(
             group_request: None,
             reactivation_request: Some(item),
             device_reset_request: None,
+            recovery_request: None,
         }));
     }
     if crate::handlers::device_reset::decides_device_resets(&admin) {
@@ -881,6 +935,22 @@ pub async fn admin_approvals_user_queue(
             group_request: None,
             reactivation_request: None,
             device_reset_request: Some(item),
+            recovery_request: None,
+        }));
+    }
+    if crate::handlers::recovery_request::decides_recovery_requests(&admin) {
+        let recoveries =
+            crate::handlers::recovery_request::pending_recovery_requests_page(&state, &search)
+                .await?;
+        pages.push(map_page(recoveries, |item| AdminUserQueueEntryDto {
+            kind: ApiUserQueueEntryKind::Recovery,
+            requested_at: item.requested_at.clone(),
+            user: None,
+            deletion_request: None,
+            group_request: None,
+            reactivation_request: None,
+            device_reset_request: None,
+            recovery_request: Some(item),
         }));
     }
     if admin.is_group_admin() {
@@ -896,6 +966,7 @@ pub async fn admin_approvals_user_queue(
             group_request: Some(item),
             reactivation_request: None,
             device_reset_request: None,
+            recovery_request: None,
         }));
     }
     let (items, next_cursor, total) = merge_pages(pages);
@@ -1200,7 +1271,9 @@ pub async fn admin_approvals_history(
                 | ApiApprovalAction::DeleteRequested
                 | ApiApprovalAction::DeleteRequestWithdrawn
                 | ApiApprovalAction::ReactivationRequested
-                | ApiApprovalAction::DeviceResetRequested,
+                | ApiApprovalAction::DeviceResetRequested
+                | ApiApprovalAction::PasswordRecoveryRequested
+                | ApiApprovalAction::LoginIdRecoveryRequested,
             )
             | None => return Err(invalid("action must name an administrator decision")),
             Some(_) => {}
@@ -1249,7 +1322,8 @@ pub async fn admin_approvals_history(
         r#"SELECT * FROM ({source}) AS d
            WHERE d.action NOT IN ('REQUESTED', 'RESUBMITTED', 'WITHDRAWN', 'OWNER_DELETED',
                                 'DELETE_REQUESTED', 'DELETE_REQUEST_WITHDRAWN',
-                                'REACTIVATION_REQUESTED', 'DEVICE_RESET_REQUESTED')
+                                'REACTIVATION_REQUESTED', 'DEVICE_RESET_REQUESTED',
+                                'PASSWORD_RECOVERY_REQUESTED', 'LOGIN_ID_RECOVERY_REQUESTED')
              AND {leader_scope_filter}
              AND (?1 IS NULL OR d.action = ?1)
              AND (?2 IS NULL OR LOWER(COALESCE(d.target_login_id, '')) LIKE ?2
@@ -1279,7 +1353,8 @@ pub async fn admin_approvals_history(
         r#"SELECT COUNT(*) FROM ({source}) AS d
            WHERE d.action NOT IN ('REQUESTED', 'RESUBMITTED', 'WITHDRAWN', 'OWNER_DELETED',
                                 'DELETE_REQUESTED', 'DELETE_REQUEST_WITHDRAWN',
-                                'REACTIVATION_REQUESTED', 'DEVICE_RESET_REQUESTED')
+                                'REACTIVATION_REQUESTED', 'DEVICE_RESET_REQUESTED',
+                                'PASSWORD_RECOVERY_REQUESTED', 'LOGIN_ID_RECOVERY_REQUESTED')
              AND {leader_scope_filter}
              AND (?1 IS NULL OR d.action = ?1)
              AND (?2 IS NULL OR LOWER(COALESCE(d.target_login_id, '')) LIKE ?2
@@ -2224,7 +2299,19 @@ async fn delete_user_history_tx(
     .fetch_one(&mut **tx)
     .await
     .map_err(|_| ApiError::internal("check pending device reset request"))?;
-    if status == "PENDING" || pending_deletion || pending_reactivation || pending_device_reset {
+    let (pending_recovery,): (bool,) = sqlx::query_as(
+        "SELECT EXISTS(SELECT 1 FROM recovery_requests WHERE user_id = ? AND status = 'PENDING')",
+    )
+    .bind(target_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|_| ApiError::internal("check pending recovery request"))?;
+    if status == "PENDING"
+        || pending_deletion
+        || pending_reactivation
+        || pending_device_reset
+        || pending_recovery
+    {
         return Err(pending_review_exists());
     }
     if version != expected_version {
@@ -2261,6 +2348,7 @@ async fn delete_user_history_tx(
             "DELETE FROM user_deletion_requests WHERE user_id = ?",
             "DELETE FROM user_reactivation_requests WHERE user_id = ?",
             "DELETE FROM device_reset_requests WHERE user_id = ?",
+            "DELETE FROM recovery_requests WHERE user_id = ?",
         ] {
             sqlx::query(sql)
                 .bind(target_id)

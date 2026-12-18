@@ -6367,6 +6367,248 @@
         }
       }
     },
+    "/admin/api/users/recovery-requests": {
+      "get": {
+        "tags": [
+          "admin-users"
+        ],
+        "summary": "Pending requests for help with a forgotten password or login ID, newest first.",
+        "operationId": "admin_recovery_requests_list",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Login ID or name contains this text",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Earliest request time, `YYYY-MM-DDTHH:MM:SSZ`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Latest request time, `YYYY-MM-DDTHH:MM:SSZ`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`nextCursor` of the previous page",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Pending requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminRecoveryRequestListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid cursor or time",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires SystemAdmin or UserAdmin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/users/recovery-requests/{request_id}/approve": {
+      "post": {
+        "tags": [
+          "admin-users"
+        ],
+        "summary": "Approves a request after the approver is satisfied that the person asking is the account",
+        "description": "holder. A password request resets the password as the direct reset does and returns the\ntemporary password once; a login ID request returns the ID once. Both are handed over outside\nthe server. Needs a recent password re-authentication; `reason` is an optional comment.",
+        "operationId": "admin_recovery_request_approve",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "description": "Request ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminRecoveryDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "What to hand over, shown once",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminRecoveryApproveResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Comment longer than 500 characters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed to decide this account, or no recent reauth",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already decided, changed meanwhile, or the account can no longer receive it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/users/recovery-requests/{request_id}/reject": {
+      "post": {
+        "tags": [
+          "admin-users"
+        ],
+        "summary": "Rejects a request with a reason. Nothing about the account changes, and the person is not",
+        "description": "told by the server.",
+        "operationId": "admin_recovery_request_reject",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "description": "Request ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminRecoveryDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Request rejected"
+          },
+          "400": {
+            "description": "Reason required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed to decide this account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already decided or changed meanwhile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/api/users/summary": {
       "get": {
         "tags": [
@@ -8545,6 +8787,58 @@
         }
       }
     },
+    "/v1/synapse-lab/recovery/login-id/admin-request": {
+      "post": {
+        "tags": [
+          "synapse-lab-recovery"
+        ],
+        "summary": "Asks an administrator for a forgotten login ID. The administrator hands it over; the server",
+        "description": "never shows it.",
+        "operationId": "v1_recovery_login_id_admin_request",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryLoginIdRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Received; the same answer whether or not an account matched",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryAdminRequestAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts from this address, for this name or overall",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/synapse-lab/recovery/login-id/confirm": {
       "post": {
         "tags": [
@@ -8626,6 +8920,57 @@
           },
           "403": {
             "description": "The method is switched off (`two_factor_disabled`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts from this address, for this ID or overall",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/synapse-lab/recovery/password/admin-request": {
+      "post": {
+        "tags": [
+          "synapse-lab-recovery"
+        ],
+        "summary": "Asks an administrator for a new password. Works whatever mail or app methods are set up.",
+        "operationId": "v1_recovery_password_admin_request",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryPasswordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Received; the same answer whether or not an account matched",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryAdminRequestAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed input",
             "content": {
               "application/json": {
                 "schema": {
@@ -11183,6 +11528,121 @@
           }
         }
       },
+      "AdminRecoveryApproveResponse": {
+        "type": "object",
+        "description": "What approving a request hands the administrator, once.",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "expiresAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ApiRecoveryKind"
+          },
+          "loginId": {
+            "type": "string",
+            "description": "The login ID, for a login ID request.",
+            "nullable": true
+          },
+          "temporaryPassword": {
+            "type": "string",
+            "description": "A 24-hour temporary password, for a password request. The next sign-in must change it.",
+            "nullable": true
+          }
+        }
+      },
+      "AdminRecoveryDecision": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Required (1 to 500 characters) to reject; an optional comment to approve.",
+            "nullable": true
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The request's `version`."
+          }
+        }
+      },
+      "AdminRecoveryRequestDto": {
+        "type": "object",
+        "description": "One pending request for help with a forgotten password or login ID.",
+        "required": [
+          "id",
+          "userId",
+          "version",
+          "kind",
+          "loginId",
+          "name",
+          "requestedAt",
+          "accountIsProtected"
+        ],
+        "properties": {
+          "accountIsProtected": {
+            "type": "boolean",
+            "description": "Whether the account holds a group leadership or a deputy appointment. Only a system\nadministrator decides such a request, as for a direct password reset."
+          },
+          "department": {
+            "type": "string",
+            "nullable": true
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ApiRecoveryKind"
+          },
+          "loginId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "requestedAt": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Optimistic lock to send back with the decision."
+          }
+        }
+      },
+      "AdminRecoveryRequestListResponse": {
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminRecoveryRequestDto"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
       "AdminRoleUpdateRequest": {
         "type": "object",
         "required": [
@@ -13028,6 +13488,14 @@
             ],
             "nullable": true
           },
+          "recoveryRequest": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminRecoveryRequestDto"
+              }
+            ],
+            "nullable": true
+          },
           "requestedAt": {
             "type": "string",
             "description": "The row's request time, which orders the queue."
@@ -13181,6 +13649,12 @@
           "DEVICE_RELEASED",
           "DEVICE_RESET_DIRECT",
           "DEVICE_RESET_WITHDRAWN",
+          "PASSWORD_RECOVERY_REQUESTED",
+          "PASSWORD_RECOVERY_APPROVED",
+          "PASSWORD_RECOVERY_REJECTED",
+          "LOGIN_ID_RECOVERY_REQUESTED",
+          "LOGIN_ID_RECOVERY_APPROVED",
+          "LOGIN_ID_RECOVERY_REJECTED",
           "DISABLED",
           "ENABLED"
         ]
@@ -13247,6 +13721,14 @@
           "groupName",
           "groupDescription",
           "groupLeader"
+        ]
+      },
+      "ApiRecoveryKind": {
+        "type": "string",
+        "description": "What a person asked an administrator for.",
+        "enum": [
+          "PASSWORD",
+          "LOGIN_ID"
         ]
       },
       "ApiRejectSource": {
@@ -13383,7 +13865,8 @@
           "GROUP_CREATE",
           "GROUP_DELETE",
           "REACTIVATION",
-          "DEVICE_RESET"
+          "DEVICE_RESET",
+          "RECOVERY"
         ]
       },
       "ApiUserStatus": {
@@ -13748,6 +14231,13 @@
             "type": "integer",
             "format": "int64",
             "description": "Pending group creation/deletion requests. Present for `SYSTEM_ADMIN` and `USER_ADMIN`.",
+            "nullable": true,
+            "minimum": 0
+          },
+          "pendingRecoveryRequests": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Pending requests for help with a forgotten password or login ID. Present for system and\nuser administrators only; deputies do not decide them (ADR-0053).",
             "nullable": true,
             "minimum": 0
           },
@@ -15064,6 +15554,19 @@
           },
           "status": {
             "type": "string"
+          }
+        }
+      },
+      "RecoveryAdminRequestAccepted": {
+        "type": "object",
+        "description": "The one answer to a request for an administrator's help, whether or not an account matched\n(ADR-0044 decision 6). It carries nothing the page could use to tell the cases apart.",
+        "required": [
+          "received"
+        ],
+        "properties": {
+          "received": {
+            "type": "boolean",
+            "description": "Always `true`."
           }
         }
       },

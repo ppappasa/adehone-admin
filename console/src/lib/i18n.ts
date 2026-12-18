@@ -76,6 +76,12 @@ export function approvalActionLabel(
     DEVICE_RELEASED: "기기 해제",
     DEVICE_RESET_DIRECT: "기기 초기화(관리자 직접)",
     DEVICE_RESET_WITHDRAWN: "기기 초기화 요청 철회(등록된 기기)",
+    PASSWORD_RECOVERY_REQUESTED: "비밀번호 찾기 요청",
+    PASSWORD_RECOVERY_APPROVED: "임시 비밀번호 발급",
+    PASSWORD_RECOVERY_REJECTED: "비밀번호 찾기 요청 반려",
+    LOGIN_ID_RECOVERY_REQUESTED: "아이디 찾기 요청",
+    LOGIN_ID_RECOVERY_APPROVED: "아이디 전달",
+    LOGIN_ID_RECOVERY_REJECTED: "아이디 찾기 요청 반려",
     DELETED: "삭제",
     BLOCKED: "차단",
     UNBLOCKED: "차단 해제",
@@ -124,6 +130,12 @@ export function approvalActionLabel(
     DEVICE_RELEASED: "Device released",
     DEVICE_RESET_DIRECT: "Device reset (by an administrator)",
     DEVICE_RESET_WITHDRAWN: "Device reset request withdrawn (by the registered device)",
+    PASSWORD_RECOVERY_REQUESTED: "Password help requested",
+    PASSWORD_RECOVERY_APPROVED: "Temporary password issued",
+    PASSWORD_RECOVERY_REJECTED: "Password help request rejected",
+    LOGIN_ID_RECOVERY_REQUESTED: "Login ID help requested",
+    LOGIN_ID_RECOVERY_APPROVED: "Login ID handed over",
+    LOGIN_ID_RECOVERY_REJECTED: "Login ID help request rejected",
     DELETED: "Deleted",
     BLOCKED: "Blocked",
     UNBLOCKED: "Unblocked",
@@ -746,6 +758,32 @@ export interface ConsoleMessages {
     deviceResetRejectConfirm: string;
     deviceResetApproveFailed: (loginId: string) => string;
     deviceResetRejectFailed: (loginId: string) => string;
+    kindRecovery: string;
+    recoveryKindPassword: string;
+    recoveryKindLoginId: string;
+    recoveryAskedLabel: string;
+    recoveryNoticePassword: string;
+    recoveryNoticeLoginId: string;
+    recoveryOwnRequest: string;
+    recoveryNeedsSystemAdmin: string;
+    recoveryApprovePassword: string;
+    recoveryApproveLoginId: string;
+    recoveryApproveTitlePassword: string;
+    recoveryApproveTitleLoginId: string;
+    recoveryApproveDescPassword: (loginId: string) => string;
+    recoveryApproveDescLoginId: (loginId: string) => string;
+    recoveryApproveConfirmPassword: string;
+    recoveryApproveConfirmLoginId: string;
+    recoveryReject: string;
+    recoveryRejectTitle: string;
+    recoveryRejectDesc: (loginId: string) => string;
+    recoveryRejectConfirm: string;
+    recoveryApproveFailed: (loginId: string) => string;
+    recoveryRejectFailed: (loginId: string) => string;
+    recoveryLoginIdTitle: string;
+    recoveryLoginIdDesc: (loginId: string) => string;
+    recoveryLoginIdOnce: string;
+    recoveryLoginIdClose: string;
     colKind: string;
     colTarget: string;
     colInfo: string;
@@ -1976,6 +2014,39 @@ const KO_MESSAGES: ConsoleMessages = {
     deviceResetRejectConfirm: "반려 확정",
     deviceResetApproveFailed: (loginId) => `${loginId} 기기 초기화 요청을 승인하지 못했습니다.`,
     deviceResetRejectFailed: (loginId) => `${loginId} 기기 초기화 요청을 반려하지 못했습니다.`,
+    kindRecovery: "찾기 요청",
+    recoveryKindPassword: "비밀번호",
+    recoveryKindLoginId: "아이디",
+    recoveryAskedLabel: "요청한 것",
+    recoveryNoticePassword:
+      "로그인 없이 열린 화면에서 접수된 요청입니다. 이름과 아이디가 맞았을 뿐 요청한 사람이 본인이라는 뜻은 아닙니다. 승인하기 전에 전화나 대면 등 이 시스템 밖에서 본인인지 확인하세요. 승인하면 비밀번호가 임시 비밀번호로 바뀌고 이 계정의 모든 세션이 끝납니다. 임시 비밀번호는 서버가 신청자에게 보내지 않으니 직접 전달해야 합니다.",
+    recoveryNoticeLoginId:
+      "로그인 없이 열린 화면에서 접수된 요청입니다. 이름(과 부서)이 맞았을 뿐 요청한 사람이 본인이라는 뜻은 아닙니다. 승인하기 전에 전화나 대면 등 이 시스템 밖에서 본인인지 확인하세요. 승인하면 아이디가 한 번 표시되며, 신청자에게 직접 전달해야 합니다.",
+    recoveryOwnRequest: "본인의 요청은 직접 결정할 수 없습니다. 다른 관리자가 결정합니다.",
+    recoveryNeedsSystemAdmin:
+      "그룹장이나 대리 승인자인 계정의 요청은 시스템 관리자만 결정할 수 있습니다.",
+    recoveryApprovePassword: "임시 비밀번호 발급",
+    recoveryApproveLoginId: "아이디 확인",
+    recoveryApproveTitlePassword: "임시 비밀번호 발급",
+    recoveryApproveTitleLoginId: "아이디 전달",
+    recoveryApproveDescPassword: (loginId) =>
+      `${loginId}의 비밀번호를 임시 비밀번호로 바꾸고 모든 세션을 끝냅니다. 신청자가 본인인지 이미 확인했는지 다시 확인하세요.`,
+    recoveryApproveDescLoginId: (loginId) =>
+      `${loginId} 아이디를 한 번 보여 드립니다. 신청자가 본인인지 이미 확인했는지 다시 확인하세요.`,
+    recoveryApproveConfirmPassword: "발급",
+    recoveryApproveConfirmLoginId: "확인",
+    recoveryReject: "반려 (사유 입력)",
+    recoveryRejectTitle: "찾기 요청 반려",
+    recoveryRejectDesc: (loginId) =>
+      `${loginId}의 찾기 요청을 반려합니다. 계정은 바뀌지 않으며, 결과는 서버가 신청자에게 알리지 않습니다.`,
+    recoveryRejectConfirm: "반려 확정",
+    recoveryApproveFailed: (loginId) => `${loginId} 찾기 요청을 승인하지 못했습니다.`,
+    recoveryRejectFailed: (loginId) => `${loginId} 찾기 요청을 반려하지 못했습니다.`,
+    recoveryLoginIdTitle: "아이디",
+    recoveryLoginIdDesc: (loginId) =>
+      `${loginId} 계정의 아이디입니다. 신청자에게 이 시스템 밖에서 직접 전달하세요.`,
+    recoveryLoginIdOnce: "이 창을 닫으면 요청 목록에서 사라지며, 아이디는 계정 목록에서 다시 볼 수 있습니다.",
+    recoveryLoginIdClose: "닫기",
     colKind: "구분",
     colTarget: "대상",
     colInfo: "요청 정보",
@@ -2692,6 +2763,9 @@ const KO_MESSAGES: ConsoleMessages = {
         "two_factor.device_reset_requested": "기기 초기화 요청",
         "two_factor.device_reset_rejected": "기기 초기화 요청 반려",
         "two_factor.device_reset_withdrawn": "기기 초기화 요청 철회",
+        "user.recovery_requested": "찾기 요청 접수(관리자 도움)",
+        "user.recovery_request_approved": "찾기 요청 승인",
+        "user.recovery_request_rejected": "찾기 요청 반려",
         "two_factor.challenge_issued": "2차 인증 요청 발급",
         "two_factor.challenge_approved": "2차 인증 승인",
         "two_factor.challenge_denied": "2차 인증 거절",
@@ -3350,6 +3424,39 @@ const EN_MESSAGES: ConsoleMessages = {
     deviceResetRejectConfirm: "Confirm Rejection",
     deviceResetApproveFailed: (loginId) => `Could not approve the device reset of ${loginId}.`,
     deviceResetRejectFailed: (loginId) => `Could not reject the device reset of ${loginId}.`,
+    kindRecovery: "Recovery",
+    recoveryKindPassword: "Password",
+    recoveryKindLoginId: "Login ID",
+    recoveryAskedLabel: "Asked for",
+    recoveryNoticePassword:
+      "This request came from the open page, without signing in. A matching name and login ID do not show that the person asking is the account holder. Before approving, confirm outside this system (a phone call, in person) who is asking. Approving replaces the password with a temporary one and ends every session of the account. The server does not send it to the applicant; you hand it over yourself.",
+    recoveryNoticeLoginId:
+      "This request came from the open page, without signing in. A matching name (and department) does not show that the person asking is the account holder. Before approving, confirm outside this system (a phone call, in person) who is asking. Approving shows the login ID once; you hand it over yourself.",
+    recoveryOwnRequest: "You cannot decide your own request. Another administrator decides it.",
+    recoveryNeedsSystemAdmin:
+      "Only a system administrator can decide the request of a group leader or a deputy approver.",
+    recoveryApprovePassword: "Issue Temporary Password",
+    recoveryApproveLoginId: "Show Login ID",
+    recoveryApproveTitlePassword: "Issue a Temporary Password",
+    recoveryApproveTitleLoginId: "Hand Over the Login ID",
+    recoveryApproveDescPassword: (loginId) =>
+      `Replaces the password of ${loginId} with a temporary one and ends all of its sessions. Make sure the applicant's identity has been verified.`,
+    recoveryApproveDescLoginId: (loginId) =>
+      `Shows the login ID of ${loginId} once. Make sure the applicant's identity has been verified.`,
+    recoveryApproveConfirmPassword: "Issue",
+    recoveryApproveConfirmLoginId: "Show",
+    recoveryReject: "Reject (with reason)",
+    recoveryRejectTitle: "Reject Recovery Request",
+    recoveryRejectDesc: (loginId) =>
+      `Rejects the recovery request of ${loginId}. The account does not change, and the server does not tell the applicant.`,
+    recoveryRejectConfirm: "Confirm Rejection",
+    recoveryApproveFailed: (loginId) => `Could not approve the recovery request of ${loginId}.`,
+    recoveryRejectFailed: (loginId) => `Could not reject the recovery request of ${loginId}.`,
+    recoveryLoginIdTitle: "Login ID",
+    recoveryLoginIdDesc: (loginId) =>
+      `The login ID of ${loginId}. Hand it to the applicant yourself, outside this system.`,
+    recoveryLoginIdOnce: "Closing this removes the request from the list; the login ID stays in the account list.",
+    recoveryLoginIdClose: "Close",
     colKind: "Kind",
     colTarget: "Target",
     colInfo: "Details",
@@ -4069,6 +4176,9 @@ const EN_MESSAGES: ConsoleMessages = {
         "two_factor.device_reset_requested": "Requested a device reset",
         "two_factor.device_reset_rejected": "Rejected a device reset request",
         "two_factor.device_reset_withdrawn": "Withdrew a device reset request",
+        "user.recovery_requested": "Recovery help requested",
+        "user.recovery_request_approved": "Approved a recovery request",
+        "user.recovery_request_rejected": "Rejected a recovery request",
         "two_factor.challenge_issued": "Issued a second-factor request",
         "two_factor.challenge_approved": "Approved a second-factor request",
         "two_factor.challenge_denied": "Denied a second-factor request",

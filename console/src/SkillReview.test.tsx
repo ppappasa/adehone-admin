@@ -609,6 +609,10 @@ describe("Skill decision history", () => {
       "활성화 요청 반려",
       "기기 초기화",
       "기기 초기화 요청 반려",
+      "임시 비밀번호 발급",
+      "비밀번호 찾기 요청 반려",
+      "아이디 전달",
+      "아이디 찾기 요청 반려",
     ]);
     // A block filter cannot survive switching to users.
     await waitFor(() => {
