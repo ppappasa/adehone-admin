@@ -279,26 +279,34 @@ export const scenarios = [
     async run(ctx) {
       const c = ctx.newClient();
       const v = await ctx.signupValues();
+      // 서버는 가입 시도를 접속 주소별(10분 5회)·아이디별(1시간 5회)로 세므로(이슈 #97), 검증 오류를 여러 번
+      // 시험하려면 시도마다 다른 PC와 다른 아이디를 쓴다. 중복 아이디(409) 시험만 같은 아이디를 두 번 쓴다.
+      let n = 0;
+      const fresh = (over = {}) => {
+        const loginId = `${v.loginId}${(n++).toString(36)}`;
+        const values = Object.fromEntries(Object.entries(over).map(([k, val]) => [k, typeof val === "function" ? val(loginId) : val]));
+        return ctx.newClient().signup({ ...v, loginId, ...values });
+      };
       let r = await c.signup({ ...v, loginId: "1ab" });
       expect(r, 400, "validation_error", "아이디 형식"); ok(r.details?.field === "loginId", "details.field가 loginId가 아님");
-      expect(await c.signup({ ...v, password: "short" }), 400, "validation_error", "짧은 비밀번호");
-      expect(await c.signup({ ...v, password: `xx-${v.loginId}-2026` }), 400, "validation_error", "비밀번호에 아이디 포함");
-      expect(await c.signup({ ...v, purpose: "짧음" }), 400, "validation_error", "짧은 사용 목적");
-      r = await c.signup({ ...v, department: "부".repeat(101) });
+      expect(await fresh({ password: "short" }), 400, "validation_error", "짧은 비밀번호");
+      expect(await fresh({ password: (id) => `xx-${id}-2026` }), 400, "validation_error", "비밀번호에 아이디 포함");
+      expect(await fresh({ purpose: "짧음" }), 400, "validation_error", "짧은 사용 목적");
+      r = await fresh({ department: "부".repeat(101) });
       expect(r, 400, "validation_error", "100자를 넘는 부서명"); ok(r.details?.field === "department", "details.field가 department가 아님");
       // 이메일·전화번호는 선택, 사용 목적은 필수(ADR-0043). 빠지거나 비우면 연락처는 없는 것으로 받고, 적으면 형식을 검사한다.
       const { email: _e, phone: _p, ...bare } = v;
-      expect(await c.signup({ ...bare, loginId: `${v.loginId}a` }), 202, null, "연락처 없는 가입");
-      expect(await c.signup({ ...v, loginId: `${v.loginId}b`, email: "  ", phone: "" }), 202, null, "연락처가 빈 가입");
+      expect(await ctx.newClient().signup({ ...bare, loginId: `${v.loginId}a` }), 202, null, "연락처 없는 가입");
+      expect(await ctx.newClient().signup({ ...v, loginId: `${v.loginId}b`, email: "  ", phone: "" }), 202, null, "연락처가 빈 가입");
       const { purpose: _u, ...noPurpose } = v;
       expect(await c.signup(noPurpose), 422, "invalid_body", "사용 목적 누락");
       for (const [field, bad, what] of [["email", "sim.user", "@ 없는 이메일"], ["email", "sim@corp", "최상위 도메인 없는 이메일"], ["phone", "12-34", "숫자 7자리 미만 전화번호"], ["phone", "010.1234.5678", "점이 들어간 전화번호"]]) {
-        r = await c.signup({ ...v, [field]: bad });
+        r = await fresh({ [field]: bad });
         expect(r, 400, "validation_error", what); ok(r.details?.field === field, `details.field가 ${field}가 아님`);
       }
-      expect(await c.signup({ ...v, termsVersion: "old" }), 400, "terms_version_mismatch", "이전 약관");
-      expect(await c.signup(v), 202, null, "정상 가입");
-      expect(await c.signup({ ...v, name: "다른 이름" }), 409, "login_id_unavailable", "중복 아이디");
+      expect(await fresh({ termsVersion: "old" }), 400, "terms_version_mismatch", "이전 약관");
+      expect(await ctx.newClient().signup(v), 202, null, "정상 가입");
+      expect(await ctx.newClient().signup({ ...v, name: "다른 이름" }), 409, "login_id_unavailable", "중복 아이디");
       // 읽을 수 없는 본문도 {code, message}로 답하고 보낸 값을 되풀이하지 않는다(ADR-0026).
       const garbage = await c.call("POST", "/v1/synapse-lab/signups", { raw: `{"phone":"01098765432"` });
       expect(garbage, 400, "malformed_json", "깨진 JSON");
@@ -531,6 +539,26 @@ export const scenarios = [
       const missing = await fresh.call("POST", "/v1/synapse-lab/auth/login", { body: { loginId, password: "Harbor-Sunrise-77" } });
       expect(missing, 400, "validation_error", "켠 뒤 ID 없는 로그인");
       return "임시 비밀번호 → 변경(204, 세션 없음) → 기기 등록 → 끄기(사유 필수)·ID 없는 로그인 → 켜기·400";
+    },
+  },
+  {
+    id: "S20", spec: "11", title: "가입은 접속 주소별로 제한되고, 있는 아이디도 같은 답이며, 다른 PC는 영향이 없다 (이슈 #97)",
+    async run(ctx) {
+      const pc = ctx.newClient();
+      const v = await ctx.signupValues();
+      // 접속 주소(이 PC)당 10분에 5회. 아이디는 시도마다 다르게 해 주소 한도만 센다.
+      for (let i = 0; i < 5; i += 1) expect(await pc.signup({ ...v, loginId: `${v.loginId}${i}` }), 202, null, `가입 ${i + 1}회`);
+      const limited = await pc.signup({ ...v, loginId: `${v.loginId}x` });
+      expect(limited, 429, "too_many_attempts", "여섯 번째 가입");
+      const wait = Number(limited.retryAfter);
+      ok(wait >= 1 && wait <= 600, `Retry-After가 1~600초가 아님: ${limited.retryAfter}`);
+      ok(limited.details?.retryAfterSeconds === wait, "details.retryAfterSeconds가 Retry-After와 다름");
+      // 아이디가 있든 없든 같은 답이다: 이미 가입된 아이디도 같은 429를 받는다.
+      const taken = await pc.signup({ ...v, loginId: `${v.loginId}0` });
+      expect(taken, 429, "too_many_attempts", "있는 아이디도 같은 429");
+      // 다른 PC는 영향이 없다.
+      expect(await ctx.newClient().signup({ ...v, loginId: `${v.loginId}y` }), 202, null, "다른 PC의 가입");
+      return `5회 202 → 6회 429(Retry-After ${wait}초, 있는 아이디도 같은 답) → 다른 PC는 202`;
     },
   },
 

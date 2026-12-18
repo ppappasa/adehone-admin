@@ -23,9 +23,11 @@ use crate::auth_extractors::{
     load_settings, record_audit_tx, AdminAuth, PassiveAdminAuth, ADMIN_COOKIE_NAME,
     CONSOLE_IDLE_PRESETS_MINUTES, MAX_RETENTION_DAYS,
 };
+use crate::client_ip::ClientIp;
 use crate::contact::{self, Contact};
 use crate::delegation::{active_delegations, release_all_tx, require_may_modify_tx};
 use crate::dto::*;
+use crate::entry_limit::{refuse, Entry};
 use crate::error::ApiError;
 use crate::extract::ApiJson;
 use crate::handlers::groups::{
@@ -117,8 +119,35 @@ pub(crate) async fn count_other_active_system_admins_tx(
 )]
 pub async fn admin_auth_login(
     State(state): State<Arc<AppState>>,
+    client: ClientIp,
     ApiJson(req): ApiJson<AdminLoginRequest>,
-) -> Result<impl IntoResponse, ApiError> {
+) -> Result<axum::response::Response, ApiError> {
+    // An address that failed too often is refused before any password is hashed (#97). Only
+    // failures count. There is no per-account lock here: anybody could then keep an
+    // administrator out by typing wrong passwords (ADR-0052 decision 4).
+    let now_unix = state.clock.now_unix();
+    if let Err(blocked) =
+        state
+            .entry_limiter
+            .check_failures(now_unix, Entry::ConsoleLogin, &client.key())
+    {
+        return Err(refuse(&state, Entry::ConsoleLogin, &client, blocked).await);
+    }
+    let result = admin_login_checked(state.clone(), req).await;
+    if matches!(&result, Err(e) if e.body.code == "invalid_credentials") {
+        state.entry_limiter.record_failure(
+            state.clock.now_unix(),
+            Entry::ConsoleLogin,
+            &client.key(),
+        );
+    }
+    result
+}
+
+async fn admin_login_checked(
+    state: Arc<AppState>,
+    req: AdminLoginRequest,
+) -> Result<axum::response::Response, ApiError> {
     let now_unix = state.clock.now_unix();
     let normalized_login = req.login_id.trim().to_ascii_lowercase();
 
@@ -281,7 +310,8 @@ pub async fn admin_auth_login(
     Ok((
         [(SET_COOKIE, build_admin_cookie(&cookie_token, false))],
         Json(body),
-    ))
+    )
+        .into_response())
 }
 
 /// Logs out the current admin session and clears the session cookie.
@@ -3620,5 +3650,7 @@ pub async fn admin_system_status(
         db_engine: "sqlite-wal".to_owned(),
         master_key_kid: state.master_keys.active_kid().to_owned(),
         uptime_seconds: state.started_at.elapsed().as_secs(),
+        trusted_proxies: state.trusted_proxies().describe(),
+        forwarded_header_ignored: state.forwarded_header_ignored(),
     }))
 }

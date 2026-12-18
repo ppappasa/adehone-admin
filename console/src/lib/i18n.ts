@@ -1272,6 +1272,13 @@ export interface ConsoleMessages {
     masterKeyHelp: string;
     storageLabel: string;
     storageHelp: string;
+    clientAddressLabel: string;
+    clientAddressHelp: string;
+    /** No proxy is trusted: the forwarding header is never read. */
+    clientAddressDirect: string;
+    /** The proxies whose forwarding header is believed, joined for display. */
+    clientAddressProxies: (list: string) => string;
+    clientAddressIgnored: string;
     serverInfoLoadFailed: string;
     passwordCurrentWrong: string;
     /** The eye button beside a password field, named after the field. */
@@ -2538,6 +2545,13 @@ const KO_MESSAGES: ConsoleMessages = {
     masterKeyHelp: "저장 데이터를 암호화하는 현재 마스터 키의 식별자입니다.",
     storageLabel: "저장소",
     storageHelp: "서버가 데이터를 저장하는 데이터베이스입니다.",
+    clientAddressLabel: "접속 주소 판별",
+    clientAddressHelp:
+      "가입·로그인 시도를 주소별로 세기 위해 요청의 출처 주소를 읽는 방식입니다. 서버를 띄우는 환경 설정(SYNAPSE_LAB_TRUSTED_PROXIES)으로 바꿉니다.",
+    clientAddressDirect: "연결한 주소만 사용 (전달 헤더는 읽지 않음)",
+    clientAddressProxies: (list) => `신뢰하는 프록시: ${list}`,
+    clientAddressIgnored:
+      "신뢰 목록에 없는 곳이 보낸 전달 헤더(X-Forwarded-For)가 무시되었습니다. 앞단에 프록시를 두었다면 목록에 추가하세요.",
     serverInfoLoadFailed: "서버 정보를 불러오지 못했습니다.",
     passwordCurrentWrong: "현재 비밀번호가 올바르지 않습니다. 다시 입력해 주세요.",
     passwordShow: (field) => `${field} 보기`,
@@ -2669,6 +2683,7 @@ const KO_MESSAGES: ConsoleMessages = {
         "settings.mail_update": "메일 연결 변경",
         "settings.mail_delete": "메일 연결 삭제",
         "settings.mail_test": "메일 시험 발송",
+        "entry.limit_reached": "접수 제한 한도 도달",
         "two_factor.device_registered": "2차 인증 기기 등록",
         "two_factor.device_released": "2차 인증 기기 해제",
         "two_factor.device_reset": "2차 인증 기기 초기화",
@@ -3904,6 +3919,13 @@ const EN_MESSAGES: ConsoleMessages = {
     masterKeyHelp: "The identifier of the master key that encrypts stored data.",
     storageLabel: "Storage",
     storageHelp: "The database the server keeps its data in.",
+    clientAddressLabel: "Client address",
+    clientAddressHelp:
+      "How the server reads where a request came from, to count sign-up and sign-in attempts per address. Change it with the server's environment setting SYNAPSE_LAB_TRUSTED_PROXIES.",
+    clientAddressDirect: "Connecting address only (forwarding header not read)",
+    clientAddressProxies: (list) => `Trusted proxies: ${list}`,
+    clientAddressIgnored:
+      "A forwarding header (X-Forwarded-For) from a sender outside the trusted list was ignored. If a proxy sits in front of the server, add it to the list.",
     serverInfoLoadFailed: "Could not load the server information.",
     passwordCurrentWrong: "The current password is incorrect. Enter it again.",
     passwordShow: (field) => `Show ${field.toLowerCase()}`,
@@ -4036,6 +4058,7 @@ const EN_MESSAGES: ConsoleMessages = {
         "settings.mail_update": "Changed the mail connection",
         "settings.mail_delete": "Deleted the mail connection",
         "settings.mail_test": "Sent a mail test",
+        "entry.limit_reached": "Entry limit reached",
         "two_factor.device_registered": "Registered a second-factor device",
         "two_factor.device_released": "Released a second-factor device",
         "two_factor.device_reset": "Reset a second-factor device",

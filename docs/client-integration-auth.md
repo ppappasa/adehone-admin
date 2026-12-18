@@ -500,7 +500,7 @@
 | 7 | 낮음 | 잠금이 끝난 뒤 한 번만 틀려도 다시 15분 잠긴다 | 남은 시간 안내 | 잠금 만료 때 횟수 초기화 여부 결정 |
 | 8 | 낮음 | 가입 접수를 중지해도 재신청은 접수된다 | - | 의도인지 결정 |
 | 9 | 해결 | 가입 항목을 계약으로 고정하고 `extra`를 없앴다([ADR-0015](adr/0015-signup-department-free-text.md)) | 5.1 | - |
-| 10 | 낮음 | IP별 가입·로그인 제한이 없고, 가입의 `409`로 아이디 존재를 알 수 있다 | - | [user-approval.md](user-approval.md) 11장 |
+| 10 | 부분 해결 | 가입·재신청·앱 로그인·콘솔 로그인에 주소별 제한을 두었다(2026-12-18, [ADR-0052](adr/0052-open-entrance-limits.md), `TEST-ENTRY-001`~`007`). 가입의 `409`로 아이디 존재를 알 수 있는 점은 제한 안에서 남아 있다. 클라이언트는 `429 too_many_attempts`의 `Retry-After`(초)만큼 기다린 뒤 다시 시도한다 | 8장의 절차 | [user-approval.md](user-approval.md) 11장 |
 
 [user-approval.md](user-approval.md) 6장의 오류 표에는 `validation_error`, `terms_version_mismatch`, `signup_disabled`, `idempotency_conflict`, `invalid_change_token`, `unauthorized`(인증 헤더 없음)가 빠져 있다.
 

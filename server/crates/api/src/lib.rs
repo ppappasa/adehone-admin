@@ -2,10 +2,12 @@
 
 pub mod auth_extractors;
 pub mod backup;
+pub mod client_ip;
 pub mod console_assets;
 mod contact;
 mod delegation;
 pub mod dto;
+pub mod entry_limit;
 pub mod error;
 mod extract;
 pub mod handlers;

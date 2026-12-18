@@ -20,7 +20,9 @@ function signedIn(roles: ApiAdminRole[]): AdminMeResponse {
   };
 }
 
-function fakeServer(options: { refuseStatus?: boolean } = {}) {
+function fakeServer(
+  options: { refuseStatus?: boolean; proxies?: string[]; ignored?: boolean } = {},
+) {
   const urls: string[] = [];
   const fetchImpl = vi.fn<typeof fetch>(async (input) => {
     const url = String(input);
@@ -34,6 +36,8 @@ function fakeServer(options: { refuseStatus?: boolean } = {}) {
         masterKeyKid: "mk_2026_12",
         dbEngine: "sqlite-wal",
         uptimeSeconds: 3600,
+        trustedProxies: options.proxies ?? ["127.0.0.0/8", "::1"],
+        forwardedHeaderIgnored: options.ignored ?? false,
       });
     }
     if (url === "/admin/api/auth/session") return json({ idleMinutes: 30, remainingSeconds: 1800 });
@@ -79,12 +83,36 @@ describe("Server information (issue #64)", () => {
       const rows = within(info)
         .getAllByRole("definition")
         .map((dd) => dd.textContent);
-      expect(rows).toEqual(["v0.9.1", "mk_2026_12", "sqlite-wal"]);
+      expect(rows).toEqual([
+        "v0.9.1",
+        "mk_2026_12",
+        "sqlite-wal",
+        "신뢰하는 프록시: 127.0.0.0/8, ::1",
+      ]);
       expect(within(info).getByText("버전")).toBeTruthy();
       expect(within(info).getByText("마스터 키")).toBeTruthy();
       expect(within(info).getByText("저장소")).toBeTruthy();
     }
   );
+
+  it("says how addresses are read and warns when a forwarding header was ignored (issue #97)", async () => {
+    const api = fakeServer({ proxies: [], ignored: true });
+    render(<App client={api.client} initialAdmin={signedIn(["SYSTEM_ADMIN"])} />);
+    openServerInfo();
+
+    const info = await screen.findByTestId("server-info");
+    expect(within(info).getByText("접속 주소 판별")).toBeTruthy();
+    expect(within(info).getByText("연결한 주소만 사용 (전달 헤더는 읽지 않음)")).toBeTruthy();
+    expect(screen.getByRole("note").textContent).toContain("X-Forwarded-For");
+  });
+
+  it("shows no warning while no forwarding header was ignored", async () => {
+    const api = fakeServer();
+    render(<App client={api.client} initialAdmin={signedIn(["SYSTEM_ADMIN"])} />);
+    openServerInfo();
+    await screen.findByTestId("server-info");
+    expect(screen.queryByRole("note")).toBeNull();
+  });
 
   it("is not offered to roles the server does not let read it", () => {
     for (const role of ["USER_ADMIN", "SKILL_ADMIN"] as const) {

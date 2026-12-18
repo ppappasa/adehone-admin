@@ -1,5 +1,5 @@
-use std::sync::atomic::AtomicU64;
-use std::sync::{Arc, OnceLock};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock, RwLock};
 use std::time::Instant;
 
 use sqlx::SqlitePool;
@@ -35,6 +35,12 @@ pub struct AppState {
     pub two_factor_list_guard: crate::two_factor::ListGuard,
     /// Spacing of the mail connection's test sends (ADR-0051).
     pub mail_test_guard: crate::mail::TestGuard,
+    /// Counts of the open entrances: signup, resubmission and both sign-ins (issue #97, ADR-0052).
+    pub entry_limiter: crate::entry_limit::EntryLimiter,
+    /// Proxies whose `X-Forwarded-For` is believed (`SYNAPSE_LAB_TRUSTED_PROXIES`).
+    trusted_proxies: RwLock<crate::client_ip::TrustedProxies>,
+    /// When a header from an untrusted sender was last reported, to log it once in a while.
+    forwarded_warned_at: AtomicI64,
 }
 
 impl AppState {
@@ -80,6 +86,9 @@ impl AppState {
             public_origin: OnceLock::new(),
             two_factor_list_guard: crate::two_factor::ListGuard::default(),
             mail_test_guard: crate::mail::TestGuard::default(),
+            entry_limiter: crate::entry_limit::EntryLimiter::default(),
+            trusted_proxies: RwLock::new(crate::client_ip::TrustedProxies::loopback()),
+            forwarded_warned_at: AtomicI64::new(i64::MIN),
         })
     }
 
@@ -90,6 +99,55 @@ impl AppState {
         self.public_origin
             .set(origin)
             .map_err(|_| PublicUrlError::AlreadySet)
+    }
+
+    /// Replaces the list of trusted proxies (default: loopback only).
+    pub fn set_trusted_proxies(&self, proxies: crate::client_ip::TrustedProxies) {
+        *self
+            .trusted_proxies
+            .write()
+            .unwrap_or_else(|e| e.into_inner()) = proxies;
+    }
+
+    /// The trusted proxies, as shown in `설정 > 서버 정보`.
+    pub fn trusted_proxies(&self) -> crate::client_ip::TrustedProxies {
+        self.trusted_proxies
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// Finds the address of a caller (see [`crate::client_ip`]). A forwarding header sent by
+    /// someone who is not a trusted proxy is not read; that is logged at most every ten minutes,
+    /// since it usually means the proxy list is wrong for this installation.
+    pub fn resolve_client(
+        &self,
+        peer: Option<std::net::IpAddr>,
+        forwarded: &[&str],
+    ) -> crate::client_ip::Resolved {
+        let resolved = crate::client_ip::resolve(peer, forwarded, &self.trusted_proxies());
+        if resolved.ignored_header {
+            let now = self.clock.now_unix();
+            let last = self.forwarded_warned_at.load(Ordering::Relaxed);
+            if now.saturating_sub(last) >= 600
+                && self
+                    .forwarded_warned_at
+                    .compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed)
+                    .is_ok()
+            {
+                tracing::warn!(
+                    peer = %resolved.ip,
+                    "X-Forwarded-For came from an address that is not a trusted proxy and was \
+                     ignored; if a reverse proxy sits in front, list it in SYNAPSE_LAB_TRUSTED_PROXIES"
+                );
+            }
+        }
+        resolved
+    }
+
+    /// Whether a forwarding header from an untrusted sender has been seen since start.
+    pub fn forwarded_header_ignored(&self) -> bool {
+        self.forwarded_warned_at.load(Ordering::Relaxed) != i64::MIN
     }
 
     /// Address of one open page for the linked client's link, when the origin is known

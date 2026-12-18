@@ -71,6 +71,10 @@ async fn start(
     .await
     .expect("switch the device requirement off for tests");
     let state = AppState::with_clock(db.clone(), blobs, keys, clock, 2);
+    // The open entrances are limited per address (issue #97). Nearly every test calls them from
+    // the one loopback address, so the limits start switched off here; the tests of the limits
+    // switch them on (`state.entry_limiter.set_enabled(true)`).
+    state.entry_limiter.set_enabled(false);
 
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
@@ -78,7 +82,11 @@ async fn start(
     let addr = listener.local_addr().expect("local addr");
     let app = build_router(state.clone());
     let handle = tokio::spawn(async move {
-        let _ = axum::serve(listener, app).await;
+        let _ = axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await;
     });
     (addr, db, state, handle)
 }
@@ -125,6 +133,11 @@ impl TestServer {
     }
 
     /// Sets the origin the signup link is built from, as `SYNAPSE_LAB_PUBLIC_URL` does at start.
+    /// The server's shared state, for tests that change settings the binary reads at start.
+    pub fn state(&self) -> &Arc<AppState> {
+        &self.state
+    }
+
     pub fn set_public_url(&self, raw: &str) -> Result<(), synapse_lab_api::state::PublicUrlError> {
         self.state.set_public_url(raw)
     }

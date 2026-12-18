@@ -64,6 +64,8 @@ pub fn spawn(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
         let mut timer = tokio::time::interval(RUN_INTERVAL);
         loop {
             timer.tick().await;
+            // Counts of the open entrances whose window has passed (issue #97).
+            state.entry_limiter.sweep(state.clock.now_unix());
             // Inactive accounts are a separate pass on the same schedule (ADR-0047).
             match crate::lifecycle::run_once(&state).await {
                 Ok(0) => {}
