@@ -3283,8 +3283,18 @@ export interface components {
         };
         AdminSystemStatusResponse: {
             dbEngine: string;
+            /**
+             * @description True once a request carried `X-Forwarded-For` from an address that is not a trusted proxy
+             *     since the server started: the usual sign that a reverse proxy is not listed.
+             */
+            forwardedHeaderIgnored: boolean;
             masterKeyKid: string;
             serverVersion: string;
+            /**
+             * @description Proxies whose `X-Forwarded-For` is believed when attempts are counted per address
+             *     (`SYNAPSE_LAB_TRUSTED_PROXIES`, default loopback). Empty: the header is never read.
+             */
+            trustedProxies: string[];
             /** Format: int64 */
             uptimeSeconds: number;
         };

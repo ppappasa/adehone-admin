@@ -15,6 +15,7 @@ use tracing_subscriber::EnvFilter;
 
 const MASTER_KEY_FILE_ENV: &str = "SYNAPSE_LAB_MASTER_KEY_FILE";
 const PUBLIC_URL_ENV: &str = "SYNAPSE_LAB_PUBLIC_URL";
+const TRUSTED_PROXIES_ENV: &str = "SYNAPSE_LAB_TRUSTED_PROXIES";
 const USAGE: &str = "Usage: synapse-lab-console [init | bootstrap-admin <loginId> <name> <password|-> [department] | backup <dir> | verify-backup <dir> | restore <dir> | version]\n  A password of `-` is read from standard input.";
 
 fn database_url() -> String {
@@ -179,15 +180,27 @@ async fn serve() -> anyhow::Result<()> {
     } else {
         info!("{PUBLIC_URL_ENV} is not set; signup-settings will carry no signup link");
     }
+    // Whose `X-Forwarded-For` is believed when counting attempts per address (issue #97). The
+    // default is the proxy on this same host; an empty value trusts no one.
+    if let Some(raw) = std::env::var_os(TRUSTED_PROXIES_ENV) {
+        let proxies = synapse_lab_api::client_ip::TrustedProxies::parse(&raw.to_string_lossy())
+            .map_err(|e| anyhow::anyhow!(e))
+            .with_context(|| format!("invalid {TRUSTED_PROXIES_ENV}"))?;
+        state.set_trusted_proxies(proxies);
+    }
     let app = build_router(state.clone());
 
     let listener = TcpListener::bind(bind_addr).await?;
     info!(%bind_addr, "synapse-lab-console listening");
     // Started only once the server is certain to run, so a failed start deletes nothing.
     let cleanup = retention::spawn(state);
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    // The peer address is what the per-address limits count (issue #97).
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await?;
     cleanup.abort();
     info!("synapse-lab-console stopped");
     Ok(())

@@ -73,6 +73,7 @@ Controlled purposes: `rule protection`, `critical path`, `regression protection`
 | Deputy approvers: console settings and deputy menus | unit | rule protection, specialized protection | Consumer contract tests | None (jsdom) | `console/src/Deputy.test.tsx` | required |
 | Linked-client simulator: client rules of `docs/client-integration-auth.md` (refresh single-flight, 401/403 procedure) and the skill flows of `docs/skill-registry-design.md` §10, §12.3 against a temp server over HTTP | E2E, unit | critical path, regression protection, specialized protection | Linked-client simulator | Node 22+, `sqlite3`, built `synapse-lab-console` binary | `tools/linked-client-sim/src/scenarios.mjs`, `tools/linked-client-sim/src/skill-scenarios.mjs`, `tools/linked-client-sim/test/*.test.mjs` | required |
 | Mail (SMTP) connection: who changes it, validation, sealed password, test send, delete, console screen (ADR-0051) | contract, unit | rule protection, specialized protection | Provider contract tests, Default server tests, Consumer contract tests | SQLite tempdir, local fake SMTP server, jsdom | `tests/contract/tests/mail_settings.rs`, `server/crates/api/src/mail.rs`, `console/src/IntegrationSettings.test.tsx` | required |
+| Open entrances limited per address, login ID and overall: signup, resubmission, app and console sign-in; address from trusted proxies only; in-memory counts; audit once; server information (issue #97, ADR-0052) | unit, contract, e2e | rule protection, specialized protection | Default server tests, Provider contract tests, Consumer contract tests, Linked-client simulator | SQLite tempdir, manual clock, jsdom, built binary | `server/crates/api/src/client_ip.rs`, `server/crates/api/src/entry_limit.rs`, `tests/contract/tests/entry_limits.rs`, `console/src/ServerInfo.test.tsx`, `tools/linked-client-sim/src/scenarios.mjs` (`S20`) | required |
 | Stage 5: `install.sh`, systemd unit, `Dockerfile` | smoke | critical path | none automated | Linux host with systemd; Docker | `TODO: clean-host rehearsal` | missing |
 
 ## 3. Cross-Boundary Contract Evidence
@@ -3779,6 +3780,111 @@ State values: `missing`, `in progress`, `unverified`, `covered`, `not applicable
 - Command: `cargo test -p synapse-lab-api mail::tests`
 - Evidence: Exit 0 — 7 passed (2026-12-18)
 
+### TEST-ENTRY-001 — Signup Is Counted Per Address and Opens Again With Time
+
+- State: covered
+- Purpose: rule protection
+- Source: issue #97, [ADR-0052](docs/adr/0052-open-entrance-limits.md) decisions 3, 5 and 6
+- Representative input: Signups from one address up to the limit and past it, another address, the wait the answer names, the clock moved to just before and at that wait
+- Observable expectation: The call past the limit is `429 too_many_attempts` with `Retry-After` between 1 second and the window; another address is not affected; one second early it is still refused and at the stated wait it is accepted
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: In-process server over HTTP, manual clock
+- Test file: `tests/contract/tests/entry_limits.rs`
+- Test node: `test_entry_001_signup_is_counted_per_address_and_opens_again_with_time`
+- Command: `cargo test -p synapse-lab-contract-tests --test entry_limits`
+- Evidence: Exit 0 — 7 passed (2026-12-18)
+
+### TEST-ENTRY-002 — A Forged Forwarding Header Buys No New Allowance
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #97, [ADR-0052](docs/adr/0052-open-entrance-limits.md) decision 1
+- Representative input: Signups whose `X-Forwarded-For` changes every call, while no proxy is trusted; the chain rules (right-to-left, networks, IPv6 /64, unreadable chain, no peer) as unit cases
+- Observable expectation: The one real peer is counted and the limit holds; entries a client wrote left of the trusted proxies are never used; an unreadable chain keeps the proxy's address; an IPv6 address counts as its /64
+- Level: unit, contract
+- Execution group: Default server tests, Provider contract tests
+- Boundary: Pure functions and an in-process server
+- Test file: `server/crates/api/src/client_ip.rs`, `tests/contract/tests/entry_limits.rs`
+- Test node: `client_ip::tests`, `test_entry_002_a_forged_forwarding_header_does_not_buy_a_new_allowance`
+- Command: `cargo test -p synapse-lab-api client_ip::tests`, `cargo test -p synapse-lab-contract-tests --test entry_limits`
+- Evidence: Exit 0 — 11 unit and 7 contract passed (2026-12-18)
+
+### TEST-ENTRY-003 — The Answer Does Not Tell Whether a Login ID Exists
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #97, [ADR-0052](docs/adr/0052-open-entrance-limits.md) decision 5
+- Representative input: Signups for an approved account's ID and for an ID that is not an account, from different addresses past the per-ID limit; the same ID in upper case with spaces
+- Observable expectation: The refusal has the same status, code, message and details for both; the ID is counted trimmed and lower-cased
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: In-process server over HTTP
+- Test file: `tests/contract/tests/entry_limits.rs`
+- Test node: `test_entry_003_the_answer_does_not_tell_whether_the_login_id_exists`
+- Command: `cargo test -p synapse-lab-contract-tests --test entry_limits`
+- Evidence: Exit 0 — 7 passed (2026-12-18)
+
+### TEST-ENTRY-004 — The Overall Limit Is Audited Once Per Window Without Values
+
+- State: covered
+- Purpose: rule protection
+- Source: issue #97, [ADR-0052](docs/adr/0052-open-entrance-limits.md) decision 8
+- Representative input: Signups past the overall limit from many addresses, then after the window another trip
+- Observable expectation: One `entry.limit_reached` entry (`DENIED`, entrance name, scope `all`) however many calls were refused, a second one after the window; it holds no login ID and no address
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: In-process server over HTTP, audit table
+- Test file: `tests/contract/tests/entry_limits.rs`
+- Test node: `test_entry_004_the_limit_over_all_callers_is_audited_once_without_values`
+- Command: `cargo test -p synapse-lab-contract-tests --test entry_limits`
+- Evidence: Exit 0 — 7 passed (2026-12-18)
+
+### TEST-ENTRY-005 — Sign-Ins Count Failures Only and Refuse Before the Password Is Checked
+
+- State: covered
+- Purpose: rule protection, specialized protection
+- Source: issue #97, [ADR-0052](docs/adr/0052-open-entrance-limits.md) decisions 4 and 5
+- Representative input: Many correct sign-ins, then wrong passwords for a real and an unknown ID, then the right password, from the limited address and from another, on the app and on the console; the clock moved past the window
+- Observable expectation: Correct sign-ins use nothing; wrong passwords count whether or not the ID exists; the limited address gets `429` even with the right password; another address signs in at once, so the account is not locked; the address works again after the window
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: In-process server over HTTP, manual clock
+- Test file: `tests/contract/tests/entry_limits.rs`
+- Test node: `test_entry_005_sign_ins_count_failures_only_and_refuse_before_checking_the_password`
+- Command: `cargo test -p synapse-lab-contract-tests --test entry_limits`
+- Evidence: Exit 0 — 7 passed (2026-12-18)
+
+### TEST-ENTRY-006 — Resubmission Has Its Own Limits and Counts Apart From Signup
+
+- State: covered
+- Purpose: rule protection
+- Source: issue #97, [ADR-0052](docs/adr/0052-open-entrance-limits.md) decision 3
+- Representative input: Resubmissions past the per-address limit, then a signup from the same address
+- Observable expectation: The call past the limit is `429`; the signup of the same address still has its own allowance
+- Level: contract
+- Execution group: Provider contract tests
+- Boundary: In-process server over HTTP
+- Test file: `tests/contract/tests/entry_limits.rs`
+- Test node: `test_entry_006_resubmission_has_its_own_limits`
+- Command: `cargo test -p synapse-lab-contract-tests --test entry_limits`
+- Evidence: Exit 0 — 7 passed (2026-12-18)
+
+### TEST-ENTRY-007 — Server Information Shows How Addresses Are Read
+
+- State: covered
+- Purpose: rule protection
+- Source: issue #97, [ADR-0052](docs/adr/0052-open-entrance-limits.md) decision 2
+- Representative input: The status API with the default list, then with no trusted proxy after a request carried a forwarding header; the console page with each
+- Observable expectation: The list is shown (loopback by default; "connecting address only" when empty); the note about an ignored header appears only once one was seen; the sliding window, key cap, sweep and disabled switch hold (unit)
+- Level: unit, contract, unit (console)
+- Execution group: Default server tests, Provider contract tests, Consumer contract tests
+- Boundary: Rust unit tests, in-process server, jsdom
+- Test file: `server/crates/api/src/entry_limit.rs`, `tests/contract/tests/entry_limits.rs`, `console/src/ServerInfo.test.tsx`
+- Test node: `entry_limit::tests`, `test_entry_007_server_info_shows_how_addresses_are_read`, `Server information (issue #64)`
+- Command: `cargo test -p synapse-lab-api entry_limit::tests`, `cargo test -p synapse-lab-contract-tests --test entry_limits`, `npm --prefix console test -- --run ServerInfo`
+- Evidence: Exit 0 — 9 unit, 7 contract and 7 console passed (2026-12-18). The shipped binary's address handling (peer address, loopback proxy trusted) is also checked over real HTTP by simulator scenario `S20`: the sixth signup from one simulated PC is `429` with `Retry-After`, another PC is accepted (28 scenarios passed, 2026-12-18)
+
 ## 5. Manual Verification Exits
 
 Use only when automation is genuinely unavailable.
@@ -3797,6 +3903,7 @@ Use only when automation is genuinely unavailable.
 | P1 | Master key rotation | The key file format holds several `kid`s, but no command re-wraps stored keys or registers a new active key | Add a rotation command before first key change | missing |
 | P1 | App number-match second factor (issue #94, ADR-0049) | Device, challenge core, client API, administrator switch and reset, device required for sign-in with its reset request and switch (ADR-0050), console screens and simulator are done (`TEST-2FA-001`–`005`, `009`, `011`–`017` covered; `008` and `010` in progress). Open recovery (`TEST-2FA-006`, `007`) waits for issue #97, `profile_change` for issue #82, and the real client is separate | Implement the open recovery endpoints with issue #97 and the `profile_change` issue with issue #82, writing each test first | in progress |
 | P1 | Mail and SMS connections (issue #93, ADR-0051) | The SMTP connection screen and API are covered (`TEST-MAIL-001`–`009`) against a plain local fake server only; TLS and STARTTLS handshakes, a private CA and a real account have not been run against a real server. The outbox, background sender, send limits and the SMS connection are not built | Rehearse one real server of each encryption kind in the release rehearsal; build the outbox with the first sending feature (recovery code step) and SMS in its own ADR | in progress |
+| P1 | Open-entrance limits (issue #97, ADR-0052) | The counts are covered with the manual clock and over real HTTP for signup (`S20`). The recovery request entrance is not built, so its limits are not set or tested; there is no per-account console lock by decision, so a distributed guess against one administrator is slowed only by Argon2id and the password policy; nginx/Docker with `SYNAPSE_LAB_TRUSTED_PROXIES` set has not been run on a real host | Fix and test the recovery request limits with that feature; check a real proxy in the release rehearsal | in progress |
 | P2 | Deleted skill ciphertext | Skill deletion (owner, admin, user disposal) marks rows deleted but keeps ciphertext until the background cleanup in `docs/architecture.md` §5 exists | Implement the cleanup job, or remove blobs on skill deletion as artifacts do | missing |
 | P2 | Admin console artifact management | `docs/architecture.md` §8 defers artifact list/delete/retention screens to a later release | Plan with the console roadmap | missing |
 | P1 | `packaging/install.sh`, `synapse-lab-console.service`, `packaging/Dockerfile` | Written and syntax-checked only; never executed (no Linux/systemd or Docker on the development machine) | Run the clean-host rehearsal in §5 and record the log | missing |

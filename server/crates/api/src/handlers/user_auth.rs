@@ -21,8 +21,10 @@ use synapse_lab_domain::{
 use crate::auth_extractors::{
     extract_bearer_token, load_published_terms, load_settings, record_audit_tx, AppAuth,
 };
+use crate::client_ip::ClientIp;
 use crate::contact::{self, Contact};
 use crate::dto::*;
+use crate::entry_limit::{refuse, Entry};
 use crate::error::ApiError;
 use crate::extract::ApiJson;
 use crate::handlers::groups::{
@@ -231,10 +233,19 @@ fn signup_links(state: &AppState) -> Option<SignupLinks> {
 )]
 pub async fn v1_signups(
     State(state): State<Arc<AppState>>,
+    client: ClientIp,
     headers: HeaderMap,
     ApiJson(req): ApiJson<SignupRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
     let now_unix = state.clock.now_unix();
+    // Before anything is looked up, so the answer cannot depend on whether the ID exists (#97).
+    if let Err(blocked) =
+        state
+            .entry_limiter
+            .admit(now_unix, Entry::Signup, &client.key(), Some(&req.login_id))
+    {
+        return Err(refuse(&state, Entry::Signup, &client, blocked).await);
+    }
     let idempotency_key = headers
         .get("idempotency-key")
         .and_then(|v| v.to_str().ok())
@@ -491,9 +502,19 @@ pub async fn v1_signups(
 )]
 pub async fn v1_signups_resubmit(
     State(state): State<Arc<AppState>>,
+    client: ClientIp,
     ApiJson(req): ApiJson<SignupResubmitRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
     let now_unix = state.clock.now_unix();
+    // Before the password is hashed or the account is looked up (#97).
+    if let Err(blocked) = state.entry_limiter.admit(
+        now_unix,
+        Entry::Resubmit,
+        &client.key(),
+        Some(&req.login_id),
+    ) {
+        return Err(refuse(&state, Entry::Resubmit, &client, blocked).await);
+    }
     let normalized_login = req.login_id.trim().to_ascii_lowercase();
 
     let row = sqlx::query_as::<_, (String, Option<String>, String, Option<String>)>(
@@ -701,7 +722,31 @@ pub async fn v1_signups_resubmit(
 )]
 pub async fn v1_auth_login(
     State(state): State<Arc<AppState>>,
+    client: ClientIp,
     ApiJson(req): ApiJson<LoginRequest>,
+) -> Result<Json<AuthLoginResponse>, ApiError> {
+    // An address that failed too often is refused before any password is hashed (#97). Only
+    // failures count, so a busy office signing in correctly is never held back by it.
+    let now_unix = state.clock.now_unix();
+    if let Err(blocked) =
+        state
+            .entry_limiter
+            .check_failures(now_unix, Entry::AppLogin, &client.key())
+    {
+        return Err(refuse(&state, Entry::AppLogin, &client, blocked).await);
+    }
+    let result = login_checked(state.clone(), req).await;
+    if matches!(&result, Err(e) if e.body.code == "invalid_credentials") {
+        state
+            .entry_limiter
+            .record_failure(state.clock.now_unix(), Entry::AppLogin, &client.key());
+    }
+    result
+}
+
+async fn login_checked(
+    state: Arc<AppState>,
+    req: LoginRequest,
 ) -> Result<Json<AuthLoginResponse>, ApiError> {
     let now_unix = state.clock.now_unix();
     let normalized_login = req.login_id.trim().to_ascii_lowercase();

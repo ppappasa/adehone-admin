@@ -1,4 +1,5 @@
 // 관리자 서버로 가는 HTTP 통로. 요청 기록(trace)과 장애 주입을 여기서 처리한다.
+import { newPcAddress } from "./address.mjs";
 import { maskBearer, maskDeep } from "./util.mjs";
 
 export class NetworkError extends Error {
@@ -57,6 +58,7 @@ export class Transport {
     this.faults = faults;
     this.who = who;
     this.timeoutMs = timeoutMs;
+    this.address = newPcAddress(); // 이 통로 = PC 한 대(접속 주소별 제한을 따로 받는다)
   }
 
   /**
@@ -67,7 +69,7 @@ export class Transport {
     const started = performance.now();
     const note = [];
     // 실제로 보낼 헤더와 본문. 장애 주입으로 보내지 못한 요청도 같은 모양으로 기록한다.
-    const h = { ...headers };
+    const h = { "X-Forwarded-For": this.address, ...headers };
     let payload = raw;
     if (body !== undefined) { payload = JSON.stringify(body); h["Content-Type"] ??= "application/json"; }
     else if (raw !== undefined) h["Content-Type"] ??= Buffer.isBuffer(raw) ? "application/octet-stream" : "application/json";

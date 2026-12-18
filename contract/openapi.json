@@ -12133,17 +12133,30 @@
           "serverVersion",
           "dbEngine",
           "masterKeyKid",
-          "uptimeSeconds"
+          "uptimeSeconds",
+          "trustedProxies",
+          "forwardedHeaderIgnored"
         ],
         "properties": {
           "dbEngine": {
             "type": "string"
+          },
+          "forwardedHeaderIgnored": {
+            "type": "boolean",
+            "description": "True once a request carried `X-Forwarded-For` from an address that is not a trusted proxy\nsince the server started: the usual sign that a reverse proxy is not listed."
           },
           "masterKeyKid": {
             "type": "string"
           },
           "serverVersion": {
             "type": "string"
+          },
+          "trustedProxies": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Proxies whose `X-Forwarded-For` is believed when attempts are counted per address\n(`SYNAPSE_LAB_TRUSTED_PROXIES`, default loopback). Empty: the header is never read."
           },
           "uptimeSeconds": {
             "type": "integer",

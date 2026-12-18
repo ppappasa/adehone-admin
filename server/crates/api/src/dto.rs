@@ -1703,6 +1703,12 @@ pub struct AdminSystemStatusResponse {
     pub db_engine: String,
     pub master_key_kid: String,
     pub uptime_seconds: u64,
+    /// Proxies whose `X-Forwarded-For` is believed when attempts are counted per address
+    /// (`SYNAPSE_LAB_TRUSTED_PROXIES`, default loopback). Empty: the header is never read.
+    pub trusted_proxies: Vec<String>,
+    /// True once a request carried `X-Forwarded-For` from an address that is not a trusted proxy
+    /// since the server started: the usual sign that a reverse proxy is not listed.
+    pub forwarded_header_ignored: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

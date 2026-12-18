@@ -3,6 +3,7 @@
 // 사람이 하는 것과 같은 API(가입, 관리자 승인·반려, 스킬 업로드·기여, 폐기 요청, 계정 폐기 신청)를 쓰므로 암호화·감사 로그·처리 이력이 실제와 같다.
 // 시뮬레이터가 띄운 임시 서버에서만 쓴다(sim-server가 확인한다). 더미 사용자는 아이디가 dummy. 으로 시작하고 비밀번호가 모두 같다.
 import { randomBytes } from "node:crypto";
+import { newPcAddress } from "./address.mjs";
 import { buildBundle, sha256Hex } from "./bundle.mjs";
 
 export const DUMMY_PREFIX = "dummy.";
@@ -235,7 +236,8 @@ export class DummySeeder {
       email: draft.email, phone: draft.phone,
       termsVersion: settings.json.termsVersion, ...(draft.department ? { department: draft.department } : {}),
     };
-    await this.#expect(this.#app("POST", "/v1/synapse-lab/signups", { body }), 202, "가입 신청");
+    // 더미 사용자마다 다른 PC에서 가입한 것으로 보낸다(접속 주소별 가입 제한, 이슈 #97).
+    await this.#expect(this.#app("POST", "/v1/synapse-lab/signups", { body, address: newPcAddress() }), 202, "가입 신청");
   }
 
   /** 더미 계정의 기기 ID. 시험이 같은 PC로 로그인해야 할 때 쓴다. */
@@ -280,8 +282,9 @@ export class DummySeeder {
     return { ...finalized.json, skillId };
   }
 
-  async #app(method, path, { token, body, raw } = {}) {
+  async #app(method, path, { token, body, raw, address } = {}) {
     const headers = {};
+    if (address) headers["X-Forwarded-For"] = address;
     if (token) headers.Authorization = `Bearer ${token}`;
     if (raw) headers["Content-Type"] = "application/octet-stream";
     else if (body !== undefined) headers["Content-Type"] = "application/json";
